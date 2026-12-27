@@ -1,0 +1,36 @@
+{
+  "name": "taper",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.32.1",
+  "scripts": {
+    "dev": "pnpm --filter @taperpaint/studio dev",
+    "build": "pnpm --filter @taperpaint/studio build",
+    "preview": "pnpm --filter @taperpaint/studio preview",
+    "build:smoke": "pnpm --filter @taperpaint/studio build:smoke",
+    "build:android": "VITE_PAINT_DEBUG=1 pnpm build && apps/android/gradlew -p apps/android assembleDebug",
+    "build:all": "pnpm -r --filter \"./apps/*\" run build",
+    "test": "pnpm -r --workspace-concurrency=2 run test",
+    "typecheck": "pnpm -r --workspace-concurrency=3 run typecheck",
+    "verify": "node apps/studio/scripts/verify-paint.mjs",
+    "sync:formats": "node scripts/sync-formats.mjs",
+    "paint:introspect": "node apps/studio/scripts/paint-introspect.mjs",
+    "test:lab": "node apps/studio/scripts/lab-smoke.mjs"
+  },
+  "devDependencies": {
+    "@unocss/core": "^66.6.8",
+    "@unocss/preset-wind4": "^66.6.8",
+    "@unocss/transformer-compile-class": "66.6.8",
+    "@unocss/transformer-variant-group": "66.6.8",
+    "@unocss/vite": "catalog:",
+    "unocss-preset-animations": "^1.3.0",
+    "@types/node": "catalog:",
+    "tsx": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  },
+  "license": "MIT",
+  "homepage": "https://taper.art",
+  "repository": "github:SonyStone/taper"
+}

@@ -1,0 +1,17 @@
+node_modules/
+dist/
+!packages/abr-parser/wasm/dist/
+.tmp/
+.DS_Store
+.env
+.env.*
+*.tsbuildinfo
+test-results/
+playwright-report/
+coverage/
+.vercel/
+*.abr
+*.psd
+!tests/fixtures/Basic_3.abr
+!tests/fixtures/Diamond.abr
+!tests/fixtures/psd/*.psd

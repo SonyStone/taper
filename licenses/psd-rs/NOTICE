@@ -1,0 +1,93 @@
+psd-codec includes third-party code, listed here.
+
+PhotoCraft
+==========
+
+Upstream: https://github.com/storytold/photocraft, revision a96a621deea97d4b1ecd173b8b921587e33f3ca5
+(2026-10-05, "FreeBSD release tarball and README platform lines (#284)").
+Copyright (c) 2026 ArtCraft Team and the PhotoCraft contributors.
+Licensed under the MIT License or the Apache License, Version 2.0, at your option; used here under the MIT
+License, reproduced below.
+
+Copied and adapted. Source comments identify the upstream files:
+
+- src/cms/mod.rs from crates/cms/src/lib.rs
+- src/cms/builtin.rs, clut.rs, curve.rs, math.rs, pipeline.rs, profile.rs, synth.rs, transform.rs and write.rs from
+  the files of the same names in crates/cms/src/
+- tests/cms.rs from crates/cms/tests/cms.rs and crates/cms/tests/regen.rs
+- src/data/photocraft-coated-cmyk.icc, unchanged, from crates/cms/profiles/photocraft-coated-cmyk.icc: a profile
+  PhotoCraft generates with synth.rs and dedicates to the public domain (CC0-1.0)
+- the sRGB transfer and Oklab conversion of src/effects/gradient.rs (`into_modern`, `out_of_modern`, behind
+  `Palette::nearest_modern`) from `lin`, `enc`, `to_oklab` and `from_oklab` of crates/io/src/gradient_bake.rs, as
+  `evidence/2026-10-19-psd-strokes-3` adapts them: evaluated in doubles inside this crate's Classic palette spline
+  (the upstream MIT license is also retained as PhotoCraft-LICENSE-MIT)
+
+Adaptations: the crate became the module `psd_codec::cms`; work runs on the calling thread instead of rayon;
+upstream's lutfile.rs, lut3d.rs and gamut.rs, `Transform::convert_bytes_many`, the moxcms oracle tests and the
+benchmark are left out; public items gained the documentation this crate requires; the regeneration switch is
+`PSD_REGEN_CMYK_PROFILE`.
+
+Followed in src/display.rs and src/composite/approximate.rs, rewritten in this crate's style: PhotoCraft's color
+model (crates/color/src/convert.rs: CMYK through the document's or the built-in coated profile, relative
+colorimetric with black point compensation; Lab D50), its 16-bit Lab chroma scale (crates/io/src/pixels.rs,
+`lab16_chroma`), its Indexed palette and Duotone gray plate (crates/io/src/psd_import.rs), its DisplayInfo ink
+colors (crates/io/src/channel_map.rs, `decode_color`), its Multichannel ink printing (crates/compose/src/
+multichannel.rs) and its compositing of converted layers in RGB (crates/compose/src/lib.rs).
+
+MIT License
+
+Copyright (c) 2026 ArtCraft Team and the PhotoCraft contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Halide
+======
+
+Upstream: https://github.com/halide/Halide, v14.0.0, src/IROperator.cpp (`fast_log`, `fast_exp`).
+Licensed under the MIT License, reproduced below.
+
+Used: the ten polynomial coefficients of `fast_log` and `fast_exp`, rounded to binary32, in src/math/halide_power.rs,
+whose operation order follows evidence/2026-10-18-psd-vecmath-1 (the format's Levels power is compiled from them).
+
+MIT License
+
+Copyright (c) 2012-2020 MIT CSAIL, Google, Facebook, third-party, NVIDIA CORPORATION, and other contributors.
+
+Developed by:
+
+  The Halide team
+  http://halide-lang.org
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

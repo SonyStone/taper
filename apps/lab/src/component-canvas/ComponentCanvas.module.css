@@ -1,0 +1,870 @@
+/* The tokens Paint's components read, as Studio defines them. */
+.page {
+  --ink: #444;
+  --muted: #777;
+  --line: #dedede;
+  --accent: #237aab;
+  --surface: #f8f8f8;
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: #f1f1f0;
+  color: var(--ink);
+  font:
+    12px/1.45 Arial,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+  }
+}
+
+/* The canvas handles every touch itself: one finger from empty space pans, two pinch. */
+.viewport {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  touch-action: none;
+
+  &[data-space-pan] {
+    cursor: grab;
+  }
+}
+
+/* Groups flow in canvas order at their real size, so a group that grows pushes the others instead of covering them. */
+.world {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 160px;
+  width: max-content;
+  max-width: 4000px;
+  padding: 80px;
+  transform-origin: 0 0;
+}
+
+.groupTitle {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.groupFrame {
+  display: grid;
+  gap: 48px;
+  padding: 32px;
+  border: 1px dashed rgb(119 119 119 / 25%);
+  border-radius: 12px;
+}
+
+.row {
+  display: grid;
+  gap: 14px;
+}
+
+.rowTitle {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.rowNote {
+  margin-left: 8px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.rowItems {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 40px;
+}
+
+.specimen {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  margin: 0;
+}
+
+.caption {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.label {
+  margin-right: 6px;
+}
+
+.captionButton {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #a3a3a3;
+
+  svg {
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linejoin: round;
+  }
+
+  &[aria-pressed='true'] {
+    color: #4a4a4a;
+
+    svg {
+      fill: currentColor;
+    }
+  }
+
+  &:disabled {
+    opacity: 0.4;
+  }
+}
+
+.comment {
+  max-width: 252px;
+  margin: 0;
+  font-size: 11px;
+  white-space: pre-wrap;
+}
+
+.commentField {
+  width: 252px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--ink);
+  resize: vertical;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.omitted {
+  max-width: 760px;
+  margin: 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* Specimen frames: what the component sits in inside Paint. */
+.pickerBox {
+  width: 252px;
+}
+
+.studioPanel {
+  width: 284px;
+  background: #fafafaf7;
+  border: 1px solid #d8d8d8;
+  border-radius: 8px;
+  box-shadow: 0 4px 20px #00000017;
+
+  > section {
+    padding: 16px;
+  }
+}
+
+.strip {
+  position: relative;
+  overflow: hidden;
+  border-radius: 6px;
+  /* Paint's paper (paint-core's paperColor), shown until the engine draws its first frame. */
+  background: #faf8f4;
+  box-shadow: inset 0 0 0 1px #0000001a;
+}
+
+.stripCanvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.stripClear {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #a3a3a3;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.stripStatus {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 8px;
+  font-size: 11px;
+  color: var(--muted);
+  text-align: center;
+  pointer-events: none;
+}
+
+/* The canvas's own controls, for the free hand: the right hand of a left-handed artist. */
+.panel {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid #dcdcdc;
+  border-radius: 10px;
+  background: #fafafaf0;
+  box-shadow: 0 2px 12px #0000000f;
+
+  button {
+    min-height: 36px;
+    padding: 0 12px;
+    border: none;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--ink);
+
+    &:active {
+      background: #0000000f;
+    }
+  }
+}
+
+.panelGap {
+  width: 1px;
+  height: 20px;
+  margin: 0 4px;
+  background: #dddddd;
+}
+
+.panelStatus {
+  padding: 0 8px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* A stand-in for the window: the containing block of the fixed elements inside (see `ScreenFrame`). */
+.screen {
+  position: relative;
+  overflow: hidden;
+  contain: layout paint;
+  border-radius: 8px;
+  background: #faf8f4;
+  box-shadow: inset 0 0 0 1px #0000001a;
+}
+
+.screenNote {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  font-size: 11px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.tryButton {
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid #d8d8d8;
+  border-radius: 8px;
+  background: #fafafa;
+  color: var(--ink);
+
+  &:active {
+    background: #ececec;
+  }
+}
+
+/* A component opened full screen, over the canvas and outside its world (see `TryButton`). */
+.stage {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  background: #faf8f4;
+}
+
+.stageBar {
+  position: fixed;
+  top: 12px;
+  right: 12px;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 4px 4px 12px;
+  border: 1px solid #dcdcdc;
+  border-radius: 10px;
+  background: #fafafaf0;
+  box-shadow: 0 2px 12px #0000000f;
+  font-size: 11px;
+  color: var(--muted);
+
+  button {
+    min-height: 36px;
+    padding: 0 12px;
+    border: none;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--ink);
+
+    &:active {
+      background: #0000000f;
+    }
+  }
+}
+
+/* The Pads controller's body around its mixer, with the tokens the mixer reads (`PadsVariant.module.css`). */
+.padsFrame {
+  --silk: #7a7a7a;
+  --ink: #d4d4d4;
+  --lit: #f5ead6;
+  --lit-edge: #fff9ee;
+  --lit-ink: #18150f;
+  --glow: rgb(255 228 186 / 0.42);
+  --lcd: #0a0a09;
+  --lcd-ink: #f0e2c6;
+  --lcd-dim: #857c6b;
+  --lcd-glow: 0 0 6px rgb(255 210 140 / 0.35);
+  --groove: #1f1f1f;
+  --condensed: 'Avenir Next Condensed', 'Roboto Condensed', sans-serif-condensed, 'Arial Narrow', system-ui, sans-serif;
+  --mono: 'SF Mono', ui-monospace, Menlo, 'Roboto Mono', 'Droid Sans Mono', monospace;
+  --body: #121212;
+  --pad: #262626;
+  --pad-hover: #2f2f2f;
+  display: flex;
+  flex-direction: column;
+  /* The variant's mixer area: five 64 px channels, their gaps, and the end buttons. */
+  width: calc(5 * 64px + 4 * 4px + 6px + 40px + 24px);
+  height: 330px;
+  padding: 12px;
+  border: 1px solid #000;
+  border-radius: 6px;
+  background: var(--body);
+  color: var(--ink);
+  touch-action: none;
+
+  > * {
+    flex: 1;
+  }
+}
+
+/* A tile of the tile cluster mockup, the dark ground its value buttons are made for. */
+.darkTile {
+  display: grid;
+  width: 160px;
+  padding: 10px;
+  border-radius: 10px;
+  background: #262626;
+  color: #e4e4e4;
+}
+
+/* Studio's floating controls at the top right, where the brush size grid's button sits. */
+.studioBar {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid #d8d8d8;
+  border-radius: 8px;
+  background: #fafafaf7;
+}
+
+.fieldRow {
+  display: grid;
+  grid-template-columns: 64px 1fr;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Studio's left tool rail (`.tools` in `PaintStudio.module.css`), standing free. */
+.rail {
+  display: flex;
+  flex-direction: column;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: #f8f8f8ee;
+  gap: 2px;
+
+  button {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 42px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 3px;
+    background: transparent;
+    color: var(--ink);
+
+    &[aria-pressed='true'] {
+      color: #237aab;
+      border-color: #71b3d8;
+      background: #e6f3fa;
+    }
+  }
+}
+
+.namedIcons {
+  display: grid;
+  grid-template-columns: repeat(3, 72px);
+  gap: 12px 4px;
+  padding: 12px;
+  border: 1px solid #d8d8d8;
+  border-radius: 8px;
+  background: #fafafa;
+}
+
+.namedIcon {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+
+  small {
+    font-size: 10px;
+    color: var(--muted);
+  }
+}
+
+/* The blank screen behind a component opened full screen. */
+.stageSurface {
+  position: fixed;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+.stageHint {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  margin: 0;
+  transform: translateX(-50%);
+  font-size: 12px;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.panel button[aria-pressed='true'] {
+  background: #0000000f;
+}
+
+/* The hand ghost: a zero-size anchor at the pen tip, above the canvas and its stage, never taking input. */
+.handGhost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 950;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  transform-origin: 0 0;
+
+  &[data-shown='false'] {
+    display: none;
+  }
+
+  svg {
+    position: absolute;
+    overflow: visible;
+  }
+}
+
+.handPalm {
+  fill: #3a3a3a;
+  opacity: 0.22;
+}
+
+.handPen {
+  fill: #2a2a2a;
+  opacity: 0.35;
+}
+
+/* The Procreate variant's grey behind a popover card that stands free (see `ProcreateFrame`). */
+.procreateGround {
+  padding: 20px;
+  border-radius: 8px;
+}
+
+/* A whole UI's card in the Whole UIs group. */
+.uiCard {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  width: 260px;
+  min-height: 150px;
+  padding: 14px;
+  border: 1px solid #d8d8d8;
+  border-radius: 10px;
+  background: #fafafa;
+
+  b {
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  small {
+    color: var(--muted);
+  }
+
+  p {
+    margin: 4px 0 0;
+    color: var(--ink);
+  }
+}
+
+/* Grounds of the variant frames (`frames.tsx`): each variant's own background, as its parts sit on it. */
+/* The Infinite Painter layer panel at the right edge of its frame, as at the screen's edge. */
+.infiniteLayers {
+  position: absolute;
+  top: 12px;
+  right: 0;
+  bottom: 12px;
+  display: flex;
+  align-items: flex-start;
+}
+
+/* The Infinite Painter variant's dark ground around its floating panels. */
+.infiniteGround {
+  position: relative;
+  padding: 20px;
+  border-radius: 8px;
+  background: #1d1d1f;
+}
+
+.variantGround {
+  position: relative;
+  border-radius: 8px;
+  background: #faf8f4;
+  box-shadow: inset 0 0 0 1px #0000001a;
+}
+
+.desktopGround {
+  padding: 0;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.zenGround {
+  padding: 16px;
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 1px #0000001a;
+}
+
+.studioGround {
+  position: relative;
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 1px #0000001a;
+}
+
+/* The Desktop variant's options bar, standing free for its controls. */
+.desktopBar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 34px;
+  padding: 0 10px;
+  background: var(--bg-2);
+}
+
+/* The Desktop variant's tool column at its height in the workspace. */
+.desktopColumn {
+  display: flex;
+  height: 520px;
+}
+
+/* A strip as wide as the Procreate variant's screen, for its bars docked at the bottom edge. */
+.procreateScreenStrip {
+  position: relative;
+  width: 900px;
+  height: 200px;
+  border-radius: 8px;
+}
+
+/* The Desktop variant's menu row with room under it for an open menu, in the rows of its workspace grid. */
+.desktopMenus {
+  display: grid;
+  grid-template-rows: 28px minmax(0, 1fr);
+  grid-template-areas: 'menu' 'main';
+  height: 220px;
+  background: var(--bg-0);
+}
+
+/* Room for the Command variant's palette, which places itself at the top middle of its container. */
+.paletteBox {
+  position: relative;
+  width: 680px;
+  height: 520px;
+  border-radius: 8px;
+  background: #3a3a3c;
+}
+
+/* A still of a whole UI above its card. */
+.liveScreen {
+  position: relative;
+  /* The containing block of the variant's fixed elements, and the stacking context of their layers. */
+  contain: layout;
+}
+
+/* The tile cluster mockup's dark stage, standing free around its parts (its own class fills the screen). */
+.tileStage {
+  position: relative !important;
+  inset: auto !important;
+  padding: 16px;
+  border-radius: 8px;
+  overflow: visible !important;
+}
+
+/* Tiles as wide as their places around the ring (`.toolsSlot`, `.colorSlot`, `.layersSlot` in `mockup.module.css`). */
+.tileTools {
+  width: var(--tools);
+  height: var(--nav);
+}
+
+.tileWide {
+  width: calc(var(--tools) + var(--gap) + var(--nav));
+}
+
+.tileSide {
+  width: var(--side);
+}
+
+.tileRingBox {
+  width: 220px;
+  height: 220px;
+}
+
+/* The zero-size anchor at the ring's center, as the cluster is in the mockup. */
+.tileRingAnchor {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+}
+
+.tileEditor {
+  width: 760px;
+  height: 520px;
+  padding: 0;
+  overflow: hidden !important;
+}
+
+.tileDebug {
+  width: 300px;
+  height: 640px;
+  padding: 0;
+  overflow: hidden !important;
+}
+
+/* The session windows' frame (`FloatingWindow`), standing free around a window's content. */
+.windowFrame {
+  padding: 10px;
+  border-radius: 10px;
+  background: #2b2b2b;
+  color: #e4e4e4;
+}
+
+/* Room for a floating bar, which places itself at coordinates inside its container. */
+.barBox {
+  position: relative;
+  width: 760px;
+  height: 140px;
+  border-radius: 8px;
+  background: #faf8f4;
+  box-shadow: inset 0 0 0 1px #0000001a;
+}
+
+/* Rows of preset names over their sample strokes, as the Desktop variant's brush list shows them. */
+.strokeList {
+  display: grid;
+  gap: 2px;
+  padding: 6px;
+
+  > div {
+    display: grid;
+    grid-template-columns: 2fr 3fr;
+    align-items: center;
+    gap: 8px;
+    padding: 0 8px;
+    background: var(--bg-2);
+  }
+}
+
+/* The page constructor (`groups/Constructor.tsx`): its controls, the MovinkPad-sized screen and the parts on it. */
+.constructorBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  max-width: 1646px;
+
+  button,
+  select,
+  input {
+    min-height: 36px;
+    padding: 0 12px;
+    border: 1px solid #d8d8d8;
+    border-radius: 8px;
+    background: #fafafa;
+    color: var(--ink);
+  }
+
+  button[aria-pressed='true'] {
+    background: #ececec;
+  }
+
+  button:disabled {
+    opacity: 0.45;
+  }
+
+  input {
+    width: 180px;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+}
+
+.constructorStatus {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.constructorScreen {
+  position: relative;
+  overflow: hidden;
+  border-radius: 10px;
+  background: #faf8f4;
+  box-shadow:
+    inset 0 0 0 1px #0000001f,
+    0 2px 12px #0000000f;
+}
+
+.constructorPart {
+  position: absolute;
+  display: grid;
+  gap: 2px;
+}
+
+.constructorHandle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+  padding: 0 4px 0 10px;
+  border-radius: 7px;
+  background: #0000000d;
+  font-size: 11px;
+  color: var(--muted);
+  cursor: grab;
+  touch-action: none;
+
+  button {
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 15px;
+  }
+}
+
+.dragGrip {
+  cursor: grab;
+  touch-action: none;
+}
+
+/* The part being dragged in from a specimen, beside the pointer, over everything. */
+.dragGhost {
+  position: fixed;
+  z-index: 960;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #3a3a3aee;
+  color: #fff;
+  font-size: 11px;
+  pointer-events: none;
+  translate: 12px 12px;
+}
+
+/* A corner of a painting for the color picker's loupe; the loupe may reach past it, as it does past a canvas edge. */
+.pickArea {
+  position: relative;
+  width: 340px;
+  height: 300px;
+  border-radius: 8px;
+  box-shadow: 0 0 0 1px #d8d8d8;
+  touch-action: none;
+  cursor: crosshair;
+
+  > canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
+  }
+}
+
+.liveIdea {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--muted);
+
+  small {
+    font-size: inherit;
+    font-weight: 600;
+  }
+}
+
+.liveError {
+  margin: 0;
+  padding: 12px;
+  font-size: 11px;
+  color: #b3261e;
+}

@@ -1,0 +1,436 @@
+/*
+ * Light and neutral by default. Hosts theme it with --ink (text, the curve), --muted, --line, --surface (the graph,
+ * the looping picture's paper), --raised (tiles: the steps and the buttons), --accent and --warning, as Paint's grey
+ * windows do, and finer with these, each falling back to those:
+ *
+ * --calibration-pad      space around the block's parts (14px);   --calibration-gap   space between them (8px);
+ * --calibration-tile     a step's and a button's tile (--raised); --calibration-tile-ink its icons (--ink);
+ * --calibration-chosen   the current step's tile;                 --calibration-ring  its ring (--accent);
+ * --calibration-paper    the looping picture's ground (--surface); --calibration-radius tiles' corners (6px);
+ * --calibration-target   a button's height (40px);                --calibration-on-accent icons on the accent (white);
+ * --calibration-light, --calibration-normal, --calibration-hard   each step's colour (shades of --accent).
+ * --calibration-seam     space between neighbours that belong together, the three steps and the back and cancel
+ *                        buttons (--calibration-gap); --calibration-joined-radius their corners where they meet
+ *                        (--calibration-radius), so a host fuses each into one shape with a 1 px seam and 0.
+ */
+.calibration {
+  --step-normal: var(--calibration-normal, var(--accent, #237aab));
+  --step-hard: var(--calibration-hard, color-mix(in srgb, var(--accent, #237aab) 55%, var(--ink, #444)));
+  --step-light: var(--calibration-light, color-mix(in srgb, var(--accent, #237aab) 45%, var(--surface, #fff)));
+  --tile: var(--calibration-tile, var(--raised, #e9e9e9));
+  --tile-ink: var(--calibration-tile-ink, var(--ink, #444));
+  --radius: var(--calibration-radius, 6px);
+  --joined: var(--calibration-joined-radius, var(--radius));
+
+  display: grid;
+  gap: var(--calibration-gap, 8px);
+  padding: var(--calibration-pad, 14px);
+  color: var(--ink, #444);
+  font-size: 13px;
+}
+
+/* The three steps as tiles of stroke pictograms: the current one lit and ringed, finished ones full. */
+.steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--calibration-seam, var(--calibration-gap, 8px));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  li {
+    position: relative;
+    display: grid;
+    place-items: center;
+    height: 56px;
+    border-radius: var(--radius);
+    background: var(--tile);
+    color: var(--tile-ink);
+
+    &:not(:first-child) {
+      border-start-start-radius: var(--joined);
+      border-end-start-radius: var(--joined);
+    }
+
+    &:not(:last-child) {
+      border-start-end-radius: var(--joined);
+      border-end-end-radius: var(--joined);
+    }
+
+    &[aria-current='step'] {
+      background: var(--calibration-chosen, color-mix(in srgb, var(--accent, #237aab) 14%, var(--tile)));
+      box-shadow: inset 0 0 0 2px var(--calibration-ring, var(--accent, #237aab));
+    }
+
+    &:nth-child(1) {
+      --step: var(--step-normal);
+    }
+
+    &:nth-child(2) {
+      --step: var(--step-hard);
+    }
+
+    &:nth-child(3) {
+      --step: var(--step-light);
+    }
+  }
+}
+
+.glyph {
+  width: min(88px, 80%);
+  height: 36px;
+  overflow: visible;
+}
+
+.glyphTrack,
+.glyphFill {
+  fill: none;
+  stroke-linecap: round;
+}
+
+.glyphTrack {
+  stroke: color-mix(in srgb, currentColor 18%, transparent);
+}
+
+.glyphFill {
+  stroke: var(--step);
+  transition: stroke-dasharray 120ms linear;
+}
+
+/* The current step's sample count, for assistive technology; the glyph's line shows it. */
+.meter {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* The looping picture of the stroke wanted, or the pen-only pictogram in its place. */
+.stage {
+  display: grid;
+  min-height: 96px;
+  border-radius: var(--radius);
+  background: var(--calibration-paper, var(--surface, #fff));
+  outline: 1px solid var(--line, #dedede);
+  outline-offset: -1px;
+}
+
+.hint {
+  width: 100%;
+  height: 100%;
+  max-height: 140px;
+
+  &[data-weight='normal'] {
+    --step: var(--step-normal);
+  }
+
+  &[data-weight='hard'] {
+    --step: var(--step-hard);
+  }
+
+  &[data-weight='light'] {
+    --step: var(--step-light);
+  }
+}
+
+.hintGuide {
+  fill: none;
+  stroke: color-mix(in srgb, var(--ink, #444) 14%, transparent);
+  stroke-width: 1.5;
+  stroke-dasharray: 3 5;
+  stroke-linecap: round;
+}
+
+.hintLine {
+  fill: none;
+  stroke: var(--step);
+  stroke-linecap: round;
+  stroke-dasharray: 1 2;
+}
+
+.hintPress {
+  fill: color-mix(in srgb, var(--step) 22%, transparent);
+}
+
+.hintNib {
+  fill: var(--ink, #444);
+  stroke: var(--calibration-paper, var(--surface, #fff));
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hintLine {
+    stroke-dasharray: none;
+  }
+}
+
+.penNeeded {
+  display: grid;
+  place-items: center;
+  color: var(--warning, #8a5a00);
+
+  svg {
+    width: min(180px, 70%);
+    height: 80px;
+  }
+}
+
+.penWanted path {
+  fill: var(--ink, #444);
+}
+
+.penWanted .penTip {
+  fill: var(--accent, #237aab);
+}
+
+.penCheck,
+.strike {
+  fill: none;
+  stroke-width: 5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.penCheck {
+  stroke: var(--accent, #237aab);
+}
+
+.pointerRefused {
+  rect,
+  path:not(.strike) {
+    fill: none;
+    stroke: var(--muted, #777);
+    stroke-width: 3;
+  }
+
+  .strike {
+    stroke: var(--warning, #b54545);
+  }
+}
+
+/* The measured pressures across the pen's range, each step in its colour, over a wedge from light to firm. */
+.strip {
+  display: block;
+  width: 100%;
+  height: 48px;
+}
+
+.stripBar {
+  &[data-weight='normal'] {
+    fill: var(--step-normal);
+  }
+
+  &[data-weight='hard'] {
+    fill: var(--step-hard);
+  }
+
+  &[data-weight='light'] {
+    fill: var(--step-light);
+  }
+}
+
+.stripWedge {
+  fill: color-mix(in srgb, var(--ink, #444) 22%, transparent);
+}
+
+.canvas {
+  font-size: 12px;
+  color: var(--muted, #777);
+
+  canvas {
+    border-radius: var(--radius);
+    outline: 1px solid var(--line, #dedede);
+  }
+
+  .calibration & button {
+    padding: 4px 10px;
+    border: 1px solid var(--line, #dedede);
+    border-radius: var(--radius);
+    background: var(--surface, #fff);
+    color: var(--ink, #444);
+  }
+
+  /* A hover of its own, over a host's, such as a lighter one in a dark window. */
+  .calibration & button:not(:disabled):hover {
+    background: color-mix(in srgb, var(--ink, #444) 10%, var(--surface, #fff));
+  }
+}
+
+/* As wide as its parent at the editor's default ratio; a host may set any height, with `aspect-ratio: auto`. */
+.chart {
+  display: block;
+  width: 100%;
+  aspect-ratio: 480 / 260;
+  margin: 0;
+  background: var(--surface, #fff);
+  border: 1px solid var(--line, #dedede);
+  border-radius: 6px;
+}
+
+.bar {
+  fill: var(--curve-bar, color-mix(in srgb, var(--ink, #444) 12%, var(--surface, #fff)));
+}
+
+.frame {
+  fill: none;
+  stroke: color-mix(in srgb, var(--ink, #444) 35%, var(--surface, #fff));
+}
+
+.identity {
+  fill: none;
+  stroke: color-mix(in srgb, var(--ink, #444) 35%, var(--surface, #fff));
+  stroke-dasharray: 3 3;
+}
+
+.curve {
+  fill: none;
+  stroke: var(--ink, #2b3238);
+  stroke-width: 2;
+}
+
+.axis {
+  font-size: 10px;
+  fill: var(--muted, #777);
+}
+
+/* Icon buttons as tiles; the primary one, last and widest, in the accent. */
+.actions {
+  display: flex;
+  gap: var(--calibration-seam, var(--calibration-gap, 8px));
+
+  /* Beats a host's button reset, such as Paint's, which has the specificity of one class and an element. */
+  .calibration & button {
+    display: grid;
+    place-items: center;
+    width: var(--calibration-target, 40px);
+    height: var(--calibration-target, 40px);
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius);
+    background: var(--tile);
+    color: var(--tile-ink);
+    touch-action: manipulation;
+
+    &:disabled {
+      opacity: 0.4;
+    }
+  }
+
+  .calibration & button:not(:disabled):hover {
+    background: color-mix(in srgb, var(--tile-ink) 10%, var(--tile));
+  }
+
+  /* Back and cancel belong together; the primary button stands apart at the end. */
+  .calibration & button:not(.primary):has(+ button:not(.primary)) {
+    border-start-end-radius: var(--joined);
+    border-end-end-radius: var(--joined);
+  }
+
+  .calibration & button:not(.primary) + button:not(.primary) {
+    border-start-start-radius: var(--joined);
+    border-end-start-radius: var(--joined);
+  }
+
+  .calibration & .primary {
+    flex: 1;
+    max-width: calc(var(--calibration-target, 40px) * 3);
+    margin-inline-start: auto;
+    background: var(--accent, #237aab);
+    color: var(--calibration-on-accent, #fff);
+
+    &:disabled {
+      background: var(--tile);
+      color: var(--tile-ink);
+    }
+  }
+
+  .calibration & .primary:not(:disabled):hover {
+    background: color-mix(in srgb, var(--accent, #237aab) 85%, var(--calibration-on-accent, #fff));
+  }
+}
+
+.icon {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.chart {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: crosshair;
+}
+
+.point {
+  outline: none;
+
+  &:focus-visible .handle,
+  &[data-active='true'] .handle {
+    stroke-width: 3;
+  }
+
+  &:focus-visible .handle {
+    stroke: var(--accent, #237aab);
+  }
+
+  &[data-removing='true'] .handle {
+    fill: #f3d6d6;
+    stroke: #b54545;
+    stroke-dasharray: 2 2;
+  }
+}
+
+.hit {
+  fill: transparent;
+  r: var(--curve-reach, 22px);
+}
+
+.handle {
+  r: var(--curve-point, 6px);
+  fill: var(--curve-point-fill, var(--surface, #fff));
+  stroke: var(--curve-point-ink, var(--ink, #2b3238));
+  stroke-width: 2;
+}
+
+/* The pen pressure dot that runs along the curve while the pen touches the test canvas. */
+.marker {
+  r: var(--curve-marker, 7px);
+  fill: var(--curve-marker-fill, var(--accent, #237aab));
+  stroke: var(--surface, #fff);
+  stroke-width: 2;
+  pointer-events: none;
+}
+
+.readout {
+  display: var(--curve-readout, inline);
+  font-size: var(--curve-text, 12px);
+  fill: var(--ink, #444);
+  font-variant-numeric: tabular-nums;
+}
+
+/* A readout value that opens number entry: the accent, underlined, as a link to its keypad. */
+.entry {
+  fill: var(--accent, #237aab);
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+  outline: none;
+
+  &:focus-visible {
+    text-decoration-thickness: 2px;
+  }
+}
+
+.note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted, #777);
+}

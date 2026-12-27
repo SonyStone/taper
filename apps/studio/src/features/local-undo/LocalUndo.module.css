@@ -1,0 +1,112 @@
+.panel {
+  display: grid;
+  gap: 10px;
+}
+
+/* The panel in a floating window, which has no padding of its own. */
+.window {
+  padding: 4px 8px 8px;
+}
+
+/* Doubled to outrank the studio's reset of button borders and backgrounds. */
+.segments.segments {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 4px;
+
+  > button {
+    height: 36px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--panel-radius, 8px);
+    background: var(--raised, #fff);
+    font-weight: 600;
+
+    &[aria-pressed='true'] {
+      background: var(--bar-active, #dcebf7);
+      color: var(--bar-active-ink, #175c85);
+    }
+  }
+}
+
+.row {
+  display: grid;
+  --scrub-width: 100%;
+
+  grid-template-columns: 88px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+
+.status {
+  margin: 0;
+  min-height: 2.6em;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.actions.actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+
+  > button {
+    height: 40px;
+    border: 0;
+    border-radius: var(--panel-radius, 8px);
+    background: var(--raised, #fff);
+    font-weight: 600;
+  }
+
+  > .apply {
+    background: var(--bar-primary, #2779b5);
+    color: var(--bar-primary-ink, #fff);
+  }
+
+  > button:disabled {
+    opacity: 0.45;
+  }
+}
+
+/* Over the canvas, under the studio controls; never takes pointer input. */
+.overlay {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+
+  canvas {
+    position: absolute;
+    left: 0;
+    top: 0;
+    transform-origin: 0 0;
+    image-rendering: pixelated;
+  }
+
+  svg {
+    position: absolute;
+    inset: 0;
+  }
+}
+
+.trail {
+  fill: none;
+  stroke: rgb(65 155 207 / 35%);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+
+  &[data-remove] {
+    stroke: rgb(220 70 60 / 35%);
+  }
+}
+
+.lasso {
+  fill: rgb(65 155 207 / 8%);
+  stroke: #419bcf;
+  stroke-dasharray: 4 3;
+
+  &[data-remove] {
+    stroke: #dc463c;
+  }
+}

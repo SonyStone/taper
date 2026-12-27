@@ -1,0 +1,164 @@
+{
+  "merged": {
+    "opaque-normal": "b8ba2567c5066573a9f4035e4cc46c8e631a610a37eccf4d2b440a68fedf7913",
+    "opacity-normal": "05b9b0d73739c8f40f6bb31de8a609428bdf1aaa491f351635c3b85edcccf8d7",
+    "opaque-multiply": "50a64d32808d9791aa5ceff0f19105c69d77ef1ad490df1aee2cad2c1d832773",
+    "opacity-multiply": "1b3bca001073cbcb1270ad39c2633d47ef677f0ef92c067b8bc960b7a7255ca7",
+    "opaque-screen": "0ad03603163bd3be80473856a2dd6ac193583aec996147f752aa58d44df9eee4",
+    "opacity-screen": "4a0bbd86cc050cd92df48f1ee7fdb86dd42569d0cd3cdeca1ddd60eb922bf2ed",
+    "opaque-overlay": "559c785190632436890c33617f63c3198253f8187c1c406519bd8af6722f406e",
+    "opacity-overlay": "9b3e294d15e85fffcb1d4b353f5339374d3320120a1ccb1cfb524928a86aa56a",
+    "opaque-dissolve": "b8ba2567c5066573a9f4035e4cc46c8e631a610a37eccf4d2b440a68fedf7913",
+    "opacity-dissolve": "8eb3090c2c6e6b4866e1787540826596363956a8a786305c5123796b72c42a55",
+    "opaque-darken": "f83e6f3082f49c3b98ab6d90e9de99b306876a939858392408d24b1487a2b705",
+    "opacity-darken": "7c39b11e660fa6e45b2fb75adbf3a8e0876922a8eca6e38a07b6f6d40a4afee6",
+    "opaque-color-burn": "6000a5ab76c803e558ba7f4f2f8632a29715fc50e72a1fc1c392efbe107c6654",
+    "opacity-color-burn": "15ff23bb846c06425fdfd5a2c603ccf032e27c3255d4d33fce632ed7d7352967",
+    "opaque-linear-burn": "0c7446044ee5e3974c53cc0989243a93829e8b19ff9db28a4ef12ebab8e1eb0f",
+    "opacity-linear-burn": "a7c1f6efd901d53293fbf9ffb59053b5a1c887734c61b05b4c0481ef263696ed",
+    "opaque-darker-color": "7dc299ee85ec6c3fc3f2a08e3afd42d109bc82b0250768a4ce96a956556d6162",
+    "opacity-darker-color": "51539a0252d3fa54248ba77a267e9b743d04a8266ac2dea73dbe3c097ba5c6d0",
+    "opaque-lighten": "d0fa9b1dbc5a3e37a1703341104dbcc28916a45f81dff4da6407e8b6914c4553",
+    "opacity-lighten": "2a716e6ab60a47bc2a038c4926ff23f3cf40e97c3cba2444e5d5c08ac4d800f5",
+    "opaque-color-dodge": "494a654308f50bccfd726051c78222400c1a1e934f4db3516551580423a35361",
+    "opacity-color-dodge": "59bce6e5bc2ed7e0a9784a6d92addae335befb2a9e30fe09f5757b283e4b0f56",
+    "opaque-linear-dodge": "9eea9fe6b907df1c83dc40581c2bfd373ef0d9f692cacfec4a55190e923c6143",
+    "opacity-linear-dodge": "dc7967a2fb76bbd23a699eeb2dbdb9bf0b35ca45ec3512a9dab4171b28524c7a",
+    "opaque-lighter-color": "7eb42efa270976a274b7844d8a0b90f6f9d51e208c448ed339f367dfc29d93ea",
+    "opacity-lighter-color": "b0f515ea3962b4346ef57a78fd23c01b2fd22cbb614868dc788aadca053df440",
+    "opaque-soft-light": "3a65beb50861d3168f8a394c06e1bc269f8c2f035e0985b743d4e2523a1ed9b4",
+    "opacity-soft-light": "1bcaf806c0eecd1752d89c2a3faa4b6b30200eae849ca7d51733c1ab4a1ecd2a",
+    "opaque-hard-light": "0f71f385bf19fdf81bf96182e9c5d2803520d9db7d78b0f7596a1786d0ae7a3e",
+    "opacity-hard-light": "14bf43e27d868715b8039011dbab139b7d5585f2b8dd90578772c54e38e8a828",
+    "opaque-vivid-light": "ab37eed563d7de55f2a150a575411ecba6a6970feba9043c95c55c93554d621a",
+    "opacity-vivid-light": "5b9e065a1f96d8b82c22b164683834d61a2761cfc56bdf753570669fe32ef68a",
+    "opaque-linear-light": "1ed287d5ef0104ca19c91c9b54afcf027b0ce5c73c09299424a2593a0475526b",
+    "opacity-linear-light": "e37375f986827564f744e87ba416b7af3789ae084b8bd37c1439146ee6e852ca",
+    "opaque-pin-light": "867cbb2fac31ddfeb2d66262384536c42f5648694aeddaa4c38fc0a3e3ed3d33",
+    "opacity-pin-light": "b64045e07ac4d8b8538764776a9a8a6e68c7bed000b22b84fcd6f6d4800aaffc",
+    "opaque-hard-mix": "fc8e9dfec16c30646ad3e540ae5b25230b85e08c094e45d7c572a0bbb2e6dc9b",
+    "opacity-hard-mix": "c5e6a302f0bfda6978d1fe968413758909c0829fbfbe5c49ad8dd28473f5d214",
+    "opaque-difference": "1608c2831bf61f47aae20236a8c263c66a3655f814f9e8efd3f42d57ed5a2da6",
+    "opacity-difference": "36eb8690bfe43b69c70d90b883e94953a6caeb44ca7259067087fb425e81492e",
+    "opaque-exclusion": "25e624e883dec831f1b139601442a35036e128fb6015ff6505cf5f634a9b8445",
+    "opacity-exclusion": "7700962961527ad29b1a2d5d8c937c2407d44dbc4ebf4784ac867f63145d9259",
+    "opaque-subtract": "fd92ef4ec4d7728fbaf30ef7f2593fed5a573f2023adff3f8ce845d597e45233",
+    "opacity-subtract": "704436cc3f643abbd4b195231cea9a24f2c35c40e5cb755bd97ba6f87243c1fc",
+    "opaque-divide": "834187663277c585a34af49703e17601aad816481c3bb52fd0685a8caf3173d3",
+    "opacity-divide": "695eb91cd36d24044bdf40545475e6a8be4e27f8cbba35d8d6e91f6e0224ada9",
+    "opaque-hue": "538fbaa2c1d253fb174a4d92ac336a6d8893c105cb23dbbf7024bb696865ff1d",
+    "opacity-hue": "607179552ac4948ca815de251dbe177920270db3a0bd0212cac8690f70e5aa4d",
+    "opaque-saturation": "0a740b5f422e49270905b6040ae74d86fe6b9d69451576010fa8728944370120",
+    "opacity-saturation": "bc915c3017faf9aef9238e7294c64bedb05d5c148f5814acfb01c61203af616b",
+    "opaque-color": "c5529a0bdb7ab67fe2517e9d4b7f3e27d6f20185f670b67f3f8b11103480922a",
+    "opacity-color": "b9717cbd5503bc4dc7dd9cf976d62f963ebe87c18d48a86000c0c2b9e715d144",
+    "opaque-luminosity": "3117b196b4203bf068a9b3dc75260f7f89d608c022eb8523a3074a43dfdda027",
+    "opacity-luminosity": "162d1e11268c7c1e7ac50aef47af6ccfb14565f5e7cd886bddecfe195e1bb38a",
+    "clip-normal": "6432e15521cdf7d0ce06e3d241d54cf27e99c889c0becf1383a9fe070ff76f7c",
+    "crop-normal": "fb21f86749f5deb22370f56df9c975021727586ce40c0b875b18a99bac4946cb",
+    "clip-multiply": "70258fbc3d3018a7d2a009b38c833bdc3da78b2ea12a8665b36b09bb4f89a73d",
+    "crop-multiply": "b696e7283f008e9031c58d0f114c652a0245321c91eb8f852573dffdf8d9fbef",
+    "clip-screen": "b496fbff9dd8a29763df04dcfbe33fa7d79be81abf4f8363fb4b4eaa835356f7",
+    "crop-screen": "0fd1e2b59d54eb760e4f612a8f7d9b1630689491955746b0c35d9c3c07976caf",
+    "clip-overlay": "d4bfd525a9ea23258ae33a03f3bbcac7e59f101ad75211b70571dba06dcc07e5",
+    "crop-overlay": "13117943a81c67122876a794ef026273b60057258f9a43163a5e4185de29ef23",
+    "clip-soft-light": "7d1c00badbe22dfb36329903ee1577bd4897e452236d7a57c939bf488650f2fc",
+    "crop-soft-light": "4882577082cfc32712ea7258a84ee50847a88a26beef7dd4d04f377598c467cc",
+    "clip-difference": "d4339c07cbe53cbe0cb32fc9ec44289aa8e1c87af7c2a396d3b43f9dc42a1b87",
+    "crop-difference": "02518c0f34f48d9839792b2f91ca566697113b7f9ece830764d64f1484ea347d"
+  },
+  "rasters": {
+    "opaque": [
+      {
+        "left": 0,
+        "top": 0,
+        "width": 0,
+        "height": 0,
+        "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "left": 0,
+        "top": 0,
+        "width": 32,
+        "height": 24,
+        "hash": "4ceaab8f928ad69a999873d919a72369d53ce354ca3604b627732eff07f64326"
+      },
+      {
+        "left": 2,
+        "top": 2,
+        "width": 32,
+        "height": 24,
+        "hash": "ba7db1f8486c04da25f6d933d73bd49afa4b84b7c6e7660d98e88d193ae150a4"
+      }
+    ],
+    "opacity": [
+      {
+        "left": 0,
+        "top": 0,
+        "width": 0,
+        "height": 0,
+        "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "left": 0,
+        "top": 0,
+        "width": 32,
+        "height": 24,
+        "hash": "b703841621c945fb6210b9f2ab880bafd123bb7ab9a5c93b1bf70bf5739c5139"
+      },
+      {
+        "left": 2,
+        "top": 2,
+        "width": 32,
+        "height": 24,
+        "hash": "78f06b88b44ca1d7a861cbda9093c6d15c41f339f263b873380c1ecb311ce25f"
+      }
+    ],
+    "clip": [
+      {
+        "left": 0,
+        "top": 0,
+        "width": 0,
+        "height": 0,
+        "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "left": 0,
+        "top": 0,
+        "width": 32,
+        "height": 24,
+        "hash": "b703841621c945fb6210b9f2ab880bafd123bb7ab9a5c93b1bf70bf5739c5139"
+      },
+      {
+        "left": 2,
+        "top": 2,
+        "width": 32,
+        "height": 24,
+        "hash": "78f06b88b44ca1d7a861cbda9093c6d15c41f339f263b873380c1ecb311ce25f"
+      }
+    ],
+    "crop": [
+      {
+        "left": 0,
+        "top": 0,
+        "width": 0,
+        "height": 0,
+        "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "left": 0,
+        "top": 0,
+        "width": 17,
+        "height": 13,
+        "hash": "73a66e9e36d16d1342bb14202214a368d0e4c245055482f8393b5c3a06c56a99"
+      },
+      {
+        "left": 0,
+        "top": 0,
+        "width": 17,
+        "height": 13,
+        "hash": "a6e06bbc5c7bcfe6a2378e35f7b1243488fe692f782fc4225ff2e95d5c5af458"
+      }
+    ]
+  }
+}

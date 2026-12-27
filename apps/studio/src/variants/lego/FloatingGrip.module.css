@@ -1,0 +1,30 @@
+.grip {
+  position: absolute;
+  z-index: 1;
+  cursor: grab;
+  pointer-events: auto;
+  touch-action: none;
+  display: grid;
+  place-items: center;
+}
+/* The press area reaches 14 px above the plate: with the strip, 28 px for a finger, clear of the first row of parts. */
+.grip::before {
+  content: '';
+  position: absolute;
+  inset: -14px 0 0;
+}
+.grip:active {
+  cursor: grabbing;
+}
+.grip > span {
+  width: min(30px, 55%);
+  height: 4px;
+  border-radius: 2px;
+  corner-shape: round;
+  background: var(--lego-plate-ink);
+  opacity: 0.45;
+  pointer-events: none;
+}
+.grip:active > span {
+  opacity: 0.8;
+}

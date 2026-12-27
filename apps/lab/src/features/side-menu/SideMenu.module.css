@@ -1,0 +1,374 @@
+/* The menu's ground shows around the stepped-back card, in the panel's color, so card and panel read as one surface.
+   Pure black, so an OLED screen turns those pixels off. */
+.root {
+  --ease: cubic-bezier(0.32, 0.72, 0, 1);
+  --duration: 420ms;
+  --ink: #f2f2f2;
+  --muted: #858585;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  isolation: isolate;
+  background: #000;
+  font-family: system-ui, sans-serif;
+
+  @media (prefers-reduced-motion: reduce) {
+    --duration: 1ms;
+  }
+}
+
+/* The card's corners are round as soon as it leaves the edges, coming out from behind the screen's edge; on the way
+   back they shrink with the margin, sinking into the edge as the card reaches it. Its width draws its far edge back
+   off the panel underneath. */
+.card {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  transform-origin: 0 0;
+  transition:
+    transform var(--duration) var(--ease),
+    width var(--duration) var(--ease),
+    border-radius var(--duration) var(--ease);
+
+  .root[data-stepped] & {
+    border-radius: var(--card-radius-local);
+    transition:
+      transform var(--duration) var(--ease),
+      width var(--duration) var(--ease),
+      border-radius 0s;
+  }
+}
+
+/* The content keeps the root's width as the card narrows, held to the card's outer edge. Its stacking, such as
+   floating windows over the drawing, stays under the shade. */
+.content {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--root-width, 100%);
+  height: 100%;
+  isolation: isolate;
+
+  .root[data-side='left'] & {
+    right: 0;
+    left: auto;
+  }
+}
+
+.shade {
+  position: absolute;
+  inset: 0;
+  background: #000;
+  pointer-events: none;
+  transition: opacity var(--duration) var(--ease);
+}
+
+/* Over the card while the menu is open: a press brings the content back. */
+.back {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  transform-origin: 0 0;
+  transition:
+    transform var(--duration) var(--ease),
+    width var(--duration) var(--ease);
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Holds the panel under the card, hidden while the card covers it whole. Where the root is too narrow for the card
+   to leave it room, the panel slides in over the card instead. */
+.drawer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  z-index: 0;
+  width: var(--panel-width);
+  visibility: hidden;
+  transition:
+    transform var(--duration) var(--ease),
+    visibility 0s linear var(--duration);
+
+  .root[data-stepped] & {
+    visibility: visible;
+    transition:
+      transform var(--duration) var(--ease),
+      visibility 0s;
+  }
+
+  .root[data-covers] & {
+    z-index: 3;
+  }
+
+  .root[data-side='left'] & {
+    right: auto;
+    left: 0;
+  }
+}
+
+.panel {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  /* The card's margin before the entries too, so the gap beside the card matches the others. */
+  padding: 88px 28px 28px var(--card-margin);
+  overflow-y: auto;
+  background: #000;
+  color: var(--ink);
+
+  .root[data-side='left'] & {
+    padding: 88px var(--card-margin) 28px 28px;
+  }
+}
+
+/* While a gesture leads, everything follows the fingers at once. */
+.root[data-following] :is(.card, .shade, .back, .drawer) {
+  transition: none;
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+
+  & + & {
+    padding-top: 18px;
+    border-top: 1px solid #262626;
+  }
+}
+
+.caption {
+  margin: 0 0 10px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.item {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: clamp(24px, 3.8vh, 38px);
+  line-height: 1.18;
+  letter-spacing: -0.02em;
+  text-align: start;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: opacity 250ms ease;
+  -webkit-tap-highlight-color: transparent;
+
+  .group[data-small] & {
+    font-size: 14px;
+    line-height: 1.7;
+    letter-spacing: 0;
+  }
+
+  &:disabled {
+    opacity: 0.32;
+    cursor: default;
+  }
+
+  &:focus-visible {
+    outline: none;
+  }
+
+  @media (hover: hover) {
+    .group:has(.item:hover:not(:disabled)) &:not(:hover) {
+      opacity: 0.42;
+    }
+  }
+}
+
+.note {
+  margin-inline-start: 0.5em;
+  color: var(--muted);
+  font-size: 0.38em;
+  letter-spacing: 0;
+
+  .group[data-small] & {
+    font-size: 0.85em;
+  }
+}
+
+/* Entries rise from below their own line one after another, as numbered by `--entry`. On closing they stay and leave
+   with the panel, dropping back below their lines once it is gone; a gesture that falls short hides them at once. */
+.panel [data-side-menu-entry] > span {
+  display: inline-block;
+  transform: translateY(110%);
+  transition: transform 0s linear var(--duration);
+
+  @media (prefers-reduced-motion: reduce) {
+    transition-duration: 1ms;
+    transition-delay: 0s;
+  }
+}
+
+.root[data-revealed] .panel [data-side-menu-entry] > span {
+  transform: none;
+  transition: transform 520ms var(--ease) calc(60ms + var(--entry, 0) * 25ms);
+
+  @media (prefers-reduced-motion: reduce) {
+    transition-duration: 1ms;
+    transition-delay: 0s;
+  }
+}
+
+.root[data-following]:not([data-revealed]) .panel [data-side-menu-entry] > span {
+  transition: none;
+}
+
+/* The dash grows before the hovered, focused or pressed entry and pushes its name aside. */
+.dash {
+  display: inline-block;
+  width: 0;
+  height: 0.07em;
+  min-height: 1px;
+  margin-inline-end: 0;
+  vertical-align: middle;
+  background: currentColor;
+  transition:
+    width 300ms var(--ease),
+    margin 300ms var(--ease);
+
+  .item:focus-visible &,
+  .item:active:not(:disabled) & {
+    width: 0.5em;
+    margin-inline-end: 0.22em;
+  }
+
+  @media (hover: hover) {
+    .item:hover:not(:disabled) & {
+      width: 0.5em;
+      margin-inline-end: 0.22em;
+    }
+  }
+}
+
+.pill {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  height: 36px;
+  padding: 0 11px 0 14px;
+  border: 0;
+  border-radius: 999px;
+  corner-shape: round;
+  background: #fff;
+  color: #111;
+  font:
+    500 14px/1 system-ui,
+    sans-serif;
+  box-shadow:
+    0 0 0 1px #00000014,
+    0 2px 8px #00000029;
+  cursor: pointer;
+  transition: padding var(--duration) var(--ease);
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+
+  .root[data-side='left'] & {
+    right: auto;
+    left: 16px;
+  }
+
+  .root[data-open] & {
+    padding: 0 11px;
+  }
+}
+
+/* Two copies of the label: hovering rolls the first up and out and the second in from below. */
+.pillLabel {
+  display: grid;
+  max-width: 8em;
+  height: 1.2em;
+  margin-inline-end: 8px;
+  overflow: hidden;
+  line-height: 1.2em;
+  white-space: nowrap;
+  transition:
+    max-width var(--duration) var(--ease),
+    margin var(--duration) var(--ease),
+    opacity 300ms ease;
+
+  & > span {
+    transition: transform 350ms var(--ease);
+
+    @media (hover: hover) {
+      .pill:hover & {
+        transform: translateY(-100%);
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      transition-duration: 1ms;
+      transition-delay: 0s;
+    }
+  }
+
+  .root[data-open] & {
+    max-width: 0;
+    margin-inline-end: 0;
+    opacity: 0;
+  }
+}
+
+.pillIcon {
+  position: relative;
+  width: 14px;
+  height: 14px;
+  transition: transform var(--duration) var(--ease);
+
+  &::before,
+  &::after {
+    position: absolute;
+    top: 50%;
+    left: 0;
+    width: 100%;
+    height: 1.5px;
+    margin-top: -0.75px;
+    border-radius: 1px;
+    background: currentColor;
+    content: '';
+  }
+
+  &::after {
+    transform: rotate(90deg);
+  }
+
+  .root[data-open] & {
+    transform: rotate(135deg);
+  }
+
+  @media (hover: hover) {
+    .root:not([data-open]) .pill:hover & {
+      transform: rotate(90deg);
+    }
+  }
+}
+
+.pill:focus-visible {
+  outline: 2px solid #8ab4ff;
+  outline-offset: 3px;
+}

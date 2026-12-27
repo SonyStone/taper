@@ -1,0 +1,39 @@
+/* Laid out as the Pen window's other groups, such as palm rejection. */
+.controls {
+  min-width: 0;
+  margin: 0;
+  padding: 0 16px 8px;
+  border: 0;
+
+  legend {
+    padding: 4px 0;
+    font-size: var(--panel-small, 11px);
+    font-weight: 600;
+    color: var(--muted);
+  }
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 36px;
+  font-size: 13px;
+
+  /* Beats the editor's button reset, which has the specificity of one class and an element. */
+  .controls & button {
+    min-height: 36px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: var(--panel-radius, 8px);
+    font-weight: 600;
+    background: var(--raised);
+    cursor: pointer;
+  }
+
+  /* Over the Classic editor's light hover. */
+  .controls & button:hover:not([data-pointer='touch'] *, [data-hover-stale] *) {
+    background: var(--line);
+  }
+}

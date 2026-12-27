@@ -1,0 +1,40 @@
+.standalone {
+  position: absolute;
+  top: 66px;
+  left: 0;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+/* The notice's picture of the pen hover lost. */
+.icon {
+  flex: none;
+  margin: 0 4px;
+  color: currentColor;
+}
+
+/* Laid out as the other Drawing menu sections. */
+.controls {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+  padding: 0 16px 8px;
+  border: 0;
+
+  legend {
+    padding: 4px 0;
+    font-size: var(--panel-small, 11px);
+    font-weight: 600;
+    color: var(--muted);
+  }
+}
+
+.checkbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  font-size: 13px;
+}

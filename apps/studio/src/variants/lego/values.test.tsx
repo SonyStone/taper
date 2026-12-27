@@ -1,0 +1,149 @@
+// @vitest-environment jsdom
+import { createDocument } from '@taperpaint/core/document';
+import { render } from '@solidjs/web';
+import { createRoot, createSignal, flush } from 'solid-js';
+import { afterEach, expect, it, vi } from 'vitest';
+import { path } from '../../features/properties';
+import { LegoServicesContext } from './LegoServices';
+import { PartFrame } from './PartFrame';
+import type { PartBinding } from './parts/definition';
+import { valueParts } from './parts/values';
+import { createTestServices } from './testServices';
+
+const disposers: (() => void)[] = [];
+afterEach(() => {
+  for (const dispose of disposers.splice(0)) {
+    dispose();
+  }
+
+  flush();
+  document.body.replaceChildren();
+  localStorage.clear();
+});
+
+it('commits typed and arrow-key opacity immediately, including after a pointer tap', () => {
+  const { input, services, spies } = mountOpacity();
+  pointer(input, 'pointerdown', 120);
+  pointer(input, 'pointerup', 120);
+  input.value = '40';
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+  input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  flush();
+  expect(spies.layerAction).toHaveBeenLastCalledWith({
+    type: 'update',
+    id: services.document.state().activeId,
+    patch: { opacity: 0.4 }
+  });
+  expect(input.value).toBe('40');
+  input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+  flush();
+  expect(input.value).toBe('39');
+  expect(spies.layerAction).toHaveBeenCalledTimes(2);
+  expect(spies.layerAction).toHaveBeenLastCalledWith({
+    type: 'update',
+    id: services.document.state().activeId,
+    patch: { opacity: 0.39 }
+  });
+});
+
+it('defers scrub commands until release and ignores unchanged or cancelled gestures', () => {
+  const { input, spies } = mountOpacity();
+  pointer(input, 'pointerdown', 120);
+  pointer(input, 'pointermove', 60);
+  expect(spies.layerAction).not.toHaveBeenCalled();
+  pointer(input, 'pointerup', 60);
+  expect(spies.layerAction).toHaveBeenCalledTimes(1);
+  expect(input.value).toBe('75');
+  spies.layerAction.mockClear();
+  pointer(input, 'pointerdown', 120);
+  pointer(input, 'pointermove', 60);
+  pointer(input, 'pointermove', 120);
+  pointer(input, 'pointerup', 120);
+  expect(spies.layerAction).not.toHaveBeenCalled();
+  pointer(input, 'pointerdown', 120);
+  pointer(input, 'pointermove', 60);
+  pointer(input, 'pointercancel', 60);
+  expect(input.value).toBe('75');
+  expect(spies.layerAction).not.toHaveBeenCalled();
+});
+
+/** Mounts the real number part against a reactive document, without engine resources. */
+function mountOpacity() {
+  const created = createRoot((dispose) => {
+    disposers.push(dispose);
+    return createTestServices();
+  });
+  const doc = createDocument();
+  created.setLayerState(doc.state());
+  created.spies.layerAction.mockImplementation((action) => {
+    doc.changeLayer(action);
+    created.setLayerState(doc.state());
+  });
+  const { services, spies } = created;
+  const host = document.createElement('div');
+  document.body.append(host);
+  disposers.push(
+    render(
+      () => (
+        <LegoServicesContext value={services}>
+          <PartFrame kind="value:layer-opacity" span={{ columns: 2, rows: 1 }} look="number" />
+        </LegoServicesContext>
+      ),
+      host
+    )
+  );
+  flush();
+  const input = host.querySelector('input')!;
+  input.setPointerCapture = vi.fn();
+  input.hasPointerCapture = vi.fn(() => true);
+  return { services, spies, input };
+}
+
+/** Flushes between real pointer events, preserving Solid 2's event-local write timing. */
+function pointer(input: HTMLInputElement, type: string, x: number) {
+  const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x });
+  Object.defineProperties(event, { pointerId: { value: 1 }, pointerType: { value: 'pen' } });
+  input.dispatchEvent(event);
+  flush();
+}
+
+it.each([
+  { kind: 'value:hue', typed: 120, color: '#00ff00' },
+  { kind: 'value:saturation', typed: 50, color: '#ff8080' },
+  { kind: 'value:brightness', typed: 50, color: '#800000' },
+  { kind: 'value:lightness', typed: 100, color: '#ffffff' }
+])('remembers the color a typed $kind gives in Recent colors, not the one before it', ({ kind, typed, color }) => {
+  const binding = createRoot((dispose) => {
+    disposers.push(dispose);
+    const { services } = createTestServices();
+    const needs = valueParts.find((part) => part.kind === kind)!.needs(services, typedFrame(kind));
+    return { services, needs };
+  });
+  flush();
+  binding.needs.onStart();
+  binding.needs.onNumberCommit(typed);
+  flush();
+  expect(binding.services.properties.bind(path.color.value).read()).toBe(color);
+  expect(binding.services.color.recent.colors()).toEqual([color]);
+});
+
+/** A live slider frame for running a part definition's `needs` without mounting it. */
+function typedFrame(kind: string): PartBinding {
+  return {
+    width: 140,
+    height: 44,
+    open: false,
+    kind,
+    span: { columns: 3, rows: 1 },
+    look: 'slider',
+    mode: 'live',
+    command:
+      (command) =>
+      (...args) => {
+        command(...args);
+      },
+    onPopup: vi.fn(),
+    onOpen: vi.fn(),
+    onDone: vi.fn()
+  };
+}

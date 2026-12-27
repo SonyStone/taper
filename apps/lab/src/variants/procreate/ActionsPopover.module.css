@@ -1,0 +1,50 @@
+/* The symmetry choice in the Canvas tab: an iOS segmented control. */
+.segmented {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 2px;
+  margin: 0 16px 12px;
+  padding: 2px;
+  border-radius: 9px;
+  background: rgb(118 118 128 / 0.24);
+
+  button {
+    height: 30px;
+    padding: 0 2px;
+    border: 0;
+    border-radius: 7px;
+    background: none;
+    color: var(--pc-label);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+
+    &[aria-checked='true'] {
+      background: rgb(99 99 102);
+      font-weight: 600;
+    }
+
+    &:disabled {
+      color: var(--pc-disabled);
+    }
+  }
+}
+
+/* QuickShape's delay in the Prefs tab: a label, a slider and the value, as Procreate's gesture controls show it. */
+.delay {
+  display: grid;
+  grid-template-columns: auto 1fr 52px;
+  align-items: center;
+  gap: 10px;
+  min-height: 46px;
+  padding: 0 16px;
+  border-top: 0.5px solid var(--pc-hairline);
+  font-size: 15px;
+
+  output {
+    color: var(--pc-secondary);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+  }
+}

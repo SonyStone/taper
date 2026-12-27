@@ -1,0 +1,46 @@
+{
+  "name": "@taperpaint/abr-paint",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./commands": "./src/commands.ts",
+    "./resources": "./src/resources.ts",
+    "./input": "./src/input.ts",
+    "./engine": "./src/engine.ts",
+    "./preset": "./src/preset.ts",
+    "./adaptiveQuality": "./src/adaptiveQuality.ts",
+    "./gpu/paintRound": "./src/gpu/paintRound.ts",
+    "./gpu/stampBounds": "./src/gpu/stampBounds.ts",
+    "./gpu/commandSlots": "./src/gpu/commandSlots.ts",
+    "./gpu/commandBatch": "./src/gpu/commandBatch.ts",
+    "./gpu/layerComposite": "./src/gpu/layerComposite.ts",
+    "./gpu/canvasPickup": "./src/gpu/canvasPickup.ts",
+    "./gpu/brushBatchSize": "./src/gpu/brushBatchSize.ts",
+    "./gpu/mixerWells": "./src/gpu/mixerWells.ts",
+    "./gpu/smudgePickup": "./src/gpu/smudgePickup.ts",
+    "./gpu/abrStamps": "./src/gpu/abrStamps.ts",
+    "./gpu/canvasFilter": "./src/gpu/canvasFilter.ts",
+    "./gpu/smudgeDepositBatch": "./src/gpu/smudgeDepositBatch.ts",
+    "./gpu/toolState": "./src/gpu/toolState.ts",
+    "./contracts": "./src/contracts.ts",
+    "./runtimeBrush": "./src/runtimeBrush.ts",
+    "./gpu/retouch": "./src/gpu/retouch.ts",
+    "./gpu/coverage": "./src/gpu/coverage.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@taperpaint/abr-brush": "workspace:*",
+    "@taperpaint/abr-parser": "workspace:*",
+    "typegpu": "^0.11.4",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@webgpu/types": "^0.1.70",
+    "typescript": "catalog:",
+    "@types/node": "catalog:"
+  }
+}

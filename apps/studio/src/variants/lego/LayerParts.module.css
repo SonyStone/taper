@@ -1,0 +1,425 @@
+.action,
+.name,
+.blendPicker,
+.list {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  border: 0;
+  color: var(--lego-ink);
+  background: transparent;
+  font: inherit;
+}
+
+.action {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 4px;
+  cursor: pointer;
+
+  &:hover:not(:disabled, [aria-pressed='true']) {
+    background: var(--lego-hover);
+  }
+
+  span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: normal;
+    line-height: 1.1;
+    font-size: 11px;
+  }
+
+  > svg {
+    flex-shrink: 0;
+  }
+
+  /* A captioned button lines its icon up with those of one-cell tiles, as `.action` in LegoStudio.module.css does. */
+  &:has(> :is(svg, .mixRamp) + span) {
+    justify-content: flex-start;
+    padding-inline: calc((var(--lego-cell) - 20px) / 2) 2px;
+    text-align: left;
+  }
+
+  &[aria-pressed='true'] {
+    background: var(--lego-accent-soft);
+    color: var(--lego-accent-ink);
+  }
+
+  &:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
+}
+
+/* The layer painted under the pen menu: its picture, ringed once it is the active one, with its place from the top. */
+.layerHere {
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--lego-ink);
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    background: var(--lego-hover);
+  }
+
+  &[aria-pressed='true']::after {
+    position: absolute;
+    inset: 0;
+    border-radius: var(--lego-r-tile);
+    box-shadow: var(--lego-picture-ring);
+    content: '';
+  }
+
+  &:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
+
+  img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    /* The drawing's paper, as the layer shows on it. */
+    background: #faf8f4;
+    object-fit: cover;
+  }
+}
+
+/* The color seen under the pen menu, filling its tile. */
+.colorHere {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: var(--lego-ink);
+  cursor: pointer;
+
+  &:hover:not([data-seen]) {
+    background: var(--lego-hover);
+  }
+
+  &[aria-pressed='true']:not([data-seen]) {
+    background: var(--lego-accent-soft);
+    color: var(--lego-accent-ink);
+  }
+}
+
+.layerHereMark {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  display: grid;
+  place-items: center;
+  min-width: 14px;
+  height: 13px;
+  padding: 0 2px;
+  border-radius: var(--lego-r-inner);
+  background: var(--lego-modal);
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.name {
+  padding: 0 8px;
+  background: var(--lego-well);
+  text-overflow: ellipsis;
+}
+
+.list {
+  overflow: hidden;
+  cursor: default;
+  touch-action: pan-y;
+}
+
+.layerList {
+  /* A row is a cell high, so that a part of five rows shows five layers. */
+  --layer-row: max(var(--panel-small-control), var(--lego-cell));
+
+  height: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.layer {
+  display: flex;
+  align-items: stretch;
+  min-height: var(--layer-row);
+
+  &.selected {
+    background: var(--lego-accent-soft);
+    color: var(--lego-accent-ink);
+  }
+
+  &.dragging {
+    position: relative;
+    z-index: 1;
+    background: var(--lego-modal);
+  }
+
+  &.dropTarget {
+    box-shadow: inset 0 2px var(--lego-accent);
+  }
+}
+
+.layerEye,
+.layerSelect,
+.layerGrip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px;
+  min-width: 0;
+  box-sizing: border-box;
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+
+.layerEye {
+  flex: 0 0 30px;
+}
+
+/* The layer's picture first, as high as the row and at its very edge. */
+.layerSelect {
+  order: -1;
+  flex: 1;
+  gap: 8px;
+  padding: 0;
+  text-align: left;
+
+  /* In the picture's place while the layer has none. */
+  > svg {
+    box-sizing: border-box;
+    flex: none;
+    width: var(--layer-row);
+    height: var(--layer-row);
+    padding: calc((var(--layer-row) - 22px) / 2);
+  }
+
+  > span {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  small {
+    display: block;
+    font-size: var(--panel-small);
+    color: var(--lego-quiet);
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+.layerThumbnail {
+  align-self: stretch;
+  flex: none;
+  width: var(--layer-row);
+  height: var(--layer-row);
+  object-fit: cover;
+  background: repeating-conic-gradient(var(--lego-checker-a) 0 25%, var(--lego-checker-b) 0 50%) 0 / 8px 8px;
+}
+
+.layerGrip {
+  flex: 0 0 20px;
+  touch-action: none;
+  cursor: grab;
+  color: var(--lego-quiet);
+}
+
+[data-narrow] {
+  .layer {
+    flex-wrap: wrap;
+  }
+
+  .layerSelect {
+    flex-basis: calc(100% - 20px);
+  }
+
+  .layerEye {
+    flex-basis: 20px;
+    padding: 0;
+  }
+
+  .layerGrip {
+    height: 10px;
+    flex-basis: 100%;
+    overflow: hidden;
+  }
+}
+
+.blendTrigger {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  padding: 0 8px 0 0;
+  background: transparent;
+  color: var(--lego-ink);
+  font: inherit;
+  text-align: left;
+
+  &:hover {
+    background: var(--lego-hover);
+  }
+
+  /* The picture is as high as the tile, from its very edge; alone, it is the whole tile. */
+  canvas {
+    flex-shrink: 0;
+    height: 100%;
+    aspect-ratio: 3 / 2;
+    object-fit: cover;
+  }
+
+  [data-compact] & {
+    padding: 0;
+
+    canvas {
+      width: 100%;
+      aspect-ratio: auto;
+    }
+  }
+
+  span {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  svg {
+    display: none;
+  }
+}
+
+/* The modes' list: a panel with its header over a grid of pictures. */
+[popover].blendList {
+  --panel-pad: 8px;
+  --layers-surface: var(--panel-ground);
+  --layers-ink: var(--panel-ink);
+  --layers-muted: var(--panel-ink);
+  --layers-line: transparent;
+  --layers-menu-shadow: var(--lego-shadow);
+  --layers-menu-width: 352px;
+  --blend-grid-ink: var(--panel-ink);
+  --blend-grid-ground: var(--panel-tile);
+  --blend-grid-hover: var(--panel-hover);
+  --blend-grid-pressed: var(--lego-pressed);
+  --blend-grid-selected: var(--panel-chosen);
+  --blend-grid-selected-ink: var(--panel-chosen-ink);
+  --blend-grid-ring: var(--lego-picture-ring);
+  --blend-grid-focus: var(--panel-accent);
+  --blend-grid-radius: var(--panel-radius);
+  --blend-grid-text: var(--panel-small);
+
+  padding: 0;
+  border-radius: var(--lego-r-plate);
+  font: inherit;
+
+  /* The name and Close stay over a long list. */
+  > [data-panel-header] {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    margin: 0;
+    background: var(--panel-ground);
+  }
+
+  > [role='listbox'] {
+    margin: 0 var(--panel-pad) var(--panel-pad);
+  }
+}
+
+[data-narrow] .layerSelect :is(img, svg) {
+  max-width: 100%;
+}
+
+/*
+ * The layer name's field. Too narrow for the whole name (see the `layers:name` part), it shows a "rename" glyph in
+ * place of a cut name until it takes focus, when the name shows for typing.
+ */
+.nameField {
+  position: relative;
+  display: grid;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+
+  &[data-pictured] .name:not(:focus) {
+    color: transparent;
+    cursor: pointer;
+  }
+
+  &:focus-within .nameGlyph {
+    display: none;
+  }
+}
+
+.nameGlyph {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--lego-ink);
+  pointer-events: none;
+}
+
+.blendPart {
+  position: relative;
+  display: grid;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+}
+
+/*
+ * Smooth color's face: two colors mixed across a chip as the document mixes them, in linear light while Smooth color
+ * is on and in encoded sRGB, darkening the middle as Classic does, while it is off.
+ */
+.mixRamp {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--lego-r-badge);
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.2);
+  background: linear-gradient(to right in srgb, rgb(240 40 40), rgb(40 200 60));
+
+  &[data-linear] {
+    background: linear-gradient(to right in srgb-linear, rgb(240 40 40), rgb(40 200 60));
+  }
+}
+
+/* The layer list an icon opens, its pictures at the panel's very edge. */
+.popupList {
+  display: grid;
+  width: 300px;
+  height: min(420px, calc(100dvh - 96px));
+  margin: 0 calc(-1 * var(--panel-pad)) calc(-1 * var(--panel-pad));
+  overflow: hidden;
+  border-radius: 0;
+  border-end-start-radius: var(--lego-r-plate);
+  border-end-end-radius: var(--lego-r-plate);
+
+  .layerList {
+    --layer-row: var(--panel-picture);
+  }
+}

@@ -1,0 +1,17 @@
+import { prepareAbrBrush } from '@taperpaint/abr-paint/preset';
+
+import { initAbr } from '@taperpaint/abr-parser';
+
+await initAbr();
+
+/** A prepared ABR preset with one opaque sample for preset upload and engine replacement tests. */
+export function sampledPreset() {
+  return prepareAbrBrush({
+    id: 'ink',
+    name: 'Ink',
+    preset: { kind: 'brush', sourceId: 'ink', tip: { kind: 'sampled' } },
+    tipImage: { width: 1, height: 1, depth: 8, sourceDepth: 8, data: Uint8Array.of(255) },
+    resources: [],
+    source: { format: 'abr-codec/v1', bytes: new Uint8Array() }
+  });
+}

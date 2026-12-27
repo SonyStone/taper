@@ -1,0 +1,1314 @@
+/*
+ * Rules for the editor's buttons start with .frame, so that a host's reset such as `.studio button` cannot undo them.
+ * The brush editor takes its colors from the host's theme properties (--ink, --muted, --line, --accent, --surface),
+ * falling back to the Classic studio's. Layouts follow the editor's own width through the brush-editor container:
+ * wide from 600 px, medium (icon column) from 400 px, narrow (list, then rows) below. Every press target is at
+ * least 44 px high, for fingers and the pen.
+ */
+.editor {
+  container: brush-editor / inline-size;
+  height: 100%;
+  min-height: 0;
+}
+
+.frame {
+  --target: 44px;
+  --ink-color: var(--ink, #444);
+  --muted-color: var(--muted, #777);
+  --line-color: var(--line, #dedede);
+  --accent-color: var(--accent, #237aab);
+  --surface-color: var(--surface, #f8f8f8);
+  --selected: color-mix(in srgb, var(--accent-color) 13%, transparent);
+  --raised: color-mix(in srgb, var(--ink-color) 5%, transparent);
+
+  /* The offset parent of an open choice menu, which no scrolling pane may clip. */
+  position: relative;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  height: 100%;
+  background: var(--surface-color);
+  color: var(--ink-color);
+  font-size: 13px;
+  line-height: 1.35;
+
+  /* Zero specificity, so that the editor's own button rules win over this reset. */
+  :where(button) {
+    font: inherit;
+    color: inherit;
+    border: 0;
+    background: transparent;
+    padding: 0;
+    margin: 0;
+    text-align: left;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button:focus-visible,
+  [role='slider']:focus-visible {
+    outline: 2px solid var(--accent-color);
+    outline-offset: -2px;
+  }
+}
+
+/* The brush's name over its stroke preview; gone when the caller gives neither. */
+.top {
+  border-bottom: 1px solid var(--line-color);
+
+  &:not(:has(.name)):has(> .preview:empty) {
+    display: none;
+  }
+}
+
+.name {
+  margin: 0;
+  padding: 10px 12px 0;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.preview {
+  padding: 10px 12px;
+
+  &:empty {
+    display: none;
+  }
+}
+
+/* The preview size under a scaled stroke preview; its line stays while hidden, so nothing below it moves. */
+.previewSize {
+  margin: 4px 0 0;
+  color: var(--muted-color);
+  font-size: 11px;
+  visibility: hidden;
+
+  &[data-shown] {
+    visibility: visible;
+  }
+}
+
+.body {
+  display: grid;
+  grid-template-columns: 212px minmax(0, 1fr);
+  min-height: 0;
+}
+
+/* The column and the rows scroll each on their own, and a scroll never carries over to the page. */
+.nav,
+.pane {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.nav {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px;
+  border-right: 1px solid var(--line-color);
+}
+
+.group {
+  margin: 8px 4px 4px;
+  color: var(--muted-color);
+  font-size: 11px;
+  font-weight: 600;
+
+  &:first-child {
+    margin-top: 2px;
+  }
+}
+
+.frame .category {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--raised);
+
+  &[aria-current='true'] {
+    background: var(--selected);
+    box-shadow: inset 3px 0 0 var(--accent-color);
+  }
+}
+
+.categoryIcon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+}
+
+.categoryText {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.categoryName,
+.categoryStatus {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.categoryName {
+  font-weight: 600;
+}
+
+.categoryStatus {
+  color: var(--muted-color);
+  font-size: 11px;
+}
+
+.chevron {
+  display: none;
+  color: var(--muted-color);
+}
+
+.pane {
+  padding: 4px 16px 16px;
+}
+
+.frame .back {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--target);
+  margin-left: -8px;
+  padding: 0 10px 0 6px;
+  border-radius: 6px;
+  color: var(--accent-color);
+  font-weight: 600;
+}
+
+.title {
+  margin: 10px 0 2px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+/* The chosen category's status, shown where the column has no room for it. */
+.paneStatus {
+  display: none;
+  margin: 0 0 4px;
+  color: var(--muted-color);
+  font-size: 11px;
+}
+
+/* Why a category's rows are greyed, as Texture's without a pattern: over the rows, in the pane's quiet ink. */
+.paneNote {
+  margin: 4px 0 8px;
+  color: var(--studio-column-quiet, var(--muted-color));
+  font-size: var(--studio-small, 13px);
+  line-height: 1.4;
+}
+
+/* Why a greyed row has no effect now, under its group. */
+.rowReason {
+  margin: 2px 4px 6px;
+  color: var(--studio-column-quiet, var(--muted-color));
+  font-size: var(--studio-small, 13px);
+  line-height: 1.35;
+}
+
+.rows {
+  display: grid;
+  gap: 2px;
+  margin-top: 6px;
+}
+
+.label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Hides text that assistive technology still reads. */
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* A group of rows (`rowGroups`); in the side panel only a box, spaced as the rows around it. */
+.rowGroup {
+  display: grid;
+  gap: inherit;
+}
+
+/* A framed sub-group of a category's rows under its heading. */
+.section {
+  display: grid;
+  gap: 2px;
+  margin: 6px 0 4px;
+  padding: 2px 10px 6px;
+  border: 1px solid var(--line-color);
+  border-radius: 8px;
+}
+
+.sectionTitle {
+  margin: 8px 0 2px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* label, slider, number, unit; a menu's button spans the last three */
+.row {
+  display: grid;
+  grid-template-columns: minmax(72px, 28%) minmax(80px, 1fr) 64px 34px;
+  align-items: center;
+  gap: 0 10px;
+  min-height: var(--target);
+  width: 100%;
+
+  --scrub-width: 64px;
+  --scrub-height: var(--target);
+  --scrub-radius: 6px;
+  --scrub-track: var(--surface-color);
+  --scrub-fill: var(--surface-color);
+  --scrub-focus: var(--accent-color);
+
+  &[data-disabled] .label,
+  &[data-disabled] .unit,
+  &:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+
+  &[data-disabled] .slider,
+  &[data-disabled] .formatted {
+    opacity: 0.45;
+    cursor: default;
+  }
+}
+
+.frame .row[data-kind='toggle'] {
+  display: flex;
+  gap: 10px;
+  margin: 2px 0;
+  padding: 0 10px;
+  border-radius: 6px;
+  background: var(--raised);
+}
+
+.box {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1.5px solid var(--muted-color);
+  border-radius: 4px;
+
+  [aria-checked='true'] > & {
+    border-color: var(--accent-color);
+    background: var(--accent-color);
+    color: var(--surface-color);
+  }
+}
+
+.unit {
+  color: var(--muted-color);
+  font-size: 11px;
+}
+
+.formatted {
+  display: grid;
+  place-items: center start;
+  height: var(--target);
+  padding-left: 9px;
+  border: 1px solid var(--line-color);
+  border-radius: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The whole row height takes presses; the rail and the thumb are drawn in its middle. */
+.slider {
+  display: flex;
+  align-items: center;
+  height: var(--target);
+  padding: 0 10px;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.rail {
+  position: relative;
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  corner-shape: round;
+  background: linear-gradient(to right, var(--accent-color) var(--position), var(--line-color) var(--position));
+}
+
+.thumb {
+  position: absolute;
+  top: 50%;
+  left: var(--position);
+  width: 20px;
+  height: 20px;
+  border: 2px solid var(--accent-color);
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--surface-color);
+  transform: translate(-50%, -50%);
+  box-sizing: border-box;
+}
+
+.choice {
+  display: grid;
+  gap: 2px;
+  margin: 2px 0 6px;
+
+  > .label {
+    display: flex;
+    align-items: center;
+    min-height: 32px;
+  }
+
+  &[data-disabled] {
+    opacity: 0.45;
+  }
+}
+
+.frame .option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--target);
+  padding: 0 10px;
+  border-radius: 6px;
+  background: var(--raised);
+
+  &:disabled {
+    cursor: default;
+  }
+}
+
+.dot {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid var(--muted-color);
+  border-radius: 50%;
+  corner-shape: round;
+  box-sizing: border-box;
+
+  [aria-checked='true'] > & {
+    border: 5px solid var(--accent-color);
+  }
+}
+
+/* A choice with many options: a row whose button opens them; greyed whole while it has no effect. */
+.menuChoice[data-disabled] {
+  opacity: 0.45;
+}
+
+.frame .menuButton {
+  display: flex;
+  grid-column: 2 / -1;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  min-height: var(--target);
+  padding: 0 8px 0 10px;
+  border: 1px solid var(--line-color);
+  border-radius: 6px;
+  background: var(--surface-color);
+
+  &[aria-expanded='true'] {
+    border-color: var(--accent-color);
+  }
+
+  &:disabled {
+    cursor: default;
+  }
+}
+
+.menuValue {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Placed by script against its button; hidden until then, so it never shows at a wrong place. */
+.menu {
+  position: absolute;
+  z-index: 10;
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  padding: 4px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line-color);
+  border-radius: var(--studio-menu-radius, 8px);
+  background: var(--surface-color);
+  color: var(--ink-color);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 18%);
+  visibility: hidden;
+  box-sizing: border-box;
+}
+
+.frame .menuOption {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--target);
+  padding: 0 10px 0 6px;
+  border-radius: var(--studio-menu-item-radius, 6px);
+
+  &[aria-selected='true'] {
+    background: var(--selected);
+    font-weight: 600;
+  }
+}
+
+.menuCheck {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  color: var(--accent-color);
+}
+
+.frame .footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--line-color);
+
+  button {
+    min-height: var(--target);
+    padding: 0 16px;
+    border: 1px solid var(--line-color);
+    border-radius: 6px;
+    background: var(--surface-color);
+
+    &:disabled {
+      opacity: 0.4;
+      cursor: default;
+    }
+  }
+}
+
+.frame .footer .done {
+  border-color: var(--accent-color);
+  background: var(--accent-color);
+  color: var(--surface-color);
+  font-weight: 600;
+}
+
+@container brush-editor (width < 600px) {
+  .body {
+    grid-template-columns: 64px minmax(0, 1fr);
+  }
+
+  .frame .category {
+    justify-content: center;
+    padding: 4px;
+  }
+
+  .group {
+    margin-inline: 0;
+    font-size: 10px;
+    text-align: center;
+  }
+
+  /* Names and statuses stay readable to assistive technology. */
+  .categoryText {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .paneStatus {
+    display: block;
+  }
+}
+
+@container brush-editor (width < 400px) {
+  .body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .nav {
+    border-right: 0;
+  }
+
+  .group {
+    margin-inline: 4px;
+    font-size: 11px;
+    text-align: left;
+  }
+
+  .frame .category {
+    justify-content: flex-start;
+    padding: 4px 8px;
+  }
+
+  .categoryText {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+  }
+
+  .chevron {
+    display: block;
+  }
+
+  .paneStatus {
+    display: none;
+  }
+
+  .frame .back {
+    display: flex;
+  }
+
+  .row {
+    grid-template-columns: minmax(64px, 30%) minmax(56px, 1fr) 56px 34px;
+    gap: 0 6px;
+
+    --scrub-width: 56px;
+  }
+
+  .frame[data-view='list'] .pane,
+  .frame[data-view='detail'] .nav {
+    display: none;
+  }
+}
+
+/*
+ * The brush studio (BrushStudio): the same parts over the whole screen. Every rule is scoped to .studio, so the
+ * panel's rules above stay as they are. The categories and the chosen category's settings lie on one sheet, as a
+ * Settings app's sidebar and page: the categories in a list of one-line rows (`SettingsList`), the brush's name and
+ * stroke preview at the list's top, where Settings shows the account. The drawing pad takes the other half, with
+ * Cancel and Done at its top right, as in Procreate's Brush Studio. In portrait the pad lies across the top and the
+ * sheet under it; below 700 px one part shows at a time: the list, a category's settings, or the pad.
+ *
+ * The sheet is a `SettingsSplit`: one plate, a hairline between the categories and the settings, the chosen category
+ * on an accent pill that slides to the next one chosen (`SettingsList`). Where the sheet is too narrow for both, the
+ * categories and a category's settings become two screens with a way back, as a phone's Settings.
+ *
+ * A host restyles the studio through the --studio-* properties that BrushStudio's JSDoc lists; each falls back to the
+ * look described here.
+ */
+.studioRoot {
+  container: brush-studio / size;
+  width: 100%;
+  height: 100%;
+}
+
+.frame.studio {
+  --side-color: color-mix(in srgb, var(--ink-color) 4%, var(--surface-color));
+  --pill-color: color-mix(in srgb, var(--ink-color) 9%, var(--surface-color));
+  --column-ink: var(--studio-column-ink, var(--ink-color));
+  --column-quiet: var(--studio-column-quiet, var(--muted-color));
+  --tile-radius: var(--studio-tile-radius, 8px);
+  --tile-shadow: var(--studio-tile-shadow, 0 1px 4px rgb(0 0 0 / 12%));
+  --sheet-color: var(--studio-column, var(--side-color));
+
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-areas: 'sheet pad';
+  gap: var(--studio-gap, 0);
+  padding: var(--studio-gap, 0);
+  background: var(--studio-ground, var(--surface-color));
+  font-size: var(--studio-text, 15px);
+}
+
+/* The one plate under the categories and the settings (`SettingsSplit`). */
+.studioSheet {
+  --settings-split-list: minmax(200px, 36%);
+  --settings-split-line: var(--studio-divider, var(--line-color));
+
+  grid-area: sheet;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: var(--studio-column-radius, 0);
+  background: var(--sheet-color);
+  color: var(--column-ink);
+}
+
+.studioSide {
+  display: grid;
+  /* One column no wider than the side, so a long brush name ends in an ellipsis rather than widening it. */
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+
+.studioHead {
+  padding: 14px 14px 6px;
+}
+
+.studioName {
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--studio-name, 22px);
+  font-weight: 700;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The stroke preview, framed as one of the studio's controls. */
+.studioPreview {
+  margin: 8px 0 0;
+  overflow: hidden;
+  border-radius: var(--tile-radius);
+
+  &:empty {
+    display: none;
+  }
+}
+
+/* The categories, in the studio's colors; see `SettingsList` for the properties. */
+.studioList {
+  --settings-list-ink: var(--column-ink);
+  --settings-list-quiet: var(--column-quiet);
+  --settings-list-icon: var(--studio-icon, var(--pill-color));
+  --settings-list-icon-ink: var(--studio-icon-ink, var(--ink-color));
+  --settings-list-hover: var(--studio-hover, color-mix(in srgb, var(--column-ink) 8%, transparent));
+  --settings-list-pressed: var(--studio-pressed, color-mix(in srgb, var(--column-ink) 14%, transparent));
+  --settings-list-selected: var(--studio-selected, var(--accent-color));
+  --settings-list-selected-ink: var(--studio-selected-ink, #ffffff);
+  --settings-list-selected-quiet: var(--studio-selected-quiet, rgb(255 255 255 / 0.8));
+  --settings-list-focus: var(--accent-color);
+  --settings-list-inset: 8px;
+  --settings-list-text: var(--studio-text, 15px);
+  --settings-list-small: var(--studio-small, 12px);
+
+  min-height: 0;
+  padding-block: 2px 16px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.studio .pane {
+  padding: 14px 16px 24px;
+  color: var(--column-ink);
+}
+
+.studio .back {
+  color: var(--column-ink);
+}
+
+/* The way back to the categories, where they and the settings are two screens. */
+@container style(--settings-split: narrow) {
+  .studio .back {
+    display: flex;
+  }
+}
+
+.studio .title {
+  margin: 0 0 8px;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.studio .previewSize,
+.studio .paneStatus {
+  color: var(--column-quiet);
+}
+
+/* Groups stand apart by `--studio-group-gap`; a section's heading sits closer to its first group. */
+.studio .rows {
+  gap: var(--studio-group-gap, 12px);
+}
+
+/* Section headings stay; the reference frames no rows, so the box around a section goes. */
+.studio .section {
+  gap: var(--studio-group-gap, 12px);
+  margin: 10px 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.studio .sectionTitle {
+  margin: 6px 0 calc(6px - var(--studio-group-gap, 12px));
+  color: var(--column-quiet);
+  font-size: var(--studio-small, 13px);
+}
+
+/*
+ * A group is drawn as one outline, as fused parts are on a board: its rows touch across a seam of
+ * `--studio-seam` (the column showing through), and only the group's outer corners are rounded. Each row reads its
+ * corners from `--studio-row-top-radius` and `--studio-row-bottom-radius`, so a row's ring, fill or focus follows the
+ * group's outline by itself; a row standing alone keeps the tile radius on all four. Number rows are tiles only where
+ * the host draws them (`hostRow`), so their seam is `--studio-slider-seam`, by default the gap between plain rows.
+ */
+.studio .rowGroup {
+  gap: var(--studio-seam, 1px);
+
+  > * {
+    --studio-row-top-radius: 0px;
+    --studio-row-bottom-radius: 0px;
+  }
+
+  > :first-child {
+    --studio-row-top-radius: var(--tile-radius);
+  }
+
+  > :last-child {
+    --studio-row-bottom-radius: var(--tile-radius);
+  }
+
+  &[data-family='slider'] {
+    gap: var(--studio-slider-seam, var(--studio-row-gap, 0));
+  }
+}
+
+.studio .label {
+  font-size: var(--studio-text, 16px);
+}
+
+/*
+ * A number row on two lines: the label and the value pill, with room after the pill for one more 44 px control,
+ * which takes the third column when a row has one; then the slider across all of them.
+ */
+.studio .row[data-kind='number'] {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-rows: var(--target) 32px;
+  gap: 0 4px;
+
+  > .label {
+    grid-area: 1 / 1;
+  }
+
+  > .slider {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    margin-top: -12px;
+    padding: 0 6px;
+  }
+
+  /*
+   * The room the unit takes inside the value pill: 30 px for a short unit such as % or px, about 8 px a letter for a
+   * longer one such as marks, so the value never runs under it. The pill widens by the same amount.
+   */
+  --unit-room: max(30px, calc(12px + var(--unit-chars, 0) * 8px));
+
+  /* The value: a field that drags and types (ScrubNumber), drawn as a pill in its 44 px press target. */
+  > [data-editing] {
+    --scrub-width: calc(54px + var(--unit-room));
+
+    grid-area: 1 / 2;
+    border: 0;
+    background: none;
+
+    &::before {
+      position: absolute;
+      inset: 8px 0;
+      border-radius: 14px;
+      corner-shape: round;
+      background: var(--pill-color);
+      content: '';
+    }
+
+    input {
+      position: relative;
+      padding: 0 12px;
+      text-align: right;
+    }
+
+    &[data-editing='true'] {
+      outline: none;
+
+      &::before {
+        background: var(--surface-color);
+        box-shadow: inset 0 0 0 2px var(--accent-color);
+      }
+    }
+  }
+
+  &:has(> .unit:not(:empty)) > [data-editing] input {
+    padding-right: var(--unit-room);
+  }
+
+  > .unit {
+    position: relative;
+    grid-area: 1 / 2;
+    justify-self: end;
+    padding-right: 12px;
+    font-size: 13px;
+    pointer-events: none;
+  }
+
+  > .formatted {
+    grid-area: 1 / 2;
+    min-width: 84px;
+    height: 28px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 14px;
+    corner-shape: round;
+    background: var(--pill-color);
+    place-items: center end;
+  }
+}
+
+.studio .rail {
+  height: 3px;
+}
+
+.studio .thumb {
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--surface-color);
+  background: var(--accent-color);
+  box-shadow: 0 0 0 1px var(--accent-color);
+}
+
+/*
+ * A long choice as a list row: one tile across the column, its label inside on the left and the chosen option with
+ * the menu's mark on the right. The button's press area covers the whole row.
+ */
+.studio .row[data-kind='menu'] {
+  position: relative;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 58%);
+  padding-left: 12px;
+  background: var(--studio-tile, var(--pill-color));
+  color: var(--studio-tile-ink, inherit);
+
+  &:has(.menuButton[aria-expanded='true']) {
+    box-shadow: inset 0 0 0 2px var(--accent-color);
+  }
+
+  &:has(.menuButton:focus-visible) {
+    outline: 2px solid var(--accent-color);
+    outline-offset: -2px;
+  }
+}
+
+.frame.studio .menuButton {
+  justify-content: flex-end;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  outline: none;
+
+  &::after {
+    position: absolute;
+    inset: 0;
+    content: '';
+  }
+}
+
+/*
+ * Switches, a choice's options and list rows: tiles whose corners are those of their place in a group. One that is on
+ * or chosen takes the chosen colors where the host gives them.
+ */
+.studio .row[data-kind='toggle'],
+.studio .option,
+.studio .row[data-kind='menu'] {
+  margin: 0;
+  border-radius: var(--studio-row-top-radius, var(--tile-radius)) var(--studio-row-top-radius, var(--tile-radius))
+    var(--studio-row-bottom-radius, var(--tile-radius)) var(--studio-row-bottom-radius, var(--tile-radius));
+}
+
+.studio .row[data-kind='toggle'],
+.studio .option {
+  background: var(--studio-tile, var(--raised));
+  color: var(--studio-tile-ink, inherit);
+
+  &[aria-checked='true'] {
+    background: var(--studio-chosen, var(--studio-tile, var(--raised)));
+    box-shadow: inset 0 0 0 2px var(--studio-chosen-ring, transparent);
+    color: var(--studio-chosen-ink, var(--studio-tile-ink, inherit));
+  }
+}
+
+/*
+ * A switch, option or list row that has no effect now: an unlit tile of `--studio-disabled`, its text quiet and a
+ * switch's box an outline with a quiet check, instead of a faded, still-lit tile. A fill rather than an outline, so
+ * a group keeps one outline and its seams.
+ */
+.studio .row[data-kind='toggle']:disabled,
+.studio .option:disabled,
+.studio .row[data-kind='menu']:has(.menuButton:disabled) {
+  --disabled-ink: var(--studio-disabled-ink, color-mix(in srgb, var(--column-ink) 50%, transparent));
+
+  opacity: 1;
+  background: var(--studio-disabled, color-mix(in srgb, var(--column-ink) 8%, transparent));
+  box-shadow: none;
+  color: var(--disabled-ink);
+
+  .label {
+    opacity: 1;
+  }
+
+  .box {
+    border-color: currentColor;
+    background: transparent;
+    color: inherit;
+  }
+}
+
+/* A short choice is a group of its own: its label heads its options, which fuse as a group's rows do. */
+.studio .choice {
+  gap: var(--studio-seam, 1px);
+  margin: 0;
+
+  > .label {
+    min-height: 0;
+    margin-bottom: 5px;
+  }
+
+  > .option {
+    --studio-row-top-radius: 0px;
+    --studio-row-bottom-radius: 0px;
+  }
+
+  > .option:first-of-type {
+    --studio-row-top-radius: var(--tile-radius);
+  }
+
+  > .option:last-of-type {
+    --studio-row-bottom-radius: var(--tile-radius);
+  }
+
+  /* Its options keep their own unlit look; the whole choice does not fade as well. */
+  &[data-disabled] {
+    opacity: 1;
+  }
+}
+
+.studio .menuChoice[data-disabled] {
+  opacity: 1;
+}
+
+.studioPad {
+  position: relative;
+  grid-area: pad;
+  min-width: 0;
+  min-height: 0;
+}
+
+/*
+ * Save as new, Cancel and Done over the pad, on a plate of the host's where it gives one: one fused group, a seam of
+ * `--studio-seam` between them and only the group's outer corners rounded, as a group of rows is. While naming a new
+ * brush, its name field, Cancel and Save take the group's place, fused the same way.
+ */
+.studioActions {
+  z-index: 2;
+  display: flex;
+  grid-area: pad;
+  align-self: start;
+  justify-self: end;
+  gap: var(--studio-seam, 1px);
+  margin: 20px 12px 0 0;
+  padding: 4px;
+  border-radius: var(--studio-plate-radius, calc(var(--tile-radius) + 4px));
+  background: var(--studio-plate, transparent);
+}
+
+.frame .studioActions button {
+  min-height: var(--target);
+  padding: 0 16px;
+  border-radius: var(--tile-radius);
+  background: var(--studio-tile, var(--surface-color));
+  box-shadow: var(--tile-shadow);
+  color: var(--studio-tile-ink, inherit);
+  font-size: var(--studio-text, 16px);
+  /* Non-scrollable floating bar over the pad: keep slight stylus drift during a tap from triggering pointercancel. */
+  touch-action: none;
+}
+
+.frame .studioActions .done {
+  background: var(--accent-color);
+  color: var(--surface-color);
+  font-weight: 600;
+}
+
+.frame .studioActions .studioPadToggle + button {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+
+.frame .studioActions .saveAs + button,
+.frame .studioActions .namingCancel {
+  border-radius: 0;
+}
+
+.frame .studioActions .saveAs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.naming {
+  display: flex;
+  flex: 1;
+  gap: var(--studio-seam, 1px);
+  min-width: 0;
+}
+
+.frame .naming button {
+  display: grid;
+  place-items: center;
+  width: var(--target);
+  padding: 0;
+}
+
+.frame .naming .done:disabled {
+  opacity: 0.45;
+}
+
+.namingField {
+  flex: 1;
+  width: 240px;
+  min-width: 0;
+  min-height: var(--target);
+  padding: 0 12px;
+  border: 0;
+  border-start-start-radius: var(--tile-radius);
+  border-end-start-radius: var(--tile-radius);
+  background: var(--studio-tile, var(--surface-color));
+  box-shadow: var(--tile-shadow);
+  color: var(--studio-tile-ink, inherit);
+  font: inherit;
+  font-size: var(--studio-text, 16px);
+  outline: none;
+
+  &:focus-visible,
+  &:focus {
+    box-shadow: inset 0 0 0 2px var(--accent-color);
+  }
+}
+
+.frame .studioActions .done {
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+
+.frame .studioActions .studioPadToggle {
+  display: none;
+  align-items: center;
+  gap: 6px;
+
+  &[aria-pressed='true'] {
+    box-shadow: inset 0 0 0 2px var(--accent-color);
+  }
+}
+
+/*
+ * The sheet is too narrow for the categories beside the settings, about 500 px, and they become two screens: beside
+ * the pad in a landscape studio under 1000 px, or on their own in one under 520 px.
+ */
+@container brush-studio (orientation: landscape) and (700px <= width < 1000px) {
+  .studioSheet {
+    --settings-split: narrow;
+  }
+}
+
+@container brush-studio (width < 520px) {
+  .studioSheet {
+    --settings-split: narrow;
+  }
+}
+
+@container brush-studio (orientation: portrait) and (width >= 700px) {
+  .frame.studio {
+    grid-template: minmax(0, 44fr) minmax(0, 56fr) / minmax(0, 1fr);
+    grid-template-areas:
+      'pad'
+      'sheet';
+  }
+}
+
+/*
+ * One part at a time under a bar with the pad switch, Cancel and Done, as a phone's Settings goes from its list to a
+ * page; the pad stays laid out, so it keeps its strokes.
+ */
+@container brush-studio (width < 700px) {
+  .frame.studio {
+    grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+    grid-template-areas:
+      'actions'
+      'main';
+  }
+
+  .studioSheet,
+  .studioPad {
+    grid-area: main;
+  }
+
+  .studioActions {
+    grid-area: actions;
+    justify-self: stretch;
+    margin: 0;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--line-color);
+    border-radius: var(--studio-column-radius, 0);
+  }
+
+  /* The pad's switch stands apart from Cancel and Done, a tile of its own. */
+  .frame .studioActions .studioPadToggle {
+    display: flex;
+    margin-right: auto;
+  }
+
+  /* Save as new keeps its icon only; its accessible name stays. */
+  .saveAsLabel {
+    display: none;
+  }
+
+  .studio[data-view='pad'] .studioSheet {
+    display: none;
+  }
+
+  .studio:not([data-view='pad']) .studioPad {
+    visibility: hidden;
+  }
+}
+
+/* The drawing pad (DrawingPad): paper over its whole area, its options at the top left. */
+.pad {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: var(--studio-column-radius, 0);
+
+  :where(button) {
+    font: inherit;
+    color: inherit;
+    border: 0;
+    background: transparent;
+    padding: 0;
+    margin: 0;
+    text-align: left;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+/* The paper of BrushPreview's canvas, so the pad shows no other color while its canvas starts. */
+.padSheet {
+  position: absolute;
+  inset: 0;
+  background: #faf8f5;
+
+  /* The canvas takes the focus with a stroke but has no keys, so a focus ring would only frame the paper. */
+  canvas {
+    outline: none;
+  }
+}
+
+/* The pad's own buttons, on a plate of the host's where it gives one: one fused pair, as Cancel and Done. */
+.padOptions {
+  position: absolute;
+  top: 20px;
+  left: 20px;
+  z-index: 1;
+  display: flex;
+  gap: var(--studio-seam, 1px);
+  padding: 4px;
+  border-radius: var(--studio-plate-radius, calc(var(--studio-tile-radius, 22px) + 4px));
+  background: var(--studio-plate, transparent);
+}
+
+.pad .padButton {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--target, 44px);
+  padding: 0 16px 0 14px;
+  border-radius: var(--studio-tile-radius, 22px);
+  background: var(--studio-tile, var(--surface-color, #f8f8f8));
+  box-shadow: var(--studio-tile-shadow, 0 1px 4px rgb(0 0 0 / 12%));
+  color: var(--studio-tile-ink, inherit);
+  font-size: var(--studio-text, 16px);
+  font-weight: 600;
+
+  &[aria-expanded='true'] {
+    box-shadow: inset 0 0 0 2px var(--accent-color, #237aab);
+  }
+
+  &:not(:last-of-type) {
+    border-start-end-radius: 0;
+    border-end-end-radius: 0;
+  }
+
+  &:not(:first-of-type) {
+    border-start-start-radius: 0;
+    border-end-start-radius: 0;
+  }
+}
+
+.padMenu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  display: grid;
+  gap: 2px;
+  min-width: 220px;
+  padding: 6px;
+  border: 1px solid var(--line-color, #dedede);
+  border-radius: var(--studio-menu-radius, 10px);
+  background: var(--surface-color, #f8f8f8);
+  color: var(--ink-color, #444);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 18%);
+
+  button {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: var(--target, 44px);
+    padding: 0 12px;
+    border-radius: var(--studio-menu-item-radius, 6px);
+  }
+}
+
+/* The invitation in the middle of an empty pad: quiet, and letting every press through to the paper. */
+.padHint {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  color: rgb(0 0 0 / 38%);
+  font-size: var(--studio-text, 16px);
+  font-weight: 500;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* Where an option's check would be while it is off, so the labels stay aligned. */
+.padCheckSpace {
+  width: 18px;
+  flex: none;
+}
+
+.padStatus {
+  position: absolute;
+  bottom: 16px;
+  left: 24px;
+  margin: 0;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--surface-color, #f8f8f8);
+  color: var(--muted-color, #777);
+  font-size: 13px;
+}

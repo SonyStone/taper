@@ -1,0 +1,84 @@
+/* Outranks the floating bar's button rule, which sizes it. */
+.trigger:is(button) {
+  position: relative;
+}
+
+.mark {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  fill: currentColor;
+  opacity: 0.55;
+}
+
+/* The browser centers a popover by default; `place` sets its corner instead. */
+.menu {
+  composes: surface from './FloatingSurface.module.css';
+  --panel-pad: 8px;
+
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  display: none;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 240px;
+  padding: var(--panel-pad);
+  font: inherit;
+  font-size: var(--panel-text, 13px);
+  max-width: calc(100dvw - 16px);
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+
+  &:popover-open {
+    display: flex;
+  }
+}
+
+.item:is(button) {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 10px;
+  min-height: 40px;
+  padding: 0 10px 0 8px;
+  border: 0;
+  border-radius: var(--panel-radius, 8px);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+
+  span {
+    flex: 1;
+  }
+
+  kbd {
+    color: var(--bar-muted, var(--muted, #777));
+    font: inherit;
+    font-size: var(--panel-small, 11px);
+    font-weight: 400;
+  }
+
+  &[aria-checked='true'] {
+    background: var(--bar-active, #e3f0f7);
+    color: var(--bar-active-ink, #1f6f9a);
+  }
+
+  /* The item a press dragged from the button points at. */
+  &[data-highlighted='true'] {
+    background: var(--bar-hover, #d6e7f1);
+  }
+
+  &:hover:not(:disabled, [data-pointer='touch'] *, [data-hover-stale] *) {
+    background: var(--bar-hover, #e9eff2);
+  }
+
+  &:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
+}

@@ -1,0 +1,12 @@
+.applicationGroup {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--lego-divider);
+  --muted: var(--lego-quiet);
+  --line: var(--lego-divider);
+
+  button {
+    width: 100%;
+    display: block;
+  }
+}

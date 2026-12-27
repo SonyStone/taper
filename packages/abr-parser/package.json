@@ -1,0 +1,26 @@
+{
+  "name": "@taperpaint/abr-parser",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Parse and write Adobe Photoshop brush files (.abr).",
+  "exports": {
+    ".": "./src/index.ts",
+    "./browser": "./src/browser.ts",
+    "./reader": "./src/reader.ts",
+    "./wasm": "./wasm/pkg/abr_codec_wasm_bg.wasm",
+    "./wasm-bindings": "./wasm/pkg/abr_codec_wasm.js",
+    "./js": "./src/index.ts",
+    "./wasm-parser": "./src/wasm.ts",
+    "./types": "./src/types.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "uuid": "^11.0.0",
+    "zod": "^4.4.3"
+  }
+}

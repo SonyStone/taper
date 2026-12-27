@@ -1,0 +1,7 @@
+* text=auto
+*.bat text eol=crlf
+*.wasm binary
+*.abr binary
+*.psd binary
+*.icc binary
+*.paint binary

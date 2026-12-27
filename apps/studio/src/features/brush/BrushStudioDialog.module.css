@@ -1,0 +1,109 @@
+/*
+ * The brush studio's modal dialog over the whole viewport, without the browser's own box: the error line, if any, then
+ * the studio taking the rest. Colors come from the host's theme properties, as the brush editor's do.
+ */
+.dialog {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: var(--surface, #f8f8f8);
+  color: var(--ink, #444);
+  pointer-events: auto;
+  transition:
+    opacity 160ms ease-out,
+    translate 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  /* The studio has no height of its own (it is a size container), so it takes what the error line leaves. */
+  > :last-child {
+    flex: 1;
+    min-height: 0;
+  }
+
+  &::backdrop {
+    background: transparent;
+  }
+
+  &:focus {
+    outline: none;
+  }
+
+  /* Out of the way while the host carries something from it onto the page under it. */
+  &[data-away] {
+    opacity: 0;
+    translate: 0 48px;
+    pointer-events: none;
+  }
+}
+
+.error {
+  margin: 0;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line, #dedede);
+  color: var(--danger, #b3261e);
+}
+
+/* What the studio says for a brush it has nothing to edit of: the reason, and the way out. */
+.unavailable {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 16px;
+  flex: 1;
+  padding: 24px;
+  text-align: center;
+
+  p {
+    max-width: 420px;
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.5;
+  }
+
+  button {
+    min-height: 40px;
+    padding: 0 24px;
+    border-radius: 10px;
+    background: var(--accent, #237aab);
+    color: #ffffff;
+    font-weight: 600;
+  }
+}
+
+/* The pad's wrapper, which the pen pressure probe watches; it adds no box of its own. */
+.padSurface {
+  display: contents;
+}
+
+/*
+ * The calibration steps under the pen's graph, built as the studio's controls: each step, the looping picture and each
+ * button a tile of the studio's (`--studio-tile`), the current step in its chosen colours, on the page's own surface.
+ * The three steps, and back with cancel, are fused groups as the studio's rows are, a seam of `--studio-seam` between
+ * them; the parts stand `--studio-group-gap` apart. `--studio-pen-indent` lines them up with the graph's tile and
+ * `--studio-pen-width` caps their width.
+ */
+.measure {
+  --calibration-pad: 0;
+  --calibration-gap: var(--studio-group-gap, 12px);
+  --calibration-seam: var(--studio-seam, 1px);
+  --calibration-joined-radius: 0px;
+  --calibration-tile: var(--studio-tile, var(--surface, #ffffff));
+  --calibration-tile-ink: var(--studio-tile-ink, var(--ink, #444444));
+  --calibration-chosen: var(--studio-chosen, var(--surface, #ffffff));
+  --calibration-ring: var(--studio-chosen-ring, var(--accent, #237aab));
+  --calibration-paper: var(--studio-tile, var(--surface, #ffffff));
+  --calibration-radius: var(--studio-tile-radius, 8px);
+  --calibration-target: var(--studio-row, 44px);
+  --line: transparent;
+
+  max-width: var(--studio-pen-width, 600px);
+  margin-top: var(--studio-group-gap, 12px);
+  margin-inline-start: var(--studio-pen-indent, 0);
+}

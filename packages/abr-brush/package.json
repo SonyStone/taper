@@ -1,0 +1,50 @@
+{
+  "name": "@taperpaint/abr-brush",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./computedTip": "./src/computedTip.ts",
+    "./blockEraser": "./src/blockEraser.ts",
+    "./pencil": "./src/pencil.ts",
+    "./form": "./src/form.ts",
+    "./settings-fields": "./src/settings-fields.ts",
+    "./sliderCurves": "./src/sliderCurves.ts",
+    "./stroke": "./src/stroke.ts",
+    "./effects": "./src/effects.ts",
+    "./resources": "./src/resources.ts",
+    "./physical-tip": "./src/physical-tip.ts",
+    "./paintBlend": "./src/paintBlend.ts",
+    "./maskAccumulation": "./src/maskAccumulation.ts",
+    "./maskAccumulationGpu": "./src/maskAccumulationGpu.ts",
+    "./maskRaster": "./src/maskRaster.ts",
+    "./maskRasterGpu": "./src/maskRasterGpu.ts",
+    "./maskRounding": "./src/maskRounding.ts",
+    "./secondaryMask": "./src/secondaryMask.ts",
+    "./colorMaskAccumulation": "./src/colorMaskAccumulation.ts",
+    "./colorMaskAccumulationGpu": "./src/colorMaskAccumulationGpu.ts",
+    "./sampledTipRaster": "./src/sampledTipRaster.ts",
+    "./tipPyramid": "./src/tipPyramid.ts",
+    "./tipRasterGpu": "./src/tipRasterGpu.ts",
+    "./patternPyramid": "./src/patternPyramid.ts",
+    "./patternRaster": "./src/patternRaster.ts",
+    "./patternRasterGpu": "./src/patternRasterGpu.ts",
+    "./library": "./src/library.ts",
+    "./testing/abrFixture": "./tests/abrFixture.ts",
+    "./testing/adobeBrushes": "./tests/adobeBrushes.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@taperpaint/abr-parser": "workspace:*",
+    "@taperpaint/chroma": "workspace:*",
+    "typegpu": "^0.11.4",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@webgpu/types": "^0.1.70",
+    "typescript": "catalog:"
+  }
+}

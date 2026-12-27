@@ -1,0 +1,76 @@
+import type { Brush } from '@taperpaint/core/brush';
+import type { PressureCurve } from '@taperpaint/core/pressureCurve';
+import { previewBrushSize } from '@taperpaint/core/preview/prepare';
+import { createMemo } from 'solid-js';
+import { StrokePreview } from '../brush-library';
+import styles from './BrushEditor.module.css';
+
+export { previewBrushSize };
+
+/**
+ * The brush editor's stroke preview, for its `preview` slot: Paint's real stroke of `brush` along the shared sample
+ * path, drawn at {@link previewBrushSize} so that it always fits its area. Under it, "Preview size: N px" while that
+ * differs from the brush's size; the line keeps its place while hidden, so the editor's rows never move as the size
+ * changes.
+ */
+export function BrushStrokePreview(props: {
+  brush: Brush;
+  /** CSS height of the stroke's area in pixels. */
+  height: number;
+  /** The area's paper color; see `StrokePreview`. */
+  background?: string;
+  /** Loads the resources the brush refers to; see `StrokePreview`. */
+  resources?: Parameters<typeof StrokePreview>[0]['resources'];
+  /** The pen's pressure curve, which the sample's pressures go through; see `StrokePreview`. */
+  pressureCurve?: PressureCurve;
+}) {
+  const size = createMemo(() => previewBrushSize(props.brush, props.height));
+  const scaled = createMemo(() => size() !== Math.round(props.brush.size));
+
+  return (
+    <div>
+      <StrokePreview
+        settings={props.brush}
+        height={props.height}
+        background={props.background}
+        resources={props.resources}
+        pressureCurve={props.pressureCurve}
+        passing
+      />
+      <p class={styles.previewSize} data-shown={scaled() ? '' : undefined} aria-hidden={scaled() ? undefined : 'true'}>
+        Preview size: {size()} px
+      </p>
+    </div>
+  );
+}
+
+/**
+ * The paper a preview of a brush in `color` draws on: white, as a new drawing's, unless `color` is so light that it
+ * would vanish there; then a dark grey, whichever of the two `color` contrasts with more.
+ */
+export function previewPaper(color: string) {
+  const ink = luminance(color);
+  return contrast(ink, luminance(lightPaper)) >= contrast(ink, luminance(darkPaper)) ? lightPaper : darkPaper;
+}
+
+const lightPaper = '#ffffff';
+const darkPaper = '#3a3d42';
+
+/** WCAG relative luminance of a `#rrggbb` color; 0 for a malformed one. */
+function luminance(hex: string) {
+  const match = /^#?([\da-f]{2})([\da-f]{2})([\da-f]{2})/i.exec(hex);
+  if (!match) {
+    return 0;
+  }
+
+  const [r, g, b] = match.slice(1).map((part) => {
+    const channel = parseInt(part, 16) / 255;
+    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+}
+
+/** WCAG contrast ratio of two luminances. */
+function contrast(a: number, b: number) {
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}

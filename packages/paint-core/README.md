@@ -10,13 +10,13 @@ use this implementation. The package imports no application code.
   virtual-texture page demand and selection outline) and `frameComposer` (one command encoder per presented frame).
 - `paintRuntime`: ordered input, frame backpressure, resource ownership and save coordination.
 - `composition`: module contracts, brush engines and processors, document features and edits, storage adapters.
-- `input`: Studio's raw/coalesced stylus input and release behavior. Navigation puck is optional.
+- `input`: Studio's raw/coalesced stylus input and release behavior.
 - `selection`, `camera`, `tileStore`, `paintFile`: reusable editing, view, persistence and file operations.
 
 Every host assembles the kernel the same way: `createPaintRuntime(output, close, modules)` from
 `paintRuntime`, with a plain `PaintModules` object of document/storage/renderer factories, engine and
 processor registries, resources, features and edits. Studio's worker and main-thread engines, the brush
-preview, Paint Lab's test strips and the tests differ in that object and in their `output` and `close`: Studio
+preview and the tests differ in that object and in their `output` and `close`: Studio
 posts v1 envelopes and closes its transport, while the in-process hosts pass a callback and a no-op. The test
 fixture's modules are a subset of Studio's (no id allocator, observers, edits or ribbon solver). The host owns the canvas, sends
 `init` with it and calls `terminate` on disposal; `setTarget` adds or replaces a presentation canvas without

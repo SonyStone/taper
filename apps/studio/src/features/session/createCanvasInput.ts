@@ -122,9 +122,8 @@ export type SessionCanvasRouteId =
  * pressure calibration, the declarative interaction router, and default two-/three-finger undo/redo touch gestures.
  */
 export function createCanvasInput(options: {
-  camera: Pick<ReturnType<typeof createPaintCamera>, 'current' | 'navigate' | 'navigation'>;
+  camera: Pick<ReturnType<typeof createPaintCamera>, 'current' | 'navigate'>;
   size: Accessor<ViewSize>;
-  stage: Accessor<HTMLElement | undefined>;
   tools: Pick<ReturnType<typeof createBrushTools>, 'brush' | 'eraser' | 'tool'>;
   engine: Pick<PaintEngine, 'canEdit'>;
   selection: Pick<Selection, 'begin' | 'move' | 'end' | 'cancel'>;
@@ -149,7 +148,6 @@ export function createCanvasInput(options: {
   const {
     camera,
     size,
-    stage,
     tools,
     engine,
     selection,
@@ -166,13 +164,11 @@ export function createCanvasInput(options: {
 
   /**
    * The canvas input of this session for `PaintCanvas`, with the pen latency switches of Developer and the device's
-   * pressure calibration applied. Two- and three-finger taps undo and redo unless `extra` replaces the touch gestures;
-   * `extra.puckPicker` adds controls chosen around the navigation puck, and `extra.puck: false` leaves the puck out for
-   * a variant that does not show one: the right button and a pen's side button are then free, and Space pans.
+   * pressure calibration applied. Two- and three-finger taps undo and redo unless `extra` replaces the touch gestures.
    * `extra.tapCloses` keeps a tap that puts a variant's menu away from painting.
    */
   return function canvasInput(
-    extra: Pick<CanvasInput, 'touchGestures' | 'puckPicker' | 'tapCloses'> & { puck?: false } = {}
+    extra: Pick<CanvasInput, 'touchGestures' | 'tapCloses'> = {}
   ): CanvasInput {
     return {
       camera: camera.current,
@@ -219,11 +215,7 @@ export function createCanvasInput(options: {
       adjust: toolset.brushAdjust.adjust,
       strokeHold: toolset.quickShape.strokeHold,
       touchGestures: extra.touchGestures ?? { tap: options.touchHistory },
-      puck: extra.puck === false ? undefined : camera.navigation,
-      puckPicker: extra.puckPicker,
       tapCloses: extra.tapCloses,
-      // Overlays such as the transform box sit over the canvas; the puck opens over them too.
-      puckSurface: stage,
       selection: {
         enabled: () => tools.tool() === 'lasso',
         begin: selection.begin,

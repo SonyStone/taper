@@ -3,9 +3,7 @@ import { defaultBrush } from '@taperpaint/core/brush';
 import { defaultCamera, screenToWorld } from '@taperpaint/core/camera';
 import { attachInput } from '@taperpaint/core/input';
 import type { PaintCommand } from '@taperpaint/core/protocol';
-import { flush } from 'solid-js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createPaintNavigation as createNavigationPuck } from '../camera';
 
 const disposals: (() => void)[] = [];
 afterEach(() => {
@@ -557,46 +555,34 @@ describe('input to worker contract', () => {
     pointer('pointerup', 40, 40);
     expect(commands.map((c) => c.type)).toEqual(['begin', 'samples', 'end', 'begin', 'samples', 'samples', 'end']);
   });
-  it('holds Space to open navigation at the pointer and releases it without drawing', () => {
-    const { pointer, puck, commands } = setup();
-    pointer('pointermove', 220, 180);
+  it('pans with the main button while Space is held, without drawing', () => {
+    const { pointer, commands, navigate, canvas } = setup();
     window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' }));
-    flush();
-    expect(puck.center()).toEqual({ x: 220, y: 180 });
+    expect(canvas.style.cursor).toBe('grab');
     pointer('pointerdown', 200, 200);
-    expect(commands).toHaveLength(0);
-    window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space' }));
-    flush();
-    expect(puck.center()).toBeUndefined();
-  });
-  it('selects a right-drag action without sending paint commands or reopening on contextmenu', () => {
-    const { pointer, puck, commands, navigate, canvas } = setup();
-    pointer('pointerdown', 400, 300, { button: 2 });
-    flush();
-    pointer('pointermove', 300, 300);
-    flush();
-    expect(puck.activeAction()).toBe('rotate');
-    pointer('pointermove', 280, 310);
-    pointer('pointerup', 270, 320, { button: 2 });
-    canvas.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    pointer('pointermove', 240, 230);
+    pointer('pointerup', 240, 230);
     expect(navigate).toHaveBeenCalled();
     expect(commands).toHaveLength(0);
-    flush();
-    expect(puck.center()).toBeUndefined();
-  });
-  it('does not interrupt a stroke with Space or leave navigation alive after blur', () => {
-    const { pointer, puck } = setup();
+    window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space' }));
+    expect(canvas.style.cursor).toBe('');
     pointer('pointerdown', 20, 20);
+    expect(commands.map((c) => c.type)).toEqual(['begin']);
+  });
+  it('leaves the right button to the host', () => {
+    const { pointer, commands, navigate } = setup();
+    pointer('pointerdown', 400, 300, { button: 2 });
+    pointer('pointermove', 300, 300);
+    pointer('pointerup', 270, 320, { button: 2 });
+    expect(commands).toHaveLength(0);
+    expect(navigate).not.toHaveBeenCalled();
+  });
+  it('lets go of the hand on blur', () => {
+    const { canvas } = setup();
     window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' }));
-    flush();
-    expect(puck.center()).toBeUndefined();
-    pointer('pointerup', 20, 20);
-    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' }));
-    flush();
-    expect(puck.center()).toBeDefined();
+    expect(canvas.style.cursor).toBe('grab');
     window.dispatchEvent(new Event('blur'));
-    flush();
-    expect(puck.center()).toBeUndefined();
+    expect(canvas.style.cursor).toBe('');
   });
   it("erases with the pen's eraser end, even with the lasso, and ignores it without an eraser brush", () => {
     const eraser = { ...defaultBrush(), tool: 'eraser' as const, size: 40 };
@@ -706,19 +692,12 @@ function setup(
   const canvas = document.createElement('canvas');
   canvas.setPointerCapture = vi.fn();
   canvas.hasPointerCapture = vi.fn(() => false);
-  // In the document, as in the app: the puck listens on the window.
   document.body.append(canvas);
   disposals.push(() => canvas.remove());
   const commands: PaintCommand[] = [],
     navigate = vi.fn();
   const cursor = vi.fn(),
     rawUpdate = vi.fn();
-  const puck = createNavigationPuck({
-    size: () => ({ width: 800, height: 600 }),
-    camera: defaultCamera,
-    navigate,
-    viewport: () => ({ left: 0, top: 0, width: 800, height: 600 })
-  });
   disposals.push(
     attachInput(canvas, {
       camera,
@@ -734,21 +713,20 @@ function setup(
       canvasAction,
       selection,
       touchGestures,
-      puck,
       ...more
     })
   );
   // jsdom stamps events created in the same millisecond alike; browser input samples have increasing times.
   let time = 0;
   const pointer = (type: string, x: number, y: number, extra: Record<string, unknown> = {}) => {
-    // Pointer events bubble, so that window listeners, such as the puck's, see them as in a browser.
+    // Pointer events bubble, so that window listeners see them as in a browser.
     const event = new MouseEvent(type, { clientX: x, clientY: y, button: 0, buttons: 1, bubbles: true });
     const defaults = { pointerId: 1, pointerType: 'mouse', pressure: 1, timeStamp: time++ };
     for (const [key, value] of Object.entries({ ...defaults, ...extra }))
       Object.defineProperty(event, key, { value });
     canvas.dispatchEvent(event);
   };
-  return { canvas, commands, navigate, pointer, puck, cursor, rawUpdate };
+  return { canvas, commands, navigate, pointer, cursor, rawUpdate };
 }
 
 /** No eraser, drag adjustment or touch gestures, for `setup` calls that pass later options. */

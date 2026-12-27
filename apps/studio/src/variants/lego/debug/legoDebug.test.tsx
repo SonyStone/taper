@@ -486,28 +486,22 @@ describe('hitTest stacking order, modal stack, and DOM elementsFromPoint (Findin
     });
   });
 
-  it('tracks real modal stack order for hitTest and unnamed closeOverlay in both open orders', async () => {
+  it('reports the modal over the brush panel for hitTest and closes it first with an unnamed closeOverlay', async () => {
     mountStudio();
     const api = debugApi();
-    const probe = { x: 640, y: 400 };
     const modals = () => api.getUiState().overlays.filter((o) => o.kind === 'modal').map((o) => o.name);
 
-    // The later opened one must win hitTest and the unnamed closeOverlay, whichever it is.
-    for (const [below, above] of [['abrViewer', 'catalog'], ['catalog', 'abrViewer']] as const) {
-      const first = await api.act({ type: 'openOverlay', overlay: below });
-      expect(first.ok && first.settled).toBe('ready');
-      const second = await api.act({ type: 'openOverlay', overlay: above });
-      expect(second.ok && second.settled).toBe('ready');
-      expect(modals()).toEqual([below, above]);
-      expect(api.hitTest(probe)).toMatchObject({ hit: true, target: 'overlay', overlay: { name: above } });
+    const panel = await api.act({ type: 'openOverlay', overlay: 'brushPanel', page: 'settings' });
+    expect(panel.ok && panel.settled).toBe('ready');
+    const catalog = await api.act({ type: 'openOverlay', overlay: 'catalog' });
+    expect(catalog.ok && catalog.settled).toBe('ready');
+    expect(modals()).toEqual(['catalog']);
+    expect(api.hitTest({ x: 640, y: 400 })).toMatchObject({ hit: true, target: 'overlay', overlay: { name: 'catalog' } });
 
-      const closed = await api.act({ type: 'closeOverlay' });
-      expect(closed.ok && closed.settled).toBe('ready');
-      expect(modals()).toEqual([below]);
-      expect(api.hitTest(probe)).toMatchObject({ hit: true, target: 'overlay', overlay: { name: below } });
-      await api.act({ type: 'closeOverlay' });
-      expect(modals()).toEqual([]);
-    }
+    const closed = await api.act({ type: 'closeOverlay' });
+    expect(closed.ok && closed.settled).toBe('ready');
+    expect(modals()).toEqual([]);
+    expect(api.getUiState().overlays.some((o) => o.name === 'brushPanel')).toBe(true);
   });
 
   it('turns the brush panel’s pages in place and reports its page and measurement', async () => {

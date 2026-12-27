@@ -5,7 +5,6 @@ import { createEventListener } from '@solid-primitives/event-listener';
 import { createElementSize } from '@solid-primitives/resize-observer';
 import type { JSX } from '@solidjs/web';
 import { createEffect, createMemo, createSignal, Match, onCleanup, Show, Switch, untrack, useContext } from 'solid-js';
-import { AbrViewerDialog } from '../../features/abr';
 import { isViewMeasured } from '../../features/camera';
 import type { BrushPreset } from '../../features/brush-library';
 import { createSideButtonMenu } from '../../features/canvas';
@@ -98,8 +97,6 @@ import { settingsStore, zenHintSeen } from '../../shared/settings/settingsStore'
  */
 export function LegoStudio(
   props: {
-    /** Link back to the embedding playground's experiments; omitted on the standalone page. */
-    experimentsHref?: string;
     /**
      * The grid's cell edge in CSS pixels while the user has not chosen one: the grid size the user picks in Options,
      * kept on the device, wins over it, and without either the device's default (`deviceCell`) applies. A
@@ -122,8 +119,6 @@ export function LegoStudio(
   const editing = createMemo(() => ui().layout === 'editing');
   /** Which section the unified Options & Parts dialog is open on, or `undefined` while closed. */
   const catalog = createMemo(() => openLegoModal(ui(), 'catalog')?.target);
-  const abrOpen = createMemo(() => openLegoModal(ui(), 'abrViewer') !== undefined);
-  const abrMounted = createMemo(() => ui().abrMounted);
   /** The swatch whose panel is open; see `BoardView`. */
   const openPanel = createMemo(() => ui().openPanel);
   const popup = createMemo(() => ui().popup);
@@ -269,7 +264,6 @@ export function LegoStudio(
     () => send({ type: 'toggleBrushPanel', page: 'settings', anchor: controlRect('action:brush-editor') }),
     (measure) =>
       send({ type: 'openPen', measure, anchor: controlRect('action:pressure') ?? controlRect(penPressureKind) }),
-    () => send({ type: 'openAbrViewer' }),
     {
       cell: grid.cell,
       setCell: options.setCell,
@@ -501,7 +495,7 @@ export function LegoStudio(
                 : {})
             }}
           >
-            <PaintStage session={session} input={{ puck: false, tapCloses }} class={styles.workspace}>
+            <PaintStage session={session} input={{ tapCloses }} class={styles.workspace}>
               <StageGuides session={session} />
               <StageOverlays session={session} actionArea={actionArea()} />
               <Show
@@ -806,61 +800,6 @@ export function LegoStudio(
                     }}
                   </Show>
                 )}
-                <Show when={props.experimentsHref}>
-                  {(href) => (
-                    <a class={styles.editButton} style={{ right: `${12 + rightInset()}px` }} href={href()}>
-                      Exit
-                    </a>
-                  )}
-                </Show>
-                <Show when={abrMounted()}>
-                  <RegionBoundary name="The brush file viewer" onClose={() => send({ type: 'abrViewerFailed' })}>
-                    <AbrViewerDialog
-                      open={abrOpen()}
-                      close={() => send({ type: 'closeAbrViewer' })}
-                      mixing={session.tools.current().mixing}
-                      onMixingChange={(mixing) =>
-                        session.commands.operators.dispatch('brush.update', { mixing }, { source: 'session' })
-                      }
-                      onUseBrush={session.tools.presets.useBrush}
-                    />
-                  </RegionBoundary>
-                </Show>
-                {paintDebugEnabled && (
-                  <Show when={abrOpen()}>
-                    {(_shown) => {
-                      registerSemanticNode({
-                        id: semanticOverlayId('abrViewer'),
-                        nodeKind: 'overlay',
-                        role: 'dialog',
-                        name: () => 'ABR brush editor',
-                        element: () => queryStudioDialog(uiElement, 'ABR brush editor'),
-                        fallbackRect: () =>
-                          centeredModalFallbackRect(studioViewportFallback(session.host.size(), boardControls()?.debug?.view())),
-                        zTier: () => modalZTier(latestUi(), 'abrViewer'),
-                        meta: () => ({
-                          overlay: 'abrViewer',
-                          kind: 'modal'
-                        }),
-                        ready: () => {
-                          if (
-                            !openLegoModal(latestUi(), 'abrViewer') ||
-                            uiElement?.querySelector('[aria-label="The brush file viewer failed"]')
-                          ) {
-                            return true;
-                          }
-
-                          const dialog = queryStudioDialog(uiElement, 'ABR brush editor');
-                          return Boolean(dialog && dialog.open && dialog.children.length > 1);
-                        },
-                        actions: {
-                          close: () => send({ type: 'closeAbrViewer' })
-                        }
-                      });
-                      return null;
-                    }}
-                  </Show>
-                )}
                 {paintDebugEnabled && (
                   <Show when={ui().brushPanel !== undefined && !editing()}>
                     {(_shown) => {
@@ -1031,22 +970,6 @@ function studioViewportFallback(
   const width = boardView?.width ?? hostSize.width;
   const height = boardView?.height ?? hostSize.height;
   return width > 0 && height > 0 ? { left, top, width, height } : null;
-}
-
-/** Fallback centered rectangle for the ABR viewer dialog when unlaid-out in jsdom. */
-function centeredModalFallbackRect(viewport: Rect | null): Rect | null {
-  if (!viewport) {
-    return null;
-  }
-
-  const width = Math.min(1200, Math.max(0, viewport.width - 24));
-  const height = Math.max(0, viewport.height - 40);
-  return {
-    left: viewport.left + (viewport.width - width) / 2,
-    top: viewport.top + (viewport.height - height) / 2,
-    width,
-    height
-  };
 }
 
 /** Stacking tier of an open modal dialog, preserving browser top-layer open order (`ui.modals`). */

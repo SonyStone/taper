@@ -20,7 +20,6 @@ import { saveFile } from '../native-shell';
 import { createPerformanceMonitor } from '../performance';
 import { createPictures } from '../pictures';
 import { createPenPressureProbe, createPressureCalibration } from '../pressure-calibration';
-import { radialLayout } from '../radial-menu';
 import { createStrokeRedraw } from '../stroke-redraw';
 import { createAutoRestore } from './createAutoRestore';
 import { createCanvasInput, createTouchHistory } from './createCanvasInput';
@@ -35,10 +34,10 @@ import { createSessionWindows } from './createSessionWindows';
 
 /** Host configuration shared by all variants of the Paint session. */
 export type PaintSessionOptions = {
-  /** The variant's open panel, recorded with input recordings; omitted when the variant has none. */
+  /** The editor's open panel, recorded with input recordings. */
   panel?: () => string | undefined;
   /**
-   * The saved drawing to open, `paint-studio` by default: the one every variant shares. A feature demo passes a
+   * The saved drawing to open, `paint-studio` by default. A host that must not touch it passes a
    * name of its own, so trying it never touches the user's drawing.
    */
   storageName?: string;
@@ -85,8 +84,7 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
   engine.events.on('frame', monitor.record);
 
   const camera = createPaintCamera({
-    restored: () => engine.restored()?.camera, size, ready: engine.canEdit, send: engine.send,
-    bounds: () => canvas()?.getBoundingClientRect(), puck: { size: radialLayout.puck, reach: radialLayout.reach }
+    restored: () => engine.restored()?.camera, size, ready: engine.canEdit, send: engine.send
   });
   const visibleArea = () => visibleAreaOf(camera.current(), size());
   const overlays = createSessionOverlays({
@@ -177,7 +175,7 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
     redraw: (brush) => Promise.resolve(operators.dispatch('stroke.redraw', { brush }, { source: 'session' }))
   });
   const canvasInput = createCanvasInput({
-    camera, size, stage, tools, engine, selection, selectionGuard, transform, localUndo, toolset, guards, developer,
+    camera, size, tools, engine, selection, selectionGuard, transform, localUndo, toolset, guards, developer,
     pressureCalibration, editGate, touchHistory, setCursor, painted: recentColors.paint, begun: strokeRedraw.begun
   });
 
@@ -247,7 +245,7 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
       /** Paint inside the Android shell app: forwarded pen hover, back handling and native calls. */
       nativeShell: guards.nativeShell,
       /**
-       * The floating windows every variant can open: the mixing palette, the pen settings and the pen pressure
+       * The floating windows the editor can open: the mixing palette, the pen settings and the pen pressure
        * calibration; see `SessionWindows`.
        */
       windows,
@@ -287,7 +285,7 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
       cursor,
       blockCursor: toolset.blockCursor,
       cursorSize: toolset.cursorSize,
-      /** Builds calibrated canvas input with optional touch gesture and navigation puck overrides. */
+      /** Builds calibrated canvas input with optional touch gesture overrides. */
       input: canvasInput,
       /** Whether a two- or three-finger tap can undo, redo or close a modal preview. */
       canTouchHistory,
@@ -321,7 +319,6 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
     toolset.colorPicker.cancel();
     toolset.layerPicker.cancel();
     setCursor(undefined);
-    camera.navigation.close();
     return true;
   }
 }

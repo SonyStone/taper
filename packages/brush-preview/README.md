@@ -1,7 +1,7 @@
 # Brush preview
 
-Embeddable Solid 2 drawing widget using `paint-core` and `abr-paint`. It imports neither Taper
-nor ABR Viewer. The standalone example build additionally rejects bundled ABR parser/editor code.
+Embeddable Solid 2 drawing widget using `paint-core` and `abr-paint`. It does not
+import Taper. The standalone example build additionally rejects bundled ABR parser code.
 
 ```tsx
 import { BrushPreview } from '@taperpaint/brush-preview';
@@ -31,4 +31,4 @@ Use `background="colors"` for editable paint underneath Smudge, Blur and Mixer B
 
 Vite consumers need the Solid 2 and TypeGPU plugins. See `apps/brush-preview/vite.config.ts`.
 Run `pnpm --filter @taperpaint/brush-preview-demo dev` to open the example on port 3035; select a `.abrbrush`
-exported from Viewer or the author-side converter. No original ABR is included in this application.
+exported by the author-side converter. No original ABR is included in this application.

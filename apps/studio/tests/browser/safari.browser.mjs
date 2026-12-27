@@ -31,7 +31,7 @@ let session;
 try {
   session = await openSession(driver.url);
   await session.command('POST', '/window/rect', { width: 1280, height: 800 });
-  await session.command('POST', '/url', { url: `${baseURL}/variants.html#studio` });
+  await session.command('POST', '/url', { url: `${baseURL}/` });
   await session.run(collectPageErrors);
 
   await step('WebGPU opens an adapter', async () => {
@@ -127,8 +127,12 @@ async function step(name, check) {
 /** Waits until the engine is ready and has no pending changes. */
 function waitForSaved() {
   return waitFor(
-    () => session.run(() => [...document.querySelectorAll('[role="status"]')].some((s) => s.textContent === 'Saved')),
-    'the Saved status',
+    () =>
+      session.run(() => {
+        const state = window.__paintDebug?.getState();
+        return !!state?.ready && state.saveState === 'saved';
+      }),
+    'the drawing to be saved',
     30_000
   );
 }

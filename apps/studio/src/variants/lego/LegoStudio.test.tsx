@@ -90,17 +90,6 @@ vi.mock('./GpuFace', async (importOriginal) => {
 vi.mock('./BoardView', async (importOriginal) =>
   failingIn(await importOriginal<typeof import('./BoardView')>(), 'BoardView', 'board')
 );
-// jsdom has no modal dialogs, and the viewer's editor is heavy: a bare dialog that follows `open` is enough here.
-vi.mock('../../features/abr', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../features/abr')>()),
-  AbrViewerDialog: (props: { open: boolean }) => {
-    if (wiring.failing === 'abr') {
-      throw new Error('AbrViewerDialog failed in the test');
-    }
-
-    return <dialog aria-label="ABR brush editor" open={props.open} />;
-  }
-}));
 vi.mock('./PartsTray', async (importOriginal) =>
   failingIn(await importOriginal<typeof import('./PartsTray')>(), 'PartsTray', 'catalog')
 );
@@ -1780,23 +1769,6 @@ it('opens Options from its part and from the File menu, and closes it with Close
   expect(document.querySelector('[aria-label="Edit layout"]')).toBeNull();
 });
 
-it('closes the ABR viewer with Back instead of opening the catalog over it', () => {
-  storeParts(['action:undo']);
-  mount();
-  wiring.services!.operators.dispatch('studio.openAbrViewer');
-  flush();
-  const viewer = document.querySelector<HTMLDialogElement>('dialog[aria-label="ABR brush editor"]')!;
-  expect(viewer.open).toBe(true);
-
-  // A press arms the page's back guard; the browser's Back then lands on it as `popstate`.
-  window.dispatchEvent(new Event('pointerdown'));
-  window.dispatchEvent(new PopStateEvent('popstate', { state: null }));
-  flush();
-
-  expect(viewer.open).toBe(false);
-  expect(optionsSheet()).toBeNull();
-});
-
 it('closes the topmost first on Escape: the Menu, then the brush panel under it', () => {
   storeParts(['action:options', 'action:brush-editor']);
   mount();
@@ -2912,70 +2884,28 @@ it('dismisses the popup on a press outside it and lets the press go on', () => {
   expect(document.querySelector('[role="menu"]')).toBeNull();
 });
 
-it('closes the popup as Options or the ABR viewer opens', () => {
+it('closes the popup as Options opens', () => {
   storeParts(['action:file']);
   mount();
-  for (const operator of ['studio.openOptions', 'studio.openAbrViewer']) {
-    document.querySelector<HTMLButtonElement>('[data-part-kind="action:file"] button')!.click();
-    flush();
-    expect(document.querySelector('[role="menu"]')).not.toBeNull();
-    wiring.services!.operators.dispatch(operator);
-    flush();
-    expect(document.querySelector('[role="menu"]'), operator).toBeNull();
-    pressShortcut('Escape');
-  }
+  document.querySelector<HTMLButtonElement>('[data-part-kind="action:file"] button')!.click();
+  flush();
+  expect(document.querySelector('[role="menu"]')).not.toBeNull();
+  wiring.services!.operators.dispatch('studio.openOptions');
+  flush();
+  expect(document.querySelector('[role="menu"]')).toBeNull();
 });
 
-it('keeps the closed ABR viewer mounted, and unmounts it when its failure card is closed', async () => {
-  storeParts(['action:undo']);
-  mount();
-  const viewer = () => document.querySelector<HTMLDialogElement>('dialog[aria-label="ABR brush editor"]');
-  wiring.services!.operators.dispatch('studio.openAbrViewer');
-  flush();
-  const first = viewer()!;
-  expect(first.open).toBe(true);
-  pressShortcut('Escape');
-  expect(viewer()).toBe(first);
-  expect(first.open).toBe(false);
-  wiring.services!.operators.dispatch('studio.openAbrViewer');
-  flush();
-  expect(viewer()).toBe(first);
-  expect(first.open).toBe(true);
-  pressShortcut('Escape');
-
-  wiring.failing = 'abr';
-  dispose!();
-  document.body.replaceChildren();
-  mount();
-  wiring.services!.operators.dispatch('studio.openAbrViewer');
-  flush();
-  expect(document.querySelector('[aria-label="The brush file viewer failed"]')).not.toBeNull();
-  wiring.failing = undefined;
-  click('Close');
-  expect(document.querySelector('[aria-label="The brush file viewer failed"]')).toBeNull();
-  expect(viewer()).toBeNull();
-  // Escape has nothing left to close, and the viewer opens afresh.
-  const dispatched: string[] = [];
-  wiring.session!.commands.operators.observe((event) => dispatched.push(event.id));
-  pressShortcut('Escape');
-  replyToEscape();
-  await vi.waitFor(() => expect(dispatched).toEqual(['session.cancel']));
-  wiring.services!.operators.dispatch('studio.openAbrViewer');
-  flush();
-  expect(viewer()?.open).toBe(true);
-});
-
-it('sees each UI transition at once: modals opened in one event close topmost first in that event', () => {
+it('sees each UI transition at once: what opens in one event closes topmost first in that event', () => {
   storeParts(['action:options', 'action:brush-editor']);
   mount();
   // No flush between the opens and the Escape: each reads the state the previous one left.
+  wiring.services!.operators.dispatch('studio.openBrushEditor');
   wiring.services!.operators.dispatch('studio.openOptions');
-  wiring.services!.operators.dispatch('studio.openAbrViewer');
   const escape = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
   window.dispatchEvent(escape);
   flush();
-  expect(document.querySelector<HTMLDialogElement>('dialog[aria-label="ABR brush editor"]')?.open ?? false).toBe(false);
-  expect(optionsSheet()?.open).toBe(true);
+  expect(optionsSheet()).toBeNull();
+  expect(document.querySelector('[data-brush-panel]')).not.toBeNull();
 
   // Entering edit mode and pressing Back in one event leaves edit mode again.
   wiring.services!.operators.dispatch('studio.editLayout');
@@ -3019,9 +2949,7 @@ it('measures the GPU faces after each UI transition, never for a no-op, and neve
     ['open the brush settings', () => operators.dispatch('studio.openBrushEditor')],
     ['turn to the Pen page', () => operators.dispatch('studio.openPen', { measure: true })],
     ['Escape Options', () => pressShortcut('Escape')],
-    ['Escape the brush panel', () => pressShortcut('Escape')],
-    ['open the ABR viewer', () => operators.dispatch('studio.openAbrViewer')],
-    ['Escape the viewer', () => pressShortcut('Escape')]
+    ['Escape the brush panel', () => pressShortcut('Escape')]
   ];
 
   expect(wiring.session!.host.developer.faceMode()).toBe('dom');

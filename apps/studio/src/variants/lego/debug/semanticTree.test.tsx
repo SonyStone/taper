@@ -35,16 +35,6 @@ vi.mock('@taperpaint/core/preview/client', () => ({
   attachStrokePreview: () => ({ update: vi.fn(), pause: vi.fn(), dispose: vi.fn() })
 }));
 
-vi.mock('../../../features/abr', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../features/abr')>()),
-  AbrViewerDialog: (props: { open: boolean }) => (
-    <dialog aria-label="ABR brush editor" open={props.open}>
-      <header>ABR</header>
-      <div>Viewer content</div>
-    </dialog>
-  )
-}));
-
 vi.mock('../../../features/session', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../features/session')>();
   return {
@@ -623,7 +613,7 @@ describe('LEGO studio semantic nodes, ARIA semantics, and studio operators', () 
     flush();
     expect(tree.byId(semanticOverlayId('fileMenu'))).toBeUndefined();
 
-    // 5. The brush panel under the modal overlays: catalog, abrViewer (stacking zTier + ready + close).
+    // 5. The brush panel under the modal catalog (stacking zTier + ready + close).
     expect(session.commands.operators.dispatch('studio.openBrushEditor')).toMatchObject({ status: 'committed' });
     flush();
     const panelNode = tree.byId(semanticOverlayId('brushPanel'))!;
@@ -643,15 +633,6 @@ describe('LEGO studio semantic nodes, ARIA semantics, and studio operators', () 
     panelNode.actions.close!();
     flush();
     expect(tree.byId(semanticOverlayId('brushPanel'))).toBeUndefined();
-
-    expect(session.commands.operators.dispatch('studio.openAbrViewer')).toMatchObject({ status: 'committed' });
-    flush();
-    const abrNode = tree.byId(semanticOverlayId('abrViewer'))!;
-    expect(abrNode.name()).toBe('ABR brush editor');
-    expect(abrNode.ready?.()).toBe(true);
-    abrNode.actions.close!();
-    flush();
-    expect(tree.byId(semanticOverlayId('abrViewer'))).toBeUndefined();
 
     // 6. Edit mode: editBar, edit-mode part wrapper ARIA, selectionBar + openLooks popup + Resize role, spawnMenu, discardCapsule.
     expect(session.commands.operators.dispatch('studio.editLayout')).toMatchObject({ status: 'committed' });

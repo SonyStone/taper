@@ -2,7 +2,6 @@ import { defaultCamera, transformAt, type Camera, type ViewSize } from '@taperpa
 import type { PaintCommand } from '@taperpaint/core/protocol';
 import { makeMediaQueryListener } from '@solid-primitives/media';
 import { createEffect, createSignal, latest, type Accessor } from 'solid-js';
-import { createPaintNavigation } from './paintNavigation';
 
 /**
  * Owns the editor camera: zoom, rotation, pan and mirroring of the view, never the document pixels. The camera
@@ -19,21 +18,10 @@ export function createPaintCamera(options: {
   /** Whether the engine accepts view commands. */
   ready: Accessor<boolean>;
   send: (command: Extract<PaintCommand, { type: 'view' }>) => void;
-  /** Client-space bounds of the canvas, which offset puck gestures. */
-  bounds: () => { left: number; top: number; width: number; height: number } | undefined;
-  /** Size of the navigation puck and the reach of controls around it; see `createNavigationPuck`. */
-  puck?: { size: number; reach: number };
 }) {
   const [camera, setCamera] = createSignal<Camera>((previous) => options.restored() ?? previous ?? defaultCamera());
   /** The camera for gesture handlers; like `camera`, it shows a write only after the flush that carries it. */
   const current = () => latest(camera);
-  const navigation = createPaintNavigation({
-    size: options.size,
-    camera: current,
-    navigate: setCamera,
-    viewport: () => options.bounds() ?? { left: 0, top: 0, ...options.size() },
-    puck: options.puck
-  });
 
   const dpr = createDevicePixelRatio();
 
@@ -49,8 +37,6 @@ export function createPaintCamera(options: {
   return {
     camera,
     current,
-    /** Navigation puck controller, sharing this camera. */
-    navigation,
     /** Replaces the camera; used by pointer and touch gestures. */
     navigate: (next: Camera) => setCamera(next),
     /** Requests another frame at the current view, for UI surfaces that mirror the canvas. */

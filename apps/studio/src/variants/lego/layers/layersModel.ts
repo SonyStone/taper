@@ -6,7 +6,7 @@ import { blendModeCatalog } from '../../../features/layers';
 
 /**
  * What the layers strip (`LayersStripPart`), its properties popover and the Layers button show and edit: a stack of
- * layers, top layer first, and the commands on it. The drawing and Paint Lab's PSD-like prototype both use this API.
+ * layers, top layer first, and the commands on it.
  *
  * The core members are what every model offers. What only some models offer comes in two forms, and the UI shows a
  * control only where its model offers it, so that nothing looks operable and does nothing:

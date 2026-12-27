@@ -4,9 +4,8 @@ import type { SketchIconName } from '../../../shared/ui/SketchIcon';
 import type { BlendModeInfo, LayerNode } from './layersModel';
 
 /**
- * What a host adds to `LayersStripPart` and its properties popover beyond what the drawing keeps: Paint Lab's
- * PSD-like prototype plugs in Fill, Blend If, colour tags, Reference, the other locks, Solo, the Paper row, favourite
- * blend modes, Clear and a toast Undo of its own this way. Everything here is optional; without it the strip shows only
+ * What a host adds to `LayersStripPart` and its properties popover beyond what the drawing keeps,
+ * such as further locks, colour tags or a toast Undo of its own. Everything here is optional; without it the strip shows only
  * the properties of the model's core. Each hook runs once per place it shows, under the strip's or popover's owner, so
  * that a host may keep state of its own in it.
  */

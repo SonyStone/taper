@@ -19,15 +19,14 @@
     "test:performance": "node --test scripts/compare-brush-performance.test.mjs",
     "bench:brushes": "node scripts/brush-performance.mjs",
     "typecheck": "tsc -p tsconfig.json",
-    "test:lego": "node tests/browser/lego.browser.mjs"
+    "test:lego": "node tests/browser/lego.browser.mjs",
+    "test:safari": "node tests/browser/safari.browser.mjs"
   },
   "dependencies": {
     "@taperpaint/abr-brush": "workspace:*",
     "@taperpaint/abr-paint": "workspace:*",
     "@taperpaint/abr-parser": "workspace:*",
-    "@taperpaint/abr-viewer": "workspace:*",
     "@taperpaint/brush-preview": "workspace:*",
-    "@taperpaint/navigation-puck": "workspace:*",
     "@taperpaint/core": "workspace:*",
     "@taperpaint/live": "workspace:*",
     "@taperpaint/pressure-calibration": "workspace:*",
@@ -55,7 +54,6 @@
     "@types/node": "catalog:",
     "@types/pngjs": "^6.0.5",
     "@types/ws": "^8.18.1",
-    "@unocss/vite": "catalog:",
     "@webgpu/types": "^0.1.70",
     "fake-indexeddb": "catalog:",
     "jsdom": "catalog:",
@@ -78,11 +76,6 @@
     "./src/variants/**",
     "./src/*.ts",
     "./src/*.tsx",
-    "./src/kit/testing.ts",
     "*.css"
-  ],
-  "exports": {
-    "./kit": "./src/kit/index.ts",
-    "./kit/testing": "./src/kit/testing.ts"
-  }
+  ]
 }

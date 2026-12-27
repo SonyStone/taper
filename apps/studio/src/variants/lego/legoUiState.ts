@@ -4,16 +4,14 @@ import type { CatalogTarget } from './PartsTray';
 
 /**
  * The LEGO studio's UI state after `event`: which layout mode the board is in, which modal dialogs are open in
- * browser top-layer order, the open swatch panel and popup, the pen menu, Zen mode, and whether the ABR viewer's lazy content stays mounted.
+ * browser top-layer order, the open swatch panel and popup, the pen menu and Zen mode.
  * Pure: returns `state` itself when the event changes nothing, so a caller can tell a handled event by identity.
  *
  * Rules:
  * - Opening a closed modal appends it on top; opening an open one updates its payload in place, never restacking it.
- * - An ordinary ABR viewer close keeps its lazy content mounted for a fast reopen; `abrViewerFailed` (its region
- *   boundary's Close) unmounts it.
  * - Showing the popup that is open, with the same payload over the same rectangle, changes nothing, however the
  *   caller built the event's objects.
- * - Options and the ABR viewer close the popup as they open.
+ * - Options closes the popup as it opens.
  * - The brush panel turns its pages in one place. Its settings and its Pen page stay while the drawing and the board are
  *   used, until Done, Escape or their own control, and so does its library once it is kept (`keepBrushPanel`); else the
  *   library goes with a press beside it. Zen mode, a workspace switch and edit mode close the panel, as they close the
@@ -37,19 +35,6 @@ export function reduceLegoUi(state: LegoUi, event: LegoUiEvent): LegoUi {
 
     case 'closeCatalog':
       return closeModal(state, 'catalog');
-
-    case 'openAbrViewer': {
-      const opened = openModal(withoutPopup(state), { kind: 'abrViewer' });
-      return opened.abrMounted ? opened : { ...opened, abrMounted: true };
-    }
-
-    case 'closeAbrViewer':
-      return closeModal(state, 'abrViewer');
-
-    case 'abrViewerFailed': {
-      const closed = closeModal(state, 'abrViewer');
-      return closed.abrMounted ? { ...closed, abrMounted: false } : closed;
-    }
 
     case 'enterEdit':
       return setLayout(state, 'editing');
@@ -139,8 +124,6 @@ export type LegoUi = {
   popup: LegoPopup | undefined;
   /** The brush panel's page while it is open, and what called it; see `BrushPanel`. */
   brushPanel: LegoBrushPanel | undefined;
-  /** Whether the ABR viewer's lazy content is mounted, open or kept closed after its first open. */
-  abrMounted: boolean;
 };
 
 /** The open brush panel; see `BrushPanel`. */
@@ -157,9 +140,7 @@ export type LegoBrushPanel = {
 /** A modal dialog with what it opened on. */
 export type LegoModal =
   /** Menu on `target`'s section. */
-  | { kind: 'catalog'; target: CatalogTarget }
-  /** The ABR brush file viewer. */
-  | { kind: 'abrViewer' };
+  { kind: 'catalog'; target: CatalogTarget };
 
 /** Modal dialog identifiers, in `LegoUi.modals` order; Escape and Back close the last first. */
 export type LegoModalName = LegoModal['kind'];
@@ -184,10 +165,6 @@ export type LegoUiEvent =
   /** Menu on its Interface section, as the Options part and File → Options open it. */
   | { type: 'openOptions' }
   | { type: 'closeCatalog' }
-  | { type: 'openAbrViewer' }
-  | { type: 'closeAbrViewer' }
-  /** The viewer's region boundary closed after a failure: the viewer unmounts. */
-  | { type: 'abrViewerFailed' }
   | { type: 'enterEdit' }
   | { type: 'exitEdit' }
   /** The active workspace is about to change. */
@@ -230,8 +207,7 @@ export const initialLegoUi: LegoUi = {
   penMenu: undefined,
   zen: false,
   popup: undefined,
-  brushPanel: undefined,
-  abrMounted: false
+  brushPanel: undefined
 };
 
 /** The open modal of `kind`, with its payload, or `undefined` while it is closed. */

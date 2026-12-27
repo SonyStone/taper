@@ -12,7 +12,6 @@ import {
 
 const popup: LegoPopup = { popup: { kind: 'note', text: 'Hi' }, rect: { left: 1, top: 2, width: 3, height: 4 } as DOMRect };
 const catalog = (target: 'parts' | 'interface' = 'parts'): LegoModal => ({ kind: 'catalog', target });
-const abr: LegoModal = { kind: 'abrViewer' };
 
 function ui(patch: Partial<LegoUi> = {}): LegoUi {
   return { ...initialLegoUi, ...patch };
@@ -26,22 +25,16 @@ describe('reduceLegoUi', () => {
   it.each<{ rule: string; from: LegoUi; events: LegoUiEvent[]; to: LegoUi }>([
     // Modal stack: a closed modal appends, an open one updates its payload in place.
     {
-      rule: 'opening a closed modal appends it on top',
-      from: ui({ modals: [abr], abrMounted: true }),
+      rule: 'opening a closed modal shows it',
+      from: ui(),
       events: [{ type: 'openCatalog', target: 'parts' }],
-      to: ui({ modals: [abr, catalog('parts')], abrMounted: true })
+      to: ui({ modals: [catalog('parts')] })
     },
     {
       rule: 'opening an open catalog changes its section without restacking',
-      from: ui({ modals: [catalog('parts'), abr], abrMounted: true }),
+      from: ui({ modals: [catalog('parts')] }),
       events: [{ type: 'openCatalog', target: 'interface' }],
-      to: ui({ modals: [catalog('interface'), abr], abrMounted: true })
-    },
-    {
-      rule: 'opening an open ABR viewer keeps it where it is',
-      from: ui({ modals: [abr, catalog()], abrMounted: true }),
-      events: [{ type: 'openAbrViewer' }],
-      to: ui({ modals: [abr, catalog()], abrMounted: true })
+      to: ui({ modals: [catalog('interface')] })
     },
     // The brush panel's Pen page.
     {
@@ -74,37 +67,12 @@ describe('reduceLegoUi', () => {
       events: [{ type: 'setMeasuring', measuring: true }],
       to: ui({ brushPanel: { page: 'settings' } })
     },
-    // ABR viewer lifetime.
-    {
-      rule: 'the ABR viewer mounts as it opens',
-      from: ui(),
-      events: [{ type: 'openAbrViewer' }],
-      to: ui({ modals: [abr], abrMounted: true })
-    },
-    {
-      rule: 'an ordinary ABR close keeps the lazy viewer mounted',
-      from: ui({ modals: [abr], abrMounted: true }),
-      events: [{ type: 'closeAbrViewer' }],
-      to: ui({ abrMounted: true })
-    },
-    {
-      rule: 'a boundary close unmounts the ABR viewer',
-      from: ui({ modals: [catalog(), abr], abrMounted: true }),
-      events: [{ type: 'abrViewerFailed' }],
-      to: ui({ modals: [catalog()] })
-    },
     // Popup clearing.
     {
       rule: 'Options closes the popup as it opens',
       from: ui({ popup }),
       events: [{ type: 'openOptions' }],
       to: ui({ modals: [catalog('interface')] })
-    },
-    {
-      rule: 'the ABR viewer closes the popup as it opens',
-      from: ui({ popup }),
-      events: [{ type: 'openAbrViewer' }],
-      to: ui({ modals: [abr], abrMounted: true })
     },
     {
       rule: 'opening Parts from the Edit bar keeps the popup',
@@ -126,10 +94,10 @@ describe('reduceLegoUi', () => {
       to: ui({ layout: 'editing', modals: [catalog()] })
     },
     {
-      rule: 'entering edit mode clears popup, swatch panel and catalog, keeping other modals',
-      from: ui({ popup, openPanel: 'swatch', modals: [abr, catalog()], abrMounted: true }),
+      rule: 'entering edit mode clears popup, swatch panel and catalog',
+      from: ui({ popup, openPanel: 'swatch', modals: [catalog()] }),
       events: [{ type: 'enterEdit' }],
-      to: ui({ layout: 'editing', modals: [abr], abrMounted: true })
+      to: ui({ layout: 'editing' })
     },
     {
       rule: 'leaving edit mode clears popup, swatch panel and catalog',
@@ -139,16 +107,10 @@ describe('reduceLegoUi', () => {
     },
     // Escape and Back.
     {
-      rule: 'closeTopmost closes the last opened modal first',
-      from: ui({ modals: [abr, catalog()], abrMounted: true, popup }),
+      rule: 'closeTopmost closes a modal before the popup',
+      from: ui({ modals: [catalog()], popup }),
       events: [{ type: 'closeTopmost' }],
-      to: ui({ modals: [abr], abrMounted: true, popup })
-    },
-    {
-      rule: 'closeTopmost closes the ABR viewer and keeps it mounted',
-      from: ui({ modals: [catalog(), abr], abrMounted: true }),
-      events: [{ type: 'closeTopmost' }],
-      to: ui({ modals: [catalog()], abrMounted: true })
+      to: ui({ popup })
     },
     {
       rule: 'closeTopmost then closes the popup',
@@ -170,9 +132,9 @@ describe('reduceLegoUi', () => {
     },
     {
       rule: 'closeTopmost runs the whole chain one step at a time',
-      from: ui({ layout: 'editing', popup, openPanel: 'swatch', modals: [catalog(), abr], abrMounted: true }),
-      events: Array.from({ length: 6 }, () => ({ type: 'closeTopmost' }) as const),
-      to: ui({ abrMounted: true })
+      from: ui({ layout: 'editing', popup, openPanel: 'swatch', modals: [catalog()] }),
+      events: Array.from({ length: 5 }, () => ({ type: 'closeTopmost' }) as const),
+      to: ui()
     }
   ])('$rule', ({ from, events, to }) => {
     expect(run(from, ...events)).toEqual(to);
@@ -219,7 +181,7 @@ describe('reduceLegoUi', () => {
   it('finds an open modal with its payload', () => {
     const state = ui({ modals: [catalog('interface')] });
     expect(openLegoModal(state, 'catalog')).toEqual(catalog('interface'));
-    expect(openLegoModal(state, 'abrViewer')).toBeUndefined();
+    expect(openLegoModal(ui(), 'catalog')).toBeUndefined();
   });
 });
 

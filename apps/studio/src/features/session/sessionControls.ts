@@ -1,7 +1,4 @@
-import { err, ok } from 'neverthrow';
 import { getOwner, onCleanup } from 'solid-js';
-import { brushError } from '../../shared/errors';
-import { createAbrPresets } from '../abr';
 import type { createBrushSettingsEditor, createBrushTools } from '../brush';
 import type { BrushLibrary } from '../brush-library';
 import type { createPaintCamera } from '../camera';
@@ -23,26 +20,6 @@ export function toolControls(
     uploads, mixer, brushAdjust, colorPicker, layerPicker, fill, gradient, quickShape, recentPresets,
     canChangeBrush, selectionTool, paintsWithBrush, supportsSymmetry, masksWithBrush
   } = toolset;
-  const presets = createAbrPresets({
-    canChange: () => canChangeBrush() && !uploads.isBusy(),
-    library: {
-      async importPreset(preset, resources) {
-        const result = await operators.dispatch('brush.importPreset', { preset, resources }, { source: 'session' });
-        if (result.status === 'committed' && typeof result.value === 'string') {
-          const imported = library.find(result.value);
-          if (imported) {
-            return imported;
-          }
-        }
-
-        throw new Error('reason' in result ? result.reason : 'The imported preset no longer exists.');
-      }
-    },
-    async choose(preset) {
-      const result = await operators.dispatch('brush.selectPreset', { id: preset.id, slot: tools.slot() }, { source: 'session' });
-      return result.status === 'committed' ? ok() : err(brushError('restore', result.reason));
-    }
-  });
 
   return {
     library: sessionView(library, 'presets', 'find', 'load', 'loadAll', 'resources', 'assets'),
@@ -57,7 +34,6 @@ export function toolControls(
     /** Settles when local brush preferences and the library are loaded. */
     loaded: tools.loaded,
     uploads: sessionView(uploads, 'busy'),
-    presets: sessionView(presets, 'useBrush'),
     recentPresets,
     brushAdjust: sessionView(brushAdjust, 'anchor'),
     mixer: sessionView(mixer, 'picking', 'available'),
@@ -199,7 +175,7 @@ export function canvasControls(
 ) {
   return {
     camera: {
-      ...sessionView(camera, 'camera', 'current', 'navigation'),
+      ...sessionView(camera, 'camera', 'current'),
       /** Applies navigation from a host gesture or control. */
       navigate: (next: Parameters<typeof camera.navigate>[0]) =>
         operators.dispatch('camera.navigate', next, { source: 'session' })

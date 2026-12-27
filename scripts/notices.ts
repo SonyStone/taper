@@ -24,10 +24,6 @@ const files = [
   'licenses/chroma-js.txt',
   'packages/chroma/io/cmyk/LittleCMS-LICENSE.txt',
   'packages/paint-core/src/assets/sRGB.icc.LICENSE.txt',
-  'apps/abr-viewer/src/assets/icons/LICENSE',
-  'apps/abr-viewer/src/assets/icons/brush-tools/LICENSE',
-  'licenses/lucide.txt',
-  'licenses/phosphor.txt',
   'licenses/Apache-2.0.txt',
   'licenses/workbox.txt'
 ];

@@ -1,5 +1,5 @@
 import { defaultBrush } from '@taperpaint/core/brush';
-import { createSaiFilter, saiCode } from '@taperpaint/core/stabilizerStroke';
+import { createSaiFilter, saiCode } from '@taperpaint/core/testing/stabilizerStroke';
 import { normalizeStrokeSettings, type StrokeSettings } from '@taperpaint/core/strokeSettings';
 import { describe, expect, it } from 'vitest';
 import { roundDocumentText } from '../brush-library';

@@ -1,4 +1,2 @@
-// ABR presets imported from the embedded ABR viewer into the brush library.
-export * from './AbrViewerDialog';
+// The erasing version of ABR brushes.
 export * from './clearAbrBrush';
-export * from './createAbrPresets';

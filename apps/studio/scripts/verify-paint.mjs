@@ -126,7 +126,7 @@ export function gitChanges(base, cwd = root) {
 }
 
 /** Intersects tiers with the union of affected steps. An omitted file list selects the whole tier. */
-export function createPlan(tiers, files, hasLab = existsSync(join(root, 'apps/lab/package.json'))) {
+export function createPlan(tiers, files) {
   const matches = files?.map(file => affectedPaths.find(({ pattern }) => pattern.test(file)));
   const targets = new Set(matches?.flatMap(match => match?.targets ?? ['*']) ?? ['*']);
   const e2eSpecs = [...new Set(matches?.flatMap(match => match?.e2eSpec ? [match.e2eSpec] : []))];
@@ -144,7 +144,7 @@ export function createPlan(tiers, files, hasLab = existsSync(join(root, 'apps/la
   for (const [name, directory] of [
     ['solid-gpu', 'packages/solid-gpu'],
     ['paint-gpu', 'packages/paint-gpu'], ['paint-core', 'packages/paint-core'], ['brush-preview', 'packages/brush-preview'],
-    ['paint', 'apps/studio'], ...(hasLab ? [['paint-lab', 'apps/lab']] : [])
+    ['paint', 'apps/studio']
   ]) {
     const cwd = join(root, directory);
     add(`${name}-typecheck`, 'fast', name, cwd, ['pnpm', 'typecheck']);
@@ -162,12 +162,6 @@ export function createPlan(tiers, files, hasLab = existsSync(join(root, 'apps/la
     targets.add('e2e');
   }
   add('e2e', 'e2e', 'paint', paint, ['pnpm', 'test:e2e', '--output=test-results/playwright', ...(fullE2e ? [] : e2eSpecs)]);
-  // Lab's own browser step. Its group is not `paint-lab`, so Paint-only and MCP-only plans stay on their narrower runs.
-  if (hasLab) {
-    add('paint-lab-smoke', 'e2e', 'paint-lab-smoke', paint, ['node', 'scripts/lab-smoke.mjs'], {
-      PAINT_BROWSER_CHANNEL: process.env.PAINT_BROWSER_CHANNEL ?? 'chrome'
-    });
-  }
   add('lego', 'lego', 'paint', paint, ['pnpm', 'test:lego']);
   add('build', 'build', 'paint', paint, ['pnpm', 'run', 'build:smoke'], { NODE_ENV: 'production' });
   return steps;
@@ -430,20 +424,18 @@ const affectedPaths = [
   { pattern: /^(?!(?:.*\/)?src\/)(?:.*\/)?docs\/.*\.(?:avif|bmp|gif|ico|jpe?g|png|svg|tiff?|webp)$/i, targets: [] },
   { pattern: /^apps\/studio\/scripts\/verify-paint\.mjs$/, targets: ['*'] },
   { pattern: /^apps\/studio\/scripts\/verify-paint\.test\.mjs$/, targets: ['scripts-node'] },
-  { pattern: /^apps\/studio\/scripts\/lab-smoke\.mjs$/, targets: ['paint-lab-smoke'] },
   { pattern: /^apps\/studio\/scripts\/paint-introspect(?:\.test)?\.mjs$/, targets: ['scripts-node'] },
   { pattern: /^apps\/studio\/(?:tests\/e2e\/|playwright\.config\.ts$)/, targets: ['paint-typecheck', 'e2e'] },
-  { pattern: /^apps\/studio\/scripts\/browser\//, targets: ['paint', 'paint-lab', 'paint-lab-smoke'] },
-  { pattern: /^apps\/studio\/scripts\/paint-devtools\/(?:limits|credential)\.(?:mjs|d\.mts)$/, targets: ['paint', 'paint-lab', 'paint-lab-smoke'] },
+  { pattern: /^apps\/studio\/scripts\/browser\//, targets: ['paint'] },
+  { pattern: /^apps\/studio\/scripts\/paint-devtools\/(?:limits|credential)\.(?:mjs|d\.mts)$/, targets: ['paint'] },
   { pattern: /^apps\/studio\/scripts\/paint-devtools\/bridgeClient\.mjs$/, targets: ['devtools-node', 'paint-unit'], e2eSpec: 'devtools-mcp.spec.ts' },
   { pattern: /^apps\/studio\/scripts\/paint-devtools(?:\/|-mcp\.mjs$)/, targets: ['devtools-node'], e2eSpec: 'devtools-mcp.spec.ts' },
   { pattern: /^apps\/studio\/scripts\/compare-brush-performance/, targets: ['scripts-node'] },
-  { pattern: /^apps\/lab\//, targets: ['paint-lab', 'paint-lab-smoke'] },
-  { pattern: /^apps\/studio\//, targets: ['paint', 'paint-lab'] },
-  { pattern: /^packages\/brush-preview\//, targets: ['brush-preview', 'paint', 'paint-lab'] },
-  { pattern: /^packages\/paint-core\//, targets: ['paint-core', 'brush-preview', 'paint', 'paint-lab'] },
-  { pattern: /^packages\/paint-gpu\//, targets: ['paint-gpu', 'paint-core', 'brush-preview', 'paint', 'paint-lab'] },
-  { pattern: /^packages\/solid-gpu\//, targets: ['solid-gpu', 'paint-core', 'brush-preview', 'paint', 'paint-lab'] }
+  { pattern: /^apps\/studio\//, targets: ['paint'] },
+  { pattern: /^packages\/brush-preview\//, targets: ['brush-preview', 'paint'] },
+  { pattern: /^packages\/paint-core\//, targets: ['paint-core', 'brush-preview', 'paint'] },
+  { pattern: /^packages\/paint-gpu\//, targets: ['paint-gpu', 'paint-core', 'brush-preview', 'paint'] },
+  { pattern: /^packages\/solid-gpu\//, targets: ['solid-gpu', 'paint-core', 'brush-preview', 'paint'] }
 ];
 
 if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(new URL(import.meta.url))) {

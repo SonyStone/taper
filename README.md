@@ -16,18 +16,16 @@ Open the localhost URL printed by Vite. The editor works without a server accoun
 | Command | Result |
 | --- | --- |
 | `pnpm build` | Production PWA in `apps/studio/dist` |
-| `pnpm build:all` | Studio, Lab, the ABR viewer and a minimal brush preview |
+| `pnpm build:all` | Studio and a minimal brush preview |
 | `pnpm typecheck` | TypeScript checks across the workspace |
 | `pnpm test` | Workspace tests |
 | `pnpm build:smoke` | Build and import synthetic brushes in system Chrome |
-| `pnpm test:lab` | Check the variant gallery and component canvas in Chrome |
 | `pnpm build:android` | Debug APK with the bundled editor, using JDK 17 and Android SDK 35 |
 
 ## Workspaces
 
 - [Studio](apps/studio/README.md) hosts the editor, PWA, test harnesses and pen recording tools.
 - [Core](packages/paint-core/README.md) provides the drawing runtime. [Brush preview](packages/brush-preview/README.md) embeds it independently of Studio. Run `pnpm --filter @taperpaint/brush-preview-demo dev` to try it.
-- [Lab](apps/lab/README.md) consumes Studio through its kit. Run `pnpm --filter @taperpaint/lab dev`, then open `/variants.html` or `/components.html`.
 - [Live](packages/paint-live/README.md) runs an optional Bun relay for shared drawing sessions.
 - [Android](apps/android/README.md) hosts the built editor in a WebView.
 

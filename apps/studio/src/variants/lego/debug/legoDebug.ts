@@ -159,7 +159,6 @@ export type LegoUiOverlayType =
   | 'fileMenu'
   | 'popup'
   | 'catalog'
-  | 'abrViewer'
   | 'brushPanel';
 /** An open overlay with client bounds and kind-specific properties, listed in paint order. */
 export type LegoUiOverlay = {
@@ -530,8 +529,6 @@ async function executeAction(host: LegoDebugHost, action: LegoUiAction): Promise
         return page === 'pen' || measure
           ? dispatch('studio.openPen', { measure: !!measure }, ready)
           : dispatch('studio.openBrushEditor', undefined, ready);
-      case 'abrViewer':
-        return dispatch('studio.openAbrViewer', undefined, ready);
       case 'spawnMenu': {
         if (!debug) {
           return unmounted();
@@ -634,7 +631,6 @@ async function executeAction(host: LegoDebugHost, action: LegoUiAction): Promise
         return invoke(tree.byId(semanticBoardId), 'openPanel', [undefined], () => host.ui().openPanel === undefined);
       case 'catalog':
       case 'brushPanel':
-      case 'abrViewer':
       case 'spawnMenu':
       case 'fileMenu':
       case 'popup': {

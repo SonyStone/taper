@@ -45,7 +45,7 @@ test('stdout is one JSON document with definitions from the runtime registries',
       }
     }
     assert.equal(operators.find(({ id }) => id === 'studio.openBrushEditor').availability, 'always');
-    assert.equal(operators.find(({ id }) => id === 'studio.openAbrViewer').availability, 'dynamic');
+    assert.equal(operators.find(({ id }) => id === 'studio.toggleZen').availability, 'dynamic');
     assert.ok(operators.every((operator) => !Object.hasOwn(operator, 'enabled')));
 
     assert.ok(features.length > 1);

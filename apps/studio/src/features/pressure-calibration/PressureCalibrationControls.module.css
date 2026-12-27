@@ -32,7 +32,7 @@
     cursor: pointer;
   }
 
-  /* Over the Classic editor's light hover. */
+  /* Over a light hover. */
   .controls & button:hover:not([data-pointer='touch'] *, [data-hover-stale] *) {
     background: var(--line);
   }

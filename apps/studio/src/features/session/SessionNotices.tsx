@@ -12,10 +12,10 @@ import { ErrorNotice } from './ErrorNotice';
 import styles from './SessionNotices.module.css';
 
 /**
- * Notices every variant must show, because the drawing cannot be used or saved correctly without the user's answer:
+ * Notices the editor must show, because the drawing cannot be used or saved correctly without the user's answer:
  * drawing folder access, painting on a hidden layer, lost tiles, what opening a Photoshop document changed, the pen hover lost in this tab, the drawing open in
  * another tab, and failures.
- * Place it over the canvas, inside the variant's UI layer.
+ * Place it over the canvas, inside the editor's UI layer.
  */
 export function SessionNotices(props: {
   session: PaintSession;

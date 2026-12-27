@@ -10,7 +10,7 @@ export default defineConfig({ plugins: [notices(), solid(), typegpu(), {
     for (const output of Object.values(bundle)) {
       if (output.type !== 'chunk') continue;
       for (const [id, module] of Object.entries(output.modules))
-        if (module.renderedLength && /\/(apps\/(studio|abr-viewer)|packages\/abr-parser)\//.test(id))
+        if (module.renderedLength && /\/(apps\/studio|packages\/abr-parser)\//.test(id))
           this.error(`Preview must not ship editor or ABR parser code: ${id}`);
     }
   }

@@ -9,8 +9,8 @@ import { PressureCalibrationControls, PressureCalibrationWindow } from '../press
 import type { PaintSession } from './createPaintSession';
 
 /**
- * The session's floating windows that are open, over the variant's UI: `PaintEditor` shows them in every variant, so
- * a variant only opens them (see `PaintSession.host.windows`). The mixing palette loads the brush with paint mixed from
+ * The session's floating windows that are open, over the editor's UI: `PaintEditor` shows them, so
+ * the editor only opens them (see `PaintSession.host.windows`). The mixing palette loads the brush with paint mixed from
  * tubes; the Pen window holds palm rejection, what to do when Chrome loses the pen hover (not in the Android shell,
  * which supplies it) and the way to the pen
  * pressure calibration, whose window draws with the current brush; the Local undo window holds that tool's settings,

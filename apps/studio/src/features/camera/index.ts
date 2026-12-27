@@ -1,4 +1,3 @@
-// Camera state and view commands, stage size and the navigation puck adapter.
+// Camera state and view commands, and stage size.
 export * from './createPaintCamera';
 export * from './createViewSize';
-export * from './paintNavigation';

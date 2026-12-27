@@ -215,8 +215,7 @@ export function createTestServices() {
       toggleMirror: () => setView((current) => ({ ...current, mirrored: !current.mirrored })),
       reset: vi.fn(),
       navigate: vi.fn(),
-      present: vi.fn(),
-      navigation: { close: vi.fn() }
+      present: vi.fn()
     },
     symmetry: {
       symmetry: () => ({ ...defaultPaintSymmetry(), mode: symmetryMode() }),
@@ -377,7 +376,6 @@ export function createTestServices() {
     },
     () => spies.openBrushSettings(),
     (measure) => spies.openPen(measure),
-    undefined,
     {
       cell: gridCell,
       setCell: (cell) => spies.setCell(cell),

@@ -2,9 +2,8 @@ import { createTransactionalStore } from '../../shared/createTransactionalStore'
 import { jsonSetting, settingsKeys, settingsStore } from '../../shared/settings/settingsStore';
 
 /**
- * Which of the session's floating windows are open and where, remembered on this device for every variant: a
- * window opened in one variant is open in the next, at the same place. `PaintEditor` shows them over the variant's
- * UI; a variant only opens them, from wherever its menus are. Storage failures keep the windows for this page.
+ * Which of the session's floating windows are open and where, remembered on this device.
+ * `PaintEditor` shows them over the editor's UI, which only opens them, from wherever its menus are. Storage failures keep the windows for this page.
  */
 export function createSessionWindows() {
   const store = createTransactionalStore(settingsStore.read(entry));

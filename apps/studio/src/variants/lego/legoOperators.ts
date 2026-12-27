@@ -23,7 +23,6 @@ export const legoCornersSchema = z.enum(['squircle', 'round']);
 export type LegoHostActions = {
   openBrushSettings: () => void;
   openPen: (measure: boolean) => void;
-  openAbr?: () => void;
   openOptions: () => void;
   openCatalog: (target: CatalogTarget) => void;
   editLayout: () => void;
@@ -116,14 +115,6 @@ function defineLegoOperators<Context>(actions: () => LegoHostActions): readonly 
       description: 'Shows the pen pressure curve beside the drawing, optionally starting pressure measurement.',
       params: z.object({ measure: z.boolean().optional() }).optional(),
       run: (_ctx, params) => actions().openPen(params?.measure ?? false)
-    }),
-    defineOperator<Context>({
-      id: 'studio.openAbrViewer',
-      label: 'Open ABR brush viewer',
-      category: 'studio',
-      description: 'Opens the Photoshop `.abr` brush file viewer when supported by the host.',
-      when: () => actions().openAbr !== undefined,
-      run: () => actions().openAbr?.()
     }),
     defineOperator<Context, z.ZodObject<{ cell: z.ZodNumber }>>({
       id: 'studio.setGridCell',

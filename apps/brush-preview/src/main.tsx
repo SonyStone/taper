@@ -12,7 +12,7 @@ function PreviewDemo() {
   let generation = 0;
   return <main>
     <h1>Try a brush</h1>
-    <p>Open a .abrbrush exported from ABR Viewer. Draw with a mouse or stylus.</p>
+    <p>Open a .abrbrush file. Draw with a mouse or stylus.</p>
     <div class="controls">
       <label>Brush <input type="file" accept=".abrbrush" onChange={async event => {
         const file = event.currentTarget.files?.[0];

@@ -22,14 +22,12 @@ export function LiveViewer(props: { room: string; url: string }) {
     storageName: `live:${props.room}:${crypto.randomUUID().slice(0, 8)}`
   });
   const [stage, setStage] = createSignal<HTMLElement>();
-  const [canvas, setCanvas] = createSignal<HTMLCanvasElement>();
   const size = createViewSize(stage);
   const camera = createPaintCamera({
     restored: () => undefined,
     size,
     ready: engine.canEdit,
-    send: engine.send,
-    bounds: () => canvas()?.getBoundingClientRect()
+    send: engine.send
   });
   const watch = createLiveWatch({
     url: props.url,
@@ -76,7 +74,6 @@ export function LiveViewer(props: { room: string; url: string }) {
               connect={(element) => engine.connect(element, session.mode)}
               input={input}
               crosshair={false}
-              ref={setCanvas}
             />
           )}
         </Show>

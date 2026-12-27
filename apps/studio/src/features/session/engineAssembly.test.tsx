@@ -13,7 +13,6 @@ import { createEffect, createRoot, createSignal, flush, Show } from 'solid-js';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { PaintError } from '../../shared/errors';
 import { sampledPreset } from '../../../tests/sampledPreset';
-import { createAbrPresets } from '../abr';
 import { createBrushTools } from '../brush';
 import { createBrushLibrary, createPresetUploads } from '../brush-library';
 import { PaintCanvas } from '../canvas';
@@ -125,7 +124,7 @@ it.each([false, true])(
   async (withTip) => {
     history.replaceState(null, '', '/');
     const editor = await mount();
-    const { engine, tools, symmetry, presets, developer } = editor;
+    const { engine, tools, symmetry, usePreset, developer } = editor;
     const originalCanvas = document.querySelector('canvas')!;
     const stage = originalCanvas.parentElement;
     const first = transports.opened[0]!;
@@ -150,7 +149,7 @@ it.each([false, true])(
     reply(first, { type: 'operated', requestId: featureEdit.requestId, result: { ok: true, value: { status: 'committed' } } });
 
     if (withTip) {
-      const applying = presets.usePreset(sampledPreset(), 'abr:ink');
+      const applying = usePreset(sampledPreset(), 'abr:ink');
       await vi.waitFor(() => expect(uploaded(first)).toBeDefined());
       confirmUpload(first);
       expect(await applying).toEqual(ok());
@@ -638,10 +637,10 @@ it('ends a switch whose replacement engine never becomes ready', async () => {
 });
 
 it('stays paused when the renderer fails while a preset is restored', async () => {
-  const { engine, presets } = await mount();
+  const { engine, usePreset } = await mount();
   const first = transports.opened[0]!;
   reply(first, { type: 'ready' });
-  const applying = presets.usePreset(sampledPreset(), 'abr:ink');
+  const applying = usePreset(sampledPreset(), 'abr:ink');
   await vi.waitFor(() => expect(uploaded(first)).toBeDefined());
   confirmUpload(first);
   expect(await applying).toEqual(ok());
@@ -819,11 +818,14 @@ function assemble(debug?: Parameters<typeof createPaintEngine>[0]['debug']) {
   });
   engine.events.on('selection', onSelection);
   engine.onPrepare(uploads.restore);
-  const presets = createAbrPresets({
-    library,
-    choose: (preset) => uploads.choose(preset, tools.slot()),
-    canChange: () => engine.canEdit() && !engine.isDrawing() && !uploads.isBusy()
-  });
+  /** Adds `next` to the library under `source` and uploads and selects it, as choosing an imported brush does. */
+  async function usePreset({ name, engine, resources, size, spacing }: ReturnType<typeof sampledPreset>, source: string) {
+    const preset = await library.importPreset(
+      { name, source, settings: { engine, tool: 'brush', size, spacing } },
+      resources
+    );
+    return uploads.choose(preset, tools.slot());
+  }
   const shortcuts = createOperatorDispatcher(
     undefined,
     createOperatorRegistry([
@@ -840,7 +842,7 @@ function assemble(debug?: Parameters<typeof createPaintEngine>[0]['debug']) {
     tools,
     library,
     symmetry,
-    presets,
+    usePreset,
     developer,
     error,
     onSelection,

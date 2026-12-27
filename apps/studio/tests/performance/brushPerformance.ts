@@ -1,6 +1,6 @@
 import { loadBrushLibrary } from '@taperpaint/abr-brush/library';
 import { initAbr } from '@taperpaint/abr-parser';
-import { selectBrushFile } from '../../../abr-viewer/src/lib/select-brush-file';
+import { selectBrushFile } from './selectBrushFile';
 import { verifyAbrBrush } from '../gpu/abrBrushVerification';
 import { verifyAbrFilter } from '../gpu/abrFilterVerification';
 import { verifyAbrMixer } from '../gpu/abrMixerVerification';

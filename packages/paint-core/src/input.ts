@@ -1,5 +1,3 @@
-import type { createNavigationPuck } from '@taperpaint/navigation-puck/controller';
-import { attachNavigationPuck, type PuckPicker } from '@taperpaint/navigation-puck/input';
 import { makeTimer } from '@solid-primitives/timer';
 import type { Brush, Sample } from './brush';
 import { panCamera, screenToWorld, transformAt, type Camera, type Point, type ViewSize } from './camera';
@@ -104,12 +102,6 @@ export function attachInput(
      * hold's drag rather than the engine; for example to hide an ink trail, which would otherwise follow the pen.
      */
     withheld?: (event: PointerEvent) => void;
-    /** Takes the right button, a pen's side button, Space and V. Without it a held Space pans with the main button. */
-    puck?: ReturnType<typeof createNavigationPuck>;
-    /** Chooses from controls around the puck with right-drags, such as a radial menu; see `PuckPicker`. */
-    puckPicker?: PuckPicker;
-    /** The canvas with the overlays drawn over it, where the puck opens too; see `attachNavigationPuck`'s `surface`. */
-    puckSurface?: () => Element | undefined;
     /**
      * Selection gestures of a pen or mouse, in document pixels, instead of strokes while `enabled`; `begin` receives
      * the modifier keys held at the press, which choose how a new shape combines with the selection.
@@ -174,14 +166,7 @@ export function attachInput(
     stopHold();
     touchSession = undefined;
   };
-  const detachPuck = options.puck && attachNavigationPuck(canvas, options.puck, {
-    busy: () => !!gesture || touches.size > 0,
-    ready: options.ready,
-    onOpen: () => options.cursor(undefined),
-    ...(options.puckPicker ? { pick: options.puckPicker } : {}),
-    ...(options.puckSurface ? { surface: options.puckSurface } : {})
-  });
-  /** Space is held, so that the main button pans; only without a puck, which has the key otherwise. */
+  /** Space is held, so that the main button pans. */
   let hand = false;
   let cursorBefore = '';
   const holdHand = (on: boolean) => {
@@ -190,32 +175,30 @@ export function attachInput(
     if (on) cursorBefore = canvas.style.cursor;
     canvas.style.cursor = on ? 'grab' : cursorBefore;
   };
-  if (!options.puck) {
-    window.addEventListener(
-      'keydown',
-      (event) => {
-        const chord = event.ctrlKey || event.metaKey || event.altKey;
-        if (event.code !== 'Space' || chord || editable(event.target) || keyboardFocused(event.target)) {
-          return;
-        }
+  window.addEventListener(
+    'keydown',
+    (event) => {
+      const chord = event.ctrlKey || event.metaKey || event.altKey;
+      if (event.code !== 'Space' || chord || editable(event.target) || keyboardFocused(event.target)) {
+        return;
+      }
 
-        // Else the button pressed last would take it as a click.
+      // Else the button pressed last would take it as a click.
+      event.preventDefault();
+      holdHand(true);
+    },
+    { signal }
+  );
+  window.addEventListener(
+    'keyup',
+    (event) => {
+      if (event.code === 'Space' && hand) {
         event.preventDefault();
-        holdHand(true);
-      },
-      { signal }
-    );
-    window.addEventListener(
-      'keyup',
-      (event) => {
-        if (event.code === 'Space' && hand) {
-          event.preventDefault();
-          holdHand(false);
-        }
-      },
-      { signal }
-    );
-  }
+        holdHand(false);
+      }
+    },
+    { signal }
+  );
   const local = (event: { clientX: number; clientY: number }, rect = canvas.getBoundingClientRect()): Point => {
     return { x: event.clientX - rect.left, y: event.clientY - rect.top };
   };
@@ -717,7 +700,6 @@ export function attachInput(
     { signal }
   );
   return () => {
-    detachPuck?.();
     if (gesture?.kind === 'select') options.selection?.cancel();
     finish(true);
     endHoldDrag(true);

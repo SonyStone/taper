@@ -1,7 +1,6 @@
 import { paintDebugEnabled } from '@taperpaint/core/paintDebugEnabled';
 import { render } from '@solidjs/web';
 import { lazy, Loading } from 'solid-js';
-import 'uno.css';
 import { loadDevtoolsConnector, PaintDebugHost } from './features/debug';
 import { PaintApp } from './app/PaintApp';
 
@@ -43,4 +42,3 @@ render(() => {
 
   return <PaintApp />;
 }, element);
-document.body.classList.add('app-utilities');

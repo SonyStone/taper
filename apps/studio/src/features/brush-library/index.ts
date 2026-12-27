@@ -31,7 +31,6 @@ export { resolveDocument } from './resolveDocument';
 export { BrushLibrary as BrushLibraryView } from './BrushLibrary';
 export { brushOwnName } from './brushOwnName';
 export { BrushShelf } from './BrushShelf';
-export { DabPresetStroke, sampleStrokeThickness } from './DabPresetStroke';
 export { drawnResources } from './drawnResources';
 export { PresetStroke } from './PresetStroke';
 export { PreviewAttachment } from './previewAttachment';

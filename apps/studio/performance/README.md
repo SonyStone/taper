@@ -23,7 +23,7 @@ pnpm --filter @taperpaint/abr-paint typecheck
 
 `pnpm --filter @taperpaint/abr-paint test` holds the full 465-preset Megapack LOD policy check (`src/megapack.test.ts`). The real-preset stamp budgets are `packages/paint-core/src/composition/brushWorkBudget.test.ts`; input batching and intermediate presentation are `runtimeLatency.test.ts` beside it. `pnpm --filter @taperpaint/studio test:performance` runs only the benchmark comparator tests (`node --test scripts/compare-brush-performance.test.mjs`), which the default `test` suites do not include.
 
-`Paint regressions` runs the abr-brush, abr-paint, paint-core, navigation-puck and Paint tests and typechecks, and the benchmark comparator tests, on pull requests and pushes to master. Repository branch protection must require that job if merges should be blocked by failures.
+`Paint regressions` runs the abr-brush, abr-paint, paint-core and Paint tests and typechecks, and the benchmark comparator tests, on pull requests and pushes to master. Repository branch protection must require that job if merges should be blocked by failures.
 
 The deterministic checks cover:
 

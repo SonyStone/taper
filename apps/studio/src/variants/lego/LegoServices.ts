@@ -34,7 +34,6 @@ export function createLegoServices(
   session: LegoSession,
   openBrushSettings: () => void = () => {},
   openPen: (measure: boolean) => void = () => {},
-  openAbr?: () => void,
   options: {
     cell: () => number;
     setCell: (cell: number) => void;
@@ -82,7 +81,6 @@ export function createLegoServices(
     createLegoOperators({
       openBrushSettings,
       openPen,
-      openAbr,
       openOptions: options.open,
       openCatalog: options.openCatalog ?? (() => {}),
       editLayout: options.editLayout ?? (() => {}),

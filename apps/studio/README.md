@@ -4,7 +4,7 @@ Taper is an infinite-canvas drawing app built with Solid 2 and TypeGPU/WebGPU. T
 
 ## Running and integration
 
-The main page opens the editor. Lab serves the variant gallery at `/variants.html` and the component canvas at `/components.html`. Drawings belong to the browser origin. Use Save drawing and Open drawing to move a .paint file between origins.
+The main page opens the editor. Drawings belong to the browser origin. Use Save drawing and Open drawing to move a .paint file between origins.
 
 From the repository root:
 
@@ -16,9 +16,7 @@ pnpm --filter @taperpaint/studio test:browser  # every real-GPU verification in 
 pnpm --filter @taperpaint/studio test:lego     # LEGO editor browser regression
 pnpm --filter @taperpaint/studio build         # apps/studio/dist
 pnpm --filter @taperpaint/studio preview       # http://localhost:4030
-pnpm --filter @taperpaint/lab dev       # http://localhost:3031/variants.html
-pnpm --filter @taperpaint/lab test:ui   # Classic editor UI smoke test
-pnpm --filter @taperpaint/lab test:safari # smoke test in the real Safari (WebKit's Metal WebGPU)
+pnpm --filter @taperpaint/studio test:safari  # smoke test in the real Safari (WebKit's Metal WebGPU)
 ```
 
 `src/main.tsx` mounts `PaintApp`, the standalone shell that adds PWA installation and build identity to LEGO’s File menu. Importing the editor elsewhere never registers a service worker. Test harnesses are not exported. `tests/browser/harness.html` runs them for `test:browser`.
@@ -42,7 +40,7 @@ src/
   features/
     engine/        Engine connections: worker and main-thread transports, mode switch, reply correlation, Studio recipe
     canvas/        Drawing canvas keyed on the execution mode, with its connection and input; brush cursor, wireframe
-    camera/        Camera state and view commands, stage size, navigation puck adapter
+    camera/        Camera state and view commands, stage size
     selection/     Selection tools and their engine edit, pixel commands, on-canvas outline, edit gate, selection bars
     symmetry/      Document paint symmetry: settings, guide and panel
     layers/        Layer list, blending and ordering, image placement, Erase to History source
@@ -51,11 +49,10 @@ src/
     frames/        Frames: named rectangles saved with the document, their chooser, guides, PNG export and links
     brush/         Tool choice and brush settings, Mixer Brush commands, brush and color panels
     brush-library/ Brush presets: built-in and user presets, IndexedDB storage, resource uploads to the engine
-    abr/           Embedded ABR viewer and import of its presets into the brush library
+    abr/           The erasing version of ABR brushes
     developer/     Developer switches and dialog
     performance/   Live frame-cost panel, `window.paintPerformance` reports and the dev-server responder
     color-wheel/   Perceptual OKLCH color wheel with harmonies and gamut masks, offered by the Color panel
-    radial-menu/   Quick actions around the navigation puck, chosen by press or barrel-button marking drag
     recording/     Input recording for bug reports: recorder, floating controls, recording format
     pwa/           Standalone shell: install prompt, offline status, build identity
   shared/
@@ -73,13 +70,13 @@ performance/       Accepted tablet brush baselines
 
 Unit tests live beside the feature they exercise and cover only app code. Runtime, document, storage and renderer tests live in `@taperpaint/core` (with shared renderer/storage doubles in `packages/paint-core/tests/fixtures`), ABR preset and GPU planning tests in `@taperpaint/abr-paint`, and preset sampling tests in `@taperpaint/abr-brush`. Real Adobe brush packs are downloaded once into `.tmp/adobe-brushes`, pinned by SHA-256 in `scripts/adobe-brush-fixtures.json`.
 
-- Start with `features/session/createPaintSession.ts`. It creates the engine, camera, tools, selection, symmetry, preset uploads and the other feature controllers once, wired to each other, without any layout. LEGO (`variants/lego/LegoStudio.tsx`) is the production editor in this app; experimental shells (Classic in `apps/lab/src/variants/studio/PaintStudio.tsx`, Procreate, Infinite Painter, Puck, Desktop, Zen and Command) and feature demos live in `apps/lab` and are registered in `apps/lab/src/variants/index.ts`, opening at `/variants.html#<id>` on the Paint Lab dev server. Variants share the saved drawing. Behavior that does not depend on the layout belongs to the session, so every variant has it without code of its own: palm rejection, pen hover detection with the move to a new tab when Chrome loses it, the storage lock and the notices (`SessionNotices`), and the floating windows `PaintEditor` shows over the variant (`SessionWindows`: the mixing palette from `features/mixing-palette`, the Pen window with palm rejection settings and the local undo's settings while that tool is active), which a variant only opens through `session.windows` or, for the local undo, `session.chooseLocalUndo`. `apps/lab/src/variants/variants.test.tsx` mounts every registered variant and demo and checks them. Variants used with a keyboard (Desktop, Command) add the type-ahead from Paint Lab's `features/commands` (`createTypeAhead`, `TypeAhead`): a shortcut key does what it did and a strip by the pointer offers what goes with it (`keyContexts.ts`); Space, a digit after a brush key or a letter that is no shortcut types a command there, and Escape takes back what the keys changed (`session.rememberTools`). It must be created before the variant's own key listeners; `apps/lab/src/variants/typeAhead.test.tsx` checks it in both.
+- Start with `features/session/createPaintSession.ts`. It creates the engine, camera, tools, selection, symmetry, preset uploads and the other feature controllers once, wired to each other, without any layout. LEGO (`variants/lego/LegoStudio.tsx`) is the editor. Behavior that does not depend on the layout belongs to the session: palm rejection, pen hover detection with the move to a new tab when Chrome loses it, the storage lock and the notices (`SessionNotices`), and the floating windows `PaintEditor` shows over the editor (`SessionWindows`: the mixing palette from `features/mixing-palette`, the Pen window with palm rejection settings and the local undo's settings while that tool is active), which the editor only opens through `session.windows` or, for the local undo, `session.chooseLocalUndo`.
 - `features/engine` owns the drawing engine. `createPaintEngine` opens one connection per mounted canvas and reports document state, save state, metrics and the view stored with a document. The canvas is keyed on `engine.session()`, so switching between worker and main thread checkpoints the document and renderer tools, disposes the engine and replaces only the canvas; brush, symmetry, panels and developer switches stay mounted. `openPaintTransport` starts the worker with `openWorker` from `@taperpaint/solid-gpu/worker` and transfers an OffscreenCanvas; `openLocalEngine` loads the same recipe on the main thread. Disconnecting sends `dispose`, which saves the document and closes storage before the transport is closed. `createEngineRpc` correlates every engine request (brush-resource uploads, brush commands, edits, exports, imports, live reads, debug probes) with its reply by `requestId`, tracks busy state per request kind, and times out waiting callers without posting duplicate resources.
 - UI state lives outside the engine. Developer switches, the camera and the selection gesture in progress reach the engine through effects gated on readiness, so a replacement engine receives them when it becomes ready. The camera and symmetry reset from `engine.restored()` when a document is loaded, imported or replaced. A write becomes visible to every reader, `latest()` included, only at the next flush; state that commands must see as written earlier in the same event (busy flags, the stroke in progress, the selected preset) lives in `createTransactionalStore` (`src/shared`), whose `read` and `peek` return staged writes.
 - `features/canvas`, `camera`, `selection`, `symmetry`, `layers`, `fill`, `brush`, `abr` and `developer` each provide a factory for their state and components for their UI. `features/operators/createPaintShortcuts.ts` is the single keyboard handler.
 - Expected failures are `PaintError` values (`src/shared/errors.ts`) returned as `neverthrow` results. Renderer failures reuse `GpuError`, and cancelled work `AbortedError`, from `@taperpaint/solid-gpu/errors`. A paused renderer offers **Restore renderer**; a busy editor asks the user to retry.
 
-Each feature folder's `index.ts` lists its public API; the layout imports from the folder, while files inside a feature import each other directly. The drawing runtime (document, tiles, storage, GPU renderer, input and stroke processing) is `@taperpaint/core`; ABR brush engines are `@taperpaint/abr-paint`; the navigation puck is `@taperpaint/navigation-puck`.
+Each feature folder's `index.ts` lists its public API; the layout imports from the folder, while files inside a feature import each other directly. The drawing runtime (document, tiles, storage, GPU renderer, input and stroke processing) is `@taperpaint/core`; ABR brush engines are `@taperpaint/abr-paint`.
 
 ## Composing the editor
 
@@ -88,13 +85,13 @@ const session = createPaintSession({ panel });
 session.createShortcuts({ closePanel });
 
 <PaintEditor session={session} class={styles.studio}>
-  <PaintStage session={session} input={{ puckPicker: radial.picker }}>
+  <PaintStage session={session}>
     <StageGuides session={session} />
     <StageOverlays session={session} />
   </PaintStage>
   <div class={styles.ui}>
     <SessionNotices session={session} />
-    {/* the variant's own controls */}
+    {/* the editor's own controls */}
   </div>
 </PaintEditor>
 ```
@@ -113,7 +110,7 @@ To report a bug that depends on real pen, touch or palm input, open **Developer 
 - `start.paint`: the drawing when the recording started, which **Drawing menu → Open drawing** loads;
 - `start.png` and `end.png`: the presented view at the start and at the end.
 
-`node scripts/recording-timeline.mjs recordings/<id>` prints the recording as a timeline: one line per contact, capture, key, command and state change, with the moves of each pointer merged into one line. `--from` and `--to` limit it to seconds since the start; `--events` prints the raw events in that range as JSON lines. Every dev server that serves the editor (Studio and Lab) receives the files at `PUT /__recordings/<id>/<file>` through the shared `@taperpaint/vite-plugin-paint-recordings` plugin; production builds have no recorder.
+`node scripts/recording-timeline.mjs recordings/<id>` prints the recording as a timeline: one line per contact, capture, key, command and state change, with the moves of each pointer merged into one line. `--from` and `--to` limit it to seconds since the start; `--events` prints the raw events in that range as JSON lines. The dev server receives the files at `PUT /__recordings/<id>/<file>` through the shared `@taperpaint/vite-plugin-paint-recordings` plugin; production builds have no recorder.
 
 ## Install and offline use
 

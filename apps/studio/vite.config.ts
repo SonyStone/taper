@@ -1,5 +1,4 @@
 import { notices } from '../../scripts/notices';
-import UnoCSS from '@unocss/vite';
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -11,12 +10,12 @@ import { devtoolsBridge } from './devtoolsBridge';
 import { recordingBridge } from '../../packages/vite-plugin-paint-recordings/src';
 import type { PaintBuild } from './src/features/pwa/buildInfo';
 
-/** A standalone production build keeps the editor independent of unrelated playground experiments. */
+/** The standalone editor: its dev server with the debugging bridges, and the offline production build. */
 export default defineConfig(({ command }) => ({
   define: { __PAINT_BUILD__: JSON.stringify(buildInfo(command === 'serve')) },
   plugins: [
     notices(),
-    solid(), typegpu(), UnoCSS({ configFile: fileURLToPath(new URL('../../uno.config.ts', import.meta.url)) }),
+    solid(), typegpu(),
     performanceBridge(),
     recordingBridge(),
     devtoolsBridge(),

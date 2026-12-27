@@ -378,7 +378,6 @@ it('maps every LEGO action/layer part kind and every Paint shortcut to registere
       createLegoOperators({
         openBrushSettings: () => {},
         openPen: () => {},
-        openAbr: () => {},
         openOptions: () => {},
         openCatalog: () => {},
         editLayout: () => {},
@@ -413,8 +412,7 @@ it('maps every LEGO action/layer part kind and every Paint shortcut to registere
     'action:brushes': [
       'brush.usePreset',
       'brush.importFile',
-      'brush.exportFile',
-      'studio.openAbrViewer'
+      'brush.exportFile'
     ],
     'action:symmetry': ['symmetry.toggle', 'symmetry.setMode'],
     'action:options': ['studio.openOptions'],

@@ -18,7 +18,7 @@ import { StrokePreview } from './StrokePreview';
  * screens, a tap on a set opening its brushes under a way back. Choosing a brush applies it and keeps the library open;
  * choosing a set only browses. The library opens on the set of the brush in use.
  *
- * Drawn in the Procreate variant's colors (its `--pc-*` properties) by default. A host restyles it through
+ * Drawn in dark Procreate-like colors (the `--pc-*` properties) by default. A host restyles it through
  * `--brush-library-sets` (the sets column's ground), `--brush-library-pane` (the brushes' ground),
  * `--brush-library-chosen` (the active brush ring and chosen set pill), `--brush-library-ink`, `--brush-library-quiet`,
  * `--brush-library-line` (the hairline between the columns), `--brush-library-icon` and `--brush-library-icon-ink`

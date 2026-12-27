@@ -4,13 +4,12 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
-  realpathSync,
   rmSync,
   statSync,
   writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join, relative, resolve, sep } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
@@ -207,7 +206,7 @@ describe('feature boundaries', () => {
   it('keeps testing entries out of production code', () => {
     const workspace = resolve(sourceRoot, '../../..');
     const leaks = [...productionImports(workspace)]
-      .filter(([specifier]) => /^@taperpaint\/(?:studio|core|gpu)\//.test(specifier) && isTestingEntry(specifier))
+      .filter(([specifier]) => /^@taperpaint\/(?:core|gpu)\//.test(specifier) && isTestingEntry(specifier))
       .flatMap(([specifier, files]) => [...files].map((file) => `${relative(workspace, file)} -> ${specifier}`));
     expect(leaks).toEqual([]);
   });
@@ -225,9 +224,8 @@ describe('feature boundaries', () => {
 
 /**
  * Paint's `package.json` `sideEffects` list names the modules a bundler must keep even when nothing uses their
- * exports; it drops any other module whose exports go unused, in production builds only. Every Paint module outside
- * `src/kit` is listed, so CSS, registrations and other top-level code survive. The kit modules stay unlisted, so a
- * Lab page loads only the parts it imports, which is safe only while they declare nothing with top-level effects.
+ * exports; it drops any other module whose exports go unused, in production builds only. Every Paint module is listed,
+ * so CSS, registrations and other top-level code survive.
  */
 describe('Paint sideEffects', () => {
   const paintRoot = dirname(sourceRoot);
@@ -241,18 +239,9 @@ describe('Paint sideEffects', () => {
   })
     .split('\0')
     .filter((file) => file && statSync(join(paintRoot, file), { throwIfNoEntry: false })?.isFile());
-  const isKitModule = (file: string) => file.startsWith('src/kit/') && file !== 'src/kit/testing.ts';
 
-  it('lists every file under src outside the kit modules, the kit testing adapter included', () => {
-    expect(sources.filter((file) => !isKitModule(file) && !listed(file))).toEqual([]);
-  });
-
-  it('leaves the kit modules unlisted and free of top-level effects', () => {
-    const kit = sources.filter(isKitModule);
-
-    expect(kit.length).toBeGreaterThan(0);
-    expect(kit.filter(listed)).toEqual([]);
-    expect(kit.flatMap((file) => topLevelEffects(paintRoot, file))).toEqual([]);
+  it('lists every file under src', () => {
+    expect(sources.filter((file) => !listed(file))).toEqual([]);
   });
 
   it('lists or keeps free of top-level effects every package module outside src that production code imports', () => {
@@ -273,7 +262,7 @@ describe('Paint sideEffects', () => {
     const matches = sideEffectsMatcher(['./src/app/**', './src/*.ts', '*.css']);
 
     expect(
-      ['src/app/a/b.tsx', 'src/main.ts', 'src/kit/index.ts', 'src/main.tsx', 'src/kit/theme.css', 'theme.css'].map(
+      ['src/app/a/b.tsx', 'src/main.ts', 'src/other/index.ts', 'src/main.tsx', 'src/other/theme.css', 'theme.css'].map(
         matches
       )
     ).toEqual([true, true, false, false, true, true]);
@@ -312,169 +301,6 @@ describe('Paint sideEffects', () => {
 });
 
 /**
- * Paint Lab (`apps/lab`) reaches Paint only through `@taperpaint/studio/kit`, so Paint can reorganize everything
- * else freely. Lab tests and the Lab Vitest config may also load the `@taperpaint/studio/kit/testing` adapter. The scan
- * covers every Lab file git tracks or would track: scripts with their static, dynamic, mocked and globbed imports and
- * the paths they build by hand (`import.meta.resolve`, `new URL`, `path.resolve`, `path.join`), CSS `@import`, `url()`,
- * `@value` and `composes`, and HTML `src` and `href` attributes with inline scripts and styles.
- */
-describe('Paint Lab boundary', () => {
-  it('reaches Paint only through the kit', () => {
-    expect(labBoundaryViolations(labReferences())).toEqual([]);
-  });
-
-  it('keeps every kit export in use outside Lab tests, with the legacy-only ones in kit/legacyMockups.ts', () => {
-    const legacy = join(labRoot, 'legacy');
-    const users = [...kitUsers(labProgram(), kitIndex, labScripts())].map(
-      ([name, files]) => [name, [...files].filter((file) => !isTestFile(file))] as const
-    );
-
-    expect(users.filter(([, files]) => files.length === 0).map(([name]) => name)).toEqual([]);
-    expect(
-      users
-        .filter(([, files]) => files.every((file) => file.startsWith(legacy + sep)))
-        .map(([name]) => name)
-        .sort()
-    ).toEqual(moduleExports(labProgram(), join(sourceRoot, 'kit/legacyMockups.ts')).sort());
-  }, 60_000);
-
-  it('keeps every kit/testing export in use by Lab', () => {
-    const users = kitUsers(labProgram(), join(sourceRoot, 'kit/testing.ts'), labScripts());
-
-    expect([...users].filter(([, files]) => files.size === 0).map(([name]) => name)).toEqual([]);
-  }, 60_000);
-
-  it('rejects other Paint subpaths and relative paths into Paint', () => {
-    const script = `
-      import { SketchIcon } from '@taperpaint/studio/kit';
-      import { openedTransports } from '@taperpaint/studio/kit/testing';
-      import type { Hsv } from '@taperpaint/studio/features/color';
-      vi.mock('@taperpaint/studio/testing/features/engine/openPaintTransport');
-      void import('../../studio/src/features/session');
-      import.meta.resolve('../../studio/vite.config');
-      new URL('../../studio/src/kit/index.ts', import.meta.url);
-      import { local } from './local';
-      import '/../studio/src/main.tsx';
-      import.meta.glob(['../layouts/*.json', '../../studio/src/features/*/index.ts']);
-      void import(\`../../studio/src/features/\${name}\`);
-      vi.mock(\`@taperpaint/studio/\${path}\`);
-      void import(\`./variants/\${name}\`);
-      path.join(import.meta.dirname, '../studio/src');
-      resolve(root, '..', 'studio', 'scripts');
-      import '../node_modules/@taperpaint/studio/src/main.tsx';
-    `;
-    const style = `
-      @import '../../../studio/src/shared/ui/theme.css';
-      @import url("/../studio/src/app/app.css");
-      .tile { background: url(../../../studio/public/paper.png); composes: base from '/legacy/base.css'; }
-      @value accent from '../../../studio/src/shared/ui/colors.module.css';
-    `;
-    const page = `<!doctype html>
-      <link rel="stylesheet" href="/../studio/src/app/app.css" />
-      <script type="module" src="/src/variants/main.tsx"></script>
-      <script type="module" src="/@fs/repo/apps/studio/src/main.tsx"></script>
-      <script type="module">
-        import '../studio/src/main.tsx';
-      </script>
-      <style>@import '../studio/src/app/app.css';</style>
-    `;
-    // Only the paths matter, so the probe files need not exist.
-    const references = [
-      ...['probe.test.ts', 'probe.ts'].flatMap((name) => labFileReferences(`/repo/apps/lab/src/${name}`, script)),
-      ...labFileReferences('/repo/apps/lab/src/variants/probe.module.css', style),
-      ...labFileReferences('/repo/apps/lab/probe.html', page)
-    ];
-
-    expect(labBoundaryViolations(references, '/repo/apps/lab', '/repo/apps/studio')).toEqual([
-      'src/probe.test.ts:4 (import) -> @taperpaint/studio/features/color',
-      'src/probe.test.ts:5 (vi.mock) -> @taperpaint/studio/testing/features/engine/openPaintTransport',
-      'src/probe.test.ts:6 (import()) -> ../../studio/src/features/session',
-      'src/probe.test.ts:7 (import.meta.resolve) -> ../../studio/vite.config',
-      'src/probe.test.ts:8 (new URL) -> ../../studio/src/kit/index.ts',
-      'src/probe.test.ts:10 (import) -> /../studio/src/main.tsx',
-      'src/probe.test.ts:11 (import.meta.glob) -> ../../studio/src/features/',
-      'src/probe.test.ts:12 (import()) -> `../../studio/src/features/${name}`',
-      'src/probe.test.ts:13 (vi.mock) -> `@taperpaint/studio/${path}`',
-      'src/probe.test.ts:15 (path.join) -> ../studio/src',
-      'src/probe.test.ts:16 (resolve) -> ../studio/scripts',
-      'src/probe.test.ts:17 (import) -> ../node_modules/@taperpaint/studio/src/main.tsx',
-      'src/probe.ts:3 (import) -> @taperpaint/studio/kit/testing',
-      'src/probe.ts:4 (import) -> @taperpaint/studio/features/color',
-      'src/probe.ts:5 (vi.mock) -> @taperpaint/studio/testing/features/engine/openPaintTransport',
-      'src/probe.ts:6 (import()) -> ../../studio/src/features/session',
-      'src/probe.ts:7 (import.meta.resolve) -> ../../studio/vite.config',
-      'src/probe.ts:8 (new URL) -> ../../studio/src/kit/index.ts',
-      'src/probe.ts:10 (import) -> /../studio/src/main.tsx',
-      'src/probe.ts:11 (import.meta.glob) -> ../../studio/src/features/',
-      'src/probe.ts:12 (import()) -> `../../studio/src/features/${name}`',
-      'src/probe.ts:13 (vi.mock) -> `@taperpaint/studio/${path}`',
-      'src/probe.ts:15 (path.join) -> ../studio/src',
-      'src/probe.ts:16 (resolve) -> ../studio/scripts',
-      'src/probe.ts:17 (import) -> ../node_modules/@taperpaint/studio/src/main.tsx',
-      'src/variants/probe.module.css:2 (@import) -> ../../../studio/src/shared/ui/theme.css',
-      'src/variants/probe.module.css:3 (@import) -> /../studio/src/app/app.css',
-      'src/variants/probe.module.css:4 (url()) -> ../../../studio/public/paper.png',
-      'src/variants/probe.module.css:5 (@value) -> ../../../studio/src/shared/ui/colors.module.css',
-      'probe.html:2 (href) -> /../studio/src/app/app.css',
-      'probe.html:4 (src) -> /@fs/repo/apps/studio/src/main.tsx',
-      'probe.html:6 (import) -> ../studio/src/main.tsx',
-      'probe.html:8 (@import) -> ../studio/src/app/app.css'
-    ]);
-  });
-
-  it('finds kit names used through re-exports, namespaces and dynamic imports', () => {
-    const root = realpathSync(mkdtempSync(join(tmpdir(), 'paint-kit-')));
-    try {
-      const sources = {
-        'kit/index.ts': "export * from './parts';\nexport { unused } from './impl';",
-        'kit/parts.ts': "export { alias, type Shape, destructured, member, namespaced, reexported } from './impl';",
-        'kit/impl.ts': `
-          export const alias = 1, destructured = 2, member = 3, namespaced = 4, reexported = 5;
-          export type Shape = { size: number };
-          export const unused = 6, local = 7;
-        `,
-        'lab/reexport.ts': "export { reexported } from 'kit';",
-        'lab/uses.ts': `
-          import * as kit from 'kit';
-          import { alias as renamed } from 'kit';
-          import { local } from '../kit/impl';
-          type Size = import('kit').Shape['size'];
-          void kit.namespaced, renamed, local;
-          const { destructured } = await import('kit');
-          void import('kit').then((module) => module.member);
-        `
-      };
-      for (const [name, source] of Object.entries(sources)) {
-        mkdirSync(dirname(join(root, name)), { recursive: true });
-        writeFileSync(join(root, name), source);
-      }
-      const labFiles = ['lab/reexport.ts', 'lab/uses.ts'].map((name) => join(root, name));
-      const program = ts.createProgram(labFiles, {
-        module: ts.ModuleKind.ESNext,
-        target: ts.ScriptTarget.ES2022,
-        moduleResolution: ts.ModuleResolutionKind.Bundler,
-        paths: { kit: [join(root, 'kit/index.ts')] }
-      });
-
-      const users = kitUsers(program, join(root, 'kit/index.ts'), labFiles);
-      expect(
-        Object.fromEntries([...users].map(([name, files]) => [name, [...files].map((file) => relative(root, file))]))
-      ).toEqual({
-        alias: ['lab/uses.ts'],
-        Shape: ['lab/uses.ts'],
-        destructured: ['lab/uses.ts'],
-        member: ['lab/uses.ts'],
-        namespaced: ['lab/uses.ts'],
-        reexported: ['lab/reexport.ts'],
-        unused: []
-      });
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
-});
-
-/**
  * Deep imports that stay on purpose, keyed `from (kind) -> to` with paths relative to `src/`. Each entry needs a comment
  * saying why the owning feature's index.ts cannot serve it.
  */
@@ -492,8 +318,6 @@ const deepImportAllowlist = new Set<string>([
   // come from the index.
   'features/layer-thumbnails/createLayerThumbnails.test.tsx (vi.mock) -> features/engine/openPaintTransport.ts',
   'features/session/engineAssembly.test.tsx (vi.mock) -> features/engine/openPaintTransport.ts',
-  // The Paint Lab Vitest adapter gives every Lab test the same fake transport.
-  'kit/testing.ts (vi.mock) -> features/engine/openPaintTransport.ts',
   'variants/lego/LegoStudio.test.tsx (vi.mock) -> features/engine/openPaintTransport.ts',
   'variants/lego/debug/legoDebug.test.tsx (vi.mock) -> features/engine/openPaintTransport.ts',
   'variants/lego/debug/semanticTree.test.tsx (vi.mock) -> features/engine/openPaintTransport.ts',
@@ -501,7 +325,7 @@ const deepImportAllowlist = new Set<string>([
 ]);
 
 const sourceRoot = dirname(fileURLToPath(import.meta.url));
-const packageRoots = ['..', '../../../packages/paint-core', '../../../packages/paint-gpu'].map((path) =>
+const packageRoots = ['../../../packages/paint-core', '../../../packages/paint-gpu'].map((path) =>
   resolve(sourceRoot, path)
 );
 
@@ -552,9 +376,8 @@ function scanSources(root: string) {
  * declarations, including aliases and namespace access, to their owner.
  */
 function rawHostCapabilities() {
-  const lab = labRoot;
-  const program = labProgram();
-  const files = program.getRootFileNames().filter((file) => file !== kitIndex);
+  const program = hostProgram();
+  const files = program.getRootFileNames();
   const checker = program.getTypeChecker();
   const privateFactories = new Map([
     ['createPaintEngine', 'features/engine/createPaintEngine.ts'],
@@ -570,10 +393,9 @@ function rawHostCapabilities() {
       continue;
     }
 
-    const inLab = file.startsWith(lab + sep);
     const isTest =
       /\.test\.[cm]?tsx?$/.test(file) || moduleReferences(source).some(({ specifier }) => testRunners.has(specifier));
-    if (isTest && !inLab) {
+    if (isTest) {
       continue;
     }
 
@@ -591,7 +413,6 @@ function rawHostCapabilities() {
           const owner = privateFactories.get(name);
           if (
             owner &&
-            !isTest &&
             symbol.declarations?.some(
               (declaration) => declaration.getSourceFile().fileName === resolve(sourceRoot, owner)
             )
@@ -607,6 +428,19 @@ function rawHostCapabilities() {
   }
 
   return violations;
+}
+
+/** One program over the production files of the editor's shell and variants, which may not reach the raw factories. */
+function hostProgram() {
+  const files = ['app', 'variants'].flatMap((folder) => {
+    const root = resolve(sourceRoot, folder);
+    return readdirSync(root, { recursive: true, encoding: 'utf8' })
+      .filter((file) => /\.[cm]?tsx?$/.test(file) && !/\.test\.[cm]?tsx?$/.test(file))
+      .map((file) => join(root, file));
+  });
+  const config = ts.readConfigFile(resolve(sourceRoot, '../tsconfig.json'), ts.sys.readFile);
+  const { options } = ts.parseJsonConfigFileContent(config.config, ts.sys, dirname(sourceRoot));
+  return ts.createProgram(files, options);
 }
 
 /** Finds static, type, dynamic and mocked module paths in one source file. */
@@ -792,7 +626,7 @@ function productionImports(workspace: string) {
 
 const testRunners = new Set(['vitest', '@playwright/test', 'node:test']);
 
-/** True for an export entry or specifier with a `testing` path segment, such as `./testing/x` or `./kit/testing`. */
+/** True for an export entry or specifier with a `testing` path segment, such as `./testing/x`. */
 function isTestingEntry(entry: string) {
   return /\/testing(?:\/|$)/.test(entry);
 }
@@ -920,374 +754,8 @@ function isEffectFree(node: ts.Expression): boolean {
   return false;
 }
 
-const labRoot = resolve(sourceRoot, '../../lab');
-const kitIndex = join(sourceRoot, 'kit/index.ts');
-
-/** Every Lab file git tracks or would track (untracked but not ignored), as absolute paths. */
-function labFiles() {
-  return execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
-    cwd: labRoot,
-    encoding: 'utf8'
-  })
-    .split('\0')
-    .filter(Boolean)
-    .map((file) => join(labRoot, file))
-    .filter((file) => statSync(file, { throwIfNoEntry: false })?.isFile());
-}
-
-/** Lab TypeScript sources, the files a type checker can follow into the kit. */
-function labScripts() {
-  return labFiles().filter((file) => /\.[cm]?tsx?$/.test(file));
-}
-
-let sharedLabProgram: ts.Program | undefined;
-
-/** One program over Paint's production variants, every Lab TypeScript file and the kit, built on first use. */
-function labProgram() {
-  if (!sharedLabProgram) {
-    const variants = resolve(sourceRoot, 'variants');
-    const files = readdirSync(variants, { recursive: true, encoding: 'utf8' })
-      .filter((file) => /\.[cm]?tsx?$/.test(file) && !/\.test\.[cm]?tsx?$/.test(file))
-      .map((file) => join(variants, file));
-    const config = ts.readConfigFile(resolve(sourceRoot, '../tsconfig.json'), ts.sys.readFile);
-    const { options } = ts.parseJsonConfigFileContent(config.config, ts.sys, dirname(sourceRoot));
-
-    sharedLabProgram = ts.createProgram([...files, ...labScripts(), kitIndex], options);
-  }
-
-  return sharedLabProgram;
-}
-
-/** Every path in every Lab file. */
-function labReferences() {
-  return labFiles().flatMap((file) => labFileReferences(file, readFileSync(file, 'utf8')));
-}
-
-/** A path one Lab file names. */
-type LabReference = {
-  file: string;
-  line: number;
-  /** Syntax that names the path, such as `import`, `vi.mock`, `@import` or `href`. */
-  kind: string;
-  specifier: string;
-  /**
-   * How the specifier resolves. `module`: a bare package, a path relative to the file, or a Vite path that starts
-   * with `/` (the Lab root or the file system). `cwd`: a Node path built by hand, relative to the file or to the Lab
-   * root where Lab scripts run. `computed`: an `import()` or mock whose path is an expression, shown as written.
-   */
-  base: 'module' | 'cwd' | 'computed';
-};
-
-/**
- * The paths one Lab file names, by file type: script module references plus paths built by hand, CSS references,
- * and HTML `src`/`href` attributes with inline scripts and styles. Other files name none.
- */
-function labFileReferences(file: string, text: string): LabReference[] {
-  if (/\.[cm]?[jt]sx?$/.test(file)) {
-    return scriptReferences(file, text);
-  }
-
-  if (file.endsWith('.css')) {
-    return styleReferences(file, text);
-  }
-
-  if (file.endsWith('.html')) {
-    return pageReferences(file, text);
-  }
-
-  return [];
-}
-
-/**
- * Module references of a script, plus `import.meta.glob` patterns (up to their first wildcard), computed `import()`
- * and mock paths, and the paths config files and scripts resolve by hand: `import.meta.resolve(...)`,
- * `new URL(..., import.meta.url)` and `resolve`/`join` calls whose arguments after the first are literals.
- */
-function scriptReferences(file: string, text: string) {
-  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
-  const found: Omit<LabReference, 'file' | 'line'>[] = [];
-  const positions: number[] = [];
-  const add = (node: ts.Node, specifier: string, kind: string, base: LabReference['base']) => {
-    found.push({ specifier, kind, base });
-    positions.push(node.getStart(source));
-  };
-
-  for (const reference of moduleReferences(source)) {
-    found.push({ specifier: reference.specifier, kind: reference.kind, base: 'module' });
-    positions.push(reference.position);
-  }
-
-  const visit = (node: ts.Node) => {
-    if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
-      const args = [...(node.arguments ?? [])];
-      const [first, second] = args;
-      const callee = node.expression.getText(source);
-      const kind = node.expression.kind === ts.SyntaxKind.ImportKeyword ? 'import()' : callee;
-
-      if (ts.isCallExpression(node) && callee === 'import.meta.resolve' && first && ts.isStringLiteralLike(first)) {
-        add(node, first.text, callee, 'module');
-      }
-
-      if (ts.isNewExpression(node) && callee === 'URL' && first && ts.isStringLiteralLike(first)) {
-        if (second?.getText(source) === 'import.meta.url') {
-          add(node, first.text, 'new URL', 'module');
-        }
-      }
-
-      if (ts.isCallExpression(node) && callee === 'import.meta.glob' && first) {
-        const patterns = ts.isArrayLiteralExpression(first) ? first.elements : [first];
-
-        for (const pattern of patterns) {
-          if (ts.isStringLiteralLike(pattern) && !pattern.text.startsWith('!')) {
-            add(node, pattern.text.replace(/[*?{[].*$/, ''), callee, 'module');
-          }
-        }
-      }
-
-      const dynamic =
-        kind === 'import()' || kind === 'require' || /^vi\.(mock|doMock|unmock|importActual|importMock)$/.test(kind);
-      if (dynamic && first && !ts.isStringLiteralLike(first) && !isImportCall(first)) {
-        add(node, first.getText(source), kind, 'computed');
-      }
-
-      const parts = args.slice(1);
-      if (
-        ts.isCallExpression(node) &&
-        /^(?:path\.|posix\.|path\.posix\.)?(?:resolve|join)$/.test(callee) &&
-        first &&
-        parts.every(ts.isStringLiteralLike)
-      ) {
-        const literals = (ts.isStringLiteralLike(first) ? [first, ...parts] : parts).map((part) => part.text);
-
-        if (literals.length > 0) {
-          add(node, join(...literals), callee, 'cwd');
-        }
-      }
-    }
-
-    ts.forEachChild(node, visit);
-  };
-
-  visit(source);
-
-  return found
-    .map((reference, index) => ({
-      ...reference,
-      file,
-      line: source.getLineAndCharacterOfPosition(positions[index]!).line + 1
-    }))
-    .sort((a, b) => a.line - b.line);
-}
-
-/** `vi.mock(import('…'))` names its path through the inner `import()`, which the module scan already lists. */
-function isImportCall(node: ts.Node) {
-  return ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword;
-}
-
-/** CSS `@import` (bare or `url()`), other `url()` values, and CSS Modules `@value … from` and `composes: … from`. */
-function styleReferences(file: string, text: string): LabReference[] {
-  const patterns: [string, RegExp][] = [
-    ['@import', /@import\s+(?:url\(\s*)?["']?([^"')\s;]+)/g],
-    ['url()', /(?<!@import\s+)\burl\(\s*["']?([^"')\s]+)/g],
-    ['@value', /@value\s[^;]*?\bfrom\s+["']([^"']+)["']/g],
-    ['composes', /\bcomposes\s*:[^;]*?\bfrom\s+["']([^"']+)["']/g]
-  ];
-
-  return patterns
-    .flatMap(([kind, pattern]) =>
-      [...text.matchAll(pattern)].map((match) => ({
-        file,
-        line: lineAt(text, match.index),
-        kind,
-        specifier: match[1]!,
-        base: 'module' as const
-      }))
-    )
-    .sort((a, b) => a.line - b.line);
-}
-
-/**
- * HTML `src` and `href` attributes, plus the references of inline scripts and styles. Each inline block is scanned
- * with the markup before it blanked out, so line numbers match the page.
- */
-function pageReferences(file: string, text: string): LabReference[] {
-  const attributes = [...text.matchAll(/\s(src|href)\s*=\s*["']([^"']+)["']/g)].map((match) => ({
-    file,
-    line: lineAt(text, match.index),
-    kind: match[1]!,
-    specifier: match[2]!,
-    base: 'module' as const
-  }));
-  const blank = (end: number) => text.slice(0, end).replace(/[^\n]/g, ' ');
-  const scripts = [...text.matchAll(/(<script\b[^>]*>)([\s\S]*?)<\/script>/g)].flatMap((match) =>
-    scriptReferences(`${file}.ts`, blank(match.index + match[1]!.length) + match[2]).map((reference) => ({
-      ...reference,
-      file
-    }))
-  );
-  const styles = [...text.matchAll(/(<style\b[^>]*>)([\s\S]*?)<\/style>/g)].flatMap((match) =>
-    styleReferences(file, blank(match.index + match[1]!.length) + match[2])
-  );
-
-  return [...attributes, ...scripts, ...styles].sort((a, b) => a.line - b.line);
-}
-
-function lineAt(text: string, index: number) {
-  return text.slice(0, index).split('\n').length;
-}
-
-/**
- * Lists Lab references that bypass the kit: any `@taperpaint/studio` specifier other than `@taperpaint/studio/kit`, the
- * testing adapter outside tests and the Vitest config, any path that lands in Paint (directly, through Lab's
- * `node_modules` link, from the Lab root as Vite resolves a leading `/`, or through `/@fs/`), and any computed
- * `import()` or mock path that mentions Paint.
- */
-function labBoundaryViolations(references: LabReference[], lab = labRoot, paint = dirname(sourceRoot)) {
-  const paintRoot = realPath(paint);
-
-  return references
-    .filter(({ file, specifier, base }) => {
-      if (base === 'computed') {
-        return /\bstudio\b(?!-)/.test(specifier);
-      }
-
-      const path = specifier.split('?')[0]!.replace(/^~/, '');
-
-      if (path === '@taperpaint/studio/kit') {
-        return false;
-      }
-
-      if (path === '@taperpaint/studio/kit/testing') {
-        return !isTestFile(file) && relative(lab, file) !== 'vitest.config.ts';
-      }
-
-      if (path === '@taperpaint/studio' || path.startsWith('@taperpaint/studio/')) {
-        return true;
-      }
-
-      return pathTargets(path, file, base, lab).some((target) => {
-        const real = realPath(target);
-
-        return (
-          real === paintRoot ||
-          real.startsWith(paintRoot + sep) ||
-          /\/node_modules\/@taperpaint\/studio(?:\/|$)/.test(real)
-        );
-      });
-    })
-    .map(({ file, line, kind, specifier }) => `${relative(lab, file)}:${line} (${kind}) -> ${specifier}`);
-}
-
-/** The files a path may name, by how it resolves (see {@link LabReference}); none for a bare package specifier. */
-function pathTargets(path: string, file: string, base: LabReference['base'], lab: string) {
-  if (path.startsWith('/@fs/')) {
-    return [path.slice('/@fs'.length)];
-  }
-
-  if (path.startsWith('/')) {
-    return base === 'module' ? [path, join(lab, path)] : [path];
-  }
-
-  if (base === 'cwd') {
-    return [resolve(dirname(file), path), resolve(lab, path)];
-  }
-
-  return path.startsWith('.') ? [resolve(dirname(file), path)] : [];
-}
-
 function isTestFile(file: string) {
   return /\.test\.[cm]?[jt]sx?$/.test(file);
-}
-
-/** Resolves symbolic links in the longest existing prefix of `path`, so a link into Paint counts as Paint. */
-function realPath(path: string): string {
-  try {
-    return realpathSync(path);
-  } catch {
-    const parent = dirname(path);
-
-    return parent === path ? path : join(realPath(parent), basename(path));
-  }
-}
-
-/**
- * Maps each name the module `kit` exports to the given files that use it through the kit: named, namespace and
- * dynamic imports, re-exports, `import('…')` types and members destructured from `import()`. A symbol that reaches a
- * file another way, such as a paint-core type the kit also re-exports, does not count.
- */
-function kitUsers(program: ts.Program, kit: string, files: string[]) {
-  const checker = program.getTypeChecker();
-  const exports = new Map(
-    checker.getExportsOfModule(moduleSymbol(program, kit)).map((symbol) => [symbol, symbol.name])
-  );
-  const users = new Map([...exports.values()].map((name) => [name, new Set<string>()]));
-  const kitName = (symbol: ts.Symbol | undefined) => {
-    for (let current = symbol; current; ) {
-      const name = exports.get(current);
-      if (name) {
-        return name;
-      }
-
-      current = current.flags & ts.SymbolFlags.Alias ? checker.getImmediateAliasedSymbol(current) : undefined;
-    }
-
-    return undefined;
-  };
-  // `const { name } = await import('kit')` binds a local; the kit export is the property of the module's type.
-  const destructured = (node: ts.Identifier) => {
-    const element = node.parent;
-
-    if (
-      ts.isBindingElement(element) &&
-      ts.isObjectBindingPattern(element.parent) &&
-      (element.propertyName ?? element.name) === node
-    ) {
-      return checker.getTypeAtLocation(element.parent).getProperty(node.text);
-    }
-
-    return undefined;
-  };
-
-  for (const file of files) {
-    const source = program.getSourceFile(file);
-    if (!source) {
-      throw new Error(`${file} is not in the program`);
-    }
-
-    const visit = (node: ts.Node) => {
-      if (ts.isIdentifier(node)) {
-        const name = kitName(checker.getSymbolAtLocation(node)) ?? kitName(destructured(node));
-
-        if (name) {
-          users.get(name)!.add(file);
-        }
-      }
-
-      ts.forEachChild(node, visit);
-    };
-
-    visit(source);
-  }
-
-  return users;
-}
-
-/** Names one module of the program exports, as a type checker resolves them (`export *` included). */
-function moduleExports(program: ts.Program, file: string) {
-  return program
-    .getTypeChecker()
-    .getExportsOfModule(moduleSymbol(program, file))
-    .map((symbol) => symbol.name);
-}
-
-function moduleSymbol(program: ts.Program, file: string) {
-  const source = program.getSourceFile(file);
-  const symbol = source && program.getTypeChecker().getSymbolAtLocation(source);
-  if (!symbol) {
-    throw new Error(`${file} is not a module of the program`);
-  }
-
-  return symbol;
 }
 
 function exceptionKey(edge: Edge) {

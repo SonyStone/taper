@@ -116,8 +116,7 @@ export function createCatalogueFixture() {
       toggleMirror: () => {},
       reset: () => {},
       navigate: () => {},
-      present: () => {},
-      navigation: { close: () => {} }
+      present: () => {}
     },
     symmetry: createSymmetry({ features: () => undefined, canUpdate: ready, send: () => {} }),
     frames: { canUpdate: ready,

@@ -22,7 +22,7 @@ export function describePaintFeatures() {
     {
       id: 'tools',
       provides: [
-        'library', 'brushTools', 'settings', 'current', 'tool', 'loaded', 'uploads', 'presets', 'recentPresets',
+        'library', 'brushTools', 'settings', 'current', 'tool', 'loaded', 'uploads', 'recentPresets',
         'brushAdjust', 'colorWheel', 'recentColors', 'coolorus', 'mixer', 'colorPicker', 'layerPicker', 'fill', 'gradient',
         'quickShape', 'rememberTools', 'canChangeBrush', 'paintsWithBrush', 'supportsSymmetry', 'masksWithBrush',
         'selectionTool', 'chooseTool', 'choosePreset', 'usePreset', 'toggleTool', 'setColor', 'loadColor'

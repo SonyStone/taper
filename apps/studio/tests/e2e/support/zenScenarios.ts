@@ -140,8 +140,15 @@ export async function runZenScenarios(
       const before = await page.evaluate(() => window.__paintDebug!.getLayerTileHashes());
       await t.canvasGesture(stroke(origin.y - 60 + index * 12));
       await settled();
-      // The library, kept open beside the work, takes none of the strokes.
-      expect(await page.evaluate(() => window.__paintDebug!.getLayerTileHashes())).not.toEqual(before);
+      // The library, kept open beside the work, takes none of the strokes. Those that only soften or sharpen what is
+      // there leave even paint as it was.
+      const { hashes, brush } = await page.evaluate(async () => ({
+        hashes: await window.__paintDebug!.getLayerTileHashes(),
+        brush: window.__paintDebug!.getState().brush.id
+      }));
+      if (!['builtin:blur', 'builtin:sharpen'].includes(brush)) {
+        expect(hashes, brush).not.toEqual(before);
+      }
     }
 
     await page.getByRole('region', { name: 'Brushes' }).getByRole('button', { name: 'Close', exact: true }).click();

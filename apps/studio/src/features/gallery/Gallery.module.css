@@ -17,7 +17,10 @@
   display: grid;
   flex: 1;
   grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  /* Not `auto`, which presses cards that clip their content together before the list scrolls. */
+  grid-auto-rows: max-content;
   align-content: start;
+  align-items: start;
   gap: 16px;
   min-height: 0;
   margin: 0;
@@ -48,11 +51,15 @@
   }
 }
 
+/* A tile with the picture over a line of a set height, so that all are of one size until one shows its commands. */
 .card {
+  --caption: 52px;
+
   display: grid;
-  align-content: start;
-  gap: 6px;
   min-width: 0;
+  overflow: hidden;
+  border-radius: var(--panel-radius);
+  background: var(--panel-tile);
 
   button {
     margin: 0;
@@ -67,15 +74,14 @@
   button:focus-visible,
   input:focus-visible {
     outline: 2px solid var(--panel-accent);
-    outline-offset: 2px;
+    outline-offset: -2px;
   }
 
   .picture,
-  .new {
+  .sign {
+    display: block;
     width: 100%;
     aspect-ratio: 4 / 3;
-    overflow: hidden;
-    border-radius: var(--panel-radius);
   }
 
   /* The paper, as the renderer's `paperColor`, for a drawing without paint. */
@@ -92,18 +98,27 @@
   }
 
   .new {
-    display: grid;
-    place-content: center;
-    justify-items: center;
-    gap: 8px;
-    background: var(--panel-tile);
+    text-align: start;
 
     &:hover {
       background: var(--panel-hover);
     }
   }
 
-  &[data-current] .picture {
+  .sign {
+    display: grid;
+    place-items: center;
+  }
+
+  .label {
+    display: grid;
+    align-items: center;
+    height: var(--caption);
+    padding-inline: 10px;
+    font-weight: 500;
+  }
+
+  &[data-current] {
     outline: 2px solid var(--panel-accent);
     outline-offset: 2px;
   }
@@ -112,8 +127,12 @@
 .caption {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
+  align-content: center;
   align-items: center;
   column-gap: 4px;
+  box-sizing: border-box;
+  height: var(--caption);
+  padding-inline: 10px 6px;
 
   strong,
   span {
@@ -150,12 +169,13 @@
 
 .name {
   box-sizing: border-box;
-  width: 100%;
   height: 36px;
+  min-width: 0;
+  margin: 8px 6px;
   padding: 0 10px;
   border: 0;
   border-radius: var(--panel-radius);
-  background: var(--panel-tile);
+  background: var(--panel-sunk);
   color: inherit;
   font: inherit;
 }
@@ -163,8 +183,7 @@
 .commands {
   display: flex;
   justify-content: space-around;
-  border-radius: var(--panel-radius);
-  background: var(--panel-tile);
+  padding: 0 6px 6px;
 }
 
 .question {
@@ -172,16 +191,18 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+  padding: 0 6px 6px;
 
   span {
     flex: 1 0 100%;
+    padding-inline: 4px;
   }
 
   button {
     flex: 1;
     min-height: 36px;
     border-radius: var(--panel-radius);
-    background: var(--panel-tile);
+    background: var(--panel-hover);
   }
 
   .delete {

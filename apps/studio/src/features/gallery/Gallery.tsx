@@ -6,7 +6,7 @@ import styles from './Gallery.module.css';
 import type { GalleryEntry } from './galleryIndex';
 
 /**
- * The drawings of this device as cards, the one changed last first, after a card that starts a new one. A press on a
+ * The drawings of this device as cards of one size, the one changed last first, after a card that starts a new one. A press on a
  * picture opens the drawing. The button beside a name shows what else can be done with it: rename, duplicate and,
  * after another press, delete. The cards lie sunk in the panel and scroll there, in the room the host gives.
  */
@@ -35,8 +35,10 @@ export function GalleryPage(props: {
       <ul class={styles.cards}>
         <li class={styles.card}>
           <button type="button" class={styles.new} onClick={() => props.onNew()}>
-            <SketchIcon name="plus" size={28} />
-            New drawing
+            <span class={styles.sign}>
+              <SketchIcon name="plus" size={28} />
+            </span>
+            <span class={styles.label}>New drawing</span>
           </button>
         </li>
         <For each={props.drawings} keyed={(drawing) => drawing.id}>

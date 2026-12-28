@@ -20,6 +20,17 @@ test('a new drawing leaves the one before in the gallery, which opens again with
   await expect(gallery.getByRole('button', { name: /^Open / })).toHaveCount(2);
   // Both cards show their paint, not just the paper.
   await expect(gallery.locator('img')).toHaveCount(2);
+  // The card for a new drawing is as large as the others, and in a low window the rows scroll rather than close up.
+  const view = page.viewportSize()!;
+  await page.setViewportSize({ width: 420, height: 400 });
+  await expect(async () => {
+    const [blank, one, two] = await gallery.getByRole('listitem').evaluateAll((cards) =>
+      cards.map((card) => { const { top, bottom, width, height } = card.getBoundingClientRect(); return { top, bottom, size: `${width}x${height}` }; })
+    );
+    expect([one!.size, two!.size]).toEqual([blank!.size, blank!.size]);
+    expect(two!.top).toBeGreaterThan(blank!.bottom);
+  }).toPass();
+  await page.setViewportSize(view);
   await another(paint, () => gallery.getByRole('button', { name: /^Open / }).nth(1).click());
   await expect(gallery).toHaveCount(0);
   await expect.poll(() => hash(paint)).toBe(first);

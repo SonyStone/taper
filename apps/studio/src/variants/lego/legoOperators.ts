@@ -11,7 +11,7 @@ export const workspaceIdSchema = z.union([
 ]);
 
 /** Catalog section schema matching `CatalogTarget`. */
-export const catalogTargetSchema = z.enum(['interface', 'parts']);
+export const catalogTargetSchema = z.enum(['gallery', 'interface', 'parts']);
 
 /** Accent identifier schema matching `accentOptions`. */
 export const legoAccentSchema = z.enum(['neutral', 'blue', 'teal', 'orange', 'violet']);
@@ -82,7 +82,7 @@ function defineLegoOperators<Context>(actions: () => LegoHostActions): readonly 
       id: 'studio.openGallery',
       label: 'Gallery',
       category: 'studio',
-      description: 'Shows the drawings of this device.',
+      description: 'Opens the Menu on the drawings of this device.',
       when: () => actions().openGallery !== undefined,
       run: () => actions().openGallery?.()
     }),

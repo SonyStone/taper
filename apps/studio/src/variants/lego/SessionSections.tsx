@@ -1,10 +1,11 @@
 import { documentOperations } from '@taperpaint/core/operations/document';
-import { Show, untrack } from 'solid-js';
+import { onSettled, Show, untrack } from 'solid-js';
 import { MixerActions } from '../../features/brush';
 import { brushKind } from '../../features/brush-library';
 import { DeveloperControls } from '../../features/developer';
 import { DrawingFolderControls } from '../../features/drawing-folder';
 import { FreshTabControls } from '../../features/fresh-tab';
+import { GalleryPage, type Gallery } from '../../features/gallery';
 import { HistorySourceControl } from '../../features/layers';
 import { LiveControls, watchLink } from '../../features/live';
 import { PalmRejectionControls } from '../../features/palm-rejection';
@@ -36,6 +37,37 @@ export function FileSessionRows(props: { session: PaintSession; onDone: () => vo
       />
       <LiveControls live={live} link={(room) => watchLink(location, room)} ready={ready()} />
     </div>
+  );
+}
+
+/**
+ * The Menu's Gallery section: the drawings of this device. It stays while they are renamed, copied and deleted;
+ * `onDone` closes the Menu once one opened, or was open already.
+ */
+export function GallerySection(props: { session: PaintSession; gallery: Gallery; onDone: () => void }) {
+  const { session, gallery } = untrack(() => props);
+  const run = (id: string, params?: object) => session.commands.operators.dispatch(id, params, { source: 'menu' });
+  const leave = async (id: string, params?: object) => {
+    const { status } = await run(id, params);
+    if (status === 'committed' || status === 'noop') {
+      props.onDone();
+    }
+  };
+  // The open drawing's card shows it as it is now.
+  onSettled(() => void gallery.refresh());
+
+  return (
+    <GalleryPage
+      drawings={gallery.drawings()}
+      currentId={gallery.current()?.id}
+      // The session's own notice lies behind the Menu.
+      error={session.host.error()?.message}
+      onOpen={(id) => void leave('gallery.openDrawing', { id })}
+      onNew={() => void leave('gallery.new')}
+      onRename={(id, name) => void run('gallery.rename', { id, name })}
+      onDuplicate={(id) => void run('gallery.duplicate', { id })}
+      onDelete={(id) => void run('gallery.delete', { id })}
+    />
   );
 }
 

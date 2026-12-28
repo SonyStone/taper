@@ -54,7 +54,6 @@ import styles from './LegoStudio.module.css';
 import { LookChooser } from './LookChooser';
 import { chooseLook } from './looks';
 import { createLegoOptions, deviceCell } from './options';
-import { GalleryDialog } from './GalleryDialog';
 import { PartFrame } from './PartFrame';
 import { catalogName, type MenuSessionSections } from './PartsTray';
 import { PenMenuAnchor } from './PenMenuAnchor';
@@ -65,7 +64,7 @@ import type { Popup } from './parts/definition';
 import { penPressureKind, pressureCurveSpan } from './parts/pressureCurve';
 import { namedSliderSpan } from './parts/values';
 import { RegionBoundary } from './RegionBoundary';
-import { DeveloperSwitches, FileSessionRows, PenSection, ViewSection } from './SessionSections';
+import { DeveloperSwitches, FileSessionRows, GallerySection, PenSection, ViewSection } from './SessionSections';
 import { StudioSettingRow } from './StudioSettingRow';
 import { resolveLegoTheme } from './theme';
 import { createWorkspaces, type WorkspaceControls } from './workspaces';
@@ -99,8 +98,8 @@ import { settingsStore, zenHintSeen } from '../../shared/settings/settingsStore'
  * once it lands. The "Pressure calibration" part opens the panel's Pen page, and the curve's Measure, on the board or on
  * that page, runs the calibration steps there, drawn on that page's pad.
  *
- * The "Menu" part and the File menu's Interface open the Menu over everything (`PartsTray`), on the editor's own settings,
- * among them the grid size, which every plate and part follows at once.
+ * The "Menu" part opens the Menu over everything (`PartsTray`) on this device's drawings, and the File menu's Interface
+ * on the editor's own settings, among them the grid size, which every plate and part follows at once.
  */
 export function LegoStudio(
   props: {
@@ -292,11 +291,7 @@ export function LegoStudio(
       penPoint: () => ui().penMenu,
       toggleZen,
       togglePenMenu: () => sideButton.toggle(),
-      openGallery: session.document.gallery && (() => {
-        // The open drawing's card shows it as it is now.
-        void session.document.gallery?.refresh();
-        send({ type: 'openGallery' });
-      }),
+      openGallery: session.document.gallery && (() => send({ type: 'openGallery' })),
       workspaces: workspaceControls,
       onBoard,
       placePart: (kind, span) => boardControls()?.place(kind, span ?? partDefaultSpan(kind)),
@@ -344,9 +339,6 @@ export function LegoStudio(
     get ready() {
       return services.document.ready();
     },
-    get gallery() {
-      return session.document.gallery && (() => services.operators.dispatch('studio.openGallery', undefined, { source: 'menu' }));
-    },
     get newDrawing() {
       return session.document.gallery && (() => services.operators.dispatch('gallery.new', undefined, { source: 'menu' }));
     },
@@ -368,7 +360,11 @@ export function LegoStudio(
     place: (file) => services.operators.dispatch('file.placeImage', { file }, { source: 'menu' })
   };
 
+  const { gallery: drawings } = session.document;
   const menuSections: MenuSessionSections = {
+    gallery:
+      drawings &&
+      (() => <GallerySection session={session} gallery={drawings} onDone={() => send({ type: 'closeCatalog' })} />),
     pen: () => (
       <PenSection
         session={session}
@@ -406,8 +402,8 @@ export function LegoStudio(
   const closePanel = () => send({ type: 'closeTopmost' });
 
   session.commands.createShortcuts({
-    // A Back with nothing to close brings the board back from Zen mode, and else opens Menu, which leads to
-    // Edit layout: the way in on an empty board.
+    // A Back with nothing to close brings the board back from Zen mode, and else opens Menu on Interface, which leads
+    // to Edit layout: the way in on an empty board.
     openMenu: () => send(latestUi().zen ? { type: 'toggleZen' } : { type: 'openCatalog', target: 'interface' }),
     closePanel,
     keys: legoKeymap
@@ -786,18 +782,6 @@ export function LegoStudio(
                     }}
                   </Show>
                 )}
-                <Show when={openLegoModal(ui(), 'gallery') && session.document.gallery}>
-                  {(gallery) => (
-                    <RegionBoundary name="The gallery" onClose={() => send({ type: 'closeGallery' })}>
-                      <GalleryDialog
-                        gallery={gallery()}
-                        error={session.host.error()?.message}
-                        dispatch={session.commands.operators.dispatch}
-                        onClose={() => send({ type: 'closeGallery' })}
-                      />
-                    </RegionBoundary>
-                  )}
-                </Show>
                 <RegionBoundary name="The popup" onClose={() => send({ type: 'closePopup' })}>
                   <Show when={popup() && popupPlace()}>
                     {(place) => (

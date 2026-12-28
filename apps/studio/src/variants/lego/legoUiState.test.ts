@@ -11,7 +11,7 @@ import {
 } from './legoUiState';
 
 const popup: LegoPopup = { popup: { kind: 'note', text: 'Hi' }, rect: { left: 1, top: 2, width: 3, height: 4 } as DOMRect };
-const catalog = (target: 'parts' | 'interface' = 'parts'): LegoModal => ({ kind: 'catalog', target });
+const catalog = (target: 'gallery' | 'interface' | 'parts' = 'parts'): LegoModal => ({ kind: 'catalog', target });
 
 function ui(patch: Partial<LegoUi> = {}): LegoUi {
   return { ...initialLegoUi, ...patch };
@@ -73,6 +73,12 @@ describe('reduceLegoUi', () => {
       from: ui({ popup }),
       events: [{ type: 'openOptions' }],
       to: ui({ modals: [catalog('interface')] })
+    },
+    {
+      rule: 'the gallery closes the popup as it opens, and turns an open Menu to it',
+      from: ui({ popup, modals: [catalog('interface')] }),
+      events: [{ type: 'openGallery' }],
+      to: ui({ modals: [catalog('gallery')] })
     },
     {
       rule: 'opening Parts from the Edit bar keeps the popup',

@@ -75,7 +75,7 @@ export const topics = [
   { pattern: /\/features\/(?:native-shell|pictures)\//, specs: ['pictures'] },
   { pattern: /\/features\/(?:palm-rejection|pen-hover|pressure-calibration|quickshape|symmetry|view-options)\//, specs: ['pen-buttons', 'session-features'] },
   { pattern: /\/features\/(?:layer-thumbnails|layers)\/|\/lego\/(?:layer|parts\/layer)/i, specs: ['lego-vertical-slice', 'psd-layers', 'there-and-back', 'tool-edges'] },
-  { pattern: /\/features\/gallery\/|\/lego\/GalleryDialog|^packages\/paint-core\/src\/(?:storedDrawings|runtime\/drawingPicture)/, specs: ['gallery'] },
+  { pattern: /\/features\/gallery\/|\/lego\/(?:PartsTray|SessionSections)|^packages\/paint-core\/src\/(?:storedDrawings|runtime\/drawingPicture)/, specs: ['gallery'] },
   { pattern: /\/features\/psd\//, specs: ['psd-layers'] },
   { pattern: /\/features\/(?:gpu-faces|gpu-warmup|ink-trail)\/|\/lego\/GpuFace/, specs: ['gpu-faces'] },
   { pattern: /\/features\/recording\//, specs: ['recording-replay'] },

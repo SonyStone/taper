@@ -10,6 +10,7 @@ import { expect, test, type PaintPage } from './support/fixtures';
 const panels: readonly { name: string; open: (page: Page) => Promise<void>; stays?: true; parts?: true }[] = [
   { name: 'Menu', open: press('ps-menu') },
   { name: 'Menu, File', open: menu('File') },
+  { name: 'Menu, Interface', open: menu('Interface') },
   { name: 'Menu, Workspaces', open: menu('Workspaces') },
   { name: 'Add parts', open: menu('Add parts') },
   { name: 'File', open: press('ps-file') },

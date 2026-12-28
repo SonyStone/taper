@@ -47,8 +47,16 @@
   margin: auto;
 
   &[data-menu] {
-    width: min(720px, calc(100% - 16px));
-    height: min(600px, calc(100% - 16px));
+    width: min(880px, calc(100% - 16px));
+    height: min(660px, calc(100% - 16px));
+  }
+}
+
+/* Every header of the plate moves it, but where the plate fills the view. */
+@container lego-parts (width >= 560px) {
+  .sheet [data-panel-header] {
+    cursor: grab;
+    touch-action: none;
   }
 }
 

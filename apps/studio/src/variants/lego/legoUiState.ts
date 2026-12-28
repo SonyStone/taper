@@ -11,7 +11,7 @@ import type { CatalogTarget } from './PartsTray';
  * - Opening a closed modal appends it on top; opening an open one updates its payload in place, never restacking it.
  * - Showing the popup that is open, with the same payload over the same rectangle, changes nothing, however the
  *   caller built the event's objects.
- * - Options closes the popup as it opens.
+ * - Interface and the gallery close the popup as they open.
  * - The brush panel turns its pages in one place. Its settings and its Pen page stay while the drawing and the board are
  *   used, until Done, Escape or their own control, and so does its library once it is kept (`keepBrushPanel`); else the
  *   library goes with a press beside it. Zen mode, a workspace switch and edit mode close the panel, as they close the
@@ -37,10 +37,7 @@ export function reduceLegoUi(state: LegoUi, event: LegoUiEvent): LegoUi {
       return closeModal(state, 'catalog');
 
     case 'openGallery':
-      return openModal(closeModal(withoutPopup(state), 'catalog'), { kind: 'gallery' });
-
-    case 'closeGallery':
-      return closeModal(state, 'gallery');
+      return openModal(withoutPopup(state), { kind: 'catalog', target: 'gallery' });
 
     case 'enterEdit':
       return setLayout(state, 'editing');
@@ -146,9 +143,7 @@ export type LegoBrushPanel = {
 /** A modal dialog with what it opened on. */
 export type LegoModal =
   /** Menu on `target`'s section. */
-  | { kind: 'catalog'; target: CatalogTarget }
-  /** The gallery of this device's drawings, in place of what led to it. */
-  | { kind: 'gallery' };
+  { kind: 'catalog'; target: CatalogTarget };
 
 /** Modal dialog identifiers, in `LegoUi.modals` order; Escape and Back close the last first. */
 export type LegoModalName = LegoModal['kind'];
@@ -170,11 +165,11 @@ export type LegoPopup = {
 /** What can happen to the LEGO studio's UI; see `reduceLegoUi`. */
 export type LegoUiEvent =
   | { type: 'openCatalog'; target: CatalogTarget }
-  /** Menu on its Interface section, as the Options part and File → Options open it. */
+  /** Menu on its Interface section, as File → Interface opens it. */
   | { type: 'openOptions' }
-  | { type: 'closeCatalog' }
+  /** Menu on the drawings of this device, as the Menu part and File → Gallery open it. */
   | { type: 'openGallery' }
-  | { type: 'closeGallery' }
+  | { type: 'closeCatalog' }
   | { type: 'enterEdit' }
   | { type: 'exitEdit' }
   /** The active workspace is about to change. */

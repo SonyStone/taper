@@ -104,6 +104,7 @@ test('LEGO board exposes live and edit-mode ARIA structure', async ({ paint }) =
   await board.getByRole('button', { name: 'Menu', exact: true }).click();
   const optionsDialog = page.getByRole('dialog', { name: 'Menu' });
   await expect(optionsDialog).toBeVisible();
+  await optionsDialog.getByRole('button', { name: 'Interface', exact: true }).click();
   await optionsDialog.getByRole('button', { name: 'Edit layout' }).click();
 
   const editBar = page.getByRole('toolbar', { name: 'Edit layout' });

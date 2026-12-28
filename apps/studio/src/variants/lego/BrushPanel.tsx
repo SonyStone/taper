@@ -8,7 +8,7 @@ import { BrushShelf, brushOwnName, newPresetName } from '../../features/brush-li
 import { CompactBrushSettings, DrawingPad } from '../../features/brush-editor';
 import { penPressureStatus } from '../../features/pressure-calibration';
 import type { PaintSession } from '../../features/session';
-import { capturePointer } from '../../shared/ui/capturePointer';
+import { followPointer } from '../../shared/ui/followPointer';
 import { PanelButton, PanelHeader } from '../../shared/ui/PanelHeader';
 import { clamp, placeBeside, type Point, type Rect } from './board';
 import styles from './BrushPanel.module.css';
@@ -122,7 +122,7 @@ export function BrushPanel(props: {
               aria-hidden="true"
               onPointerDown={(event) => {
                 const from = untrack(place);
-                follow(event, (dx, dy) => {
+                followPointer(event, (dx, dy) => {
                   const next = drawnBy(edge, dx, dy, from, untrack(() => props.area));
                   setMoved({ x: next.left, y: next.top });
                   setDrawn({ width: next.width, height: next.height });
@@ -151,31 +151,9 @@ export function BrushPanel(props: {
   function grip(event: PointerEvent & { currentTarget: HTMLElement }) {
     if (!(event.target as Element).closest('button')) {
       const { left, top } = untrack(place);
-      follow(event, (dx, dy) => setMoved({ x: left + dx, y: top + dy }));
+      followPointer(event, (dx, dy) => setMoved({ x: left + dx, y: top + dy }));
     }
   }
-}
-
-/** Reports how far a press went until it ends. */
-function follow(
-  event: PointerEvent & { currentTarget: HTMLElement }, onMove: (dx: number, dy: number) => void, onEnd?: () => void
-) {
-  if (event.button !== 0) {
-    return;
-  }
-
-  const { currentTarget: element, clientX, clientY } = event;
-  capturePointer(event);
-  const move = (next: PointerEvent) => onMove(next.clientX - clientX, next.clientY - clientY);
-  const end = () => {
-    element.removeEventListener('pointermove', move);
-    element.removeEventListener('pointerup', end);
-    element.removeEventListener('pointercancel', end);
-    onEnd?.();
-  };
-  element.addEventListener('pointermove', move);
-  element.addEventListener('pointerup', end);
-  element.addEventListener('pointercancel', end);
 }
 
 /** `from` with its `edge` moved, the opposite one standing, within `area` and no smaller than the panel can be. */

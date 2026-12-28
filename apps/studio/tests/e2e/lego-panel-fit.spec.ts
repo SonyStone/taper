@@ -128,6 +128,7 @@ test('free multi-tile marquee block stays rigid across portrait rotation and ren
   // Switch corners to round and verify a 3-column free island has no semicircle bulge on flat edges.
   await page.getByRole('button', { name: 'Done', exact: true }).click();
   await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Menu' }).getByRole('button', { name: 'Interface', exact: true }).click();
   await page.locator('[data-corners="round"]').click();
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   const contourPath = await page.locator('[data-plate-contour] path').first().getAttribute('d');
@@ -459,6 +460,7 @@ test('Wacom sub-cell edge bridge and inside corners render in one SVG path witho
   };
 
   await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Menu' }).getByRole('button', { name: 'Interface', exact: true }).click();
   await page.locator('[data-corners="round"]').click();
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await check();
@@ -617,8 +619,44 @@ async function seedBoard(
   await paint.goto('worker');
 }
 
+test('the Menu is moved by its headers within the view, and opens beside its button again', async ({ paint }) => {
+  const { page } = paint;
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await paint.goto();
+  const menu = page.getByRole('dialog', { name: 'Menu' });
+  const plate = menu.locator('[data-menu]');
+  const open = () => page.getByRole('button', { name: 'Menu', exact: true }).click();
+  const drag = async (heading: string, dx: number, dy: number) => {
+    const { x, y } = (await menu.locator('[data-panel-header]').filter({ hasText: heading }).boundingBox())!;
+    await page.mouse.move(x + 80, y + 20);
+    await page.mouse.down();
+    await page.mouse.move(x + 80 + dx, y + 20 + dy, { steps: 5 });
+    await page.mouse.up();
+  };
+
+  await open();
+  const start = (await plate.boundingBox())!;
+  await drag('Menu', 300, 60);
+  expect(await plate.boundingBox()).toEqual({ ...start, x: start.x + 300, y: start.y + 60 });
+  // The section's header moves it too, and no further than the edge of the view.
+  await drag('Gallery', 600, 600);
+  expect(await plate.boundingBox()).toEqual({ ...start, x: 1280 - start.width, y: 800 - start.height });
+  // Where the view is no wider than the Menu, it lies in it.
+  await page.setViewportSize({ width: 800, height: 1280 });
+  await expect
+    .poll(async () => { const { x, width } = (await plate.boundingBox())!; return [x >= 0, x + width]; })
+    .toEqual([true, 800]);
+  await page.setViewportSize({ width: 1280, height: 800 });
+
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await open();
+  expect(await plate.boundingBox()).toEqual(start);
+});
+
 async function enterEdit(page: Page) {
   await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Menu' }).getByRole('button', { name: 'Interface', exact: true }).click();
   await page.getByRole('button', { name: 'Edit layout' }).click();
   await expect(page.getByRole('toolbar', { name: 'Edit layout' })).toBeVisible();
 }

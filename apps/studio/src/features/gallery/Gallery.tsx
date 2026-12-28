@@ -1,6 +1,5 @@
 import type { JSX } from '@solidjs/web';
 import { createMemo, createSignal, createUniqueId, For, onCleanup, Show } from 'solid-js';
-import { PanelHeader } from '../../shared/ui/PanelHeader';
 import { SketchIcon, type SketchIconName } from '../../shared/ui/SketchIcon';
 import { untitled } from './createGallery';
 import styles from './Gallery.module.css';
@@ -9,7 +8,7 @@ import type { GalleryEntry } from './galleryIndex';
 /**
  * The drawings of this device as cards, the one changed last first, after a card that starts a new one. A press on a
  * picture opens the drawing. The button beside a name shows what else can be done with it: rename, duplicate and,
- * after another press, delete. The host lays it out and closes it once a drawing opened.
+ * after another press, delete. It takes the width it is given, and the host scrolls it and names it.
  */
 export function GalleryPage(props: {
   drawings: readonly GalleryEntry[];
@@ -22,14 +21,12 @@ export function GalleryPage(props: {
   onRename: (id: string, name: string) => void;
   onDuplicate: (id: string) => void;
   onDelete: (id: string) => void;
-  onClose: () => void;
 }) {
   /** The drawing whose commands show. */
   const [managed, setManaged] = createSignal<string>();
 
   return (
-    <section class={styles.gallery} aria-label="Gallery">
-      <PanelHeader title="Gallery" onClose={() => props.onClose()} />
+    <div class={styles.gallery}>
       <Show when={props.error}>
         <p class={styles.error} role="alert">
           {props.error}
@@ -57,7 +54,7 @@ export function GalleryPage(props: {
           )}
         </For>
       </ul>
-    </section>
+    </div>
   );
 }
 
@@ -130,7 +127,7 @@ function Card(props: {
             if (event.key === 'Enter') {
               event.currentTarget.blur();
             } else if (event.key === 'Escape') {
-              // Gives the name up without closing the gallery.
+              // Gives the name up without closing the panel.
               event.stopPropagation();
               event.preventDefault();
               event.currentTarget.value = props.drawing.name ?? '';

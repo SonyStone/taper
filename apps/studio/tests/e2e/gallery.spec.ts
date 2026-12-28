@@ -17,7 +17,7 @@ test('a new drawing leaves the one before in the gallery, which opens again with
   const second = await hash(paint);
 
   await fileCommand(paint, 'Gallery');
-  const gallery = page.getByRole('dialog', { name: 'Gallery' });
+  const gallery = page.getByRole('region', { name: 'Gallery' });
   await expect(gallery.getByRole('button', { name: /^Open / })).toHaveCount(2);
   // Both cards show their paint, not just the paper.
   await expect(gallery.locator('img')).toHaveCount(2);
@@ -53,7 +53,7 @@ test('an opened file becomes a drawing of its own, named after it, and a broken 
   await openFile(paint, { name: 'Harbour.paint', mimeType: 'application/octet-stream', buffer });
   await expect.poll(() => hash(paint)).toBe(first);
   await fileCommand(paint, 'Gallery');
-  const gallery = page.getByRole('dialog', { name: 'Gallery' });
+  const gallery = page.getByRole('region', { name: 'Gallery' });
   await expect(gallery.getByRole('button', { name: 'Open Harbour' })).toHaveAttribute('aria-current', 'true');
   await gallery.getByRole('button', { name: 'Open Untitled' }).click();
   await expect.poll(() => hash(paint)).toBe(changed);
@@ -73,7 +73,7 @@ test('drawings are named, copied and deleted for good, the open one too', async 
   await stroke(paint);
   const first = await hash(paint);
   await fileCommand(paint, 'Gallery');
-  const gallery = page.getByRole('dialog', { name: 'Gallery' });
+  const gallery = page.getByRole('region', { name: 'Gallery' });
   await gallery.getByRole('button', { name: 'More about Untitled' }).click();
   await gallery.getByRole('button', { name: 'Rename' }).click();
   await gallery.getByRole('textbox', { name: 'Drawing name' }).fill('Lighthouse');
@@ -123,12 +123,12 @@ test('two tabs draw in two drawings, and a link to a drawing that is gone says s
   await other.goto('/');
   await expect(other.getByRole('alertdialog')).toContainText('open in another tab');
   await other.getByRole('alertdialog').getByRole('button', { name: 'Gallery' }).click();
-  await other.getByRole('button', { name: 'New drawing' }).click();
+  await other.getByRole('region', { name: 'Gallery' }).getByRole('button', { name: 'New drawing' }).click();
   await expect(other.getByRole('alertdialog')).toHaveCount(0);
   await expect.poll(() => state({ page: other }).then(({ ready }) => ready)).toBe(true);
   // This tab hears of it, and cannot delete it while it is open there.
   await fileCommand(paint, 'Gallery');
-  const gallery = page.getByRole('dialog', { name: 'Gallery' });
+  const gallery = page.getByRole('region', { name: 'Gallery' });
   await expect(gallery.getByRole('button', { name: /^Open / })).toHaveCount(2);
   const link = other.url();
   await gallery.getByRole('button', { name: /^More about / }).nth(0).click();

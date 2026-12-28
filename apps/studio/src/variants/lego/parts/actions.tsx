@@ -187,9 +187,15 @@ export const actionParts = [
       )
     }
   }),
-  // Opens the Menu: files, workspaces, the editor's own settings and the parts.
+  // Opens the Menu: on this device's drawings, or for a host with one drawing, on the editor's own settings.
   action('options', 'interface', 'Menu', 'menu', (s, f) => ({
-    onPress: f.command(() => s.operators.dispatch('studio.openOptions', undefined, { source: 'part' }))
+    onPress: f.command(() =>
+      s.operators.dispatch(
+        s.operators.canRun('studio.openGallery') ? 'studio.openGallery' : 'studio.openOptions',
+        undefined,
+        { source: 'part' }
+      )
+    )
   })),
   definePart({
     kind: 'action:folder',

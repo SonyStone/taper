@@ -24,15 +24,13 @@ export async function waitForBoard(tab, timeout = 60000) {
 export async function enterEdit(tab) {
   const dialog = tab.getByRole('dialog', { name: 'Menu' });
   const options = tab.locator('[data-mode="live"][data-part-kind="action:options"] button');
+  if (!(await dialog.count()) && (await options.count())) {
+    await options.first().click();
+  }
+
   if (await dialog.count()) {
     await dialog.getByRole('button', { name: 'Interface', exact: true }).click();
     await dialog.getByRole('button', { name: 'Edit layout', exact: true }).click();
-  } else if (await options.count()) {
-    await options.first().click();
-    await tab
-      .getByRole('dialog', { name: 'Menu' })
-      .getByRole('button', { name: 'Edit layout', exact: true })
-      .click();
   } else {
     await tab.locator('[data-mode="live"][data-part-kind="action:file"] button').first().click();
     await tab.getByRole('button', { name: 'Edit layout', exact: true }).click();

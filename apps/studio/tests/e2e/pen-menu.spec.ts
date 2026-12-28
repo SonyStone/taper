@@ -164,6 +164,7 @@ test('Edit layout shows the pen menu as a plate whose parts can leave it but whi
   await paint.goto();
   const { page } = paint;
   await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Menu' }).getByRole('button', { name: 'Interface', exact: true }).click();
   await page.getByRole('button', { name: 'Edit layout', exact: true }).click();
   const plate = page.locator('[data-panel="pen-menu"]');
   await expect(plate).toHaveCount(0);

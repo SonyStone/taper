@@ -4,11 +4,12 @@ import type { JSX } from '@solidjs/web';
 import { createEffect, createMemo, createSignal, For, onSettled, Show, untrack, useContext } from 'solid-js';
 import { FaceModeSelect, type DeveloperSettings } from '../../features/developer';
 import { capturePointer } from '../../shared/ui/capturePointer';
+import { followPointer } from '../../shared/ui/followPointer';
 import { PickerScale } from '../../shared/ui/createPickerPixels';
 import { PanelHeader } from '../../shared/ui/PanelHeader';
 import { SettingsList, SettingsRows, SettingsSplit, type SettingsListItem } from '../../shared/ui/SettingsList';
 import { SketchIcon, type SketchIconName } from '../../shared/ui/SketchIcon';
-import { partData, partsBounds, placeBeside, type Part, type Rect, type Span } from './board';
+import { clamp, partData, partsBounds, placeBeside, type Part, type Point, type Rect, type Span } from './board';
 import { FileCommands, type FileCommandSet } from './FileMenu';
 import { FaceBoardContext } from './GpuFace';
 import { useGrid } from './grid';
@@ -25,26 +26,33 @@ import { resolveLegoTheme } from './theme';
 import { WorkspacePreview } from './WorkspacePreview';
 import { isSaved, type SavedWorkspaceId, type WorkspaceControls } from './workspaces';
 
-/** Which of the two dialogs opens: the Menu, or the box of parts. */
-export type CatalogTarget = 'interface' | 'parts';
+/** What opens: the Menu on its Gallery or Interface section, or the box of parts. */
+export type CatalogTarget = 'gallery' | 'interface' | 'parts';
 
-/** What a drawing session adds to the Menu: its Pen section, and the ends of Interface and Developer. */
-export type MenuSessionSections = Record<'pen' | 'view' | 'developer', () => JSX.Element>;
+/**
+ * What a drawing session adds to the Menu: its Pen section, the ends of Interface and Developer, and where it has a
+ * gallery, the section of this device's drawings.
+ */
+export type MenuSessionSections = Record<'pen' | 'view' | 'developer', () => JSX.Element> & {
+  gallery?: () => JSX.Element;
+};
 
 /** The dialog's name, as its title and for assistive technology. */
 export function catalogName(target: CatalogTarget | undefined) {
-  return target === 'interface' ? 'Menu' : 'Add parts';
+  return isMenuTarget(target) ? 'Menu' : 'Add parts';
 }
 
 /**
- * Two modal dialogs of one build, a sidebar beside its pages: the Menu (`initial="interface"`) with the drawing's
- * files, the workspaces and the interface's settings, and Add parts (`initial="parts"`), the box of kits and parts to
+ * Two modal dialogs of one build, a sidebar beside its pages: the Menu (`initial="gallery"` or `"interface"`) with the
+ * drawings, their files, the workspaces and the interface's settings, and Add parts (`initial="parts"`), the box of kits and parts to
  * drag onto the board, with its search. They are apart because they serve different moments: the Menu while drawing, the
  * box while arranging the board; the Menu's last row leads to the box. On narrow screens, sections and their content
  * become two screens, the second with the way back in its header.
  *
  * Each is a plate over the board like any other panel, the Menu beside its button (`anchor`): nothing dims or blurs the
- * board, so what `Interface` changes shows on it at once.
+ * board, so what `Interface` changes shows on it at once. Dragging a header moves the plate until the dialog closes.
+ *
+ * `Gallery`, offered where the session has one, fills its page with the drawings of this device.
  *
  * `Workspaces`, offered when the editor has `workspaces`, lists them with a miniature of each board, the active one
  * marked: a tap switches at once and leaves the dialog open; see `WorkspacesSection`.
@@ -56,7 +64,7 @@ export function catalogName(target: CatalogTarget | undefined) {
  *
  * `Developer`, offered where the host has such switches, holds what looks into the editor itself.
  *
- * The Menu lands on `Interface` (grid size slider, live `GridSample`, `Edit layout`, and `Reset board` where there are
+ * The Menu lands on `Gallery` or on `Interface` (grid size slider, live `GridSample`, `Edit layout`, and `Reset board` where there are
  * no workspaces to reset instead). The box lands on the category used last (`Tools` at first) and shows its parts by
  * size (`PartsBySize`). Its search finds kits, parts and the user's brushes, which have no category of their own: the
  * brush library groups them and pins them to the board. Dragging a part or kit out slides the dialog away (`data-away`)
@@ -66,7 +74,7 @@ export function PartsTray(props: {
   open: boolean;
   /** Session-wide input indicator, also available when the board is being edited. */
   pointerSettings?: Pick<DeveloperSettings, 'pointerDebug' | 'setPointerDebug'>;
-  /** The dialog to show: `interface` for the Menu, `parts` (the default) for the box of parts. */
+  /** The dialog to show: `gallery` or `interface` for that section of the Menu, `parts` (the default) for the box. */
   initial?: CatalogTarget;
   /** What opened the Menu, in client pixels, for it to stand beside. */
   anchor?: Rect;
@@ -102,22 +110,29 @@ export function PartsTray(props: {
       return untrack(lastPartCategory);
     }
 
+    if (props.initial === 'gallery') {
+      return galleryCategoryId;
+    }
+
     return props.initial === 'interface' ? interfaceCategoryId : untrack(lastPartCategory);
   });
   const [frame, setFrame] = createSignal<HTMLElement>();
   const frameSize = createElementSize(frame);
   /** Whether the sidebar and a section's content are two screens, as `.sheet` turns narrow in the stylesheet. */
   const narrow = () => (frameSize.width ?? Infinity) < narrowFrame;
-  /** The screen shown where the sidebar and a section's content are two screens. */
-  const [view, setView] = createSignal<'list' | 'detail'>('list');
+  /** The screen shown where the sidebar and a section's content are two screens; the gallery opens on its drawings. */
+  const [view, setView] = createSignal<'list' | 'detail'>((previous) =>
+    props.open && props.initial === 'gallery' ? 'detail' : (previous ?? 'list')
+  );
   const [query, setQuery] = createSignal(() => {
     void props.open;
     return '';
   });
 
-  const isMenu = () => props.initial === 'interface';
+  const isMenu = () => isMenuTarget(props.initial);
   const families = () => partFamilies(props.presets);
   const menuItems = createMemo<readonly SettingsListItem[]>(() => [
+    ...(props.session?.gallery ? [{ id: galleryCategoryId, label: 'Gallery', icon: 'gallery' as const }] : []),
     { id: fileCategoryId, label: 'File', icon: 'paper' },
     ...(props.workspaces ? [{ id: workspacesCategoryId, label: 'Workspaces', icon: 'workspace' as const }] : []),
     ...(props.session ? [{ id: penCategoryId, label: 'Pen', icon: 'pressure' as const }] : []),
@@ -190,22 +205,44 @@ export function PartsTray(props: {
     </Show>
   );
 
-  /** The Menu's plate, beside the control that opened it; without one it lies in the middle, as the box does. */
-  function place(): JSX.CSSProperties | undefined {
-    const { anchor } = props;
-    if (!isMenu() || !anchor || innerWidth < narrowFrame + 2 * frameMargin) {
-      return undefined;
-    }
-
-    const view = { width: innerWidth, height: innerHeight };
-    const size = { width: menuSize.width, height: Math.min(menuSize.height, view.height - 2 * frameMargin) };
-    const { x, y } = placeBeside(anchor, size, view, { left: 0, top: 0, ...view });
-    return { position: 'absolute', left: `${x}px`, top: `${y}px`, margin: '0' };
-  }
-
   /** Owns the modal dialog element while open; unmounting releases all part and kit previews. */
   function CatalogDialog() {
     const [dialog, setDialog] = createSignal<HTMLDialogElement>();
+    const dialogSize = createElementSize(dialog);
+    /** Where the user moved the plate, in client pixels, until the dialog closes. */
+    const [moved, setMoved] = createSignal<Point>();
+    /**
+     * Where the plate lies: where it was moved, else the Menu beside the control that opened it. Undefined for the
+     * middle, where the box opens, and where the plate fills the view.
+     */
+    const place = createMemo((): Point | undefined => {
+      const view = { width: dialogSize.width ?? innerWidth, height: dialogSize.height ?? innerHeight };
+      if (view.width < narrowFrame + 2 * frameMargin) {
+        return undefined;
+      }
+
+      const most = isMenu() ? menuSize : boxSize;
+      const size = {
+        width: Math.min(most.width, view.width - 2 * frameMargin),
+        height: Math.min(most.height, view.height - 2 * frameMargin)
+      };
+      const at = moved();
+      if (at) {
+        return { x: clamp(at.x, view.width - size.width), y: clamp(at.y, view.height - size.height) };
+      }
+
+      return isMenu() && props.anchor
+        ? placeBeside(props.anchor, size, view, { left: 0, top: 0, ...view })
+        : undefined;
+    });
+    /** Moves the plate by a press on a header; presses on the header's controls stay theirs. */
+    const grip = (event: PointerEvent & { currentTarget: HTMLElement }) => {
+      const plate = untrack(frame);
+      if (plate && !(event.target as Element).closest('button')) {
+        const { left, top } = plate.getBoundingClientRect();
+        followPointer(event, (dx, dy) => setMoved({ x: left + dx, y: top + dy }));
+      }
+    };
     createEffect(dialog, (element) => {
       if (element && !element.open) {
         element.tabIndex = -1;
@@ -270,7 +307,7 @@ export function PartsTray(props: {
     const Results = () => (
       <section class={dialogStyles.page} aria-label="Search results">
         <Show when={!narrow()}>
-          <PanelHeader title="Search results" onClose={props.onClose} />
+          <PanelHeader title="Search results" onPointerDown={grip} onClose={props.onClose} />
         </Show>
         <div class={dialogStyles.pane}>
           <Show
@@ -355,13 +392,17 @@ export function PartsTray(props: {
         onPointerUp={(event) => event.stopPropagation()}
         onPointerCancel={(event) => event.stopPropagation()}
       >
-        <div ref={setFrame} class={dialogStyles.frame} data-menu={isMenu() ? '' : undefined} style={place()}>
+        <div ref={setFrame} class={dialogStyles.frame} data-menu={isMenu() ? '' : undefined} style={placeStyle(place())}>
           <SettingsSplit
             class={dialogStyles.sheet}
             view={needle() ? (narrow() ? 'list' : 'detail') : view()}
             list={
               <div class={dialogStyles.side}>
-                <PanelHeader title={catalogName(props.initial)} onClose={narrow() ? props.onClose : undefined} />
+                <PanelHeader
+                  title={catalogName(props.initial)}
+                  onPointerDown={grip}
+                  onClose={narrow() ? props.onClose : undefined}
+                />
                 <Show when={!isMenu()}>
                   <label class={dialogStyles.search}>
                     <SketchIcon name="zoom" size={16} />
@@ -425,6 +466,7 @@ export function PartsTray(props: {
                 <PanelHeader
                   title={selectedItem().label}
                   back={narrow() ? { label: catalogName(props.initial), onBack: () => setView('list') } : undefined}
+                  onPointerDown={grip}
                   onClose={props.onClose}
                 />
                 <div class={dialogStyles.pane}>
@@ -441,6 +483,7 @@ export function PartsTray(props: {
                           />
                         }
                       >
+                        <Show when={selectedItem().id === galleryCategoryId}>{props.session?.gallery?.()}</Show>
                         <Show when={selectedItem().id === developerCategoryId}>
                           <DeveloperSection />
                           {props.session?.developer()}
@@ -541,10 +584,20 @@ export function PartsTray(props: {
 
 /** The frame width in CSS pixels under which the dialog shows one screen at a time; `PartsTray.module.css` agrees. */
 const narrowFrame = 560;
-/** The Menu's plate in CSS pixels and what stays free around a plate, as `.frame` has them in the stylesheet. */
-const menuSize = { width: 720, height: 600 };
+/** The plates of the Menu and the box in CSS pixels and what stays free around one, as `.frame` has them. */
+const menuSize = { width: 880, height: 660 };
+const boxSize = { width: 920, height: 760 };
 const frameMargin = 8;
 
+function placeStyle(at: Point | undefined): JSX.CSSProperties | undefined {
+  return at && { position: 'absolute', left: `${at.x}px`, top: `${at.y}px`, margin: '0' };
+}
+
+function isMenuTarget(target: CatalogTarget | undefined) {
+  return target === 'gallery' || target === 'interface';
+}
+
+const galleryCategoryId = 'gallery';
 const fileCategoryId = 'file';
 const workspacesCategoryId = 'workspaces';
 const interfaceCategoryId = 'interface';

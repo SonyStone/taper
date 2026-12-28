@@ -1,10 +1,6 @@
 .gallery {
   container: gallery / inline-size;
-  display: flex;
-  flex-direction: column;
   min-width: 0;
-  min-height: 0;
-  height: 100%;
 }
 
 .error {
@@ -16,15 +12,11 @@
 
 .cards {
   display: grid;
-  flex: 1;
-  min-height: 0;
   grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-  align-content: start;
   gap: 16px;
   margin: 0;
-  padding: 4px 4px 16px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  /* Room for the open drawing's outline. */
+  padding: 4px;
   list-style: none;
 
   @container gallery (width < 420px) {
@@ -111,7 +103,7 @@
 
   span {
     color: var(--panel-quiet);
-    font-size: 12px;
+    font-size: var(--panel-small);
     font-weight: 400;
   }
 

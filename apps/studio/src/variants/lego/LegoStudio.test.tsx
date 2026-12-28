@@ -350,7 +350,7 @@ it('switches workspaces from Menu at once, the dialog staying open', () => {
   flush();
   const dialog = document.querySelector<HTMLDialogElement>('dialog[aria-label="Menu"]')!;
   const items = [...dialog.querySelectorAll<HTMLElement>('nav [data-item]')].map((item) => item.dataset.item);
-  expect(items).toEqual(['file', 'workspaces', 'interface', 'developer', 'add-parts']);
+  expect(items).toEqual(['file', 'workspaces', 'pen', 'interface', 'developer', 'add-parts']);
   dialog.querySelector<HTMLButtonElement>('[data-item="workspaces"]')!.click();
   flush();
   const card = (id: string) => dialog.querySelector<HTMLButtonElement>(`[data-workspace="${id}"]`)!;

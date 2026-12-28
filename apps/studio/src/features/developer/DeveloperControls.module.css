@@ -1,21 +1,5 @@
 .developer {
-  position: fixed;
-  inset: 0;
-  margin: auto;
-  width: min(420px, calc(100vw - 32px));
-  max-height: calc(100dvh - 32px);
-  overflow: auto;
-  box-sizing: border-box;
-  padding: 16px;
-  border: 1px solid var(--line);
-  border-radius: 18px;
-  background: #faf9f6;
-  color: #38444c;
-  box-shadow: 0 12px 48px #0003;
-
-  &::backdrop {
-    background: #17232d55;
-  }
+  color: var(--ink);
 }
 
 .developerControls {
@@ -60,7 +44,7 @@
 
 .developer {
   input {
-    accent-color: #0086bf;
+    accent-color: var(--accent);
   }
 
   dl {
@@ -88,31 +72,9 @@
   }
 }
 
-.panelTitle {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  height: 44px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 0 8px 0 16px;
-  border-bottom: 1px solid var(--line);
-  background: #fafafa;
-
-  button {
-    width: 36px;
-    height: 36px;
-    display: grid;
-    place-items: center;
-    border-radius: 50%;
-    corner-shape: round;
-  }
-}
-
 .panelNote {
-  padding: 0 16px;
-  font-size: 10px;
+  margin: 0;
+  font-size: 11px;
   line-height: 1.8;
   color: var(--muted);
 }
@@ -126,9 +88,6 @@
   button {
     justify-self: start;
     padding: 8px 14px;
-    border: 1px solid var(--line);
-    border-radius: 16px;
-    background: #fff;
   }
 
   .panelNote {

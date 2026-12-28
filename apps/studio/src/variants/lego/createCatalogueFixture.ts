@@ -132,7 +132,7 @@ export function createCatalogueFixture() {
     pictures: {
       open: async () => ({ status: 'noop', reason: 'The catalog preview has no drawing.' }),
       close: () => {},
-      front: createMemo(() => undefined),
+      opened: () => undefined,
       exported: () => undefined,
       copy: undefined,
       share: async () => {},
@@ -188,10 +188,16 @@ export function createCatalogueFixture() {
     },
     document: {
       ready,
+      canUpdateSymmetry: context.canUpdateSymmetry,
+      symmetry: context.symmetry,
+      frames: { frames: () => [], activeFrame: () => undefined, linkTo: (id: string) => id },
       engine: { state: engineState, maskView: createMemo(() => ({ overlay: false, paint: 'reveal' as const })) }
     },
     tools: {
       tool: tools.tool,
+      supportsSymmetry: ready,
+      paintsWithBrush: ready,
+      canChangeBrush: ready,
       usePreset: context.usePreset,
       recentColors,
       coolorus: {
@@ -214,6 +220,8 @@ export function createCatalogueFixture() {
       recentPresets: { recent: () => presets.slice(0, 6).map((preset) => preset.id) }
     },
     canvas: {
+      blockCursor: off,
+      camera: context.camera,
       transform: context.transform
     },
     commands: {

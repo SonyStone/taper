@@ -8,11 +8,11 @@
   align-items: center;
   gap: 8px;
   min-height: 36px;
-  color: #666;
+  color: var(--ink, #666);
   font-size: 11px;
 
   input {
-    accent-color: #419bcf;
+    accent-color: var(--accent, #419bcf);
     width: 16px;
     height: 16px;
     margin: 0;
@@ -25,7 +25,7 @@
   grid-template-columns: auto 1fr;
   align-items: center;
   gap: 10px;
-  color: #666;
+  color: var(--ink, #666);
   font-size: 11px;
 }
 

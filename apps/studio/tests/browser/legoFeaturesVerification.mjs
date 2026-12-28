@@ -809,9 +809,9 @@ async function verifySymmetrySizes(page, url, output) {
     await part.screenshot({ path: `${output}/symmetry-${span.columns}x${span.rows}-off.png` });
   }
   await chooser.selectOption('horizontal');
-  await expect(page.locator('[data-part="symmetry-1"] button')).toHaveText('Horizontal');
-  assert.equal(await page.locator('[data-part="symmetry-1"] button').innerText(), 'Horizontal');
-  assert.equal(await page.locator('[data-part="symmetry-2"] button').innerText(), 'Symmetry');
+  await expect(buttons.nth(1)).toHaveText('Horizontal');
+  assert.equal(await buttons.nth(1).innerText(), 'Horizontal');
+  assert.equal(await buttons.nth(2).innerText(), 'Symmetry');
   await page.screenshot({ path: `${output}/symmetry-sizes-active.png` });
   console.log('PASS symmetry labels at 1×1, 3×1, 3×2');
 }

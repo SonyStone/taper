@@ -13,6 +13,8 @@ export function SymmetryPanel(props: {
   inactive: boolean;
   /** Document point at the center of the view, used by "Center in view". */
   viewCenter: Point;
+  /** Leaves out the closing note where room is short. */
+  compact?: boolean;
   /** Receives complete settings; the caller validates and applies them. */
   onChange: (symmetry: PaintSymmetry) => void;
 }) {
@@ -91,9 +93,11 @@ export function SymmetryPanel(props: {
           />
           Show symmetry guide
         </label>
-        <p class={styles.panelNote}>
-          Copies share one stroke and one Undo. Guides stay fixed in the document as you move the camera.
-        </p>
+        <Show when={!props.compact}>
+          <p class={styles.panelNote}>
+            Copies share one stroke and one Undo. Guides stay fixed in the document as you move the camera.
+          </p>
+        </Show>
       </Show>
     </fieldset>
   );

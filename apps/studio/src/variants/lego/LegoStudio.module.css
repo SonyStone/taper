@@ -857,9 +857,77 @@
   overflow: hidden;
 }
 
+/* The colors controls of the session's features read, on a box that lays nothing out itself. */
+.featureTokens {
+  display: contents;
+  --ink: var(--lego-ink);
+  --muted: var(--lego-quiet);
+  --line: var(--lego-divider);
+  --raised: var(--lego-tile);
+  --surface: var(--lego-modal);
+  --accent: var(--lego-accent);
+  --scrub-track: var(--lego-tile);
+  --scrub-fill: var(--lego-slider-fill);
+  --scrub-focus: var(--lego-accent);
+}
+
+/* Settings a feature draws itself, in a popup or a section of the Menu: its plain buttons, fields and choices. */
+.featureSection {
+  composes: featureTokens;
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  color: var(--lego-ink);
+  font-size: var(--panel-text);
+
+  fieldset {
+    padding-inline: 0;
+  }
+
+  input[type='checkbox'] {
+    accent-color: var(--lego-accent);
+  }
+
+  button,
+  select,
+  input:not([type='checkbox']) {
+    min-height: var(--panel-control);
+    padding-inline: 10px;
+    border: 0;
+    border-radius: var(--panel-radius);
+    background: var(--lego-tile);
+    color: inherit;
+    font: inherit;
+  }
+
+  button:hover:not(:disabled) {
+    background: var(--lego-hover);
+  }
+
+  button[aria-pressed='true'] {
+    background: var(--panel-chosen);
+    color: var(--panel-chosen-ink);
+  }
+
+  :disabled {
+    opacity: 0.45;
+  }
+
+  p {
+    padding-inline: 0;
+  }
+}
+
+/* A feature's settings as a popup: its header over a `featureSection`. */
+.featurePopup {
+  width: 288px;
+}
+
 /* What a popup with a header and rows is as wide as. */
 .fileMenu {
   width: 264px;
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
 }
 
 /* The Workspace part's list: a row per workspace, its miniature in a landscape view's shape. */
@@ -2104,17 +2172,62 @@ a.editButton {
     padding-bottom: 4px;
   }
 
+  &[data-modes] {
+    grid-template-columns: minmax(0, 1fr) auto;
+
+    > :first-child {
+      grid-column: 1 / -1;
+    }
+  }
+
   select {
     min-height: calc(var(--lego-cell) - 8px);
-    width: calc(100% - 8px);
     min-width: 0;
-    margin: 0 4px;
+    margin: 0 0 0 4px;
     border: 0;
     border-radius: var(--lego-r-inner);
     background: var(--lego-well);
     color: var(--lego-ink);
     font: inherit;
     font-size: 11px;
+  }
+}
+
+.symmetrySettings {
+  display: grid;
+  place-items: center;
+  width: calc(var(--lego-cell) - 8px);
+  margin: 0 4px 0 2px;
+  border-radius: var(--lego-r-inner);
+}
+
+/* The size grid open over the board, in its colors. */
+.sizeGridPanel {
+  composes: featureTokens;
+  display: block;
+  color: var(--lego-ink);
+}
+
+/* The size grid's button fills its tile. */
+.sizeGridPart {
+  display: grid;
+
+  > button {
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--lego-ink);
+    font-size: 10px;
+    font-variant-numeric: tabular-nums;
+
+    /* The dot shows the size's order, not itself, in one cell. */
+    > span {
+      max-width: 14px;
+      max-height: 14px;
+    }
   }
 }
 

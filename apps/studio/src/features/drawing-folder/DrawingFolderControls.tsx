@@ -1,10 +1,12 @@
 import { Show } from 'solid-js';
+import { SettingsRow } from '../../shared/ui/SettingsList';
 import type { DrawingFolderControl, FolderStatus } from './createDrawingFolder';
 import styles from './DrawingFolder.module.css';
 
 /**
- * Drawing menu entries for keeping the drawing in a folder on disk: keep it in a folder or open one, or, while it is
- * kept in one, the folder's name, what is left to write, and stopping. Nothing where the browser has no folders.
+ * Menu rows for keeping the drawing in a folder on disk: keep it in a folder or open one, or, while it is kept in one,
+ * the folder's name, what is left to write, and stopping. Nothing where the browser has no folders. Lay it inside
+ * `SettingsRows` of role `menu`.
  */
 export function DrawingFolderControls(props: {
   folder: Pick<DrawingFolderControl, 'supported' | 'status'>;
@@ -17,12 +19,24 @@ export function DrawingFolderControls(props: {
         when={props.folder.status()}
         fallback={
           <>
-            <button disabled={!props.ready} onClick={() => props.onAction('save')}>
-              Keep in folder…<span>Saves there as you draw</span>
-            </button>
-            <button disabled={!props.ready} onClick={() => props.onAction('open')}>
-              Open folder…<span>A drawing kept in a folder</span>
-            </button>
+            <SettingsRow
+              id="keep-in-folder"
+              role="menuitem"
+              icon="folder"
+              label="Keep in folder…"
+              title="Saves the drawing there as you draw"
+              disabled={!props.ready}
+              onSelect={() => props.onAction('save')}
+            />
+            <SettingsRow
+              id="open-folder"
+              role="menuitem"
+              icon="folder"
+              label="Open folder…"
+              title="Opens a drawing kept in a folder"
+              disabled={!props.ready}
+              onSelect={() => props.onAction('open')}
+            />
           </>
         }
       >
@@ -31,9 +45,15 @@ export function DrawingFolderControls(props: {
             <p class={styles.status} role="status">
               Kept in “{status().name}”<span>{folderState(status())}</span>
             </p>
-            <button disabled={!props.ready} onClick={() => props.onAction('unlink')}>
-              Stop keeping in folder<span>Keeps it in the browser</span>
-            </button>
+            <SettingsRow
+              id="leave-folder"
+              role="menuitem"
+              icon="folder"
+              label="Stop keeping in folder"
+              title="Keeps the drawing in the browser"
+              disabled={!props.ready}
+              onSelect={() => props.onAction('unlink')}
+            />
           </>
         )}
       </Show>

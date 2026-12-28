@@ -70,7 +70,7 @@ describe('createBoardInteraction', () => {
         } as PointerEvent)
       );
       const highlighted = [...selection()];
-      expect(highlighted).toHaveLength(14);
+      expect(highlighted).toHaveLength(17);
       flush(() => surfaceProps.onPointerUp({ ...start, clientX: 54, clientY: 20, type: 'pointerup' } as PointerEvent));
       expect([...selection()]).toEqual(highlighted);
       expect(b.committed).toHaveLength(0);

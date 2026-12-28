@@ -20,7 +20,8 @@
     "bench:brushes": "node scripts/brush-performance.mjs",
     "typecheck": "tsc -p tsconfig.json",
     "test:lego": "node tests/browser/lego.browser.mjs",
-    "test:safari": "node tests/browser/safari.browser.mjs"
+    "test:safari": "node tests/browser/safari.browser.mjs",
+    "test:live": "node tests/browser/live.browser.mjs"
   },
   "dependencies": {
     "@taperpaint/abr-brush": "workspace:*",

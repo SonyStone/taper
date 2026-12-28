@@ -11,14 +11,15 @@
   padding: 6px 6px 6px 14px;
   border: 1px solid var(--line);
   border-radius: 22px;
-  background: #fffffff2;
+  background: var(--surface, #fffffff2);
+  color: var(--ink);
   box-shadow: 0 4px 18px #0002;
   font-size: 13px;
 
   button {
     padding: 6px 14px !important;
     border-radius: 16px;
-    background: #ececec !important;
+    background: var(--raised, #ececec) !important;
   }
 }
 
@@ -60,6 +61,8 @@
     padding: 6px 8px;
     border: 1px solid var(--line);
     border-radius: 8px;
+    background: var(--raised, #fff);
+    color: inherit;
     font: inherit;
   }
 

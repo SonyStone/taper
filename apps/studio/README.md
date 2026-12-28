@@ -16,6 +16,7 @@ pnpm --filter @taperpaint/studio test:browser  # every real-GPU verification in 
 pnpm --filter @taperpaint/studio test:lego     # LEGO editor browser regression
 pnpm --filter @taperpaint/studio build         # apps/studio/dist
 pnpm --filter @taperpaint/studio preview       # http://localhost:4030
+pnpm --filter @taperpaint/studio test:live    # an author and a viewer of a live drawing, through a local relay
 pnpm --filter @taperpaint/studio test:safari  # smoke test in the real Safari (WebKit's Metal WebGPU)
 ```
 
@@ -50,7 +51,7 @@ src/
     brush/         Tool choice and brush settings, Mixer Brush commands, brush and color panels
     brush-library/ Brush presets: built-in and user presets, IndexedDB storage, resource uploads to the engine
     abr/           The erasing version of ABR brushes
-    developer/     Developer switches and dialog
+    developer/     Developer switches and their controls
     performance/   Live frame-cost panel, `window.paintPerformance` reports and the dev-server responder
     color-wheel/   Perceptual OKLCH color wheel with harmonies and gamut masks, offered by the Color panel
     recording/     Input recording for bug reports: recorder, floating controls, recording format
@@ -100,14 +101,14 @@ The canvas connects the engine and attaches input from an owned effect once its 
 
 ## Performance monitor
 
-Open it with `?performance` or **Developer → Performance monitor**. The panel over the stage shows the engine's per-frame CPU submission time and wait for submitted GPU work (paint-core `frame` events), the frame rate and the 60 Hz budget. Scripts can call `window.paintPerformance.report({ samples: true })` or `reset()`. During `pnpm --filter @taperpaint/studio dev`, `GET /__performance[?samples]` collects reports from every open tab and `POST /__performance/reset` clears them. Device timing baselines are separate: see [Brush performance regression checks](performance/README.md).
+Open it with `?performance` or **Menu → Developer → Performance monitor**. The panel over the stage shows the engine's per-frame CPU submission time and wait for submitted GPU work (paint-core `frame` events), the frame rate and the 60 Hz budget. Scripts can call `window.paintPerformance.report({ samples: true })` or `reset()`. During `pnpm --filter @taperpaint/studio dev`, `GET /__performance[?samples]` collects reports from every open tab and `POST /__performance/reset` clears them. Device timing baselines are separate: see [Brush performance regression checks](performance/README.md).
 
 ## Input recordings
 
-To report a bug that depends on real pen, touch or palm input, open **Developer → Record input…** on the dev server, reproduce the bug, press **Stop** and describe what went wrong. The recorder saves `recordings/<id>/` in this app (ignored by Git):
+To report a bug that depends on real pen, touch or palm input, open **Menu → Developer → Record input…** on the dev server, reproduce the bug, press **Stop** and describe what went wrong. The recorder saves `recordings/<id>/` in this app (ignored by Git):
 
 - `recording.json`: pointer, pen and touch events with their coalesced samples, keys, wheel, viewport and focus changes, the document commands the editor sent and changes of editor state such as the tool, camera and selection (format in `src/features/recording/inputRecording.ts`);
-- `start.paint`: the drawing when the recording started, which **Drawing menu → Open drawing** loads;
+- `start.paint`: the drawing when the recording started, which **File → Open drawing** loads;
 - `start.png` and `end.png`: the presented view at the start and at the end.
 
 `node scripts/recording-timeline.mjs recordings/<id>` prints the recording as a timeline: one line per contact, capture, key, command and state change, with the moves of each pointer merged into one line. `--from` and `--to` limit it to seconds since the start; `--events` prints the raw events in that range as JSON lines. The dev server receives the files at `PUT /__recordings/<id>/<file>` through the shared `@taperpaint/vite-plugin-paint-recordings` plugin; production builds have no recorder.

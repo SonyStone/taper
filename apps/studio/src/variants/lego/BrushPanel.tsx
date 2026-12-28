@@ -17,6 +17,7 @@ import { referenceCell } from './grid';
 import type { LegoServices } from './LegoServices';
 import type { LegoBrushPanel } from './legoUiState';
 import { leastBrushPanel } from './options';
+import { BrushCompanions } from './SessionSections';
 
 /**
  * The brushes, the settings of the one in use and the pen's pressure, in one panel beside the control that called it:
@@ -332,6 +333,7 @@ function SettingsPage(props: PageProps) {
           />
         )}
       </Show>
+      <BrushCompanions session={session} />
       <Footer
         onCancel={() => {
           void editor.revert(baseline());

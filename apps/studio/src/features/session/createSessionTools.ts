@@ -4,7 +4,7 @@ import { worldToScreen, type Camera, type Point, type ViewSize } from '@taperpai
 import { supportsPaintSymmetry } from '@taperpaint/core/symmetry';
 import { ok } from 'neverthrow';
 import { createEffect, flush, latest, untrack, type Accessor } from 'solid-js';
-import { isBrushSlot, needsSelection, paintsSelection, type ToggleTool } from '../../shared/paintTools';
+import { isBrushSlot, paintsSelection, type ToggleTool } from '../../shared/paintTools';
 import type { PaintError } from '../../shared/errors';
 import { createBrushAdjust, createMixerBrush, type createBrushTools, type PaintTool } from '../brush';
 import {
@@ -142,15 +142,6 @@ export function createSessionTools(options: {
     exists: (id) => library.find(id) !== undefined
   });
 
-  createEffect(
-    () => needsSelection(tool()) && !selection.selected() && !transform.active(),
-    (unselected) => {
-      if (unselected) {
-        untrack(() => tools.chooseTool('lasso'));
-      }
-    }
-  );
-
   /** A preset that erases switched the brush to the eraser, and no tool was chosen by itself since. */
   let passedEraser = false;
   /** The tool chosen while a selection edit ran, which no tool switch may interrupt. */
@@ -224,10 +215,6 @@ export function createSessionTools(options: {
     }
 
     if (next === tool()) {
-      return;
-    }
-
-    if (needsSelection(next) && !selection.selected()) {
       return;
     }
 

@@ -271,10 +271,10 @@ export type WorkspaceControls = Pick<
 
 /**
  * Photoshop's layout at the reference cells: in the corner the menu, under it the tools in a column docked to the left edge (move, lasso, the brush,
- * the eraser, the fill, and the local undo where Photoshop has its History Brush); along the top the options strip, starting with the file commands, then the brush's own options as
+ * the eraser, the fill and the gradient, the local undo where Photoshop has its History Brush, the pipette and symmetry); along the top the options strip, starting with the file commands, then the brush's own options as
  * Photoshop's options bar has them (the brush library, Brush settings, then size and opacity as numbers that a drag
  * scrubs, as Photoshop's fields are) with undo and redo; the view's
- * zoom, rotation, full screen and Zen mode at the bottom left, where Photoshop shows the zoom; and on the right edge, docked, the
+ * zoom, rotation, full screen, Zen mode and the frames at the bottom left, where Photoshop shows the zoom; and on the right edge, docked, the
  * color (fore/back, the clear color, hex and a picker) over the active layer's blend mode and opacity and the layers in their wide tree look, which take every row left. The right
  * column is six cells wide, so the tree has its 160 px from a 24 px cell up. Free panels lie at fractions of the view's
  * corners, so they keep their corners as the view turns; the top strip has room between the docked columns of an
@@ -293,7 +293,10 @@ export const photoshopBoard: Board = {
         part('ps-brush', 'preset:builtin:soft-round', 0, 3),
         part('ps-eraser', 'action:eraser', 0, 4),
         part('ps-fill', 'action:fill', 0, 5),
-        part('ps-history', 'action:local-undo', 0, 6)
+        part('ps-gradient', 'action:gradient', 0, 6),
+        part('ps-history', 'action:local-undo', 0, 7),
+        part('ps-pipette', 'color:here', 0, 8),
+        part('ps-symmetry', 'action:symmetry', 0, 9)
       ]
     },
     {
@@ -316,7 +319,8 @@ export const photoshopBoard: Board = {
         part('ps-zoom', 'action:zoom', 0, 0, 2),
         part('ps-rotation', 'action:rotation', 2, 0, 2),
         part('ps-fullscreen', 'action:fullscreen', 4, 0),
-        part('ps-zen', 'action:zen', 5, 0)
+        part('ps-zen', 'action:zen', 5, 0),
+        part('ps-frames', 'action:frames', 6, 0)
       ]
     },
     {
@@ -343,9 +347,22 @@ export const photoshopBoard: Board = {
  */
 const dropDown = { column: -5, row: 2 };
 
+/** The tools Procreate keeps in its menus, in a drawer of the bar. */
+const moreToolsParts = [
+  part('fill', 'action:fill', 0, 0),
+  part('gradient', 'action:gradient', 1, 0),
+  part('pipette', 'color:here', 2, 0),
+  part('symmetry', 'action:symmetry', 0, 1),
+  part('quickshape', 'action:quickshape', 1, 1),
+  part('local-undo', 'action:local-undo', 2, 1),
+  part('frames', 'action:frames', 0, 2),
+  part('flip', 'action:flip', 1, 2),
+  part('zen', 'action:zen', 2, 2)
+];
+
 /**
  * Procreate's layout: a slim bar across the top, at its left the menu, the file commands, the selection and transform tools, undo and
- * redo and Zen mode, at its right the brush library, the eraser, the layers button and the color swatch, as Procreate orders them;
+ * redo and a drawer with the other tools, at its right the brush library, the eraser, the layers button and the color swatch, as Procreate orders them;
  * and on the left edge the size slider over the opacity slider, as Procreate's sidebar, with the clear color between
  * them, where Procreate has the button the free hand holds while the pen draws. Nothing else lies on the canvas: the layers button opens the layers in their wide tree look, and the swatch the pickers, each dropping down
  * under the bar with its right edge under the button, as Procreate's popovers do.
@@ -362,7 +379,7 @@ export const procreateBoard: Board = {
         part('pc-transform', 'action:transform', 3, 0),
         part('pc-undo', 'action:undo', 4, 0),
         part('pc-redo', 'action:redo', 5, 0),
-        part('pc-zen', 'action:zen', 6, 0)
+        part('pc-more', 'action:folder', 6, 0)
       ]
     },
     {
@@ -384,6 +401,7 @@ export const procreateBoard: Board = {
         part('pc-opacity', 'value:opacity', 0, 7, 1, 6)
       ]
     },
+    ownedPanel('pc-more', moreToolsParts, { column: 0, row: 2 }),
     ownedPanel('pc-layers', layersPanelParts, dropDown),
     ownedPanel('pc-color', swatchPanelParts, dropDown)
   ]

@@ -23,6 +23,13 @@ export const legoKeymap: readonly ShortcutBinding[] = [
     params: { by: 2 },
     preventDefault: true
   },
+  // The gradient beside the bucket on G, as Photoshop's Shift+G goes between them.
+  {
+    match: ({ plain, event, key }) => plain && event.shiftKey && key === 'g',
+    operator: 'tool.choose',
+    params: { tool: 'gradient' },
+    lends: true
+  },
   // As in Krita.
   { match: ({ plain, event, key }) => plain && !event.repeat && key === 'm', operator: 'camera.toggleMirror' }
 ];

@@ -174,28 +174,29 @@ describe('createSessionTools', () => {
     expect([tools.tool(), tools.paintsClear()]).toEqual(['brush', false]);
   });
 
-  it('fills with or without a selection, and refuses the gradient without one', () => {
+  it('fills and draws gradients with or without a selection', () => {
     const { tools, sessionTools, setSelected } = setup();
-
-    sessionTools.chooseTool('gradient');
-    flush();
-    expect(tools.tool()).toBe('brush');
 
     sessionTools.toggleTool('fill');
     flush();
     expect(tools.tool()).toBe('fill');
     expect(sessionTools.selectionTool()).toBe('fill');
 
+    sessionTools.toggleTool('gradient');
+    flush();
+    expect(tools.tool()).toBe('gradient');
+    expect(sessionTools.selectionTool()).toBe('gradient');
+
+    // The gradient outlives the selection: without one it covers the view.
     setSelected(true);
     flush();
-    sessionTools.chooseTool('gradient');
+    setSelected(false);
     flush();
     expect(tools.tool()).toBe('gradient');
 
-    // Clearing the selection leaves the gradient nothing to paint, and the lasso to select again.
-    setSelected(false);
+    sessionTools.toggleTool('gradient');
     flush();
-    expect(tools.tool()).toBe('lasso');
+    expect(tools.tool()).toBe('brush');
   });
 
   it('ends an active transform when switching tools and cancels armed pickers', () => {

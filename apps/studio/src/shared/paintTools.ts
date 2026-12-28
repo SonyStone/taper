@@ -14,8 +14,8 @@ export const paintTools = [...brushSlots, 'lasso', ...selectionPainters, 'local-
 
 export type PaintTool = (typeof paintTools)[number];
 
-/** Toggle commands return to the previous slot. Gradient is only available through explicit choice. */
-export const toggleTools = ['eraser', 'lasso', 'fill', 'local-undo'] as const satisfies readonly PaintTool[];
+/** Toggle commands return to the previous slot. */
+export const toggleTools = ['eraser', 'lasso', ...selectionPainters, 'local-undo'] as const satisfies readonly PaintTool[];
 
 export type ToggleTool = (typeof toggleTools)[number];
 
@@ -24,12 +24,7 @@ export function isBrushSlot(value: unknown): value is (typeof brushSlots)[number
   return brushSlots.some((slot) => slot === value);
 }
 
-/** Whether `tool` applies the color to an area rather than along a stroke; see `needsSelection`. */
+/** Whether `tool` applies the color to an area rather than along a stroke. */
 export function paintsSelection(tool: PaintTool): tool is (typeof selectionPainters)[number] {
   return selectionPainters.some((painter) => painter === tool);
-}
-
-/** Whether `tool` has no area to paint without a selection; the fill finds its own, up to the lines around it. */
-export function needsSelection(tool: PaintTool) {
-  return tool === 'gradient';
 }

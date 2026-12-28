@@ -414,7 +414,9 @@ it('maps every LEGO action/layer part kind and every Paint shortcut to registere
       'brush.importFile',
       'brush.exportFile'
     ],
-    'action:symmetry': ['symmetry.toggle', 'symmetry.setMode'],
+    'action:symmetry': ['symmetry.toggle', 'symmetry.setMode', 'symmetry.configure'],
+    'action:frames': ['frame.edit', 'frame.goTo', 'file.exportPng', 'file.exportPsd'],
+    'action:gradient': ['tool.toggle'],
     'action:options': ['studio.openOptions'],
     'action:fullscreen': ['view.toggleFullscreen'],
     'action:zen': ['studio.toggleZen'],

@@ -1,64 +1,31 @@
-import { FaceModeSelect } from './FaceModeSelect';
 import { supportsRawPointerUpdates } from '@taperpaint/core/input';
-import { onSettled, Show } from 'solid-js';
-import { SketchIcon } from '../../shared/ui/SketchIcon';
+import { Show } from 'solid-js';
 import type { DeveloperSettings } from './createDeveloperSettings';
-import styles from './DeveloperDialog.module.css';
+import styles from './DeveloperControls.module.css';
 
 /**
- * Modal development controls: switches, the execution mode and engine metrics. Native modal focus containment keeps
- * drawing shortcuts inactive while it is open.
+ * The switches for pen latency and for debugging the drawing engine, with its metrics. The host offers the interface's
+ * own switches, the pointer indicator and the execution mode beside them.
  */
-export function DeveloperDialog(props: {
+export function DeveloperControls(props: {
   settings: DeveloperSettings;
-  /** The engine is ready; the wireframe and the execution mode switch wait for it. */
+  /** The engine is ready; the wireframe waits for it. */
   ready: boolean;
   /** The engine runs in a Web Worker with an OffscreenCanvas. */
   workerEnabled: boolean;
-  /** A switch between worker and main thread is in progress. */
-  switching: boolean;
   /** GPU cache bytes and the last frame's CPU submission time. */
   metrics: { gpu: number; ms: number };
   /**
-   * Requests the other execution mode; the checkbox shows `workerEnabled` until the switch completes. Also offered
-   * while the engine is not ready, so an engine that cannot start in one mode can be restarted in the other.
-   */
-  onWorkerEnabledChange: (enabled: boolean) => void;
-  /**
-   * Closes the dialog and starts recording input for a bug report; the button is shown only when this is given,
+   * Starts recording input for a bug report; the button is shown only when this is given,
    * which the studio does on the Vite dev server, where recordings are saved.
    */
   onRecordInput?: () => void;
-  close: () => void;
 }) {
-  let dialog!: HTMLDialogElement;
   const rawSupported = supportsRawPointerUpdates();
   const inkSupported = 'ink' in navigator;
-  onSettled(() => {
-    dialog.showModal();
-    return () => dialog.close();
-  });
 
   return (
-    <dialog
-      ref={(element) => {
-        dialog = element;
-      }}
-      class={styles.developer}
-      aria-labelledby="paint-developer-title"
-      onClose={() => props.close()}
-      onCancel={(event) => {
-        event.preventDefault();
-        props.close();
-      }}
-    >
-      <div class={styles.panelTitle}>
-        <strong id="paint-developer-title">Developer</strong>
-        <button autofocus aria-label="Close developer tools" onClick={() => props.close()}>
-          <SketchIcon name="close" size={18} />
-        </button>
-      </div>
-      <FaceModeSelect settings={props.settings} />
+    <div class={styles.developer}>
       <fieldset class={styles.developerControls}>
         <legend>Pen latency · remembered on this device</legend>
         <Switch
@@ -109,29 +76,6 @@ export function DeveloperDialog(props: {
           onChange={props.settings.setAdaptiveQuality}
           label="Adaptive brush quality"
           description="Zoomed out, brushes paint with less detail to stay fast. Turn off if those strokes look rough up close."
-        />
-        <Switch
-          id="paint-developer-worker"
-          checked={props.workerEnabled}
-          disabled={props.switching}
-          onChange={(enabled, input) => {
-            input.checked = props.workerEnabled;
-            props.onWorkerEnabledChange(enabled);
-          }}
-          label="Web Worker + OffscreenCanvas"
-          description={
-            props.switching
-              ? 'Switching drawing engine…'
-              : 'Draws in a background thread so the page stays responsive. Turn off only to debug; switching resets undo.'
-          }
-          status
-        />
-        <Switch
-          id="paint-developer-pointer"
-          checked={props.settings.pointerDebug()}
-          onChange={props.settings.setPointerDebug}
-          label="Pointer and hover"
-          description="Blue ring for hover, orange centre for contact, including over buttons."
         />
         <Switch
           id="paint-developer-wireframe"
@@ -188,23 +132,20 @@ export function DeveloperDialog(props: {
         Submission measures CPU preparation, not pen latency. The performance monitor adds the wait for GPU work.
         Execution mode stays in the URL; the other engine and debugging switches reset on reload.
       </p>
-    </dialog>
+    </div>
   );
 }
 
 /**
  * A developer checkbox with its name and a one-line description below, which assistive technology reads with it.
- * `onChange` receives the requested state and the input, which a caller may reset to show a pending change.
- * `status` announces description changes.
  */
 function Switch(props: {
   id: string;
   checked: boolean;
   disabled?: boolean;
-  onChange: (checked: boolean, input: HTMLInputElement) => void;
+  onChange: (checked: boolean) => void;
   label: string;
   description: string;
-  status?: boolean;
 }) {
   return (
     <div class={styles.option}>
@@ -214,11 +155,11 @@ function Switch(props: {
           checked={props.checked}
           disabled={props.disabled}
           aria-describedby={`${props.id}-note`}
-          onChange={(event) => props.onChange(event.currentTarget.checked, event.currentTarget)}
+          onChange={(event) => props.onChange(event.currentTarget.checked)}
         />
         {props.label}
       </label>
-      <p id={`${props.id}-note`} class={styles.optionNote} role={props.status ? 'status' : undefined}>
+      <p id={`${props.id}-note`} class={styles.optionNote}>
         {props.description}
       </p>
     </div>

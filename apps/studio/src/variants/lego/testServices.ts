@@ -242,7 +242,7 @@ export function createTestServices() {
     pictures: {
       open: vi.fn(async () => ({ status: 'committed' as const })),
       close: vi.fn(),
-      front: createMemo(() => undefined),
+      opened: () => undefined,
       exported: () => undefined,
       copy: undefined,
       share: vi.fn(async () => undefined),
@@ -344,15 +344,22 @@ export function createTestServices() {
       },
       document: {
         ready,
+        canUpdateSymmetry: context.canUpdateSymmetry,
+        symmetry: context.symmetry,
+        frames: { frames: () => [], activeFrame: () => undefined, linkTo: (id: string) => id },
         engine: { state: engineState, maskView: createMemo(() => ({ overlay: false, paint: 'reveal' as const })) }
       },
       tools: {
         tool: context.tool,
+        supportsSymmetry: ready,
+        paintsWithBrush: ready,
+        canChangeBrush: ready,
         usePreset: context.usePreset,
         recentColors,
         coolorus: createCoolorusSettings(),
         colorWheel: createColorWheelSettings(),
         brushTools: {
+          brush,
           preset: () => '',
           canClear: ready,
           paintsClear: off,
@@ -367,6 +374,8 @@ export function createTestServices() {
         recentPresets: { recent: () => [] }
       },
       canvas: {
+        blockCursor: off,
+        camera: context.camera,
         transform: context.transform
       },
       commands: {

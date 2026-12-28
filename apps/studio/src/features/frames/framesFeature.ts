@@ -22,7 +22,9 @@ const frameSchema = z.object({
   left: z.number().finite(),
   top: z.number().finite(),
   width: z.number().finite().positive(),
-  height: z.number().finite().positive()
+  height: z.number().finite().positive(),
+  /** The frame holds a picture opened to be drawn over, which `createPictures` offers to copy, share and close. */
+  picture: z.literal(true).optional()
 });
 
 const framesSchema = z.object({

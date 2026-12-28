@@ -30,7 +30,7 @@ export function createFrames(options: {
     const { frames, active } = data();
     return frames.find((frame) => frame.id === active);
   }, { equals: (a, b) => a?.id === b?.id && a?.name === b?.name &&
-    a?.left === b?.left && a?.top === b?.top && a?.width === b?.width && a?.height === b?.height });
+    a?.picture === b?.picture && a?.left === b?.left && a?.top === b?.top && a?.width === b?.width && a?.height === b?.height });
   /** The frame a link named, until it is shown. */
   let linked = linkedFrame();
   createEffect(

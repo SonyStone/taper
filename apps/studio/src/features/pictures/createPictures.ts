@@ -10,9 +10,9 @@ import { saveFile, type NativeShellClient, type ShellInfo } from '../native-shel
 
 /**
  * Pictures brought in to be drawn over, such as a screenshot to mark up: `open` lays one at its own size on free
- * canvas beside the drawing, under a layer for the notes, and frames it. While its frame is in view it is the picture in
- * front (`front`), which Copy, Share and Export picture take at its own size instead of the view; `close` drops the
- * frame and leaves the pixels.
+ * canvas beside the drawing, under a layer for the notes, and frames it. While the active frame, a picture's or any
+ * other, is in view it is in front (`front`): Copy, Share and Export picture take it at its own size instead of the
+ * view. `opened` is the picture among them; `close` drops its frame and leaves the pixels.
  *
  * In the Android app, images other apps share with Paint open this way as they arrive, and Share hands the picture to
  * Android's share sheet. Must be created within a Solid owner.
@@ -36,6 +36,7 @@ export function createPictures(options: {
     const frame = frames.activeFrame();
     return frame && inView(frame) ? frame : undefined;
   });
+  const opened = () => (front()?.picture ? front() : undefined);
   const nativeShares = () => shell.info()?.capabilities.includes('takeShared') ?? false;
 
   if (shell.client) {
@@ -55,8 +56,10 @@ export function createPictures(options: {
   }
 
   return {
-    /** The framed picture the view shows; undefined while none is in view. */
+    /** The active frame while the view shows it. */
     front,
+    /** The picture opened to be drawn over, while it is in front. */
+    opened,
     /**
      * Opens an image file to draw over: at one image pixel per document pixel, in the view or, where something is
      * painted there, on the first free place to its right, with an empty layer above it for the notes.
@@ -76,7 +79,7 @@ export function createPictures(options: {
       }
 
       await options.addLayer();
-      const frame = frames.add({ name, ...rect });
+      const frame = frames.add({ name, ...rect, picture: true });
       if (frame) {
         frames.show(frame);
       }
@@ -85,14 +88,14 @@ export function createPictures(options: {
     },
     /** Whether nothing is painted in the view, so that a pasted picture is one to draw over, not a part of a drawing. */
     viewIsEmpty: () => isFree(options.visibleArea()),
-    /** Stops framing the picture in front; its pixels and the notes stay. */
+    /** Stops framing the opened picture; its pixels and the notes stay. */
     close() {
-      const frame = front();
+      const frame = opened();
       if (frame) {
         frames.close(frame.id);
       }
     },
-    /** What Export picture takes: the picture in front, or undefined for the view. */
+    /** What Export picture takes: the frame in front, or undefined for the view. */
     exported: () => {
       const frame = front();
       return frame && { region: regionOf(frame), name: `${frame.name}.png` };

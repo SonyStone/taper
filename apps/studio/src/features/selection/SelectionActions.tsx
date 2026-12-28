@@ -17,8 +17,8 @@ import { maxFeatherRadius } from './selectionEdit';
  * Selection commands as one icon bar next to the selection. Menus hold the choices and rarely used commands: the
  * selection tool (lasso, polygon, rectangle, ellipse, magic wand) and how a new selection combines (new, add, subtract,
  * intersect), each showing the current choice; Edit (copy, cut, paste, move to a new layer, fill with the color) and
- * Modify (invert, feather by a dragged radius, select all). The fill and gradient tools, which work only inside a
- * selection, transform, copy to a new layer, delete and deselect stay directly on the bar. Once pieces were copied into
+ * Modify (invert, feather by a dragged radius, select all). The fill and gradient tools, which a
+ * selection confines, transform, copy to a new layer, delete and deselect stay directly on the bar. Once pieces were copied into
  * layers of their own, the bar can also delete the layer they came from. Without a selection, a hint at the top of the
  * canvas with the tool and mode menus, Select All and Paste. The magic wand's settings show in a row below. Keyboard
  * shortcuts run the same commands.
@@ -170,13 +170,11 @@ export function SelectionActions(props: {
         when={props.selected}
         fallback={
           <FloatingBar placement={placement()} label="Selection actions">
-            <Show when={props.tool !== 'fill'}>{choices()}</Show>
+            <Show when={props.tool === 'lasso'}>{choices()}</Show>
             <span role="status">
-              {!props.busy && props.tool === 'fill'
-                ? 'Tap an area to fill it up to the lines around it.'
-                : hint(props.busy, props.selectionTool)}
+              {hint(props.busy, props.tool === 'lasso' ? props.selectionTool : props.tool)}
             </span>
-            <Show when={props.tool === 'fill'} fallback={selectAll()}>
+            <Show when={props.tool !== 'lasso'} fallback={selectAll()}>
               {toolOptions()}
             </Show>
             <Show when={props.hasClipboard}>{paste()}</Show>
@@ -366,7 +364,7 @@ export function SelectionActions(props: {
 }
 
 /** The hint shown without a selection. */
-function hint(busy: boolean, tool: SelectionTool) {
+function hint(busy: boolean, tool: SelectionTool | Exclude<SelectionBarTool, 'lasso'>) {
   if (busy) {
     return 'Applying selection…';
   }
@@ -376,11 +374,13 @@ function hint(busy: boolean, tool: SelectionTool) {
     polygon: 'Press corners around pixels; press the first again to close.',
     rectangle: 'Drag across pixels to select them.',
     ellipse: 'Drag across pixels to select them.',
-    wand: 'Press a color to select the area of it.'
+    wand: 'Press a color to select the area of it.',
+    fill: 'Tap an area to fill it up to the lines around it.',
+    gradient: 'Drag to cover the view with a gradient.'
   }[tool];
 }
 
-/** Top of the hint bar, below the top toolbar in both Classic and LEGO workspaces. */
+/** Top of the hint bar, below the top toolbar. */
 const hintTop = 72;
 
 /** Height of a bar, and the gap above the options row. */

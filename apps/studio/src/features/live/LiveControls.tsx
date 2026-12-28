@@ -1,24 +1,31 @@
 import { Show } from 'solid-js';
+import { SettingsRow } from '../../shared/ui/SettingsList';
 import type { LiveBroadcast } from './createLiveBroadcast';
 import styles from './Live.module.css';
 
 /**
- * Live broadcasting in the drawing menu: Go live, which opens a room and shows the link viewers open, with Copy link;
- * while live, how many watch and Stop.
+ * Menu rows for drawing live: Go live, which opens a room; while live, how many watch, the link viewers open, Copy
+ * watch link and Stop live. Lay it inside `SettingsRows` of role `menu`.
  */
 export function LiveControls(props: { live: LiveBroadcast; link: (room: string) => string; ready: boolean }) {
   return (
-    <div class={styles.controls}>
-      <Show
-        when={props.live.session()}
-        fallback={
-          <button disabled={!props.ready} onClick={() => props.live.start()}>
-            Go live
-          </button>
-        }
-      >
-        {(session) => (
-          <>
+    <Show
+      when={props.live.session()}
+      fallback={
+        <SettingsRow
+          id="go-live"
+          role="menuitem"
+          icon="share"
+          label="Go live"
+          title="Others watch you draw through a link"
+          disabled={!props.ready}
+          onSelect={() => props.live.start()}
+        />
+      }
+    >
+      {(session) => (
+        <>
+          <div class={styles.controls}>
             <p role="status">
               {props.live.status() === 'open'
                 ? `Live · ${props.live.viewers()} watching`
@@ -28,24 +35,34 @@ export function LiveControls(props: { live: LiveBroadcast; link: (room: string) 
               aria-label="Watch link"
               readonly
               value={props.link(session().room)}
-              onFocus={(e) => e.currentTarget.select()}
+              onFocus={(event) => event.currentTarget.select()}
             />
-            <button onClick={() => void navigator.clipboard?.writeText(props.link(session().room))}>
-              Copy watch link
-            </button>
-            <button onClick={() => props.live.stop()}>Stop live</button>
-          </>
-        )}
-      </Show>
-    </div>
+          </div>
+          <SettingsRow
+            id="copy-watch-link"
+            role="menuitem"
+            icon="copy"
+            label="Copy watch link"
+            onSelect={() => void navigator.clipboard?.writeText(props.link(session().room))}
+          />
+          <SettingsRow
+            id="stop-live"
+            role="menuitem"
+            icon="close"
+            label="Stop live"
+            onSelect={() => props.live.stop()}
+          />
+        </>
+      )}
+    </Show>
   );
 }
 
-/** A badge over the canvas while live: the session's state and how many watch. */
-export function LiveBadge(props: { live: LiveBroadcast }) {
+/** A badge over the canvas while live: the session's state and how many watch. `left` and `top` place it, in CSS pixels. */
+export function LiveBadge(props: { live: LiveBroadcast; left: number; top: number }) {
   return (
     <Show when={props.live.session()}>
-      <div class={styles.badge} role="status" style={{ top: '64px' }}>
+      <div class={styles.badge} role="status" style={{ left: `${props.left}px`, top: `${props.top}px` }}>
         <span class={styles.dot} data-live={props.live.status() === 'open' ? 'true' : 'false'} />
         <span>{props.live.status() === 'open' ? `Live · ${props.live.viewers()} watching` : 'Live · connecting…'}</span>
       </div>

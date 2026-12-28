@@ -1,9 +1,9 @@
-import { createSignal, For, Show } from 'solid-js';
+import { createEffect, createSignal, For, Show } from 'solid-js';
 import styles from './Frames.module.css';
 import type { Frame } from './framesFeature';
 
 /**
- * The frame chooser at the top of the Layers panel: the whole canvas or one frame, and for the chosen frame its name
+ * The frame chooser: the whole canvas or one frame, and for the chosen frame its name
  * and actions: show it, export it as a PNG at 100% or a layered PSD, copy a link that opens it, and delete it. A new frame goes around
  * the lasso selection, or else covers the view.
  */
@@ -25,6 +25,16 @@ export function FramesSection(props: {
   onRemove: (id: string) => void;
 }) {
   const [copied, setCopied] = createSignal(false);
+  const [chooser, setChooser] = createSignal<HTMLSelectElement>();
+  // A `value` binding would run before a new frame's option exists, and the select would fall back to its first one.
+  createEffect(
+    () => ({ select: chooser(), active: props.active?.id ?? '', frames: props.frames }),
+    ({ select, active }) => {
+      if (select) {
+        select.value = active;
+      }
+    }
+  );
 
   return (
     <section class={styles.frames} aria-label="Frames">
@@ -32,7 +42,7 @@ export function FramesSection(props: {
         <label class={styles.choice}>
           <span>Frame</span>
           <select
-            value={props.active?.id ?? ''}
+            ref={setChooser}
             disabled={props.disabled}
             onChange={(event) => {
               const id = event.currentTarget.value || undefined;

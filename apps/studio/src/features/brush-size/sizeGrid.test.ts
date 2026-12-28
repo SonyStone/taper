@@ -16,7 +16,7 @@ import {
 const viewport = { width: 1600, height: 1000 };
 
 function place(max = 512, current = 24, y = 500) {
-  return placeSizeGrid({ presets: BRUSH_SIZE_PRESETS, min: 1, max, current, right: 1200, y, viewport });
+  return placeSizeGrid({ presets: BRUSH_SIZE_PRESETS, min: 1, max, current, right: 1200, left: 1260, y, viewport });
 }
 
 /** Viewport point at `share` across the cell of `preset` (0 left edge, 0.5 middle, 1 right edge), mid-height. */
@@ -83,4 +83,18 @@ describe('sizeAt', () => {
     const between = cellPoint(grid, 30, 0.95);
     expect(sizeAt(grid, between.x, between.y)?.x).toBeCloseTo(between.x - grid.left - GRID_PADDING);
   });
+});
+
+it('opens right of the button where there is no room on its left', () => {
+  const grid = placeSizeGrid({
+    presets: BRUSH_SIZE_PRESETS,
+    min: 1,
+    max: 100,
+    current: 10,
+    right: 30,
+    left: 80,
+    y: 300,
+    viewport: { width: 1280, height: 800 }
+  });
+  expect(grid.left).toBe(80);
 });

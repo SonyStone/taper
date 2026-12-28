@@ -1,4 +1,4 @@
-/* The grid renders into the body, outside the studio that defines the colour variables; fallbacks repeat them. */
+/* The grid may render into the body, outside the host that defines the colour variables; fallbacks stand in there. */
 
 .trigger {
   gap: 3px;
@@ -25,7 +25,7 @@
   touch-action: none;
   user-select: none;
   border-radius: 10px;
-  background: #fff;
+  background: var(--surface, #fff);
   /* A ring rather than a border, so cells sit where the hit test expects them. */
   box-shadow:
     0 0 0 1px var(--line, #dedede),
@@ -65,7 +65,7 @@
   border-radius: 6px;
 
   &[data-current] {
-    background: #e9edef;
+    background: var(--raised, #e9edef);
   }
 
   &[data-exact] {
@@ -99,6 +99,7 @@
   width: 2px;
   height: 32px;
   border-radius: 1px;
+  corner-shape: round;
   background: var(--accent, #237aab);
   transform: translateX(-50%);
 }

@@ -1,7 +1,9 @@
+import type { PaintSymmetry } from '@taperpaint/core/symmetry';
 import { createContext, createMemo, createSignal } from 'solid-js';
 import { createOwnBrushes } from '../../features/brush';
 import { type BrushPreset, createFavoritePresets, drawnResources, recentBrushes } from '../../features/brush-library';
 import { hexToHsv, hexToWheel, type Hsv, hsvToHex, wheelToHex, type WheelColor } from '../../features/color';
+import type { Frame } from '../../features/frames';
 import { dispatchPropertyWrite } from '../../features/operators';
 import { path } from '../../features/properties';
 import type { PaintSession } from '../../features/session';
@@ -60,6 +62,10 @@ export function createLegoServices(
     placePart?: (kind: string, span?: Span) => void;
     /** Puts a part of `kind` on the board, or takes it off again. */
     togglePart?: (kind: string) => void;
+    /** The frame whose handles lie over the drawing, by id; reactive. */
+    adjustingFrame?: () => string | undefined;
+    /** Shows handles over the drawing for changing a frame's rectangle, or puts them away. */
+    adjustFrame?: (id: string | undefined) => void;
   } = {
     cell: deviceCell,
     setCell: () => {},
@@ -189,12 +195,29 @@ export function createLegoServices(
       /** The layers painted at a point of the canvas, in CSS pixels, topmost first; see `PaintEngine.layersAt`. */
       layersAt: session.tools.layerPicker.find,
       /** Small pictures of the drawing with a layer in other blend modes; see `PaintEngine.blendPictures`. */
-      blendPictures: session.document.engine.blendPictures
+      blendPictures: session.document.engine.blendPictures,
+      /** Whether symmetry and frames can change: document commands are accepted. */
+      canUpdateFeatures: session.document.canUpdateSymmetry,
+      /** The document's symmetry, whether the tool in use follows it, and the view's center, where axes can go. */
+      symmetry: {
+        settings: session.document.symmetry.symmetry,
+        followed: session.tools.supportsSymmetry,
+        viewCenter: session.canvas.camera.camera
+      },
+      /** The document's frames; edits run through `frame.edit`. */
+      frames: {
+        all: session.document.frames.frames,
+        active: session.document.frames.activeFrame,
+        linkTo: session.document.frames.linkTo
+      }
     },
     /** Active tool, eraser mode, QuickShape, transform modal state, and live pen pressure probes. */
     tools: {
       current: tool,
       preset,
+      brush: brushTools.brush,
+      /** The tool in use paints with a brush whose size can change now. */
+      sizable: () => session.tools.paintsWithBrush() && session.tools.canChangeBrush() && !session.canvas.blockCursor(),
       /** The brush paints with the clear color, erasing with its own tip; `canClear` tells whether it can. */
       paintsClear: brushTools.paintsClear,
       canClear: brushTools.canClear,
@@ -221,7 +244,9 @@ export function createLegoServices(
       workspaces: options.workspaces,
       onBoard: options.onBoard,
       placePart: options.placePart,
-      togglePart: options.togglePart
+      togglePart: options.togglePart,
+      adjustingFrame: options.adjustingFrame ?? (() => undefined),
+      adjustFrame: options.adjustFrame ?? (() => {})
     }
   };
 }
@@ -236,17 +261,33 @@ export type LegoSession = {
     pressureCalibration: Pick<PaintSession['host']['pressureCalibration'], 'calibration'>;
     penPressure: Pick<PaintSession['host']['penPressure'], 'marker' | 'measured'>;
   };
-  document: Pick<PaintSession['document'], 'ready'> & {
+  document: Pick<PaintSession['document'], 'ready' | 'canUpdateSymmetry'> & {
+    symmetry: { symmetry: () => PaintSymmetry };
+    frames: {
+      frames: () => readonly Frame[];
+      activeFrame: () => Frame | undefined;
+      linkTo: (id: string) => string;
+    };
     engine: Pick<PaintSession['document']['engine'], 'state' | 'maskView'> &
       /** Without it blend modes show samples. */
       Partial<Pick<PaintSession['document']['engine'], 'blendPictures'>>;
     /** Layer images for the layer parts; without it they show none. */
     layerThumbnails?: Pick<PaintSession['document']['layerThumbnails'], 'want' | 'thumbnail'>;
   };
-  tools: Pick<PaintSession['tools'], 'tool' | 'usePreset' | 'recentColors' | 'coolorus' | 'colorWheel'> & {
+  tools: Pick<
+    PaintSession['tools'],
+    | 'tool'
+    | 'usePreset'
+    | 'recentColors'
+    | 'coolorus'
+    | 'colorWheel'
+    | 'supportsSymmetry'
+    | 'paintsWithBrush'
+    | 'canChangeBrush'
+  > & {
     brushTools: Pick<
       PaintSession['tools']['brushTools'],
-      'preset' | 'canClear' | 'paintsClear' | 'editedResources' | 'asDrawn' | 'modified'
+      'brush' | 'preset' | 'canClear' | 'paintsClear' | 'editedResources' | 'asDrawn' | 'modified'
     >;
     library: Pick<PaintSession['tools']['library'], 'presets' | 'resources' | 'find'>;
     quickShape: Pick<PaintSession['tools']['quickShape'], 'settings'>;
@@ -254,7 +295,8 @@ export type LegoSession = {
     colorPicker: Pick<PaintSession['tools']['colorPicker'], 'armed' | 'sampleAt'>;
     recentPresets: Pick<PaintSession['tools']['recentPresets'], 'recent'>;
   };
-  canvas: {
+  canvas: Pick<PaintSession['canvas'], 'blockCursor'> & {
+    camera: { camera: () => Point };
     transform: Pick<PaintSession['canvas']['transform'], 'active'>;
   };
   commands: Pick<PaintSession['commands'], 'operators' | 'properties'>;

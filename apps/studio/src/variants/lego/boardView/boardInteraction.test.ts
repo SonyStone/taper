@@ -321,7 +321,7 @@ it('persists displaced tile placements on commit so moving the blocker away does
 
   expect(brushAfterPush.top).toBe(brushBefore.top + 36);
   expect(findPart(pushedBoard, 'ps-brush')?.part.placement).toEqual({ corner: 'TL', column: 0, row: 4 });
-  expect(findPart(pushedBoard, 'ps-history')?.part.placement).toEqual({ corner: 'TL', column: 0, row: 7 });
+  expect(findPart(pushedBoard, 'ps-history')?.part.placement).toEqual({ corner: 'TL', column: 0, row: 8 });
 
   // Move Undo away to open canvas; the pushed tools must stay at their new positions.
   const clearedBoard = carry(afterPush, ['ps-undo'], 500, 300).commit();

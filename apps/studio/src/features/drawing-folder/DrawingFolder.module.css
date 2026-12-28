@@ -5,7 +5,7 @@
   margin: 4px 0;
   padding: 8px 10px;
   border-radius: 8px;
-  background: #f1f4f6;
+  background: var(--raised, #f1f4f6);
   font-size: 13px;
 
   > span {

@@ -10,6 +10,12 @@ import styles from './LegoStudio.module.css';
 export const FileApplicationControls = createContext<(() => JSX.Element) | null>(null);
 
 /**
+ * The session's own rows after the file commands, such as keeping the drawing in a folder; hosts without a session leave
+ * them out. `onDone` closes the menu.
+ */
+export const FileSessionControls = createContext<((onDone: () => void) => JSX.Element) | null>(null);
+
+/**
  * The drawing's file commands, which the File part opens beside itself: `FileCommands`, then Edit layout, which enters
  * board edit mode, and Interface, which opens the Menu there (`PartsTray`), neither
  * needing the engine. `onDone` closes the menu once a command ran or a file was picked. The commands are Settings
@@ -41,12 +47,13 @@ export function FileMenu(
  * The file commands as menu rows, shared by the File part's menu and the File section of Menu: open a
  * drawing (`.paint` or Photoshop) or a picture to draw over, place an image as a new layer, save the drawing, export the framed picture or
  * the visible canvas as PNG, copy it to the clipboard or share it, and export every layer as PSD. Saved and exported files are browser downloads, or land in Downloads/Paint in the Android
- * app. Each command waits for the engine (`ready`); `onDone` runs once one ran or a file was picked. `children` are the
- * host's own rows after the commands, and the host's `FileApplicationControls`, when given, come last. Lay it inside a
+ * app. Each command waits for the engine (`ready`); `onDone` runs once one ran or a file was picked. The
+ * session's own rows follow (`FileSessionControls`). `children` are the host's rows after them, and the host's `FileApplicationControls`, when given, come last. Lay it inside a
  * `SettingsRows` of role `menu`.
  */
 export function FileCommands(props: { commands: FileCommandSet; onDone: () => void; children?: JSX.Element }) {
   const applicationControls = useContext(FileApplicationControls);
+  const sessionControls = useContext(FileSessionControls);
   let drawing!: HTMLInputElement;
   let image!: HTMLInputElement;
   const ready = () => props.commands.ready;
@@ -117,6 +124,7 @@ export function FileCommands(props: { commands: FileCommandSet; onDone: () => vo
         disabled={!ready()}
         onSelect={() => run(() => props.commands.psd())}
       />
+      {sessionControls?.(() => props.onDone())}
       {props.children}
       <Show when={applicationControls}>
         {(controls) => (

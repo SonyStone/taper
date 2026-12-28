@@ -132,7 +132,7 @@ function mount() {
   const button = host.querySelector<HTMLButtonElement>('button')!;
   button.setPointerCapture = vi.fn();
   const panel = () => document.querySelector('[role="dialog"]');
-  // jsdom lays nothing out, so the button sits at the origin and the grid opens against the viewport's left margin.
+  // jsdom lays nothing out, so the button sits at the origin and the grid opens to its right.
   const grid = () =>
     placeSizeGrid({
       presets: BRUSH_SIZE_PRESETS,
@@ -140,6 +140,7 @@ function mount() {
       max: 512,
       current: 24,
       right: -10,
+      left: 10,
       y: 300,
       viewport: { width: window.innerWidth, height: window.innerHeight }
     });

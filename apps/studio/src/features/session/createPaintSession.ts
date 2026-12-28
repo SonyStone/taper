@@ -265,7 +265,7 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
       layerThumbnails,
       images,
       /** The framed picture in view that is being drawn over; see `createPictures`. */
-      pictures: { front: pictures.front },
+      pictures: { opened: pictures.opened },
       hiddenLayer: toolset.hiddenLayer
     },
     /** The brush library, active tools, and shared color preferences. */

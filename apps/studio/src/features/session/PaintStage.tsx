@@ -230,9 +230,9 @@ export function StageDiagnostics(props: { session: PaintSession }) {
 
   return (
     <>
-      <Show when={developer.debug() && engine}>
-        {(activeEngine) => {
-          activeEngine().subscribeTelemetry();
+      <Show when={developer.debug()}>
+        {(_shown) => {
+          engine.subscribeTelemetry();
           return (
             <>
               <PalmRejectionDebug palm={palm} />

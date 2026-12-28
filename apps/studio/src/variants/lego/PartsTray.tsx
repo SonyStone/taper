@@ -28,6 +28,9 @@ import { isSaved, type SavedWorkspaceId, type WorkspaceControls } from './worksp
 /** Which of the two dialogs opens: the Menu, or the box of parts. */
 export type CatalogTarget = 'interface' | 'parts';
 
+/** What a drawing session adds to the Menu: its Pen section, and the ends of Interface and Developer. */
+export type MenuSessionSections = Record<'pen' | 'view' | 'developer', () => JSX.Element>;
+
 /** The dialog's name, as its title and for assistive technology. */
 export function catalogName(target: CatalogTarget | undefined) {
   return target === 'interface' ? 'Menu' : 'Add parts';
@@ -48,6 +51,8 @@ export function catalogName(target: CatalogTarget | undefined) {
  *
  * `File` lists the File menu's commands (`FileCommands`), so they are at hand with nothing on the board; a command
  * closes the dialog once it ran or a file was picked, and waits for the engine as in the menu.
+ *
+ * `Pen`, offered where the host has a session, holds the pen's own settings, such as the hand that holds it.
  *
  * `Developer`, offered where the host has such switches, holds what looks into the editor itself.
  *
@@ -86,6 +91,8 @@ export function PartsTray(props: {
   flashKit: string | undefined;
   /** The editor's workspaces, listed under `Workspaces`; without them the section is left out. */
   workspaces?: WorkspaceControls;
+  /** The session's own settings by section; a host without a session leaves them out. */
+  session?: MenuSessionSections;
 }) {
   const faceBoard = useContext(FaceBoardContext);
   const services = useContext(LegoServicesContext);
@@ -113,6 +120,7 @@ export function PartsTray(props: {
   const menuItems = createMemo<readonly SettingsListItem[]>(() => [
     { id: fileCategoryId, label: 'File', icon: 'paper' },
     ...(props.workspaces ? [{ id: workspacesCategoryId, label: 'Workspaces', icon: 'workspace' as const }] : []),
+    ...(props.session ? [{ id: penCategoryId, label: 'Pen', icon: 'pressure' as const }] : []),
     { id: interfaceCategoryId, label: 'Interface', icon: 'sliders' },
     ...(props.pointerSettings || faceBoard
       ? [{ id: developerCategoryId, label: 'Developer', icon: 'tools' as const }]
@@ -435,7 +443,9 @@ export function PartsTray(props: {
                       >
                         <Show when={selectedItem().id === developerCategoryId}>
                           <DeveloperSection />
+                          {props.session?.developer()}
                         </Show>
+                        <Show when={selectedItem().id === penCategoryId}>{props.session?.pen()}</Show>
                         <Show
                           when={selectedItem().id !== fileCategoryId}
                           fallback={
@@ -454,6 +464,7 @@ export function PartsTray(props: {
                                 </div>
                                 <GridSample />
                               </div>
+                              {props.session?.view()}
                               <div class={dialogStyles.interfaceActions}>
                                 <Show when={props.onEditLayout}>
                                   {(editLayout) => (
@@ -537,6 +548,7 @@ const frameMargin = 8;
 const fileCategoryId = 'file';
 const workspacesCategoryId = 'workspaces';
 const interfaceCategoryId = 'interface';
+const penCategoryId = 'pen';
 const developerCategoryId = 'developer';
 const kitsCategoryId = 'Kits';
 const addPartsId = 'add-parts';

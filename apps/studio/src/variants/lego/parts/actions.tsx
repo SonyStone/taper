@@ -4,6 +4,8 @@ import { dispatchPropertyWrite } from '../../../features/operators';
 import { isPicture } from '../../../features/pictures';
 import { path, symmetryModeSchema } from '../../../features/properties';
 import { SketchIcon, type SketchIconName } from '../../../shared/ui/SketchIcon';
+import { SymmetryPanel } from '../../../features/symmetry';
+import { PanelHeader } from '../../../shared/ui/PanelHeader';
 import type { Span } from '../board';
 import { FileMenu } from '../FileMenu';
 import { useGrid } from '../grid';
@@ -31,7 +33,7 @@ const symmetryLooks: readonly LookSpec[] = [
 const repeatedActions: ReadonlySet<string> = new Set(['undo', 'redo', 'quickshape', 'mixing']);
 
 /** Tools worth a moment between strokes of another. */
-const lentTools: ReadonlySet<string> = new Set(['eraser', 'lasso', 'fill']);
+const lentTools: ReadonlySet<string> = new Set(['eraser', 'lasso', 'fill', 'gradient']);
 
 /** Single-command definitions. Each binding reads only the capability needed by its button. */
 export const actionParts = [
@@ -130,11 +132,50 @@ export const actionParts = [
         get showModes() {
           return f.look === 'modes';
         },
-        onToggle: f.command(() => s.operators.dispatch('symmetry.toggle', undefined, { source: 'part' })),
+        onToggle: f.command((anchor: Element) => {
+          const turnsOn = symmetry.read() === 'off';
+          const toggled = s.operators.dispatch('symmetry.toggle', undefined, { source: 'part' });
+          // The compact button has no room for the axes: turning them on shows their settings beside it.
+          if (turnsOn && f.look !== 'modes') {
+            f.onPopup(anchor, { kind: 'part', partKind: f.kind });
+          }
+
+          return toggled;
+        }),
+        onSettings: (anchor: Element) => f.onPopup(anchor, { kind: 'part', partKind: f.kind }),
         onMode: f.command((mode: PaintSymmetry['mode']) => dispatchPropertyWrite(s.operators, symmetry, mode, 'part'))
       };
     },
-    View: SymmetryPart
+    View: SymmetryPart,
+    popup: {
+      aside: true,
+      needs: (s, f) => ({
+        get symmetry() {
+          return s.document.symmetry.settings();
+        },
+        get disabled() {
+          return !s.document.canUpdateFeatures();
+        },
+        get inactive() {
+          return !s.document.symmetry.followed();
+        },
+        get viewCenter() {
+          return s.document.symmetry.viewCenter();
+        },
+        onChange: f.command((settings: PaintSymmetry) =>
+          s.operators.dispatch('symmetry.configure', settings, { source: 'part' })
+        ),
+        onDone: f.onDone
+      }),
+      View: (props) => (
+        <div class={styles.featurePopup}>
+          <PanelHeader title="Symmetry" onClose={props.onDone} />
+          <div class={styles.featureSection}>
+            <SymmetryPanel {...props} compact />
+          </div>
+        </div>
+      )
+    }
   }),
   // Opens the Menu: files, workspaces, the editor's own settings and the parts.
   action('options', 'interface', 'Menu', 'menu', (s, f) => ({
@@ -232,6 +273,7 @@ export const actionParts = [
   tool('eraser', 'Eraser', 'erase', { columns: 3, rows: 1 }),
   tool('lasso', 'Lasso', 'lasso'),
   tool('fill', 'Fill', 'fill'),
+  tool('gradient', 'Gradient', 'gradient'),
   action('transform', 'tools', 'Transform', 'move', (s, f) => ({
     get active() {
       return s.tools.transforming();
@@ -432,7 +474,7 @@ function ReadoutPart(props: {
 
 /** A part that selects the tool `id` while active; `group` sets which neighbours it fuses with (default `tools`). */
 function tool(
-  id: 'eraser' | 'lasso' | 'fill' | 'local-undo',
+  id: 'eraser' | 'lasso' | 'fill' | 'gradient' | 'local-undo',
   label: string,
   icon: SketchIconName,
   defaultSpan?: Span,
@@ -462,7 +504,9 @@ function SymmetryPart(props: {
   showModes: boolean;
   /** Prevents native input changes while the session rejects document commands. */
   disabled: boolean;
-  onToggle: () => void;
+  onToggle: (anchor: Element) => void;
+  /** Opens the axes' settings, from the look with the modes. */
+  onSettings: (anchor: Element) => void;
   onMode: (mode: PaintSymmetry['mode']) => void;
 }) {
   return (
@@ -497,6 +541,17 @@ function SymmetryPart(props: {
             {(mode) => <option value={mode}>{symmetryModeLabels[mode]}</option>}
           </For>
         </select>
+        <button
+          type="button"
+          data-pen-button
+          class={styles.symmetrySettings}
+          aria-label="Symmetry settings"
+          title="Symmetry settings"
+          disabled={props.disabled}
+          onClick={(event) => props.onSettings(event.currentTarget)}
+        >
+          <SketchIcon name="sliders" size={16} />
+        </button>
       </Show>
     </div>
   );

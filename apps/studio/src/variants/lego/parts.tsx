@@ -11,10 +11,12 @@ import { adjustPart } from './parts/adjust';
 import { colorHerePart } from './parts/colorHere';
 import { layerHerePart } from './parts/layerHere';
 import { layerQuickParts } from './parts/layerQuick';
+import { framesPart } from './parts/frames';
 import { layerParts } from './parts/layers';
 import { gridSizePart, uiBrightnessPart } from './parts/options';
 import { presetPart, recentBrushParts } from './parts/presets';
 import { penPressureKind, pressureCurvePart } from './parts/pressureCurve';
+import { sizeGridPart } from './parts/sizeGrid';
 import { brushValueParts, valueParts } from './parts/values';
 import { workspacePart } from './parts/workspace';
 
@@ -29,10 +31,13 @@ export const partDefinitions: readonly PartDefinition[] = [
       ? [part, pressureCurvePart]
       : part.kind === 'action:options'
         ? [part, workspacePart]
-        : [part]
+        : part.kind === 'action:rotation'
+          ? [part, framesPart]
+          : [part]
   ),
   ...colorParts,
   ...valueParts,
+  sizeGridPart,
   ...layerParts,
   layerHerePart,
   adjustPart,

@@ -1,4 +1,4 @@
-import { worldToScreen } from '@taperpaint/core/camera';
+import { screenToWorld, worldToScreen } from '@taperpaint/core/camera';
 import { documentOperations } from '@taperpaint/core/operations/document';
 import { paintDebugEnabled } from '@taperpaint/core/paintDebugEnabled';
 import { createEventListener } from '@solid-primitives/event-listener';
@@ -10,15 +10,19 @@ import type { BrushPreset } from '../../features/brush-library';
 import { createSideButtonMenu } from '../../features/canvas';
 import { PaintDebugHost } from '../../features/debug';
 import { FillPanel } from '../../features/fill';
+import { FrameEditor } from '../../features/frames';
 import { GradientPanel } from '../../features/gradient';
+import { LiveBadge } from '../../features/live';
 import { isPicture, PictureBar } from '../../features/pictures';
 import { path } from '../../features/properties';
+import { RecordingControls } from '../../features/recording';
 import { SelectionActions } from '../../features/selection';
 import {
   createPaintSession,
   PaintEditor,
   PaintStage,
   SessionNotices,
+  StageDiagnostics,
   StageGuides,
   StageOverlays
 } from '../../features/session';
@@ -37,7 +41,7 @@ import {
   SemanticTreeContext,
   type SemanticTree
 } from './debug/semanticTree';
-import { FileApplicationControls, type FileCommandSet } from './FileMenu';
+import { FileApplicationControls, FileSessionControls, type FileCommandSet } from './FileMenu';
 import { legoKeymap } from './legoKeymap';
 import { createFaceBoard, FaceBoardContext } from './GpuFace';
 import { cellGap, createGrid, GridContext, plateRadius, referenceCell } from './grid';
@@ -50,7 +54,7 @@ import { LookChooser } from './LookChooser';
 import { chooseLook } from './looks';
 import { createLegoOptions, deviceCell } from './options';
 import { PartFrame } from './PartFrame';
-import { catalogName } from './PartsTray';
+import { catalogName, type MenuSessionSections } from './PartsTray';
 import { PenMenuAnchor } from './PenMenuAnchor';
 import { withoutPenMenu } from './penMenu';
 import { currentKind, kindLabel, partDefaultSpan, partDefinition, partStretch } from './parts';
@@ -59,6 +63,7 @@ import type { Popup } from './parts/definition';
 import { penPressureKind, pressureCurveSpan } from './parts/pressureCurve';
 import { namedSliderSpan } from './parts/values';
 import { RegionBoundary } from './RegionBoundary';
+import { DeveloperSwitches, FileSessionRows, PenSection, ViewSection } from './SessionSections';
 import { StudioSettingRow } from './StudioSettingRow';
 import { resolveLegoTheme } from './theme';
 import { createWorkspaces, type WorkspaceControls } from './workspaces';
@@ -259,6 +264,7 @@ export function LegoStudio(
       boardControls()?.place(kind, span);
     }
   };
+  const [adjustingFrame, setAdjustingFrame] = createSignal<string>();
   const services = createLegoServices(
     session,
     () => send({ type: 'toggleBrushPanel', page: 'settings', anchor: controlRect('action:brush-editor') }),
@@ -284,9 +290,16 @@ export function LegoStudio(
       workspaces: workspaceControls,
       onBoard,
       placePart: (kind, span) => boardControls()?.place(kind, span ?? partDefaultSpan(kind)),
-      togglePart: (kind) => togglePart(kind, partDefaultSpan(kind))
+      togglePart: (kind) => togglePart(kind, partDefaultSpan(kind)),
+      adjustingFrame,
+      adjustFrame: setAdjustingFrame
     }
   );
+  /** The frame whose handles lie over the drawing; they go with the frame, or as another becomes active. */
+  const adjusted = createMemo(() => {
+    const frame = session.document.frames.activeFrame();
+    return frame?.id === adjustingFrame() ? frame : undefined;
+  });
   /** The layer pieces were copied from, for the selection bar, while deleting it leaves something. */
   const cutoutSource = createMemo(() => {
     const id = session.canvas.selection.source();
@@ -337,6 +350,20 @@ export function LegoStudio(
         : undefined;
     },
     place: (file) => services.operators.dispatch('file.placeImage', { file }, { source: 'menu' })
+  };
+
+  const menuSections: MenuSessionSections = {
+    pen: () => (
+      <PenSection
+        session={session}
+        onCalibrate={() => {
+          send({ type: 'closeCatalog' });
+          void services.operators.dispatch('studio.openPen', { measure: true }, { source: 'menu' });
+        }}
+      />
+    ),
+    view: () => <ViewSection session={session} />,
+    developer: () => <DeveloperSwitches session={session} onRecord={() => send({ type: 'closeCatalog' })} />
   };
 
   /** Runs `id` from the picture's bar, or undefined where the device cannot. */
@@ -480,6 +507,7 @@ export function LegoStudio(
     <GridContext value={grid}>
       <FaceBoardContext value={faceBoard}>
         <LegoServicesContext value={services}>
+          <FileSessionControls value={(onDone) => <FileSessionRows session={session} onDone={onDone} />}>
           <PaintEditor
             session={session}
             class={styles.editor}
@@ -497,11 +525,26 @@ export function LegoStudio(
           >
             <PaintStage session={session} input={{ tapCloses }} class={styles.workspace}>
               <StageGuides session={session} />
+              <Show when={!editing() && adjusted()}>
+                {(frame) => (
+                  <FrameEditor
+                    frame={frame()}
+                    toScreen={(point) => worldToScreen(point, session.canvas.camera.camera(), session.host.size())}
+                    toDocument={(point) => screenToWorld(point, session.canvas.camera.current(), session.host.size())}
+                    onChange={(rect) =>
+                      services.operators.dispatch('frame.edit', { action: 'resize', id: frame().id, rect }, { source: 'session' })
+                    }
+                    size={session.host.size()}
+                    onDone={() => setAdjustingFrame(undefined)}
+                  />
+                )}
+              </Show>
+              <StageDiagnostics session={session} />
               <StageOverlays session={session} actionArea={actionArea()} />
               <Show
                 when={
-                  !session.tools.selectionTool() && !session.canvas.transform.active() && !editing() &&
-                  session.document.pictures.front()
+                  !session.tools.selectionTool() && !session.canvas.transform.active() && !editing() && !adjusted() &&
+                  session.document.pictures.opened()
                 }
               >
                 {(frame) => (
@@ -634,6 +677,7 @@ export function LegoStudio(
                       catalog={catalog()}
                       menuAnchor={() => controlRect('action:options') ?? controlRect('action:file')}
                       files={files}
+                      menuSections={menuSections}
                       onOpenCatalog={(target) =>
                         services.operators.dispatch('studio.openCatalog', { target }, { source: 'menu' })
                       }
@@ -861,6 +905,12 @@ export function LegoStudio(
                     )}
                   </Show>
                 </RegionBoundary>
+                <div class={styles.featureTokens}>
+                  <LiveBadge live={session.document.live} left={canvasArea().left + 8} top={grid.pitch() + 16} />
+                  <Show when={session.host.recorder.status() !== 'idle' || session.host.recorder.saved()}>
+                    <RecordingControls recorder={session.host.recorder} />
+                  </Show>
+                </div>
                 <RegionBoundary name="The notices">
                   <SessionNotices session={session} area={canvasArea()} ref={setNoticeStack}>
                     <Show when={note()}>
@@ -877,6 +927,7 @@ export function LegoStudio(
                 </RegionBoundary>
               </div>
             </PaintEditor>
+          </FileSessionControls>
           </LegoServicesContext>
         </FaceBoardContext>
       </GridContext>

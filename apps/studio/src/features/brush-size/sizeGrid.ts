@@ -19,8 +19,9 @@ export type SizeGrid = {
 };
 
 /**
- * Places the grid of `presets` within `[min, max]` left of `right`, with the row of the preset nearest `current`
- * level with `y`, kept `GRID_MARGIN` inside the viewport.
+ * Places the grid of `presets` within `[min, max]` beside a button: left of `right`, or where it does not fit there,
+ * right of `left`. The row of the preset nearest `current` lies level with `y`. The grid is kept `GRID_MARGIN` inside
+ * the viewport.
  */
 export function placeSizeGrid(options: {
   presets: readonly number[];
@@ -28,6 +29,7 @@ export function placeSizeGrid(options: {
   max: number;
   current: number;
   right: number;
+  left: number;
   y: number;
   viewport: { width: number; height: number };
 }): SizeGrid {
@@ -39,7 +41,7 @@ export function placeSizeGrid(options: {
     0
   );
   const row = Math.floor(nearest / GRID_COLUMNS);
-  const left = options.right - width;
+  const left = options.right - width >= GRID_MARGIN ? options.right - width : options.left;
   const top = options.y - GRID_PADDING - GRID_HEADER - (row + 0.5) * GRID_CELL_HEIGHT;
 
   return {

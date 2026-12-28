@@ -17,7 +17,7 @@ import {
 
 /**
  * Brush size for the pen: a button showing the size that opens a grid of CLIP STUDIO PAINT's sizes beside it, to
- * its left; between two dots of a row the size runs through the sizes between them.
+ * its left or, without room there, its right; between two dots of a row the size runs through the sizes between them.
  *
  * - Hover: a pen above the screen (or a mouse, after a short pause) opens the grid over the button; pointing at a
  *   size shows it on the brush, and touching a size picks it — or touch, slide along a row and lift. Leaving the
@@ -35,6 +35,9 @@ export function BrushSizeGrid(props: {
   /** Largest size the brush allows; larger presets are left out. */
   max: number;
   disabled?: boolean;
+  /** Where the open grid goes, for one that takes the host's theme with `panelClass`; the body by default. */
+  mount?: () => Element | undefined;
+  panelClass?: string;
   /**
    * Receives each size pointed at while choosing, to show it on the brush, and the size from before when choosing
    * ends without a pick.
@@ -87,6 +90,7 @@ export function BrushSizeGrid(props: {
       max: props.max,
       current: props.size,
       right: buttonBox.left - GRID_GAP,
+      left: buttonBox.right + GRID_GAP,
       y,
       viewport: { width: window.innerWidth, height: window.innerHeight }
     });
@@ -195,8 +199,8 @@ export function BrushSizeGrid(props: {
     }
 
     const between =
-      x >= open.left + open.width - HOVER_SLACK &&
-      x <= buttonBox.left + HOVER_SLACK &&
+      x >= Math.min(open.left + open.width, buttonBox.right) - HOVER_SLACK &&
+      x <= Math.max(open.left, buttonBox.left) + HOVER_SLACK &&
       y >= Math.min(open.top, buttonBox.top) - HOVER_SLACK &&
       y <= Math.max(open.top + open.height, buttonBox.bottom) + HOVER_SLACK;
     return (
@@ -298,8 +302,8 @@ export function BrushSizeGrid(props: {
       </button>
       <Show when={grid()}>
         {(open) => (
-          <Portal>
-            <SizeGridPanel grid={open()} hover={hover()} size={props.size} />
+          <Portal mount={props.mount?.()}>
+            <SizeGridPanel class={props.panelClass} grid={open()} hover={hover()} size={props.size} />
           </Portal>
         )}
       </Show>
@@ -331,14 +335,14 @@ const TAP_DISTANCE_MOUSE = 3;
  * size pointed at, gliding between dots and jumping onto a dot while its preset holds. The pointer passes through:
  * the button's gesture handlers do the hit testing.
  */
-function SizeGridPanel(props: { grid: SizeGrid; hover: SizePick | undefined; size: number }) {
+function SizeGridPanel(props: { class?: string; grid: SizeGrid; hover: SizePick | undefined; size: number }) {
   const rows = () => Math.ceil(props.grid.presets.length / GRID_COLUMNS);
   const rowLength = (row: number) => Math.min(GRID_COLUMNS, props.grid.presets.length - row * GRID_COLUMNS);
   const label = () => `${formatSize(props.hover?.size ?? props.size)} px`;
 
   return (
     <div
-      class={styles.panel}
+      class={[styles.panel, props.class]}
       role="dialog"
       aria-label="Brush sizes"
       style={{ left: `${props.grid.left}px`, top: `${props.grid.top}px`, padding: `${GRID_PADDING}px` }}

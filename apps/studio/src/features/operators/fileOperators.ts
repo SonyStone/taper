@@ -8,8 +8,8 @@ import { defineDocumentOperator, defineLocalOperator, type OperationHost, type A
 export type FileOperatorContext = OperationHost & {
   drawingFolder: Pick<DrawingFolderControl, 'supported' | 'save' | 'open' | 'unlink' | 'allow'>;
   placeImage: (file: File, requestId: string) => Promise<OperationSettlement>;
-  /** The picture in front, which the picture commands take in place of the view, and opening one. */
-  pictures: Pick<Pictures, 'open' | 'close' | 'front' | 'exported' | 'copy' | 'share' | 'canShare'>;
+  /** The frame in front, which the picture commands take in place of the view, and opening a picture. */
+  pictures: Pick<Pictures, 'open' | 'close' | 'opened' | 'exported' | 'copy' | 'share' | 'canShare'>;
   /** Connection controls exist only when the operator registry belongs to an open drawing. */
   drawingConnection?: {
     canSwitchWorker: () => boolean;
@@ -63,8 +63,8 @@ export function createFileOperators(): readonly AnyOperator<FileOperatorContext>
       modal: 'safe',
       label: 'Close picture',
       category: 'file',
-      description: 'Stops framing the picture in front; its pixels and the notes over it stay.',
-      when: (s) => s.pictures.front() !== undefined,
+      description: 'Stops framing the opened picture; its pixels and the notes over it stay.',
+      when: (s) => s.pictures.opened() !== undefined,
       run: (s) => s.pictures.close()
     }),
     documentOperator({

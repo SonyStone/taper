@@ -1,5 +1,5 @@
 .mixing select {
-  background: #fff;
+  background: var(--raised, #fff);
   border: 1px solid var(--line);
   border-radius: 4px;
   min-width: 0;

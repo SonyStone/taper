@@ -16,7 +16,7 @@ import type { createKits } from './kits';
 import styles from './LegoStudio.module.css';
 import { partDefinition } from './parts';
 import type { Popup } from './parts/definition';
-import { PartsTray, type CatalogTarget } from './PartsTray';
+import { PartsTray, type CatalogTarget, type MenuSessionSections } from './PartsTray';
 import { RegionBoundary } from './RegionBoundary';
 import { SpawnMenu, spawnMenuRect } from './SpawnMenu';
 import type { BoardStore, WorkspaceControls } from './workspaces';
@@ -40,6 +40,8 @@ export function BoardView(props: {
   catalog: CatalogTarget | undefined;
   /** The drawing's file commands for the dialog's File section, guarded by the host. */
   files: FileCommandSet;
+  /** The session's own settings in the Menu; see `PartsTray`. */
+  menuSections?: MenuSessionSections;
   onOpenCatalog: (target: CatalogTarget) => BoardOperatorResult;
   onCloseCatalog: () => void;
   /** Enters layout edit mode (from Menu → Interface → Edit layout). */
@@ -426,6 +428,7 @@ export function BoardView(props: {
           presets={props.session.tools.library.presets}
           kits={props.kits}
           files={props.files}
+          session={props.menuSections}
           onBoard={interaction.onBoardKinds()}
           flashKit={interaction.flashKit()}
           onLift={(event, kind) => interaction.startNewPart(event, kind)}

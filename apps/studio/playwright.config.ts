@@ -15,7 +15,8 @@ export default defineConfig({
     { name: 'extended', testMatch: extended }
   ],
   fullyParallel: false,
-  workers: 1,
+  // One browser at a time keeps a laptop usable. A machine set aside for checks takes several.
+  workers: Number(process.env.PAINT_E2E_WORKERS ?? 1),
   retries: 0,
   timeout: 90_000,
   // Waits end as soon as they are met. On a busy machine the first GPU frame can take more than the default 5 seconds.

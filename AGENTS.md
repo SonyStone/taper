@@ -14,6 +14,8 @@ Run the checks an occasion asks for. Add `--list` to see them first.
 - `pnpm verify merge` before a branch goes into `main`: all types and unit tests, the core browser tests, the board, live drawing and the production build. The GPU verifications run when the branch can change rendering.
 - `pnpm verify release` before a release or when asked: everything, with the fuzzers, long sessions and developer tools.
 
+`pnpm verify:on` runs the same on another machine: `TAPER_VERIFY_HOST=user@host pnpm verify:on change`. The board check and the GPU verifications are tuned to macOS and Apple graphics, so run them on a Mac.
+
 After changing rendering, also run its GPU verification by name: `pnpm --filter @taperpaint/studio test:browser layer-masks`. Do not edit files while browser tests run: the dev server reloads the page under them.
 
 - Give new code its topic in `apps/studio/scripts/verify-topics.mjs`. A browser test that searches at random, takes minutes or covers developer tools belongs to the `extended` project of `playwright.config.ts`.

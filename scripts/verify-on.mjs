@@ -8,11 +8,12 @@ import { fileURLToPath } from 'node:url';
  * Runs `pnpm verify` on another machine, on exactly the files of this checkout: uncommitted and new ones too, without
  * ignored ones. Arguments go to `pnpm verify`; the exit code is its own.
  *
- *   TAPER_VERIFY_HOST=user@host pnpm verify:on change
+ *   TAPER_VERIFY_HOST=user@host PAINT_E2E_WORKERS=4 pnpm verify:on change
  *
- * The host needs SSH access without a prompt, git, Node, pnpm and, for browser tests, Chrome and a GPU. Each checkout
- * keeps one of its own there, in `~/.cache/taper-verify`, with its installed packages; it is overwritten on every run.
- * Logs come back into `apps/studio/test-results/remote`.
+ * `PAINT_E2E_WORKERS` sets how many browsers run tests at once there, one by default. The host needs SSH access without
+ * a prompt, git, Node, pnpm and, for browser tests, Chrome and a graphics card. Each checkout keeps one of its own
+ * there, in `~/.cache/taper-verify`, with its installed packages; every run overwrites it. Logs come back into
+ * `apps/studio/test-results/remote`.
  */
 const root = resolve(fileURLToPath(import.meta.url), '../..');
 const host = process.env.TAPER_VERIFY_HOST;
@@ -22,7 +23,8 @@ if (!host) {
 }
 
 const args = process.argv.slice(2);
-const unsafe = args.find((argument) => !/^[\w./=:,@-]+$/.test(argument));
+const workers = process.env.PAINT_E2E_WORKERS ?? '1';
+const unsafe = [...args, workers].find((argument) => !/^[\w./=:,@-]+$/.test(argument));
 if (unsafe !== undefined) {
   console.error(`Cannot pass ${JSON.stringify(unsafe)} to a remote shell.`);
   process.exit(1);
@@ -44,7 +46,7 @@ const status = run(
     'git update-ref refs/heads/main refs/verify/main',
     'git reset -q refs/verify/head',
     'pnpm install --frozen-lockfile --silent',
-    `pnpm -s verify ${args.join(' ')}`
+    `PAINT_E2E_WORKERS=${workers} pnpm -s verify ${args.join(' ')}`
   ].join(' && ')
 );
 const results = join(root, 'apps/studio/test-results/remote');

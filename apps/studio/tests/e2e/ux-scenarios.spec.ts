@@ -666,6 +666,8 @@ async function runWorkspaceScenarios(page: PaintPage['page'], workspace: Workspa
       // At its own size, without the canvas around it.
       await expect.poll(() => clipboardImageWidth(page)).toBe(280);
       await bar.getByRole('button', { name: 'Close picture' }).click();
+      // Closing drops the frame and leaves the picture and its layer for notes.
+      await expect.poll(() => page.evaluate(() => window.__paintDebug!.getState().layers.length)).toBe(layersBefore + 2);
     }
 
     results.push(t.finish());

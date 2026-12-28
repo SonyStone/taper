@@ -13,9 +13,9 @@ const keys = [
   ...['ControlOrMeta+a', 'ControlOrMeta+d', 'ControlOrMeta+j', 'ControlOrMeta+c', 'ControlOrMeta+v', 'ControlOrMeta+Shift+i']
 ];
 
-/** Controls that leave the page, wait for a file or throw the layout away. */
+/** Controls that leave the page or the drawing, wait for a file or a server, or throw the layout away. */
 const avoided =
-  /Import|Open drawing|Place image|Save drawing|Export|Reset layout|Reset all|Restart|Take over|Install|Record|worker|Full screen/i;
+  /Import|Gallery|New drawing|Go live|Open drawing|Place image|Save drawing|Export|Reset layout|Reset all|Restart|Take over|Install|Record|worker|Full screen/i;
 
 for (const seed of seeds) {
   test(`random presses, keys and strokes break nothing (seed=${seed})`, async ({ paint }) => {

@@ -202,7 +202,8 @@ export function createPlan(tiers, files) {
   // Playwright empties its --output directory at startup. Keep the runner logs outside it.
   const playwright = ['pnpm', 'test:e2e', '--output=test-results/playwright'];
   add('e2e', 'e2e', 'e2e', paint, [...playwright, ...(specs.length ? specs : ['--project=core'])]);
-  add('extended', 'extended', 'paint', paint, [...playwright, '--project=extended']);
+  // Its developer tool tests share one bridge to the dev server, which finds the only open tab.
+  add('extended', 'extended', 'paint', paint, [...playwright, '--project=extended'], { PAINT_E2E_WORKERS: '1' });
   add('session', 'extended', 'paint', paint, ['node', '--test', '--test-reporter=tap', 'tests/gpu/paint-session.test.mjs']);
   add('lego', 'lego', 'paint', paint, ['pnpm', 'test:lego'], installedChrome);
   add('live', 'lego', 'paint', paint, ['pnpm', 'test:live'], installedChrome);

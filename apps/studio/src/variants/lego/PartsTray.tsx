@@ -208,6 +208,13 @@ export function PartsTray(props: {
   /** Owns the modal dialog element while open; unmounting releases all part and kit previews. */
   function CatalogDialog() {
     const [dialog, setDialog] = createSignal<HTMLDialogElement>();
+    // Shown before it is measured: a closed dialog has no size to place the plate by.
+    createEffect(dialog, (element) => {
+      if (element && !element.open) {
+        element.tabIndex = -1;
+        showModal(element);
+      }
+    });
     const dialogSize = createElementSize(dialog);
     /** Where the user moved the plate, in client pixels, until the dialog closes. */
     const [moved, setMoved] = createSignal<Point>();
@@ -243,13 +250,6 @@ export function PartsTray(props: {
         followPointer(event, (dx, dy) => setMoved({ x: left + dx, y: top + dy }));
       }
     };
-    createEffect(dialog, (element) => {
-      if (element && !element.open) {
-        element.tabIndex = -1;
-        showModal(element);
-      }
-    });
-
     /** The switches for looking into the editor itself. */
     const DeveloperSection = () => (
       <div class={dialogStyles.interface}>

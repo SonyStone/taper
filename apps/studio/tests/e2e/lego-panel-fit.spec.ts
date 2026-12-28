@@ -652,6 +652,26 @@ test('the Menu is moved by its headers within the view, and opens beside its but
   await expect(menu).toHaveCount(0);
   await open();
   expect(await plate.boundingBox()).toEqual(start);
+
+  // It is there from its first frame on, not in the middle of the view until it is measured.
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  const first = await page.getByRole('button', { name: 'Menu', exact: true }).evaluate((button: HTMLElement) => {
+    const shown = new Promise<{ x: number; y: number }>((resolve) => {
+      const watch = new MutationObserver(() => {
+        const element = document.querySelector('dialog[open] [data-menu]');
+        if (element) {
+          watch.disconnect();
+          const { x, y } = element.getBoundingClientRect();
+          resolve({ x, y });
+        }
+      });
+      watch.observe(document, { subtree: true, childList: true, attributes: true });
+    });
+    button.click();
+    return shown;
+  });
+  expect(first).toEqual({ x: start.x, y: start.y });
 });
 
 async function enterEdit(page: Page) {

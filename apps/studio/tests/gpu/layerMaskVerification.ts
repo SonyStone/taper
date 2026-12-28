@@ -1,17 +1,18 @@
+import type { Camera } from '@taperpaint/core/camera';
 import { createDocument, TILE_BYTES, type BlendMode, type GroupBlendMode } from '@taperpaint/core/document';
 import { createPaintRenderer } from '@taperpaint/core/gpu/renderer';
 import { paperColor } from '@taperpaint/core/testing/gpu/shaders';
 import { MASK_TILE_PIXELS, type MaskPatch } from '@taperpaint/core/layerMask';
 import { composeStack, quantized, tileSources } from '@taperpaint/core/layerStack';
-import type { ShownLayer } from '@taperpaint/core/layerTree';
+import type { CompositeGroup, ShownLayer } from '@taperpaint/core/layerTree';
 
 /**
  * Renders drawings with layer masks through the real renderer and compares every presented pixel with the CPU
  * compositor (`composeStack`), presented over the same paper: masked rasters, inverted, disabled and Hide all masks,
  * a masked isolated folder, masked Pass Through folders at full and partial opacity (which fade by the mask), masked
- * clipping bases, a raster and folders, with clipped layers above, and a masked layer inside a masked folder; each
- * over a transparent and an opaque backdrop and in both blending settings. Every channel must be within 2 of the CPU
- * result, as `isolated-folders` allows.
+ * clipping bases, a raster and folders, with clipped layers above, a masked layer inside a masked folder, and frames
+ * that clip, with a mask too; each over a transparent and an opaque backdrop and in both blending settings. Every
+ * channel must be within 2 of the CPU result, as `isolated-folders` allows.
  *
  * Then reports the cost of a full-view recomposition of 1920×1080 with 1, 8 and 32 layers covering the view, masked by
  * masks with tiles over the whole view, against the same layers without masks, and the GPU memory the masks add.
@@ -20,7 +21,7 @@ export async function verifyLayerMasks(report: (message: string) => void) {
   let worst = 0;
   for (const linear of [false, true]) {
     for (const opaque of [false, true]) {
-      for (const [name, build] of Object.entries(scenarios)) {
+      for (const [name, build] of Object.entries({ ...scenarios, ...frameScenarios })) {
         const doc = createDocument();
         if (opaque) {
           addLayer(doc, null, 'Backdrop', [210, 190, 120], (x, y) => 128 + ((x + y) % 128), {});
@@ -66,6 +67,36 @@ export async function verifyLayerMasks(report: (message: string) => void) {
     report(`Zoomed to ${zoom * 100}%: rendered without errors, masks ${hidden ? 'show' : 'DO NOT show'}`);
     if (!hidden) {
       throw new Error(`Masks did not show at ${zoom * 100}%.`);
+    }
+  }
+
+  // A frame's clip is drawn as one rectangle: turned, mirrored and zoomed it must cover what its tiles would.
+  for (const camera of [
+    { x: 60, y: 106, zoom: 2.5, angle: 0, mirrored: false },
+    { x: 60, y: 106, zoom: 0.7, angle: 0.4, mirrored: false },
+    { x: 90, y: 80, zoom: 1.3, angle: -2, mirrored: true }
+  ]) {
+    const doc = createDocument();
+    frameScenarios['a frame that clips a Multiply layer']!(doc);
+    const asTiles = (group: CompositeGroup): CompositeGroup => ({
+      ...group,
+      mask: group.mask && { ...group.mask, id: 'tiles', rect: undefined }
+    });
+    const drawn = await renderImage(doc.layers, false, camera);
+    const tiled = await renderImage(
+      doc.layers.map((layer) => ({ ...layer, ...(layer.group ? { group: asTiles(layer.group) } : {}) })),
+      false,
+      camera
+    );
+    // The two smooth an edge differently, by at most a pixel on each side of it.
+    let differing = 0;
+    for (let index = 0; index < drawn.length; index += 4) {
+      differing += Number(Math.abs(drawn[index]! - tiled[index]!) > 8);
+    }
+
+    report(`Frame at ${camera.zoom * 100}%, turned ${camera.angle}: ${differing} pixels differ from its tiles`);
+    if (differing > 512) {
+      throw new Error(`A frame clips other pixels than its tiles cover: ${differing} differ.`);
     }
   }
 
@@ -163,6 +194,36 @@ export const scenarios: Record<string, (doc: Doc) => void> = {
   }
 };
 
+/** Builders of drawings with frames, compared like `scenarios`. */
+const frameScenarios: typeof scenarios = {
+  'a frame that clips a Multiply layer': (doc) => {
+    const frame = addFrame(doc);
+    addLayer(doc, frame, 'Warm', [240, 150, 40], (x, y) => 255 - ((x * 3 + y) % 128), {});
+    addLayer(doc, frame, 'Shade', [90, 60, 160], (x, y) => (x * y) % 256, { blend: 'multiply' });
+  },
+  'a masked frame with a layer clipped to it': (doc) => {
+    const frame = addFrame(doc);
+    addLayer(doc, frame, 'Under', [120, 200, 220], (x, y) => 255 - ((x + y * 5) % 100), {});
+    addMask(doc, frame, (x, y) => (x ^ y) & 255);
+    addLayer(doc, null, 'Clipped', [30, 250, 60], (_x, y) => y, { clipping: true });
+  },
+  'a masked Pass Through frame at 60%': (doc) => {
+    const frame = addFrame(doc);
+    addLayer(doc, frame, 'Shade', [90, 60, 160], (x, y) => 255 - ((x * 7 + y) % 90), { blend: 'multiply' });
+    addMask(doc, frame, (_x, y) => y);
+    doc.changeLayer({ type: 'update', id: frame, patch: { blend: 'pass-through', opacity: 0.6 } });
+  }
+};
+
+/** Adds a frame that clips to a part of tile 0,0 at the top of the drawing, without a layer; returns its id. */
+export function addFrame(doc: Doc) {
+  doc.changeLayer({ type: 'add-frame', frame: { left: -40, top: 31, width: 201, height: 150, clips: true } });
+  const layer = doc.activeId;
+  const id = doc.node(layer)!.parentId!;
+  doc.changeLayer({ type: 'delete', id: layer });
+  return id;
+}
+
 /** Adds a folder at the top of folder `parent` (the root for `null`) with `patch`; returns its id. */
 export function addFolder(doc: Doc, parent: string | null, patch: { blend?: GroupBlendMode; opacity?: number }) {
   doc.changeLayer({ type: 'add-group', place: { parentId: parent, side: 'above' } });
@@ -253,8 +314,8 @@ async function reference(layers: ShownLayer[], linear: boolean): Promise<Uint8Cl
   return out;
 }
 
-/** The presented pixels of tile 0,0 at 100%. */
-async function renderImage(layers: ShownLayer[], linear: boolean, zoom = 1): Promise<Uint8ClampedArray> {
+/** The presented pixels of tile 0,0, or of a 256 × 256 view, at 100% or another zoom. */
+async function renderImage(layers: ShownLayer[], linear: boolean, view: number | Camera = 1): Promise<Uint8ClampedArray> {
   const errors: string[] = [];
   const canvas = new OffscreenCanvas(256, 256);
   const renderer = await createPaintRenderer(canvas, (message) => errors.push(message));
@@ -262,7 +323,7 @@ async function renderImage(layers: ShownLayer[], linear: boolean, zoom = 1): Pro
   try {
     await renderer.render(
       layers,
-      { x: 128, y: 128, zoom, angle: 0, mirrored: false },
+      typeof view === 'number' ? { x: 128, y: 128, zoom: view, angle: 0, mirrored: false } : view,
       { width: 256, height: 256 },
       1,
       true

@@ -29,6 +29,8 @@ export type GremlinOperatorSpec = {
 export const noOperationParams = z.undefined();
 
 const exportParams = z.object({
+  /** The frame to export, with the layers in it; one without layers frames the drawing under it. */
+  frame: z.string().min(1).optional(),
   region: z.object({ left: z.number(), top: z.number(), width: z.number().positive(), height: z.number().positive() }).optional(),
   name: z.string().optional()
 }).optional();

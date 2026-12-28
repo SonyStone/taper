@@ -1,3 +1,4 @@
+import type { LayerFrame } from '@taperpaint/core/frame';
 import type { Camera, ViewSize } from '@taperpaint/core/camera';
 import type {
   ComposedReadout,
@@ -133,6 +134,8 @@ export type PaintDebugState = {
     blend: StateEvent['document']['nodes'][number]['blend'];
     hasMask: boolean;
     maskId?: string;
+    /** Of a folder that is a frame. */
+    frame?: LayerFrame;
   }[];
   activeId: string;
   activeTarget: 'layer' | 'mask';
@@ -451,9 +454,11 @@ export function installPaintDebug(
       const opacity = properties?.bind(path.brush.opacity).read();
       return {
         revision: document.revision,
-        layers: document.nodes.map(({ id, name, kind, visible, opacity, blend, mask }) => ({
-          id, name, kind, visible, opacity, blend, hasMask: !!mask, maskId: mask?.id
-        })),
+        layers: document.nodes.map((node) => {
+          const { id, name, kind, visible, opacity, blend, mask } = node;
+          const frame = node.kind === 'group' ? node.frame : undefined;
+          return { id, name, kind, visible, opacity, blend, hasMask: !!mask, maskId: mask?.id, ...(frame ? { frame } : {}) };
+        }),
         activeId: document.activeId,
         activeTarget: document.activeTarget.type === 'mask' ? 'mask' : 'layer',
         activePaintable: document.activePaintable,

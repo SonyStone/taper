@@ -4,6 +4,7 @@ import { TILE_SIZE } from '../brush';
 import { screenToWorld, type Camera, type ViewSize } from '../camera';
 import type { Layer } from '../document';
 import { maskCoverage, type LayerMask } from '../layerMask';
+import type { DocumentRect } from '../layersInView';
 import type { DirtyRegion as Region } from './dirtyRegion';
 import type { createDisplayCache } from './displayCache';
 import type { FloatingPixelsState } from './floatingPixels';
@@ -51,6 +52,11 @@ export function createFrameLayerDraw(
     fragment: shader.tileFragment,
     targets: { format: 'rgba8unorm' }
   });
+
+  /** Draws masks that are rectangles; compiled for the first one. */
+  let rectPipeline: ReturnType<typeof createRectPipeline> | undefined;
+  /** The uniforms of each such mask, which every pass of a frame reads alike. */
+  const rects = new WeakMap<LayerMask, ReturnType<typeof rectBinding>>();
 
   if (options.interactive) {
     root.unwrap(tilePipeline);
@@ -146,10 +152,15 @@ export function createFrameLayerDraw(
     }
     /**
      * Draws `mask`'s coverage in the damaged region into `view.mask()`: its tiles, including the active stroke's
-     * output when the stroke paints the mask, over its `outside` coverage everywhere else.
+     * output when the stroke paints the mask, over its `outside` coverage everywhere else; or its rectangle.
      */
     async function drawMask(mask: LayerMask) {
       const target = view.mask();
+      if (mask.rect) {
+        drawRect(mask, mask.rect, target.render);
+        return target;
+      }
+
       const plane = maskPlane(mask);
       const outside = mask.outside / 255;
       const clearValue = { r: outside, g: outside, b: outside, a: 1 };
@@ -176,7 +187,52 @@ export function createFrameLayerDraw(
 
       return target;
     }
+
+    function drawRect(mask: LayerMask, rect: DocumentRect, target: GPUTextureView) {
+      let binding = rects.get(mask);
+      if (!binding) {
+        binding = rectBinding();
+        rects.set(mask, binding);
+      }
+
+      // Document pixels per backing pixel along the view's axes.
+      const stepX = size.width / width / camera.zoom;
+      const stepY = size.height / height / camera.zoom;
+      const c = Math.cos(camera.angle);
+      const s = Math.sin(camera.angle);
+      const mirror = camera.mirrored ? -1 : 1;
+      const x = rect.left - camera.x;
+      const y = rect.top - camera.y;
+      binding.uniform.write({
+        middle: d.vec2f(width / 2, height / 2),
+        x: d.vec2f(c * stepX * mirror, s * stepY * mirror),
+        y: d.vec2f(-s * stepX, c * stepY),
+        start: d.vec2f(x, y),
+        end: d.vec2f(x + rect.width, y + rect.height),
+        pixel: stepX
+      });
+      const pass = frame.encoder().beginRenderPass({
+        colorAttachments: [{ view: target, loadOp: 'load', storeOp: 'store' }]
+      });
+      pass.setScissorRect(region.x, region.y, region.width, region.height);
+      rectPipeline ??= createRectPipeline();
+      rectPipeline.with(pass).with(binding.group).draw(3);
+      pass.end();
+    }
   };
+
+  function createRectPipeline() {
+    return root.createRenderPipeline({
+      vertex: shader.fullscreenVertex,
+      fragment: shader.rectFragment,
+      targets: { format: 'rgba8unorm' }
+    });
+  }
+
+  function rectBinding() {
+    const uniform = root.createBuffer(shader.rectLayout.entries.rect.uniform).$usage('uniform');
+    return { uniform, group: root.createBindGroup(shader.rectLayout, { rect: uniform }) };
+  }
 
   /**
    * Draws a layer's resident/display tiles (and, for the active stroke, its output and preview tail) into

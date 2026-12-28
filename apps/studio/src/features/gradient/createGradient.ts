@@ -17,8 +17,11 @@ export function createGradient(options: {
   active: () => boolean;
   /** Foreground and background colors, `#rrggbb`. */
   colors: () => { foreground: string; background: string };
-  /** The view's bounds in document pixels, covered without a selection. */
-  area: () => GradientCommand['area'];
+  /**
+   * What a gradient covers in document pixels, unless the selection has bounds of its own; `undefined` where nothing
+   * says how far one reaches, and none is drawn.
+   */
+  area: () => GradientCommand['area'] | undefined;
   /** Whether anything is selected; the engine keeps the gradient inside the selection. */
   selected: () => boolean;
   /** Whether a gradient can be drawn now: the engine accepts edits and no stroke or selection edit runs. */
@@ -39,7 +42,8 @@ export function createGradient(options: {
     /** The command the drag in progress would send, for its preview. */
     preview: () => {
       const current = drag();
-      return current && command(current.start, current.end);
+      const area = options.area();
+      return current && area && command(current.start, current.end, area);
     },
     /**
      * Fills the whole selection with the foreground color at full opacity, in the gradient's mixing, as one undo step.
@@ -50,7 +54,8 @@ export function createGradient(options: {
         return { status: 'refused', code: 'modal', reason: 'Finish the current drawing edit before filling.' };
       }
 
-      if (!options.selected()) {
+      const area = options.area();
+      if (!options.selected() || !area) {
         return { status: 'noop', reason: 'There is no selection to fill.' };
       }
 
@@ -66,7 +71,7 @@ export function createGradient(options: {
           ],
           opacity: 1,
           mixing: currentSettings().mixing,
-          area: options.area()
+          area
       });
       return options.runEdit(edit, requestId);
     },
@@ -74,6 +79,10 @@ export function createGradient(options: {
       enabled: (event: Pick<PointerEvent, 'altKey' | 'pointerType'>) =>
         options.active() && !event.altKey && event.pointerType !== 'touch',
       run(point: Point) {
+        if (!options.area()) {
+          return;
+        }
+
         dragging = { start: point, end: point };
         setDrag(dragging);
       },
@@ -85,21 +94,23 @@ export function createGradient(options: {
       },
       end(cancelled: boolean) {
         const ended = dragging;
+        const area = options.area();
         dragging = undefined;
         setDrag(undefined);
         if (
           ended &&
+          area &&
           !cancelled &&
           options.canDraw() &&
           Math.hypot(ended.end.x - ended.start.x, ended.end.y - ended.start.y) > 0
         ) {
-          options.send(gradientEdit.command(command(ended.start, ended.end)));
+          options.send(gradientEdit.command(command(ended.start, ended.end, area)));
         }
       }
     }
   };
 
-  function command(start: Point, end: Point): GradientCommand {
+  function command(start: Point, end: Point, area: GradientCommand['area']): GradientCommand {
     const { kind, repeat, stops, opacity, mixing } = currentSettings();
     const colors = options.colors();
     return {
@@ -110,7 +121,7 @@ export function createGradient(options: {
       stops: stops.map((stop) => ({ ...stop, color: resolveStop(stop.color, colors) })),
       opacity,
       mixing,
-      area: options.area()
+      area
     };
   }
 }

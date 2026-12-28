@@ -153,7 +153,7 @@ export async function runZenScenarios(
     const bar = page.getByRole('toolbar', { name: 'Picture' });
     await shareWithPaint(page, 'Screenshot.png', createSampleImagePng(280, 180));
     await expect(bar).toBeVisible();
-    await expect.poll(async () => (await state()).layers.length).toBe(before + 2);
+    await expect.poll(async () => (await state()).layers.length).toBe(before + 3);
     await settled();
 
     await t.strokePenMenu('Color', 'menu', button('color'));

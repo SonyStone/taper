@@ -64,7 +64,8 @@ export function validInput(
     case 'operation': return operationCommandSchema.safeParse(value).success;
     case 'download': return optional(value.requestId, id);
     case 'png': case 'psd':
-      return optional(value.requestId, id) && optional(value.region, rect) && optional(value.name, string);
+      return optional(value.requestId, id) && optional(value.frame, id) && optional(value.region, rect) &&
+        optional(value.name, string);
     case 'live-list': return id(value.requestId) && rect(value.region) && counter(value.limit);
     case 'live-read': return id(value.requestId) && list(value.versions, id);
     case 'live-apply': return liveState(value.state);

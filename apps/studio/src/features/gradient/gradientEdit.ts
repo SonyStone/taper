@@ -11,8 +11,7 @@ import { areaTiles } from '../../shared/floodFill';
  * `end` or repeating there (see {@link gradientPosition}). The gradient runs through its color `stops`, mixed in linear light (`linear`,
  * like Smooth color) or in encoded sRGB (`classic`), and is laid over the layer's pixels with `opacity`; a layer with
  * locked transparency keeps its alpha. It covers the selection, in proportion to its coverage, within its bounds or,
- * for a selection without bounds or without any, within `area`, the view's bounds, since the canvas has no edges; at
- * most {@link maxGradientSide} pixels per side. Results are dithered
+ * for a selection without bounds or without any, within `area`, since the canvas has no edges; at most {@link maxGradientSide} pixels per side. Results are dithered
  * so that slow ramps do not band. Runs in the drawing engine's realm.
  */
 export const gradientEdit = defineDocumentEdit({
@@ -26,7 +25,7 @@ export const gradientEdit = defineDocumentEdit({
 
     const area = gradientArea(command, context.selection);
     if (area.width > maxGradientSide || area.height > maxGradientSide) {
-      throw new Error('This area is too large for a gradient at this zoom. Zoom in or select a part of it.');
+      throw new Error('This area is too large for a gradient. Select a part of it.');
     }
 
     const ramp = createRamp(command);
@@ -90,7 +89,7 @@ const gradientCommandSchema = z.object({
     .max(16),
   opacity: z.number().min(0).max(1),
   mixing: z.enum(['linear', 'classic']),
-  /** The view's bounds in document pixels, covered without a selection. */
+  /** Covered without a selection that has bounds, in document pixels. */
   area: z.object({
     left: z.number().finite(),
     top: z.number().finite(),
@@ -99,7 +98,7 @@ const gradientCommandSchema = z.object({
   })
 });
 
-/** Whole pixels covered: the selection's bounds, or the view's. */
+/** Whole pixels covered: the selection's bounds, or the command's area. */
 function gradientArea(command: GradientCommand, selection: SelectionMask) {
   const bounds = selectionBounds(selection);
   if (bounds) {

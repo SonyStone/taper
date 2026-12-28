@@ -113,7 +113,7 @@ test('layer effects show as Photoshop draws them, follow a new stroke, and stay 
   expect(share(await layersOf(file), await pictureOf(opened))).toBeLessThan(0.01);
 
   const size = page.viewportSize()!;
-  await page.locator('[data-layer-tile]').filter({ hasText: 'Styled' }).first().click();
+  await page.locator('[data-layer-tile]').filter({ hasText: /Styled/ }).first().click();
   await page.mouse.move(size.width * 0.35, size.height * 0.3);
   await page.mouse.down();
   await page.mouse.move(size.width * 0.5, size.height * 0.35, { steps: 12 });
@@ -134,7 +134,7 @@ test('a copy stamped while transforming has the effects of the layer it came fro
   const file = await styledDocument();
   await paint.goto('worker');
   await open(paint, { name: 'styled.psd', mimeType: 'image/vnd.adobe.photoshop', buffer: Buffer.from(file) });
-  await page.locator('[data-layer-tile]').filter({ hasText: 'Styled' }).first().click();
+  await page.locator('[data-layer-tile]').filter({ hasText: /Styled/ }).first().click();
   await page.keyboard.press('ControlOrMeta+t');
   const box = page.getByLabel('Transform box');
   await expect(box).toBeVisible();
@@ -276,7 +276,8 @@ async function open(paint: PaintPage, file: string | { name: string; mimeType: s
   await openFileMenu(page);
   await page.locator('input[type="file"][accept*="psd"]').setInputFiles(typeof file === 'string' ? sample(file) : file);
   const bytes = typeof file === 'string' ? await readFile(sample(file)) : file.buffer;
-  const count = (await readPsdLayers(bytes)).nodes.length;
+  // The file's layers and folders, and the frame that is its canvas.
+  const count = (await readPsdLayers(bytes)).nodes.length + 1;
   await expect.poll(async () => page.evaluate(() => window.__paintDebug!.getState().layers.length)).toBe(count);
   await paint.waitSettled();
 }

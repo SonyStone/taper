@@ -1,6 +1,7 @@
 import { blockEraserSize, isBlockEraser } from '@taperpaint/abr-brush/blockEraser';
 import { record } from '@taperpaint/abr-brush/form';
 import { worldToScreen, type Camera, type Point, type ViewSize } from '@taperpaint/core/camera';
+import type { DocumentRect } from '@taperpaint/core/layersInView';
 import { supportsPaintSymmetry } from '@taperpaint/core/symmetry';
 import { ok } from 'neverthrow';
 import { createEffect, flush, latest, untrack, type Accessor } from 'solid-js';
@@ -33,8 +34,7 @@ import type { createSessionWindows } from './createSessionWindows';
  * Groups the controllers that coordinate around the active tool and brush (`uploads`, `mixer`,
  * `brushAdjust`, `colorPicker`, `layerPicker`, `recentPresets`, `fill`, `gradient`, `hiddenLayer`, `quickShape`) together with the
  * cross-controller tool commands (`chooseTool`, `toggleTool`, `usePreset`, `loadColor`, `setColor`, `rememberTools`,
- * `chooseLocalUndo`, `toggleTransform`). Also returns from `gradient` to `lasso` whenever the selection clears
- * outside an active transform. Must be created within a Solid owner.
+ * `chooseLocalUndo`, `toggleTransform`). Must be created within a Solid owner.
  */
 export function createSessionTools(options: {
   engine: Pick<
@@ -44,7 +44,10 @@ export function createSessionTools(options: {
   camera: { camera: () => Camera; current: () => Camera };
   size: Accessor<ViewSize>;
   cursor: Accessor<Point | undefined>;
-  visibleArea: () => { left: number; top: number; width: number; height: number };
+  /** Where a tool may paint, starting at a point if it does: the active frame, or else the view; see `workArea`. */
+  areaAt: (point?: Point) => DocumentRect;
+  /** Whether a frame is worked in. */
+  framed: () => boolean;
   selection: Pick<Selection, 'busy' | 'isBusy' | 'selected' | 'tool' | 'setTool' | 'cancel'>;
   transform: Pick<Transform, 'active' | 'start' | 'end'>;
   localUndo: { settings: () => ReturnType<LocalUndo['settings']> };
@@ -115,7 +118,7 @@ export function createSessionTools(options: {
   const fill = createFill({
     active: () => tool() === 'fill',
     color: () => brush().color,
-    area: options.visibleArea,
+    area: options.areaAt,
     canFill: options.canStartEdit,
     send: options.edit
   });
@@ -123,7 +126,8 @@ export function createSessionTools(options: {
   const gradient = createGradient({
     active: () => tool() === 'gradient',
     colors: () => ({ foreground: brush().color, background: brush().backgroundColor ?? '#ffffff' }),
-    area: options.visibleArea,
+    // The canvas has no edges, so a gradient needs a selection or a frame to cover.
+    area: () => (selection.selected() || options.framed() ? options.areaAt() : undefined),
     selected: selection.selected,
     canDraw: options.canStartEdit,
     send: options.edit,
@@ -200,8 +204,7 @@ export function createSessionTools(options: {
 
   /**
    * Switches tools, applying a transform in progress. The selection stays, so brushes, the fill and the gradient work
-   * inside it; a lasso gesture in progress is cancelled. The gradient works only inside a selection, so without one it
-   * is refused. A tool chosen while a selection edit runs takes over once the edit settles.
+   * inside it; a lasso gesture in progress is cancelled. A tool chosen while a selection edit runs takes over once the edit settles.
    */
   function chooseTool(next: PaintTool) {
     passedEraser = false;

@@ -1,6 +1,7 @@
 import type { AdjustmentSettings } from './adjustments';
 import type { LayerEffect } from './layerEffects';
 import type { GroupBlendMode } from './document';
+import type { LayerFrame } from './frame';
 import type { HalfRounding } from './layerStack';
 import type { PaintIntentReplay } from './intentLog/replay';
 import type { PaintIntentTape } from './intentLog/tape';
@@ -189,6 +190,8 @@ export type PixelReproLayer = {
   /** Whether the layer has a tile at the pixel at all; a layer without one is not drawn. */
   hasTile: boolean;
   mask: { id: string; enabled: boolean; linked: boolean; inverted: boolean; outside: number; coverage: number } | null;
+  /** Present on a frame; see `LayerGroup.frame`. */
+  frame?: LayerFrame;
   /** The layer effects that show, bottom first, each with its coverage at the pixel, 0–255. */
   effects?: { effect: LayerEffect; coverage: number }[];
   /** Present when set; see `Layer.alphaFills`. */

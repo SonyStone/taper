@@ -146,7 +146,7 @@ it('versions and hashes persisted features before receipts, including unknown im
   const { clock, waitFor } = createVirtualClock();
   const memory = createMemoryStorage();
   const feature = defineDocumentFeature({
-    id: 'frames', parse: (value) => value, initial: () => ({ frames: [] }),
+    id: 'views', parse: (value) => value, initial: () => ({ views: [] }),
     commands: { parse: (value) => value, apply: (_previous, next) => next }
   });
   const events: PaintEvent[] = [];
@@ -162,23 +162,23 @@ it('versions and hashes persisted features before receipts, including unknown im
     const initial = document.features;
     const priorHash = hash();
     runtime.send({ type: 'layer', action: { type: 'add' } });
-    const changed = { frames: [{ name: 'Cover', left: -3 }] };
+    const changed = { views: [{ name: 'Cover', left: -3 }] };
     configure('frame', changed);
-    configure('same', { frames: [{ left: -3, name: 'Cover' }] });
+    configure('same', { views: [{ left: -3, name: 'Cover' }] });
     await waitFor(() => expect(receipt('frame')).toMatchObject({
       receipt: { kind: 'feature', status: 'committed', revision: 2, dirtyLayers: [], documentHash: hash() }
     }));
     expect(receipt('same')).toBeUndefined();
-    expect(initial).toEqual({ frames: { frames: [] } });
-    expect(Object.isFrozen(document.features.frames)).toBe(true);
+    expect(initial).toEqual({ views: { views: [] } });
+    expect(Object.isFrozen(document.features.views)).toBe(true);
     expect(document.undoSteps()).toHaveLength(1);
     runtime.send({ type: 'undo' });
     await waitFor(() => expect(document.nodes).toHaveLength(1));
-    expect(document.features.frames).toEqual(changed);
+    expect(document.features.views).toEqual(changed);
     expect(hash()).not.toBe(priorHash);
 
     const unknown = { metadata: { z: 1, a: [false, { value: 'future' }] } };
-    const imported = { frames: { frames: [] }, 'future-feature': unknown };
+    const imported = { views: { views: [] }, 'future-feature': unknown };
     const file = await writePaintFile(snapshotDocument(document.nodes, document.activeId, defaultCamera(), imported),
       (await memory('feature-root')).read);
     runtime.send({ type: 'import', file, requestId: 'replace' });
@@ -205,7 +205,7 @@ it('versions and hashes persisted features before receipts, including unknown im
 
   function configure(requestId: string, command: unknown) {
     runtime.send({ type: 'operation', requestId, operation: {
-      id: 'document.configureFeature', params: { feature: 'frames', command }
+      id: 'document.configureFeature', params: { feature: 'views', command }
     } });
   }
 

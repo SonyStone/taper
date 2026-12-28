@@ -1,6 +1,5 @@
-// Frames: named rectangles on the canvas saved with the document, their chooser in the Layers panel and their guides.
+// Frames: folders of the layer tree with a rectangle of the canvas, their chooser, handles and guides.
 export * from './createFrames';
 export * from './FrameEditor';
 export * from './FrameGuides';
-export * from './framesFeature';
 export * from './FramesSection';

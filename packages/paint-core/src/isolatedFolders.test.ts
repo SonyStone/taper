@@ -2,6 +2,7 @@ import { openPsd } from '@taperpaint/psd/viewer';
 import { describe, expect, it } from 'vitest';
 import { defaultCamera } from './camera';
 import { createDocument, TILE_BYTES, type DocumentNode, type Layer } from './document';
+import { frameContents } from './frame';
 import { compositionSignature } from './gpu/frameComposer';
 import { mergeTilePixels } from './layerMerge';
 import { composeStack, quantized } from './layerStack';
@@ -499,7 +500,7 @@ describe('PSD export with folders', () => {
       nodes.map(({ name, kind, blend, opacity, clipping, parentId }) => [
         name, kind ?? 'raster', blend, Math.round(opacity * 255), !!clipping, nodes.find(({ id }) => id === parentId)?.name
       ]);
-    expect(facts(reopened.nodes)).toEqual(facts(doc.nodes));
+    expect(facts(frameContents(reopened.nodes, reopened.nodes.at(-1)!.id))).toEqual(facts(doc.nodes));
   });
 
   it.each([false, true])(

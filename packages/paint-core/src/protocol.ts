@@ -180,15 +180,16 @@ export type PaintCommand =
    */
   | { type: 'download'; requestId?: string }
   /**
-   * With a `region`, the PNG shows that document rectangle at 100% instead of the view, reduced to the renderer's
-   * pixel budget when larger, and is named `name`.
+   * With a `frame`, the PNG shows that frame's layers, or with a `region` that document rectangle, at 100% instead of
+   * the view, reduced to the renderer's pixel budget when larger, and is named `name`. A frame without layers is a
+   * region of the drawing.
    */
-  | { type: 'png'; requestId?: string; region?: DocumentRect; name?: string }
+  | { type: 'png'; requestId?: string; frame?: string; region?: DocumentRect; name?: string }
   /**
-   * Exports the layers as a layered Photoshop document of `region`, or of everything drawn, named `name`; see
+   * Exports the layers as a layered Photoshop document of `frame`, of `region`, or of everything drawn, named `name`; see
    * `writePsdFile`.
    */
-  | { type: 'psd'; requestId?: string; region?: DocumentRect; name?: string }
+  | { type: 'psd'; requestId?: string; frame?: string; region?: DocumentRect; name?: string }
   | { type: 'layer'; action: LayerAction }
   | OperationCommand
   /**

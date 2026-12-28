@@ -8,7 +8,7 @@ import type { createBrushTools } from '../brush';
 import type { createPaintCamera } from '../camera';
 import { createDrawingFolder } from '../drawing-folder';
 import type { PaintEngine } from '../engine';
-import { createFrames, frameRegion } from '../frames';
+import { createFrames } from '../frames';
 import { createLayerFilter } from '../layers';
 import { createLiveBroadcast, liveRelayUrl } from '../live';
 import type { Selection } from '../selection';
@@ -18,13 +18,13 @@ import type { EditGate } from './createEditGate';
 
 /**
  * Document- and viewport-coupled feature controllers for one Paint session: paint symmetry, pixel/blending view
- * options, disk drawing-folder sync, artboard frames, in-view layer filtering, drag-and-drop image placement, and
+ * options, disk drawing-folder sync, frames, in-view layer filtering, drag-and-drop image placement, and
  * live broadcast. Must be created within a Solid owner.
  */
 export function createDocumentFeatures(options: {
   engine: Pick<
     PaintEngine,
-    'canEdit' | 'isDrawing' | 'features' | 'send' | 'folder' | 'state' | 'layersInRegions' | 'layersInView' | 'liveList' | 'liveRead'
+    'canEdit' | 'isDrawing' | 'features' | 'send' | 'folder' | 'state' | 'layersInView' | 'liveList' | 'liveRead'
   >;
   camera: Pick<ReturnType<typeof createPaintCamera>, 'camera' | 'current' | 'navigate'>;
   size: Accessor<ViewSize>;
@@ -54,14 +54,9 @@ export function createDocumentFeatures(options: {
   });
 
   const frames = createFrames({
-    features: engine.features,
+    state: engine.state,
     canUpdate: canUpdateSymmetry,
-    send(command) {
-      if (command.type === 'feature') {
-        return configureFeature(command);
-      }
-      engine.send(command);
-    },
+    change: (action, requestId) => options.operate({ id: documentOperations.layer.id, params: action }, requestId),
     navigate: camera.navigate,
     camera: camera.camera,
     size,
@@ -71,8 +66,8 @@ export function createDocumentFeatures(options: {
   const layerFilter = createLayerFilter({
     layers: () => engine.state().layers,
     activeId: () => engine.state().activeId,
-    // In a frame, the layers with paint in it; otherwise those in view.
-    inView: () => (frames.activeFrame() ? (engine.layersInRegions()[frameRegion] ?? []) : engine.layersInView()),
+    // In a frame, its layers; otherwise those in view.
+    inView: () => frames.activeLayers() ?? engine.layersInView(),
     camera: camera.camera
   });
 
@@ -103,7 +98,6 @@ export function createDocumentFeatures(options: {
     canUpdateSymmetry
   };
 
-  /** Linked frames can restore their active state without a host dispatch. */
   function configureFeature({ feature, command }: Extract<PaintCommand, { type: 'feature' }>) {
     return options.operate({ id: documentOperations.feature.id, params: { feature, command } }, crypto.randomUUID());
   }

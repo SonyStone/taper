@@ -35,8 +35,8 @@ export function createSelection(options: {
   ready: () => boolean;
   /** Whether the selection can change while another tool owns a preview. */
   canChange?: () => boolean;
-  /** The view's bounds in document pixels, which bound what the magic wand reaches. */
-  area: () => { left: number; top: number; width: number; height: number };
+  /** The part of the canvas the magic wand may reach from a point, in document pixels: the active frame or the view. */
+  area: (point: Point) => { left: number; top: number; width: number; height: number };
   /** Document pixels within which a press closes a polygon at its first corner. */
   closeDistance: () => number;
   /**
@@ -142,7 +142,7 @@ export function createSelection(options: {
       const { tool, mode, wand, summary } = view.peek((s) => s);
       const chosen = keyMode(keys) ?? mode;
       if (tool === 'wand') {
-        change({ op: 'wand', point, area: options.area(), ...wand, mode: chosen });
+        change({ op: 'wand', point, area: options.area(point), ...wand, mode: chosen });
         return;
       }
 

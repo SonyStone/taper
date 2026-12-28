@@ -418,7 +418,7 @@ function setupOverlays(run: Parameters<typeof createTransform>[0]['run']) {
       },
       camera: { camera: defaultCamera, current: defaultCamera },
       cursor: () => undefined, size: () => ({ width: 64, height: 64 }),
-      tool: () => 'brush', visibleArea: () => ({ left: 0, top: 0, width: 64, height: 64 }), onError: vi.fn()
+      tool: () => 'brush', areaAt: () => ({ left: 0, top: 0, width: 64, height: 64 }), onError: vi.fn()
     })
   }));
   const { gate, operate } = setup({

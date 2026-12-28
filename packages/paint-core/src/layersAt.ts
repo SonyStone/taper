@@ -1,5 +1,6 @@
 import { TILE_SIZE } from './brush';
 import type { DocumentNode } from './document';
+import { frameClip } from './frame';
 import { effectiveCoverage, maskCoverageAt, type LayerMask } from './layerMask';
 import { clipBases } from './layerTree';
 import type { DocumentRect } from './layersInView';
@@ -59,8 +60,10 @@ export async function layersAt(
         coverage *= tile ? pixelAt(await load(tile), point.index)[3] / 255 : 0;
       }
 
-      if (coverage > 0 && mask?.enabled) {
-        coverage *= (await maskAt(mask, point)) / 255;
+      for (const shown of [mask?.enabled ? mask : undefined, rest.kind === 'group' ? frameClip(rest.frame) : undefined]) {
+        if (coverage > 0 && shown) {
+          coverage *= (await maskAt(shown, point)) / 255;
+        }
       }
     }
 

@@ -17,6 +17,7 @@ afterEach(() => {
 
 function setup() {
   const [selected, setSelected] = createSignal(false);
+  const [framed, setFramed] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
   const [transformActive, setTransformActive] = createSignal(false);
   const [selectionTool, setSelectionTool] = createSignal<'lasso' | 'polygon' | 'rectangle' | 'ellipse' | 'wand'>(
@@ -57,7 +58,8 @@ function setup() {
       },
       size: () => ({ width: 800, height: 600 }),
       cursor: () => undefined,
-      visibleArea: () => ({ left: 0, top: 0, width: 800, height: 600 }),
+      areaAt: () => ({ left: 0, top: 0, width: 800, height: 600 }),
+      framed,
       selection: {
         busy,
         isBusy: () => untrack(busy),
@@ -94,6 +96,8 @@ function setup() {
     tools,
     sessionTools,
     setSelected,
+    setFramed,
+    edit,
     setBusy,
     setTransformActive,
     cancelSelection,
@@ -174,8 +178,8 @@ describe('createSessionTools', () => {
     expect([tools.tool(), tools.paintsClear()]).toEqual(['brush', false]);
   });
 
-  it('fills and draws gradients with or without a selection', () => {
-    const { tools, sessionTools, setSelected } = setup();
+  it('fills with or without a selection, and draws a gradient only in a selection or a frame', () => {
+    const { tools, sessionTools, setSelected, setFramed, edit } = setup();
 
     sessionTools.toggleTool('fill');
     flush();
@@ -187,12 +191,26 @@ describe('createSessionTools', () => {
     expect(tools.tool()).toBe('gradient');
     expect(sessionTools.selectionTool()).toBe('gradient');
 
-    // The gradient outlives the selection: without one it covers the view.
+    const drag = () => {
+      const { run, end } = sessionTools.gradient.canvasAction;
+      run({ x: 0, y: 0 });
+      sessionTools.gradient.canvasAction.move({ x: 50, y: 0 });
+      flush();
+      const shown = sessionTools.gradient.preview() !== undefined;
+      end(false);
+      flush();
+      return shown;
+    };
+    expect([drag(), edit.mock.calls.length]).toEqual([false, 0]);
     setSelected(true);
     flush();
+    expect([drag(), edit.mock.calls.length]).toEqual([true, 1]);
     setSelected(false);
+    setFramed(true);
     flush();
+    // The tool outlives the selection.
     expect(tools.tool()).toBe('gradient');
+    expect([drag(), edit.mock.calls.length]).toEqual([true, 2]);
 
     sessionTools.toggleTool('gradient');
     flush();

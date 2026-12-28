@@ -1,16 +1,18 @@
 // @vitest-environment jsdom
 import { defaultCamera, type Camera } from '@taperpaint/core/camera';
-import type { PaintCommand } from '@taperpaint/core/protocol';
+import { createDocument, type LayerAction } from '@taperpaint/core/document';
 import { createRoot, createSignal, flush } from 'solid-js';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { createFrames, frameRegion } from './createFrames';
-import { framesFeature } from './framesFeature';
+import { createFrames, workArea } from './createFrames';
+
+let dispose: (() => void) | undefined;
 
 beforeEach(() => {
   vi.spyOn(console, 'warn');
 });
 
 afterEach(() => {
+  dispose?.();
   history.replaceState(null, '', '/');
   const warn = vi.mocked(console.warn);
   const strictReads = warn.mock.calls.filter(([message]) => String(message).includes('[STRICT_READ_UNTRACKED]'));
@@ -18,135 +20,136 @@ afterEach(() => {
   expect(strictReads).toEqual([]);
 });
 
-it('adds frames covering the view, names, renames and removes them, and saves them with the document', () => {
-  const { frames, sent, dispose } = setup();
-  const first = frames.add()!;
-  flush();
+it('adds frames covering the view and works in the new one, names, resizes and removes them', async () => {
+  const { frames, document } = setup();
+  await frames.add();
   // The view is 800 × 600 CSS pixels at 200%, centered on (100, 50).
-  expect(first).toMatchObject({ name: 'Frame 1', left: -100, top: -100, width: 400, height: 300 });
-  expect(frames.activeFrame()?.id).toBe(first.id);
-  const second = frames.add()!;
+  const first = frames.activeFrame()!;
+  expect(first).toMatchObject({ name: 'Frame 1', left: -100, top: -100, width: 400, height: 300, clips: true });
+  expect(frames.activeLayers()).toEqual([document.activeId]);
+  await frames.add();
+  const second = frames.activeFrame()!;
   expect(second.name).toBe('Frame 2');
 
-  frames.resize(second.id, { left: 10.4, top: -3.6, width: 0.2, height: 50.2 });
-  flush();
-  expect(frames.frames()[1]).toMatchObject({ left: 10, top: -4, width: 1, height: 51 });
-  frames.rename(first.id, '  Cover  ');
-  frames.remove(second.id);
-  flush();
+  await frames.resize(second.id, { left: 10.4, top: -3.6, width: 0.2, height: 50.2 });
+  await frames.clip(second.id, false);
+  expect(frames.frames()[1]).toMatchObject({ left: 10, top: -4, width: 1, height: 51, clips: false });
+  await frames.rename(first.id, '  Cover  ');
+  await frames.remove(second.id);
   expect(frames.frames().map((frame) => frame.name)).toEqual(['Cover']);
   expect(frames.activeFrame()).toBeUndefined();
-  expect(frames.rename(first.id, '   ')).toBe(false);
-
-  const saved = sent.filter((command) => command.type === 'feature').at(-1)!;
-  expect(framesFeature.read({ frames: saved.type === 'feature' && saved.command })).toEqual({
-    frames: [{ ...first, name: 'Cover' }]
-  });
-  dispose();
+  expect(await frames.rename(first.id, '   ')).toMatchObject({ status: 'noop' });
+  expect(await frames.resize('gone', first)).toMatchObject({ status: 'refused' });
+  // Each change can be undone by itself.
+  document.undo();
+  document.undo();
+  expect(document.nodes.filter(({ name }) => name === 'Frame 1')).toHaveLength(1);
 });
 
-it('puts a new frame around the lasso selection when there is one', () => {
-  const { frames, setSelection, dispose } = setup();
+it('puts a new frame around the lasso selection when there is one', async () => {
+  const { frames, setSelection } = setup();
   setSelection([
     { x: 10.5, y: 20 },
     { x: 60, y: 22.2 },
     { x: 30, y: 80.1 }
   ]);
   flush();
-  expect(frames.add()).toMatchObject({ left: 10, top: 20, width: 50, height: 61 });
-  dispose();
+  await frames.add();
+  expect(frames.activeFrame()).toMatchObject({ left: 10, top: 20, width: 50, height: 61 });
 });
 
-it('watches the active frame for the layers in it and shows a frame upright in the view', () => {
-  const { frames, sent, camera, dispose } = setup();
-  const frame = frames.add()!;
-  flush();
-  expect(sent.filter((command) => command.type === 'watch-regions').at(-1)).toEqual({
-    type: 'watch-regions',
-    regions: { [frameRegion]: { left: -100, top: -100, width: 400, height: 300 } }
-  });
-
-  frames.activate(undefined);
-  flush();
-  expect(sent.at(-1)).toEqual({ type: 'watch-regions', regions: {} });
-
+it('works in a frame through its layers, and outside of frames on a layer there', async () => {
+  const { frames, document, camera, publish } = setup();
+  const remove = (id: string) => {
+    document.changeLayer({ type: 'delete', id });
+    publish();
+  };
+  const loose = document.activeId;
+  await frames.add();
+  const frame = frames.activeFrame()!;
+  const inner = document.activeId;
+  await frames.activate(undefined);
+  expect([document.activeId, frames.activeFrame(), frames.activeLayers()]).toEqual([loose, undefined, undefined]);
+  await frames.activate(frame.id);
+  expect(document.activeId).toBe(inner);
   frames.goTo(frame.id);
   flush();
   expect(camera()).toMatchObject({ x: 100, y: 50, zoom: 1.8, angle: 0 });
-  dispose();
+
+  // Without a layer outside, one is added there; a frame without layers is worked in itself.
+  remove(loose);
+  await frames.activate(undefined);
+  expect(document.node(document.activeId)).toMatchObject({ name: 'Layer 2' });
+  expect(frames.activeFrame()).toBeUndefined();
+  remove(inner);
+  await frames.activate(frame.id);
+  expect([document.activeId, frames.activeFrame()?.id]).toEqual([frame.id, frame.id]);
 });
 
-it('takes the frames of a loaded document and opens a linked frame once it exists', () => {
+it('moves a frame by what its corner moves', async () => {
+  const { frames, sent } = setup();
+  await frames.add();
+  const { id } = frames.activeFrame()!;
+  await frames.move(id, { left: -90.4, top: -103 });
+  expect(sent.at(-1)).toEqual({ type: 'move-frame', id, dx: 10, dy: -3 });
+});
+
+it('opens a linked frame once the document has it', async () => {
   history.replaceState(null, '', '/#frame=b%2F1');
-  const { frames, setRestored, camera, dispose } = setup();
-  const loaded = { frames: [{ id: 'b/1', name: 'Linked', left: 1000, top: 0, width: 200, height: 100 }] };
-  setRestored({ frames: loaded });
+  const { frames, document, camera, publish } = setup();
+  const frame = { left: 1000, top: 0, width: 200, height: 100, clips: true };
+  document.replace(
+    [
+      ...document.nodes,
+      { kind: 'group', id: 'b/1', name: 'Linked', visible: true, opacity: 1, blend: 'normal', frame }
+    ],
+    document.activeId
+  );
+  publish();
+  await Promise.resolve();
   flush();
   expect(frames.activeFrame()?.name).toBe('Linked');
   expect(camera()).toMatchObject({ x: 1100, y: 50 });
   expect(frames.linkTo('b/1')).toBe(`${location.origin}/#frame=b%2F1`);
-  dispose();
 });
 
-it('composes two frame additions in one event and keeps the newer draft through the first reply', async () => {
-  const { frames, setRestored, dispose } = setup();
-  const firstReply = Promise.withResolvers<void>();
-  const secondReply = Promise.withResolvers<void>();
-  try {
-    const first = frames.add(undefined, () => firstReply.promise)!;
-    const second = frames.add(undefined, () => secondReply.promise)!;
-    expect(frames.frames().map(({ name }) => name)).toEqual(['Frame 1', 'Frame 2']);
-
-    const published = { frames: [first], active: first.id };
-    setRestored({ frames: published });
-    firstReply.resolve();
-    await firstReply.promise;
-    flush();
-    expect(frames.activeFrame()?.id).toBe(second.id);
-
-    // The second command was refused, so the controller returns to the reported frames when its reply arrives.
-    secondReply.resolve();
-    await secondReply.promise;
-    flush();
-    expect(frames.frames()).toEqual([first]);
-    expect(frames.activeFrame()?.id).toBe(first.id);
-  } finally {
-    dispose();
-  }
+it('bounds a tool by the frame, or by the view where the frame lets the drawing out', () => {
+  const view = { left: 0, top: 0, width: 800, height: 600 };
+  const rect = { left: 10, top: 10, width: 100, height: 100 };
+  const frame = { id: 'a', name: 'A', ...rect, clips: true };
+  expect(workArea(undefined, view, { x: 1, y: 1 })).toBe(view);
+  expect(workArea(frame, view)).toEqual(rect);
+  expect(workArea(frame, view, { x: 1, y: 1 })).toEqual(rect);
+  expect(workArea({ ...frame, clips: false }, view, { x: 1, y: 1 })).toBe(view);
+  expect(workArea({ ...frame, clips: false }, view, { x: 109, y: 10 })).toEqual(rect);
 });
 
-it('stages frame data before sending and restores the previous draft if send throws', () => {
-  const { frames, dispose } = setup();
-  try {
-    const first = frames.add()!;
-    const failure = new Error('Transport closed');
-    expect(() => frames.add(undefined, () => {
-      expect(frames.frames().map(({ name }) => name)).toEqual(['Frame 1', 'Frame 2']);
-      throw failure;
-    })).toThrow(failure);
-    expect(frames.frames()).toEqual([first]);
-    flush();
-    expect(frames.activeFrame()).toEqual(first);
-  } finally {
-    dispose();
-  }
-});
-
+/** Frames over a document of its own, whose state is published after each change. */
 function setup() {
-  return createRoot((dispose) => {
-    const sent: Extract<PaintCommand, { type: 'feature' | 'watch-regions' }>[] = [];
+  return createRoot((stop) => {
+    dispose = stop;
+    const document = createDocument();
+    const sent: LayerAction[] = [];
     const [camera, setCamera] = createSignal<Camera>({ ...defaultCamera(), x: 100, y: 50, zoom: 2, angle: 0.3 });
-    const [restored, setRestored] = createSignal<Record<string, unknown>>();
+    const [state, setState] = createSignal(document.state());
     const [selection, setSelection] = createSignal<readonly { x: number; y: number }[]>([]);
     const [size] = createSignal({ width: 800, height: 600 });
     const [canUpdate] = createSignal(true);
+    const publish = () => {
+      setState(document.state());
+      flush();
+    };
     const frames = createFrames({
-      features: restored,
+      state,
       canUpdate,
-      send: (command) => {
-        if (canUpdate()) {
-          sent.push(command);
+      change: async (action) => {
+        sent.push(action);
+        if (action.type !== 'move-frame') {
+          document.changeLayer(action);
         }
+
+        publish();
+        return { status: 'committed' };
       },
       navigate: setCamera,
       camera,
@@ -154,6 +157,6 @@ function setup() {
       selection
     });
     flush();
-    return { frames, sent, camera, setRestored, setSelection, dispose };
+    return { frames, sent, document, camera, publish, setSelection };
   });
 }

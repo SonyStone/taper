@@ -93,6 +93,27 @@ export const clearFragment = tgpu.fragmentFn({ out: d.vec4f })(() => {
 });
 
 /**
+ * The coverage of a rectangle of the document as a mask's texture holds it (`maskRgba`), its edges blending over one
+ * screen pixel as the sharp edges of a tile do. A pixel at `p` from the middle of the view lies at `p · x`, `p · y`
+ * from the camera in document pixels, `pixel` of them a side; `start` and `end` are the rectangle's corners from there.
+ */
+export const rectLayout = tgpu.bindGroupLayout({
+  rect: {
+    uniform: d.struct({ middle: d.vec2f, x: d.vec2f, y: d.vec2f, start: d.vec2f, end: d.vec2f, pixel: d.f32 })
+  }
+});
+export const rectFragment = tgpu.fragmentFn({ in: { position: d.builtin.position }, out: d.vec4f })((input) => {
+  'use gpu';
+  const rect = rectLayout.$.rect;
+  const p = std.sub(input.position.xy, rect.middle);
+  const at = d.vec2f(std.dot(p, rect.x), std.dot(p, rect.y));
+  const inside = std.min(std.sub(at, rect.start), std.sub(rect.end, at));
+  const covered = std.clamp(std.add(std.div(inside, rect.pixel), d.vec2f(0.5)), d.vec2f(0), d.vec2f(1));
+  const coverage = covered.x * covered.y;
+  return d.vec4f(coverage, coverage, coverage, 1);
+});
+
+/**
  * Ends a fading Pass Through folder: `layer`, the folder's layers composited onto the backdrop it entered with,
  * interpolated from `base`, that backdrop, by the folder's opacity `settings.x`, in linear light when `settings.w` is
  * set, as `mixPremultiplied` mixes; `fadePixels` of `layerStack` is its CPU port.

@@ -1,8 +1,10 @@
 import type { PsdNewDocumentContext } from '@taperpaint/psd';
 import { attempt, unwrapResult } from '../asyncResult';
 import type { PaintRenderer } from '../composition/contracts';
-import type { Layer } from '../document';
+import type { DocumentNode, Layer } from '../document';
+import { frameContents } from '../frame';
 import type { DocumentRect } from '../layersInView';
+import { shownLayers } from '../layerTree';
 import { readPaintFile, writePaintFile } from '../paintFile';
 import { isPsdFile, psdRecords, readPsdFile, writePsdFile, type PsdOpened } from '../psdFile';
 import { emptySelection } from '../selectionMask';
@@ -34,7 +36,7 @@ export async function download(runtime: DownloadRuntime, command: Command<'downl
 type ExportRuntime = CoverageRuntime &
   Pick<RuntimeState, 'document' | 'drawInline' | 'edit' | 'emit' | 'frame' | 'post' | 'transactions' | 'view'>;
 
-/** Exports a document rectangle or an exact primary frame with transient previews hidden. */
+/** Exports a frame, a document rectangle or an exact primary view with transient previews hidden. */
 export async function png(runtime: ExportRuntime, command: Command<'png'>) {
   const { document, post, transactions } = runtime;
   if (!runtime.view.primaryAttached) {
@@ -44,10 +46,11 @@ export async function png(runtime: ExportRuntime, command: Command<'png'>) {
   await finishOwnEffects(runtime);
   // An edit preview is not part of the drawing.
   await withoutPreview(runtime, async () => {
-    if (command.region) {
+    const { layers, region } = exportedPart(document, command);
+    if (region) {
       post({
         type: 'download',
-        blob: await regionPng(runtime.frame.renderer!, document.layers, command.region),
+        blob: await regionPng(runtime.frame.renderer!, layers, region),
         name: command.name ?? 'drawing-region.png',
         requestId: command.requestId
       });
@@ -62,6 +65,39 @@ export async function png(runtime: ExportRuntime, command: Command<'png'>) {
       requestId: command.requestId
     });
   });
+}
+
+/**
+ * What of the drawing an export takes: with a `frame`, the frame's rectangle and its layers on their own, or the whole
+ * drawing there for a frame without layers; else all of it, in `region` when given. Throws for a missing frame.
+ */
+function exportedPart(
+  document: RuntimeState['document'],
+  { frame: id, region }: { frame?: string; region?: DocumentRect }
+): {
+  nodes: readonly DocumentNode[];
+  layers: Layer[];
+  region?: DocumentRect;
+  /** Where the canvas of the opened Photoshop document lies. */
+  corner?: { left: number; top: number };
+} {
+  const { nodes, layers } = document;
+  if (id === undefined) {
+    const corner = nodes.flatMap((node) => (node.kind === 'group' && node.frame?.psdCorner) || []).at(0);
+    return { nodes, layers, region, corner };
+  }
+
+  const node = document.node(id);
+  if (node?.kind !== 'group' || !node.frame) {
+    throw new Error('There is no such frame.');
+  }
+
+  const { left, top, width, height, psdCorner: corner } = node.frame;
+  const contents = frameContents(nodes, id);
+  const rect = { left, top, width, height };
+  return contents.some(({ kind }) => kind !== 'group')
+    ? { nodes: contents, layers: shownLayers(contents, document.effectCoverage) as Layer[], region: rect, corner }
+    : { nodes, layers, region: rect, corner };
 }
 
 /** Exports the committed document and its PSD identity after settling the current interaction. */
@@ -82,7 +118,8 @@ export async function psd(
 
   const profile = new Uint8Array(await profileResponse.arrayBuffer());
   const identity = document.psdIdentity();
-  const records = psdRecords(document.nodes);
+  const { nodes, layers, region, corner } = exportedPart(document, command);
+  const records = psdRecords(nodes);
   const layerTimes = records.map(({ node }) => identity.layers[node.id]?.time ?? Date.parse(identity.creation.when) / 1000);
   // Folders have no identity of their own: their two records take IDs after the layers'.
   let folderId = identity.nextLayerId;
@@ -127,12 +164,14 @@ export async function psd(
     proofSetupName: 'Working CMYK'
   };
   const { renderer } = runtime.frame;
-  const composer = renderer && regionComposer(renderer, document.layers);
+  const composer = renderer && regionComposer(renderer, layers);
   try {
     post({
       type: 'download',
-      blob: await writePsdFile(document.nodes, requireStore(runtime).read, command.region, document.linearBlending(), context, {
+      blob: await writePsdFile(nodes, requireStore(runtime).read, region, document.linearBlending(), context, {
         source: document.psdSource,
+        corner,
+        keepsOutside: command.frame !== undefined,
         compose: composer?.compose
       }),
       name,

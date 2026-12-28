@@ -1,7 +1,7 @@
 import { paintDebugEnabled } from '@taperpaint/core/paintDebugEnabled';
 import type { Point } from '@taperpaint/core/camera';
 import { errorMessage } from '@taperpaint/solid-gpu/errors';
-import { createSignal, onCleanup } from 'solid-js';
+import { createSignal, latest, onCleanup } from 'solid-js';
 import { brushError, engineError, type PaintError } from '../../shared/errors';
 import { clearAbrBrush } from '../abr';
 import { clearRoundBrush, createBrushSettingsEditor, createBrushTools } from '../brush';
@@ -13,6 +13,7 @@ import { createCoolorusSettings } from '../coolorus-wheel';
 import { capturePaintErrors, createPaintTrace, installPaintDebug, paintFrameBreadcrumbsEnabled } from '../debug';
 import { createDeveloperSettings } from '../developer';
 import { createPaintEngine } from '../engine';
+import { activeFrameOf, workArea } from '../frames';
 import { arrivalStorageWaitMs } from '../fresh-tab';
 import { createImagePlacement } from '../layers';
 import { createLayerThumbnails } from '../layer-thumbnails';
@@ -87,8 +88,10 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
     restored: () => engine.restored()?.camera, size, ready: engine.canEdit, send: engine.send
   });
   const visibleArea = () => visibleAreaOf(camera.current(), size());
+  const activeFrame = () => activeFrameOf(latest(engine.state));
+  const areaAt = (point?: Point) => workArea(activeFrame(), visibleArea(), point);
   const overlays = createSessionOverlays({
-    engine, camera, size, cursor, tool: tools.tool, visibleArea,
+    engine, camera, size, cursor, tool: tools.tool, areaAt,
     confirmTransform: () => void operators.dispatch('transform.confirm', undefined, { source: 'session' }),
     onError: setError
   });
@@ -134,7 +137,7 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
   });
 
   const toolset = createSessionTools({
-    engine, camera, size, cursor, visibleArea, selection, transform, localUndo, windows, library, tools,
+    engine, camera, size, cursor, areaAt, framed: () => activeFrame() !== undefined, selection, transform, localUndo, windows, library, tools,
     canStartEdit, edit: editGate.edit, runEdit: editGate.runEdit,
     selectLayer: (id) => void operators.dispatch('layer.select', { id }, { source: 'session' }),
     onError: setError
@@ -146,6 +149,7 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
   const pictures = createPictures({
     engine, frames: documentFeatures.frames, camera, size, visibleArea, runEdit: editGate.runEdit,
     addLayer: () => operators.dispatch('layer.add', undefined, { source: 'session' }),
+    activeId: () => latest(engine.state).activeId,
     receive: (file) => void operators.dispatch('file.openPicture', { file }, { source: 'session' }),
     shell: guards.nativeShell
   });

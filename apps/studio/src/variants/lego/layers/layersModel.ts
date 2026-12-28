@@ -96,7 +96,7 @@ type LayerGroups = {
    * place of the layer toggles, and Ungroup in place of Merge. Otherwise the folder offers the same properties as a layer.
    */
   blendOnly?: boolean;
-  /** The groups the narrow strip has entered, outermost first. */
+  /** The groups the narrow strip shows the inside of, outermost first: those entered, and the active layer's frame. */
   stack: () => readonly string[];
   /** The groups open in the wide tree. */
   expandedIds: () => readonly string[];
@@ -179,8 +179,13 @@ export type LayerNode = {
   locks?: Readonly<Record<string, boolean | undefined>>;
   /** The layer's picture as an image URL; undefined while there is none, as before the engine has made one. */
   thumb: string | undefined;
-  /** Shown while there is no `thumb`, for a layer that has no picture of its own; a sheet of paper by default. */
+  /**
+   * Shown while there is no `thumb`, for a layer that has no picture of its own; a sheet of paper by default, and a
+   * folder for a group.
+   */
   icon?: SketchIconName;
+  /** The group is a frame, a folder with a rectangle of the drawing. */
+  frame?: true;
   /** The layer is an adjustment, without pixels; `settings` when they can be edited. */
   adjustment?: { settings?: AdjustmentSettings };
   mask?: LayerMask;
@@ -188,6 +193,11 @@ export type LayerNode = {
   effects?: readonly LayerEffect[];
   children?: readonly LayerNode[];
 };
+
+/** Whether `node` has the blend mode that new nodes of its kind get, which needs no mention. */
+export function blendsPlainly({ type, frame, blend }: LayerNode) {
+  return blend === (type === 'group' && !frame ? 'pass-through' : 'normal');
+}
 
 /**
  * One layer property as the layers UI reads and edits it. `set` commits the value and does nothing for one that

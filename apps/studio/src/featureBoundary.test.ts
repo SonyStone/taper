@@ -307,7 +307,6 @@ describe('Paint sideEffects', () => {
 const deepImportAllowlist = new Set<string>([
   // Both execution modes import the edit modules directly because the feature indexes also load Solid UI and CSS.
   'features/engine/studioRuntime.ts (import) -> features/fill/fillEdit.ts',
-  'features/engine/studioRuntime.ts (import) -> features/frames/framesFeature.ts',
   'features/engine/studioRuntime.ts (import) -> features/gradient/gradientEdit.ts',
   'features/engine/studioRuntime.ts (import) -> features/local-undo/localUndoEdit.ts',
   'features/engine/studioRuntime.ts (import) -> features/selection/selectionEdit.ts',

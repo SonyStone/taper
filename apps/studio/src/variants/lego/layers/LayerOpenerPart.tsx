@@ -3,7 +3,7 @@ import { SketchIcon } from '../../../shared/ui/SketchIcon';
 import type { Span } from '../board';
 import { useGrid } from '../grid';
 import { fitText, type TextStyle } from '../textFit';
-import { blendModeInfo, type LayersModel } from './layersModel';
+import { blendModeInfo, blendsPlainly, type LayersModel } from './layersModel';
 import styles from './LayersStrip.module.css';
 
 /**
@@ -32,7 +32,7 @@ export function LayerOpenerPart(props: {
     }
 
     const mode = blendModeInfo(props.model.capabilities.blendModes, node.blend);
-    const nonDefaultMode = node.type === 'group' ? node.blend !== 'pass-through' : node.blend !== 'normal';
+    const nonDefaultMode = !blendsPlainly(node);
     if (nonDefaultMode && node.opacity < 100) {
       return `${mode.short} ${node.opacity}%`;
     }

@@ -1,6 +1,8 @@
+import { readFile } from 'node:fs/promises';
+import { PNG } from 'pngjs';
 import { expect, test, type PaintPage } from './support/fixtures';
 
-test('a frame is added, renamed, resized by its handles and exported at its own size', async ({ paint }) => {
+test('a frame holds the layers worked on, clips them, moves with them and is exported at its own size', async ({ paint }) => {
   const { page } = paint;
   await paint.goto();
   await openPart(paint, 'action:frames');
@@ -14,31 +16,118 @@ test('a frame is added, renamed, resized by its handles and exported at its own 
   await expect(page.getByRole('toolbar', { name: 'Picture' })).toHaveCount(0);
 
   await popup.getByRole('button', { name: 'Adjust frame' }).click();
-  const handle = page.getByLabel('Resize frame').nth(5);
-  const from = (await handle.boundingBox())!;
-  await stroke(paint, { x: from.x + 8, y: from.y + 8 }, { x: from.x + 8, y: from.y - 142 });
+  const drag = async (handle: number, by: { x: number; y: number }) => {
+    const box = (await page.getByLabel('Resize frame').nth(handle).boundingBox())!;
+    const from = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    await stroke(paint, from, { x: from.x + by.x, y: from.y + by.y });
+  };
+  await drag(0, { x: 300, y: 200 });
+  await drag(4, { x: -300, y: -200 });
   await page.getByRole('button', { name: 'Done adjusting the frame' }).click();
   await expect(page.getByLabel('Frame handles')).toHaveCount(0);
 
+  // A stroke across the frame's left edge shows only inside of it until the frame lets it out.
+  const { left, top, width, height } = await frame(paint);
+  const edge = await screen(paint, { x: left, y: top + height / 2 });
+  await stroke(paint, { x: edge.x - 60, y: edge.y }, { x: edge.x + 60, y: edge.y });
+  const painted = async (point: { x: number; y: number }) => {
+    const { finalRgba } = await page.evaluate((at) => window.__paintDebug!.inspectPixel(at), point);
+    return finalRgba[3]! > 0;
+  };
+  const across = async (at = left) =>
+    [await painted({ x: at - 20, y: Math.round(top + height / 2) }), await painted({ x: at + 20, y: Math.round(top + height / 2) })];
+  expect(await across()).toEqual([false, true]);
   await openPart(paint, 'action:frames');
-  const [download] = await Promise.all([
+  await popup.getByRole('button', { name: 'Clip to frame' }).click();
+  await expect.poll(() => across()).toEqual([true, true]);
+  await popup.getByRole('button', { name: 'Clip to frame' }).click();
+  await expect.poll(() => across()).toEqual([false, true]);
+
+  const [picture] = await Promise.all([
     page.waitForEvent('download'),
     page.getByRole('button', { name: 'Export frame as PNG' }).click()
   ]);
-  expect(download.suggestedFilename()).toBe('Cover.png');
+  expect(picture.suggestedFilename()).toBe('Cover.png');
+  const png = PNG.sync.read(await readFile(await picture.path()));
+  expect([png.width, png.height]).toEqual([width, height]);
+  const [layers] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Export frame as PSD' }).click()
+  ]);
+  expect(layers.suggestedFilename()).toBe('Cover.psd');
+
+  // The paint moves with the frame, back and forth with undo and redo.
+  await popup.getByRole('button', { name: 'Adjust frame' }).click();
+  await paint.waitSettled();
+  const { zoom } = (await state(paint)).camera;
+  const body = await screen(paint, { x: left + width / 2, y: top + height / 4 });
+  await stroke(paint, body, { x: body.x + Math.round(150 * zoom), y: body.y });
+  await expect.poll(async () => (await frame(paint)).left).toBeGreaterThan(left + 140);
+  const moved = await frame(paint);
+  await expect.poll(() => across(moved.left)).toEqual([false, true]);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(async () => (await frame(paint)).left).toBe(left);
+  await expect.poll(() => across()).toEqual([false, true]);
 });
 
-test('the gradient covers the view without a selection, as one undo step', async ({ paint }) => {
+test('an opened Photoshop file is a frame with its layers, which is exported with its canvas', async ({ paint }) => {
+  const { page } = paint;
+  await paint.goto();
+  await openPart(paint, 'action:frames');
+  const popup = page.getByRole('region', { name: 'Frames' });
+  await popup.getByRole('button', { name: 'New frame' }).click();
+  await popup.getByRole('textbox', { name: 'Frame name' }).fill('Poster');
+  await page.keyboard.press('Tab');
+  await paint.waitSettled();
+  const drawn = await frame(paint);
+  await stroke(paint, { x: 600, y: 420 }, { x: 760, y: 460 });
+  await openPart(paint, 'action:frames');
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Export frame as PSD' }).click()
+  ]);
+  const buffer = await readFile(await download.path());
+  await page.keyboard.press('Escape');
+
+  await openPart(paint, 'action:file');
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    page.getByRole('menuitem', { name: /Open drawing/ }).click()
+  ]);
+  await chooser.setFiles({ name: 'Poster.psd', mimeType: 'image/vnd.adobe.photoshop', buffer });
+  await expect.poll(async () => (await frame(paint)).left).toBe(0);
+  expect(await frame(paint)).toMatchObject({ top: 0, width: drawn.width, height: drawn.height, clips: true });
+  expect((await state(paint)).layers.map(({ kind, name }) => [kind, name])).toEqual([
+    ['raster', 'Layer 2'],
+    ['group', 'Poster']
+  ]);
+});
+
+test('the gradient covers a selection or the frame, never just the view', async ({ paint }) => {
   const { page } = paint;
   await paint.goto();
   await openPart(paint, 'action:gradient');
-  await expect(page.getByText('Drag to cover the view with a gradient.')).toBeVisible();
+  await expect(page.getByText('Select an area or work in a frame to draw a gradient there.')).toBeVisible();
   await stroke(paint, { x: 300, y: 300 }, { x: 800, y: 500 });
   await paint.waitSettled();
-  await expect.poll(async () => (await state(paint)).canUndo).toBe(true);
-  await page.keyboard.press('ControlOrMeta+z');
-  await paint.waitSettled();
   expect((await state(paint)).canUndo).toBe(false);
+
+  await openPart(paint, 'action:frames');
+  await page.getByRole('region', { name: 'Frames' }).getByRole('button', { name: 'New frame' }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByText('Drag to cover the frame with a gradient.')).toBeVisible();
+  await paint.waitSettled();
+  const { left, top, width, height } = await frame(paint);
+  const alphas = () =>
+    Promise.all(
+      [[left, top], [left + width - 1, top + height - 1], [left - 1, top]].map(async ([x, y]) => {
+        const { finalRgba } = await page.evaluate((at) => window.__paintDebug!.inspectPixel(at), { x: x!, y: y! });
+        return finalRgba[3];
+      })
+    );
+  expect(await alphas()).toEqual([0, 0, 0]);
+  await stroke(paint, { x: 300, y: 300 }, { x: 800, y: 500 });
+  await expect.poll(alphas).toEqual([255, 255, 0]);
 });
 
 test('symmetry opens its settings as it turns on, and keeps the segments chosen there', async ({ paint }) => {
@@ -84,4 +173,19 @@ async function stroke({ page }: PaintPage, from: { x: number; y: number }, to: {
   await page.mouse.down();
   await page.mouse.move(to.x, to.y, { steps: 8 });
   await page.mouse.up();
+}
+
+/** The rectangle of the drawing's only frame. */
+async function frame(paint: PaintPage) {
+  return (await state(paint)).layers.find((layer) => layer.frame)!.frame!;
+}
+
+/** Where a document point of an upright view is on the page. */
+async function screen(paint: PaintPage, point: { x: number; y: number }) {
+  const { camera, canvas } = await state(paint);
+  const box = (await paint.page.getByRole('main', { name: 'Drawing workspace' }).boundingBox())!;
+  return {
+    x: box.x + canvas.width / 2 + (point.x - camera.x) * camera.zoom,
+    y: box.y + canvas.height / 2 + (point.y - camera.y) * camera.zoom
+  };
 }

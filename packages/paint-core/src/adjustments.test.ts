@@ -93,7 +93,7 @@ it('adds and changes an adjustment as undo steps, and keeps its settings in Pain
   const paint = await readPaintFile(await writePaintFile(snapshotDocument(doc.nodes, id, defaultCamera()), read));
   expect(settings(paint.nodes)).toEqual([undefined, turned]);
   const psd = await readPsdFile(await writePsdFile(doc.nodes, read), { width: 100, height: 100 });
-  expect(settings(psd.nodes)).toEqual([undefined, turned]);
+  expect(settings(psd.nodes)).toEqual([undefined, turned, undefined]);
   expect(psd.nodes[1]).toMatchObject({ clipping: true, psd: { content: 'adjustment', label: 'Hue/Saturation' } });
 
   doc.undo();

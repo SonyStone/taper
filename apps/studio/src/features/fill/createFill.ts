@@ -14,8 +14,8 @@ export function createFill(options: {
   active: () => boolean;
   /** The color to fill with, `#rrggbb`. */
   color: () => string;
-  /** The visible part of the canvas in document pixels; a fill stays inside it, and inside the engine's selection. */
-  area: () => FillCommand['area'];
+  /** Where a fill from a point may reach, in document pixels; it stays inside the engine's selection too. */
+  area: (point: Point) => FillCommand['area'];
   /** Whether a fill can start now: the engine accepts edits and no stroke or selection edit runs. */
   canFill: () => boolean;
   send: (command: Extract<PaintCommand, { type: 'edit' }>) => void;
@@ -35,7 +35,7 @@ export function createFill(options: {
         options.active() && !event.altKey && event.pointerType !== 'touch',
       run(point: Point) {
         if (options.canFill()) {
-          options.send(fillEdit.command({ ...settings(), point, area: options.area(), color: options.color() }));
+          options.send(fillEdit.command({ ...settings(), point, area: options.area(point), color: options.color() }));
         }
       }
     }

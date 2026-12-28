@@ -10,6 +10,7 @@ import type {
   Rgba8
 } from './debugProtocol';
 import type { BlendMode, DocumentNode, Layer, LayerGroup } from './document';
+import { frameClip } from './frame';
 import { effectiveCoverage, maskCoverageAt, newMask, type LayerMask } from './layerMask';
 import { composeStack, quantized, type HalfRounding, type StackEvent } from './layerStack';
 import { clipBases, shownLayers, type EffectCoverage } from './layerTree';
@@ -208,6 +209,7 @@ async function readNodes(
           }
         : null,
       ...(effects ? { effects } : {}),
+      ...(node.kind === 'group' && node.frame ? { frame: node.frame } : {}),
       ...(node.kind !== 'group' && node.alphaFills ? { alphaFills: true as const } : {}),
       ...(node.kind !== 'group' && node.adjustment ? { adjustment: adjustmentSlice(node.adjustment, node.adjustmentSettings) } : {})
     });
@@ -245,6 +247,15 @@ async function composeSlices(
   );
   for (const mask of [...effectCoverage.values()].flat()) {
     coverage.set(mask.id, mask.outside);
+  }
+
+  const point = tileAt(origin.x, origin.y);
+  for (const { frame } of slices) {
+    const clip = frameClip(frame);
+    if (clip) {
+      const tile = clip.tiles.get(`${point.tx},${point.ty}`);
+      coverage.set(clip.id, maskCoverageAt(tile, clip.outside, point.ly * TILE_SIZE + point.lx));
+    }
   }
 
   const events: StackEvent[] = [];
@@ -307,7 +318,12 @@ function sliceNode(slice: PixelReproLayer, adjustment?: ColorTable): DocumentNod
     ...(mask ? { mask } : {})
   };
   if (slice.kind === 'group') {
-    return { ...common, kind: 'group', blend: slice.blendMode } satisfies LayerGroup;
+    return {
+      ...common,
+      kind: 'group',
+      blend: slice.blendMode,
+      ...(slice.frame ? { frame: slice.frame } : {})
+    } satisfies LayerGroup;
   }
 
   return {

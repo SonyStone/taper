@@ -1,4 +1,5 @@
 import { TILE_SIZE } from './brush';
+import type { DocumentRect } from './layersInView';
 import { isEmptyPackedTile, TILE_BYTES, type TileData } from './tilePixels';
 
 /**
@@ -26,10 +27,15 @@ export type LayerMask = {
   inverted: boolean;
   /** Stored coverage tiles by key `"x,y"`, packed by {@link packMaskTile}, or versions in storage. */
   tiles: Map<string, TileData>;
+  /**
+   * On a mask that is derived rather than painted: its tiles cover exactly this rectangle, fully, over an `outside` of
+   * 0, so that the screen need not draw them one by one (see `frameClip`).
+   */
+  rect?: DocumentRect;
 };
 
 /** A mask's properties without its tiles, as history, the UI state and saved node lists carry them. */
-export type MaskInfo = Omit<LayerMask, 'tiles'>;
+export type MaskInfo = Omit<LayerMask, 'tiles' | 'rect'>;
 
 /** The properties `update-mask` changes. */
 export type MaskPatch = Partial<Pick<LayerMask, 'enabled' | 'linked' | 'inverted'>>;
@@ -40,7 +46,7 @@ export function newMask(id: string): LayerMask {
 }
 
 /** `mask` without its tiles. */
-export function maskInfo({ tiles: _tiles, ...info }: LayerMask): MaskInfo {
+export function maskInfo({ tiles: _tiles, rect: _rect, ...info }: LayerMask): MaskInfo {
   return info;
 }
 

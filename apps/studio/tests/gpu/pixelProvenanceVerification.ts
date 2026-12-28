@@ -2,7 +2,7 @@ import { createDocument } from '@taperpaint/core/document';
 import { createPaintRenderer } from '@taperpaint/core/gpu/renderer';
 import { composeStack, quantized, tileSources } from '@taperpaint/core/layerStack';
 import { inspectPixel } from '@taperpaint/core/testing/pixelProvenance';
-import { addLayer, addMask, scenarios, type Doc } from './layerMaskVerification';
+import { addFrame, addLayer, addMask, scenarios, type Doc } from './layerMaskVerification';
 
 /**
  * Checks that the pixel provenance probe (`inspectPixel`) reports the byte the renderer composes. Draws stacks through
@@ -148,6 +148,13 @@ const stacks: Record<string, { exact: boolean; build: (doc: Doc) => void }> = {
       const base = addLayer(doc, null, 'Base', [0, 0, 0], () => 100, {});
       addMask(doc, base, () => 1);
       addLayer(doc, null, 'Clipped', [0, 0, 0], () => 255, { clipping: true });
+    }
+  },
+  'a frame that clips opaque paint': {
+    exact: true,
+    build(doc) {
+      addLayer(doc, null, 'Paper', [235, 220, 190], () => 255, {});
+      addLayer(doc, addFrame(doc), 'Paint', [60, 50, 140], () => 255, {});
     }
   },
   'four translucent layers, Normal and Multiply': {

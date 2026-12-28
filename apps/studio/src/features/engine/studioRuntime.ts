@@ -11,7 +11,6 @@ import { createDocument } from '@taperpaint/core/document';
 import { createPaintRenderer, type PaintRendererOptions } from '@taperpaint/core/gpu/renderer';
 import { createTileStore } from '@taperpaint/core/tileStore';
 import { fillEdit } from '../fill/fillEdit';
-import { framesFeature } from '../frames/framesFeature';
 import { gradientEdit } from '../gradient/gradientEdit';
 import { localUndoEdit } from '../local-undo/localUndoEdit';
 import { selectionEdit } from '../selection/selectionEdit';
@@ -47,7 +46,7 @@ export function createStudioRuntime(
     ...studioBrushRecipe,
     resources: createBrushResources,
     observers: [layerThumbnailObserver],
-    features: [symmetryFeature, framesFeature],
+    features: [symmetryFeature],
     edits: [placeImageEdit, selectionEdit, fillEdit, gradientEdit, transformEdit, localUndoEdit]
   });
 }

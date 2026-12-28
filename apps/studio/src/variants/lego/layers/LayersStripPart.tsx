@@ -5,6 +5,7 @@ import { LayerPropertiesPopover } from './LayerPropertiesPopover';
 import type { LayersStripExtension } from './layersExtension';
 import {
   blendModeInfo,
+  blendsPlainly,
   findNode,
   flattenVisibleTree,
   nodesAtGroupStack,
@@ -546,8 +547,7 @@ export function LayersStripPart(props: {
   /** Compact mode/opacity badge text shown on narrow strip tiles when not Normal 100%. */
   const compactBadge = (node: LayerNode) => {
     const mode = blendModeInfo(props.model.capabilities.blendModes, node.blend);
-    const defaultMode = node.type === 'group' ? node.blend === 'pass-through' : node.blend === 'normal';
-    const showMode = !defaultMode;
+    const showMode = !blendsPlainly(node);
     const showOpacity = node.opacity < 100;
     if (!showMode && !showOpacity) {
       return undefined;
@@ -864,7 +864,7 @@ export function LayersStripPart(props: {
                         when={node().type !== 'group'}
                         fallback={
                           <div class={styles.groupStack}>
-                            <SketchIcon name="folder" size={20} />
+                            <SketchIcon name={node().icon ?? 'folder'} size={20} />
                             <span class={styles.groupCount}>{node().children?.length ?? 0}</span>
                           </div>
                         }
@@ -1059,7 +1059,7 @@ export function LayersStripPart(props: {
                       }
                     }}
                   >
-                    <Show when={node().type !== 'group'} fallback={<SketchIcon name="folder" size={16} />}>
+                    <Show when={node().type !== 'group'} fallback={<SketchIcon name={node().icon ?? 'folder'} size={16} />}>
                       <Show when={node().thumb} fallback={<SketchIcon name={node().icon ?? 'paper'} size={16} />}>
                         {(src) => <img src={src()} alt="" draggable={false} />}
                       </Show>

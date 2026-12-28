@@ -638,8 +638,8 @@ async function runWorkspaceScenarios(page: PaintPage['page'], workspace: Workspa
         t.strokeOpener('Open picture', part('file'), page.getByRole('menuitem', { name: /Open drawing/ }))
       ]);
       await chooser.setFiles({ name: 'screenshot.png', mimeType: 'image/png', buffer: samplePng });
-      // The picture opens framed, with a layer for the notes.
-      await expect.poll(() => page.evaluate(() => window.__paintDebug!.getState().layers.length)).toBe(layersBefore + 2);
+      // The picture opens in a frame, with a layer for the notes.
+      await expect.poll(() => page.evaluate(() => window.__paintDebug!.getState().layers.length)).toBe(layersBefore + 3);
     }
 
     await waitSettled(page);

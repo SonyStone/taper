@@ -120,7 +120,8 @@ export function createCatalogueFixture() {
     },
     symmetry: createSymmetry({ features: () => undefined, canUpdate: ready, send: () => {} }),
     frames: { canUpdate: ready,
-      add: () => undefined, activate: () => false, rename: () => false, resize: () => false, remove: () => false, goTo: () => {}
+      add: unchanged, activate: unchanged, rename: unchanged, resize: unchanged, move: unchanged, clip: unchanged,
+      remove: unchanged, goTo: () => {}, activeFrame: () => undefined
     },
     drawingFolder: { supported: false, save: async () => {}, open: async () => {}, unlink: () => {}, allow: async () => {} },
     canUpdateSymmetry: () => true,
@@ -130,7 +131,7 @@ export function createCatalogueFixture() {
     fill: { update: () => {} },
     gradient: { fillSelection: () => ({ status: 'noop', reason: 'There is no selection to fill.' }), update: () => {} },
     pictures: {
-      open: async () => ({ status: 'noop', reason: 'The catalog preview has no drawing.' }),
+      open: unchanged,
       close: () => {},
       opened: () => undefined,
       exported: () => undefined,
@@ -312,3 +313,5 @@ const samplePenCurve: PressureCurve = {
     { x: 0.92, y: 1 }
   ]
 };
+
+const unchanged = async () => ({ status: 'noop', reason: 'The catalog preview has no drawing.' }) as const;

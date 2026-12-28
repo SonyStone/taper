@@ -14,8 +14,13 @@ test('a screenshot shared from another app opens beside the drawing, and goes ba
   await expect(bar).toBeVisible();
   await paint.waitSettled();
   const opened = await state(paint);
-  expect(opened.layers.map(({ name }) => name)).toEqual([drawn.layers[0]!.name, 'Screenshot 1', expect.any(String)]);
-  expect(opened.activeId).toBe(opened.layers.at(-1)!.id);
+  expect(opened.layers.map(({ name, kind }) => [name, kind])).toEqual([
+    [drawn.layers[0]!.name, 'raster'],
+    ['Screenshot 1', 'raster'],
+    [expect.any(String), 'raster'],
+    ['Screenshot 1', 'group']
+  ]);
+  expect(opened.activeId).toBe(opened.layers[2]!.id);
   // The view moved to free canvas: what was drawn is not under the picture.
   expect(opened.camera).not.toEqual(drawn.camera);
 
@@ -50,7 +55,7 @@ test('File → Open takes a picture without replacing the drawing, and Zen mode 
   await chooser.setFiles({ name: 'photo.png', mimeType: 'image/png', buffer: picture(300, 200, [200, 60, 60]) });
   await expect(page.getByRole('toolbar', { name: 'Picture' })).toBeVisible();
   await paint.waitSettled();
-  expect((await state(paint)).layers).toHaveLength(3);
+  expect((await state(paint)).layers.filter(({ kind }) => kind === 'raster')).toHaveLength(3);
 
   // The bar goes with the picture out of view, and comes back with it.
   await page.keyboard.down('Space');

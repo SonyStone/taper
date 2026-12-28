@@ -1,6 +1,7 @@
 import { documentOperations, type OperationSettlement } from '@taperpaint/core/operations/document';
 import { z } from 'zod';
 import type { DrawingFolderControl } from '../drawing-folder';
+import type { Frame } from '../frames';
 import type { Pictures } from '../pictures';
 import { defineDocumentOperator, defineLocalOperator, type OperationHost, type AnyOperator } from './defineOperator';
 
@@ -10,6 +11,7 @@ export type FileOperatorContext = OperationHost & {
   placeImage: (file: File, requestId: string) => Promise<OperationSettlement>;
   /** The frame in front, which the picture commands take in place of the view, and opening a picture. */
   pictures: Pick<Pictures, 'open' | 'close' | 'opened' | 'exported' | 'copy' | 'share' | 'canShare'>;
+  frames: { activeFrame: () => Frame | undefined };
   /** Connection controls exist only when the operator registry belongs to an open drawing. */
   drawingConnection?: {
     canSwitchWorker: () => boolean;
@@ -69,7 +71,12 @@ export function createFileOperators(): readonly AnyOperator<FileOperatorContext>
     }),
     documentOperator({
       ...documentOperations.psd,
-      run: (s, params, requestId) => s.operate({ id: documentOperations.psd.id, params }, requestId)
+      description: 'Exports the layers of the frame worked in, or else of the whole drawing, as a PSD file.',
+      run(s, params, requestId) {
+        const frame = s.frames.activeFrame();
+        const active = frame && { frame: frame.id, name: `${frame.name}.psd` };
+        return s.operate({ id: documentOperations.psd.id, params: params ?? active }, requestId);
+      }
     }),
     documentOperator({
       ...documentOperations.folder,

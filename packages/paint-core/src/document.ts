@@ -3,6 +3,7 @@ import type { BlendMode } from '@taperpaint/gpu/blendModes';
 import type { PsdNewDocumentContext } from '@taperpaint/psd';
 import type { AdjustmentSettings } from './adjustments';
 import type { ColorTable } from './colorTable';
+import { checkFrames, enclosingFrame, layerFrameSchema, nextFrameName, type LayerFrame } from './frame';
 import {
   coverageTile,
   isMaskTile,
@@ -31,6 +32,7 @@ import { packTile, type TileData } from './tilePixels';
 import { canonicalJson, snapshotFeatures } from './documentFeatures';
 export type { BlendMode } from '@taperpaint/gpu/blendModes';
 export type { LayerAction } from './operations/layerAction';
+export type { LayerFrame } from './frame';
 export type { LayerMask, MaskInfo, MaskPatch } from './layerMask';
 export { TILE_BYTES } from './tilePixels';
 
@@ -132,6 +134,11 @@ export type LayerGroup = {
    * with an enabled mask fades, by its opacity times the mask (see `groupMode`).
    */
   mask?: LayerMask;
+  /**
+   * Makes the folder a frame: its layers are those of this rectangle, and show only within it when it clips. New layers
+   * go into the frame of the active node.
+   */
+  frame?: LayerFrame;
 };
 /**
  * What a layer or folder is in the Photoshop document the drawing was opened from (`PsdSource`), beyond what Paint
@@ -310,6 +317,8 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
 
     return current?.kind === 'group' || current?.adjustment ? { type: 'none' } : { type: 'pixels' };
   };
+  /** Where a new node goes that names no place: the top of the frame the active node is in, or else of the root. */
+  const defaultPlace = (): LayerPlace => ({ parentId: enclosingFrame(nodes, active)?.id ?? null, side: 'above' });
   /** Records a change of the tree whose infos were `before`, the active node `activeBefore`, and its tile changes. */
   const recordChange = (before: LayerInfo[], activeBefore: string, maskBefore: boolean, tiles: TileChange[]) => {
     record({
@@ -534,8 +543,8 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
       };
     },
     /**
-     * Commits pixels and an optional new raster layer, which goes right above the active node in the same folder, as
-     * one atomic history entry.
+     * Commits pixels and an optional new raster layer, which goes right above the active node in the same folder, or
+     * into the active frame, as one atomic history entry.
      */
     commit(tiles: TileChange[], addedLayer?: RasterInfo) {
       if (!tiles.length) return;
@@ -581,7 +590,12 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
         const anchor = node(active)!;
         const tree = editLayerTree(entry.after);
         const { mask: _mask, ...added } = addedLayer;
-        tree.insert(added, { parentId: anchor.parentId ?? null, anchorId: anchor.id, side: 'above' });
+        tree.insert(
+          added,
+          anchor.kind === 'group' && anchor.frame
+            ? { parentId: anchor.id, side: 'above' }
+            : { parentId: anchor.parentId ?? null, anchorId: anchor.id, side: 'above' }
+        );
         entry.after = tree.result();
         entry.activeAfter = addedLayer.id;
         entry.maskAfter = false;
@@ -622,7 +636,7 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
           }
           checkCapacity(nodes, created.kind === 'group' ? 0 : 1, created.kind === 'group' ? 1 : 0);
           const tree = editLayerTree(nodes);
-          tree.insert(created, action.place ?? { parentId: null, side: 'above' });
+          tree.insert(created, action.place ?? defaultPlace());
           next = tree.result();
           active = created.id;
           break;
@@ -643,7 +657,7 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
           const ids = subtreeIds(nodes, action.id);
           if (!ids.length) return;
           const copied = ids.map((id) => node(id)!);
-          checkCapacity(nodes, rasters(copied).length, folders(copied).length);
+          checkCapacity(nodes, rasters(copied).length, folders(copied).filter((folder) => !folder.frame).length);
           const copiedPlanes = [...planes(copied).values()];
           const copiedTiles = copiedPlanes.reduce((n, tiles) => n + tiles.size, 0);
           if (
@@ -727,6 +741,29 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
           active = group.id;
           break;
         }
+        case 'add-frame': {
+          const members = outermost(nodes, action.ids ?? []);
+          if (action.ids && !members.length) return;
+          const layer = members.length ? undefined : newLayer(allocateId(), `Layer ${rasters(nodes).length + 1}`);
+          if (layer) checkCapacity(nodes, 1, 0);
+          // What a frame holds composites on its own, so that nothing in it reaches the drawing around the frame.
+          const frame: LayerGroup = {
+            ...newGroup(allocateId(), action.name ?? nextFrameName(nodes)),
+            blend: 'normal',
+            frame: layerFrameSchema.parse(action.frame)
+          };
+          const tree = editLayerTree(nodes);
+          const top = members.length ? ancestors(nodes, members.at(-1)!).at(-1)! : undefined;
+          tree.insert(frame, { parentId: null, ...(top ? { anchorId: top.id } : {}), side: 'above' });
+          if (layer) tree.insert(layer, { parentId: frame.id, side: 'above' });
+          for (const id of members) tree.move(id, { parentId: frame.id, side: 'above' });
+          next = tree.result();
+          // The frame is worked in at once, on the active layer when that is one of its own.
+          if (!subtreeIds(next, frame.id).includes(active)) active = layer?.id ?? members.at(-1)!;
+          break;
+        }
+        case 'move-frame':
+          throw new Error('Move a frame through the runtime, which reads its pixels.');
         case 'ungroup': {
           const group = node(action.id);
           if (group?.kind !== 'group') return;
@@ -783,6 +820,14 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
         case 'adjust':
           throw new Error('Change adjustments through the runtime, which makes their colors.');
       }
+      try {
+        checkFrames(next);
+      } catch (error) {
+        maskTarget = maskBefore;
+        active = activeBefore;
+        throw error;
+      }
+
       if (next === nodes || sameNodes(next, nodes)) {
         maskTarget = maskBefore;
         active = activeBefore;
@@ -822,7 +867,7 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
     },
     /**
      * Adds an adjustment layer named `name`, recoloring what is below through `table`, made of `settings`, and makes it
-     * active, as one undo step. It goes to `place`, or to the top of the root, and is clipped to the layer or folder
+     * active, as one undo step. It goes to `place`, or to the top of the active frame or the root, and is clipped to the layer or folder
      * below it with `clipping`.
      */
     addAdjustment(
@@ -841,7 +886,7 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
         adjustmentSettings: settings
       };
       const tree = editLayerTree(nodes);
-      tree.insert(layer, place ?? { parentId: null, side: 'above' });
+      tree.insert(layer, place ?? defaultPlace());
       nodes = tree.result();
       active = layer.id;
       maskTarget = false;
@@ -906,6 +951,60 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
       active = lower.id;
       maskTarget = false;
       recordChange(before, activeBefore, maskBefore, tiles);
+    },
+    /**
+     * Moves frame `id` by `dx` and `dy` whole pixels as one undoable change. `moved` holds, by plane id (see
+     * `planes`), all tiles that the pixels and masks in the frame have in their new place (`shiftTiles`). Returns the
+     * changed tiles. Throws for a node that is no frame and for a move the drawing's storage cannot hold.
+     */
+    moveFrame(
+      id: string,
+      { dx, dy }: { dx: number; dy: number },
+      moved: ReadonlyMap<string, ReadonlyMap<string, TileData>>
+    ): readonly TileChange[] {
+      const target = node(id);
+      if (target?.kind !== 'group' || !target.frame) throw new Error('Only a frame can move with its layers.');
+      const before = info();
+      const { frame } = target;
+      const shifted = ({ left, top }: { left: number; top: number }) => ({ left: left + dx, top: top + dy });
+      const next = layerFrameSchema.parse({
+        ...frame,
+        ...shifted(frame),
+        ...(frame.psdCorner ? { psdCorner: shifted(frame.psdCorner) } : {})
+      });
+      const inside = new Set(subtreeIds(nodes, id));
+      const tiles: TileChange[] = [];
+      const byPlane = planes(nodes);
+      for (const [layerId, after] of moved) {
+        const current = byPlane.get(layerId)!;
+        for (const key of new Set([...current.keys(), ...after.keys()])) {
+          if (current.get(key) !== after.get(key)) {
+            tiles.push({ layerId, key, before: current.get(key), after: after.get(key) });
+          }
+        }
+      }
+
+      const added = tiles.reduce((count, { before, after }) => count + Number(!!after) - Number(!!before), 0);
+      if (tileCount() + added > MAX_DOCUMENT_TILES) {
+        throw new Error('The drawing reached its storage budget. The frame was not moved.');
+      }
+
+      for (const { layerId, key, after } of tiles) {
+        const current = byPlane.get(layerId)!;
+        if (after) current.set(key, after);
+        else current.delete(key);
+      }
+
+      nodes = nodes.map((node) => {
+        if (node.id === id) {
+          return { ...node, frame: next } as LayerGroup;
+        }
+
+        // Text and the like keep their place in the Photoshop document only in the frame that has its canvas.
+        return inside.has(node.id) && !frame.psdCorner ? withoutContent(node) : node;
+      });
+      recordChange(before, active, maskTarget, tiles);
+      return tiles;
     },
     /** Restores exact snapshots, avoiding nondeterministic GPU replay during undo.
      * Returns the replaced tiles so pixel caches can reload only those, or undefined when nothing was undone.
@@ -1015,7 +1114,7 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
      * updates carry only layers and omit `nextFeatures`. Imports supply the complete persisted feature values, and
      * `source` for a drawing whose nodes refer to one. Throws,
      * changing nothing, for a tree `orderLayerTree` refuses, one without a raster layer, a `selected` it does not have,
-     * or masks `checkMasks` refuses; puts the nodes in canonical order.
+     * or masks `checkMasks` or frames `checkFrames` refuse; puts the nodes in canonical order.
      */
     replace(
       next: readonly DocumentNode[],
@@ -1032,6 +1131,7 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
       }
 
       checkMasks(ordered);
+      checkFrames(ordered);
       const restoredFeatures = nextFeatures === undefined ? features : snapshotFeatures(nextFeatures);
       const restoredIdentity = identity ? structuredClone(identity) : newPsdIdentity();
       nodes = ordered;
@@ -1345,20 +1445,31 @@ function outermost(nodes: readonly DocumentNode[], ids: readonly string[]): stri
   return nodes.filter((node) => wanted.has(node.id) && !inside(node)).map((node) => node.id);
 }
 
+/** Node `id` and the folders around it, the outermost last. */
+function ancestors(nodes: readonly DocumentNode[], id: string): DocumentNode[] {
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const chain: DocumentNode[] = [];
+  for (let node = byId.get(id); node; node = byId.get(node.parentId ?? '')) {
+    chain.push(node);
+  }
+
+  return chain;
+}
+
 /** Throws when adding `layers` raster layers and `groups` folders would exceed the drawing's limits. */
 function checkCapacity(nodes: readonly DocumentNode[], layers: number, groups: number) {
   if (layers && rasters(nodes).length + layers > MAX_LAYERS) {
     throw new Error(`A drawing can contain at most ${MAX_LAYERS} layers.`);
   }
 
-  if (groups && folders(nodes).length + groups > MAX_FOLDERS) {
+  if (groups && folders(nodes).filter((folder) => !folder.frame).length + groups > MAX_FOLDERS) {
     throw new Error(`A drawing can contain at most ${MAX_FOLDERS} folders.`);
   }
 }
 
 /**
- * Throws for a patch node `node` cannot take: an opacity outside 0–1, Pass Through on a raster layer, or clipping or
- * alpha lock on a folder.
+ * Throws for a patch node `node` cannot take: an opacity outside 0–1, Pass Through or a frame on a raster layer, or
+ * clipping or alpha lock on a folder.
  */
 function checkPatch(node: DocumentNode, patch: Extract<LayerAction, { type: 'update' }>['patch']) {
   if (patch.opacity !== undefined && !(patch.opacity >= 0 && patch.opacity <= 1)) {
@@ -1374,11 +1485,19 @@ function checkPatch(node: DocumentNode, patch: Extract<LayerAction, { type: 'upd
       throw new Error('Only a folder can be Pass Through.');
     }
 
+    if (patch.frame) {
+      throw new Error('Only a folder can be a frame.');
+    }
+
     if (patch.effects?.length && node.adjustment) {
       throw new Error('An adjustment has no pixels for effects to follow.');
     }
 
     return;
+  }
+
+  if (patch.frame) {
+    layerFrameSchema.parse(patch.frame);
   }
 
   if (patch.clipping || patch.alphaLock) {

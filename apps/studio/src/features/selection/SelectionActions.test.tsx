@@ -45,6 +45,7 @@ it('exposes Delete directly on the active selection bar and omits it from the Ed
       onWand={vi.fn()}
       tool="lasso"
       onTool={vi.fn()}
+      framed={false}
       onFillSelection={vi.fn()}
     />
   ));

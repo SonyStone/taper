@@ -1,23 +1,23 @@
 import type { Camera, Point, ViewSize } from '@taperpaint/core/camera';
+import type { LayerFrame } from '@taperpaint/core/document';
+import { enclosingFrame, frameContents } from '@taperpaint/core/frame';
 import type { DocumentRect } from '@taperpaint/core/layersInView';
-import type { PaintCommand } from '@taperpaint/core/protocol';
-import { createEffect, createMemo, untrack, type Accessor } from 'solid-js';
-import { createDocumentFeatureValue, type SendFeature } from '../../shared/createDocumentFeatureValue';
-import { framesFeature, type Frame, type FramesData } from './framesFeature';
+import type { OperationSettlement } from '@taperpaint/core/operations/document';
+import type { LayerAction } from '@taperpaint/core/operations/layers';
+import { createEffect, createMemo, latest, untrack, type Accessor } from 'solid-js';
+import type { PaintEngine } from '../engine';
 
 /**
- * The UI half of the frames module, whose engine half is `framesFeature`: named rectangles on the canvas, saved with
- * the document, and the active frame, which the Layers panel lists layers of and a link names. Frames reset to those
- * of a document the engine loads. The engine watches the active frame's region, so that its state reports the layers
- * with paint in it. A page opened with `#frame=<id>` activates that frame and shows it once the document has it.
- * Must be created within a Solid owner.
+ * Frames, the folders of the layer tree with a rectangle (`LayerFrame`), like artboards. The frame worked in is the one
+ * the active layer is in, so choosing a frame chooses a layer of it. Every change is a layer action and an undo step. A
+ * page opened with `#frame=<id>` works in that frame and shows it once the document has it. Must be created within a
+ * Solid owner.
  */
 export function createFrames(options: {
-  /** Current document features; older documents without frames start with an empty list. */
-  features: Accessor<Readonly<Record<string, unknown>> | undefined>;
+  state: Accessor<FrameState>;
   /** Whether document commands are accepted. */
   canUpdate: Accessor<boolean>;
-  send: (command: Extract<PaintCommand, { type: 'feature' | 'watch-regions' }>) => Promise<unknown> | void;
+  change: (action: LayerAction, requestId: string) => Promise<OperationSettlement>;
   /** Moves the view, for `goTo`. */
   navigate: (camera: Camera) => void;
   camera: Accessor<Camera>;
@@ -25,40 +25,19 @@ export function createFrames(options: {
   /** The lasso outline, whose bounds a new frame takes; fewer than three points leave it the view. */
   selection?: Accessor<readonly Point[]>;
 }) {
-  const { value: data, write } = createDocumentFeatureValue<FramesData>(options.features, framesFeature, emptyFrames);
-  const activeFrame = createMemo(() => {
-    const { frames, active } = data();
-    return frames.find((frame) => frame.id === active);
-  }, { equals: (a, b) => a?.id === b?.id && a?.name === b?.name &&
-    a?.picture === b?.picture && a?.left === b?.left && a?.top === b?.top && a?.width === b?.width && a?.height === b?.height });
+  const frames = createMemo(() => options.state().nodes.flatMap(toFrame), { equals: sameFrames });
+  const activeFrame = createMemo(() => activeFrameOf(options.state()), { equals: (a, b) => sameFrames([a], [b]) });
   /** The frame a link named, until it is shown. */
   let linked = linkedFrame();
   createEffect(
-    () => (linked !== undefined && options.canUpdate() ? data().frames.some((frame) => frame.id === linked) : false),
-    (found) => {
-      if (found && linked !== undefined) {
-        const id = linked;
+    () => (linked !== undefined && options.canUpdate() ? frames().find(({ id }) => id === linked) : undefined),
+    (frame) => {
+      if (frame && linked !== undefined) {
         linked = undefined;
         untrack(() => {
-          change({ ...data(), active: id });
-          show(data().frames.find((frame) => frame.id === id)!);
+          void activate(frame.id);
+          show(frame);
         });
-      }
-    }
-  );
-  // The engine reports the layers with paint in the active frame; a new engine is told again once it accepts commands.
-  createEffect(
-    (): Extract<PaintCommand, { type: 'watch-regions' }> | undefined => {
-      if (!options.canUpdate()) {
-        return undefined;
-      }
-
-      const frame = activeFrame();
-      return { type: 'watch-regions', regions: frame ? { [frameRegion]: rect(frame) } : {} };
-    },
-    (command) => {
-      if (command) {
-        untrack(() => options.send(command));
       }
     }
   );
@@ -66,52 +45,59 @@ export function createFrames(options: {
   return {
     /** Whether the engine can accept frame edits now. */
     canUpdate: options.canUpdate,
-    frames: () => data().frames,
+    /** The drawing's frames, bottom first. */
+    frames,
     activeFrame,
+    /** Ids of the layers in the active frame; none outside of frames. */
+    activeLayers: createMemo(() => {
+      const frame = activeFrame();
+      return frame && frameContents<FrameState['nodes'][number]>(options.state().nodes, frame.id).map(({ id }) => id);
+    }),
     /**
-     * Adds a frame around the lasso selection, or else covering the view, upright, and makes it active. Returns it, or
-     * nothing while commands wait. `given` names the frame and says where it lies instead.
+     * Adds a frame around the lasso selection, or else covering the view, upright, that hides what is outside of it,
+     * and works in it. `given` names the frame, says where it lies, and which nodes to put into it instead of an empty
+     * layer.
      */
-    add(given?: Omit<Frame, 'id'>, send?: SendFeature): Frame | undefined {
-      const { frames } = data();
-      const frame: Frame = { id: crypto.randomUUID(), ...(given ?? { name: nextName(frames), ...newRect() }) };
-      return change({ frames: [...frames, frame], active: frame.id }, send) ? frame : undefined;
+    add(given?: { name: string; ids?: readonly string[] } & LayerFrame, requestId: string = crypto.randomUUID()) {
+      const { name, ids, ...frame }: { name?: string; ids?: readonly string[] } & LayerFrame = given ?? {
+        ...newRect(),
+        clips: true
+      };
+      return options.change({ type: 'add-frame', frame, ...(name ? { name } : {}), ...(ids ? { ids } : {}) }, requestId);
     },
-    /** Makes `id` the active frame, or none for the whole canvas. */
-    activate: (id: string | undefined, send?: SendFeature) => change({ ...data(), active: id }, send),
-    rename(id: string, name: string, send?: SendFeature) {
-      const trimmed = name.trim().slice(0, 64);
-      const current = data();
-      return (
-        trimmed !== '' &&
-        change({
-          ...current,
-          frames: current.frames.map((frame) => (frame.id === id ? { ...frame, name: trimmed } : frame))
-        }, send)
-      );
+    activate,
+    /** Names frame `id`; a blank name changes nothing. */
+    async rename(id: string, name: string, requestId: string = crypto.randomUUID()): Promise<OperationSettlement> {
+      const trimmed = name.trim().slice(0, maxNameLength);
+      return trimmed
+        ? options.change({ type: 'update', id, patch: { name: trimmed } }, requestId)
+        : { status: 'noop', reason: 'A frame needs a name.' };
     },
-    /** Gives frame `id` a new rectangle, in whole document pixels of at least one per side. */
-    resize(id: string, rect: DocumentRect, send?: SendFeature) {
+    /** Gives frame `id` a new rectangle, in whole document pixels of at least one per side. Its layers stay. */
+    resize(id: string, rect: DocumentRect, requestId?: string) {
       const left = Math.round(rect.left),
         top = Math.round(rect.top);
       const width = Math.max(1, Math.round(rect.left + rect.width) - left),
         height = Math.max(1, Math.round(rect.top + rect.height) - top);
-      const current = data();
-      return change({ ...current,
-        frames: current.frames.map((frame) => (frame.id === id ? { ...frame, left, top, width, height } : frame))
-      }, send);
+      return patch(id, { left, top, width, height }, requestId);
     },
-    remove(id: string, send?: SendFeature) {
-      const { frames, active } = data();
-      return change({ frames: frames.filter((frame) => frame.id !== id), active: active === id ? undefined : active }, send);
+    /** Moves frame `id` with its layers so that its corner is at `left` and `top`. */
+    async move(
+      id: string,
+      { left, top }: Pick<DocumentRect, 'left' | 'top'>,
+      requestId: string = crypto.randomUUID()
+    ): Promise<OperationSettlement> {
+      const frame = find(id);
+      return frame
+        ? options.change({ type: 'move-frame', id, dx: Math.round(left) - frame.left, dy: Math.round(top) - frame.top }, requestId)
+        : missing;
     },
-    /** Removes frame `id` and makes the last of the others active. */
-    close(id: string, send?: SendFeature) {
-      const frames = data().frames.filter((frame) => frame.id !== id);
-      return change({ frames, active: frames.at(-1)?.id }, send);
-    },
+    /** Sets whether frame `id` hides what its layers have outside of it. */
+    clip: (id: string, clips: boolean, requestId?: string) => patch(id, { clips }, requestId),
+    /** Takes frame `id` apart; its layers stay in its place. */
+    remove: (id: string, requestId: string = crypto.randomUUID()) => options.change({ type: 'ungroup', id }, requestId),
     goTo(id: string) {
-      const frame = data().frames.find((candidate) => candidate.id === id);
+      const frame = find(id);
       if (frame) {
         show(frame);
       }
@@ -120,6 +106,35 @@ export function createFrames(options: {
     /** A link to this page that opens frame `id`; frames live in this device's document, so only here. */
     linkTo: (id: string) => `${location.origin}${location.pathname}${location.search}#frame=${encodeURIComponent(id)}`
   };
+
+  /**
+   * Works in frame `id`, on its topmost layer or on the frame itself while it has none, or without `id` on the topmost
+   * layer outside of frames, which is added when there is none.
+   */
+  function activate(id: string | undefined, requestId: string = crypto.randomUUID()): Promise<OperationSettlement> {
+    const { nodes } = latest(options.state);
+    const layer = nodes.findLast((node) => node.kind === 'raster' && enclosingFrame(nodes, node.id)?.id === id);
+    const target = layer?.id ?? id;
+    return options.change(
+      target === undefined ? { type: 'add', place: { parentId: null, side: 'above' } } : { type: 'select', id: target },
+      requestId
+    );
+  }
+
+  function find(id: string) {
+    return latest(options.state).nodes.flatMap(toFrame).find((frame) => frame.id === id);
+  }
+
+  async function patch(
+    id: string,
+    change: Partial<LayerFrame>,
+    requestId: string = crypto.randomUUID()
+  ): Promise<OperationSettlement> {
+    const node = latest(options.state).nodes.find((candidate) => candidate.id === id);
+    return node?.kind === 'group' && node.frame
+      ? options.change({ type: 'update', id, patch: { frame: { ...node.frame, ...change } } }, requestId)
+      : missing;
+  }
 
   /** Whole document pixels around the selection, or covering the view. */
   function newRect(): DocumentRect {
@@ -153,25 +168,54 @@ export function createFrames(options: {
       angle: 0
     });
   }
-
-  /** Replaces the frames; returns false, changing nothing, while document commands are suspended. */
-  function change(next: FramesData, send: SendFeature = options.send): boolean {
-    if (!options.canUpdate()) {
-      return false;
-    }
-
-    write(next, send);
-    return true;
-  }
 }
-
-const emptyFrames: FramesData = { frames: [] };
 
 /** The frames module's state and commands. */
 export type Frames = ReturnType<typeof createFrames>;
 
-/** The region name under which the engine reports the layers in the active frame. */
-export const frameRegion = 'frame';
+/** A frame of the drawing: its folder's id and name, and its rectangle in document pixels. */
+export type Frame = { id: string; name: string } & Omit<LayerFrame, 'psdCorner'>;
+
+/** What frames read of the engine's state. */
+export type FrameState = Pick<ReturnType<PaintEngine['state']>, 'nodes' | 'activeId'>;
+
+/** The frame the active node of `state` is in, if any. */
+export function activeFrameOf(state: FrameState): Frame | undefined {
+  const node = enclosingFrame<FrameState['nodes'][number]>(state.nodes, state.activeId);
+  return node && toFrame(node)[0];
+}
+
+/**
+ * Where a tool that finds its own area may work, around `point` when it starts at one: the active frame, or `view`
+ * outside of frames and at a point outside of a frame that shows what lies there.
+ */
+export function workArea(frame: Frame | undefined, view: DocumentRect, point?: Point): DocumentRect {
+  if (!frame) {
+    return view;
+  }
+
+  const { left, top, width, height, clips } = frame;
+  const inside =
+    !point || (point.x >= left && point.x < left + width && point.y >= top && point.y < top + height);
+  return inside || clips ? { left, top, width, height } : view;
+}
+
+const maxNameLength = 64;
+const missing = { status: 'refused', code: 'missing-target', reason: 'There is no such frame.' } as const;
+
+/** `node` as a frame; empty for any other node. */
+function toFrame(node: FrameState['nodes'][number]): Frame[] {
+  if (node.kind !== 'group' || !node.frame) {
+    return [];
+  }
+
+  const { psdCorner: _psdCorner, ...frame } = node.frame;
+  return [{ id: node.id, name: node.name, ...frame }];
+}
+
+function sameFrames(a: readonly (Frame | undefined)[], b: readonly (Frame | undefined)[]) {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
 
 /** The frame id in the page's `#frame=<id>` link, if any. */
 function linkedFrame() {
@@ -181,20 +225,4 @@ function linkedFrame() {
   } catch {
     return undefined;
   }
-}
-
-/** A frame's rectangle. */
-function rect({ left, top, width, height }: Frame): DocumentRect {
-  return { left, top, width, height };
-}
-
-/** `Frame N` with the smallest N not yet used. */
-function nextName(frames: readonly Frame[]) {
-  const names = new Set(frames.map((frame) => frame.name));
-  let index = 1;
-  while (names.has(`Frame ${index}`)) {
-    index++;
-  }
-
-  return `Frame ${index}`;
 }

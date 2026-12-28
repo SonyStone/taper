@@ -14,6 +14,7 @@ import { openPsd, type PsdBudgetOptions, type PsdViewerDocument } from '@taperpa
 import { TILE_SIZE } from './brush';
 import type { Camera, ViewSize } from './camera';
 import type { ColorTable } from './colorTable';
+import { frameClip, type LayerFrame } from './frame';
 import {
   MAX_LAYERS,
   type DocumentNode,
@@ -38,8 +39,9 @@ import { writeLargePsd } from './writeLargePsd';
  * Photoshop document the drawing was opened from (`options.source`), else the bounds of everything drawn. Folders,
  * masks, clipping, blend modes and Fill are written as they are. With `options.source`, everything Paint does not edit
  * goes back into the file: layer effects, adjustments and the document's own settings, and text, smart objects, shapes
- * and mask settings where the pixels or the mask are still the ones opened; its layers keep pixels outside the canvas,
- * which are cropped otherwise. A canvas over 30,000 pixels on a side is written as PSB.
+ * and mask settings where the pixels or the mask are still the ones opened. Its layers keep pixels outside the canvas,
+ * as they do with `options.keepsOutside`; they are cropped otherwise. What a frame clips to is written as its folder's
+ * mask. A canvas over 30,000 pixels on a side is written as PSB.
  *
  * The flattened image in the file shows the drawing. For a stack of ordinary layers it is what Photoshop composites
  * from them, with its byte opacity and `linearBlending`; Photoshop's application preference must match that setting
@@ -62,15 +64,18 @@ export async function writePsdFile(
   context?: PsdNewDocumentContext,
   options: {
     source?: PsdSource;
+    /** Where the canvas of `source` has its top-left corner; by default at the drawing's origin. */
+    corner?: { left: number; top: number };
+    keepsOutside?: boolean;
     /** Premultiplied RGBA of the drawing in `rect`, at most {@link composeSide} pixels on a side, as the canvas shows it. */
     compose?: (rect: DocumentRect) => Promise<Uint8Array>;
   } = {}
 ): Promise<Blob> {
-  const { source } = options;
+  const { source, corner = { left: 0, top: 0 } } = options;
   const records = psdRecords(nodes);
   const psdLayers: PsdLayer[] = [];
-  let canvas = region ?? (source && { left: 0, top: 0, width: source.width, height: source.height });
-  const crop = source ? undefined : canvas;
+  let canvas = region ?? (source && { ...corner, width: source.width, height: source.height });
+  const crop = source || options.keepsOutside ? undefined : canvas;
   let drawing = canvas;
   let retainedBytes = 0;
 
@@ -147,8 +152,8 @@ export async function writePsdFile(
   const sourceBytes = source && !ordinary ? await joinSource(source, read) : undefined;
   const sameCanvas =
     !!source &&
-    canvas.left === 0 &&
-    canvas.top === 0 &&
+    canvas.left === corner.left &&
+    canvas.top === corner.top &&
     canvas.width === source.width &&
     canvas.height === source.height;
   const decorate = ordinary
@@ -225,11 +230,13 @@ async function decoration(
   canvas: DocumentRect,
   read: (data: TileData) => Promise<Uint8Array>
 ): Promise<PsdLayerDecoration> {
+  const mask = node.mask && (await psdMask(node.mask, canvas, read));
+  const frame = node.kind === 'group' && frameClip(node.frame) ? node.frame : undefined;
   return {
     ...(node.kind === 'group' ? { section: 'openFolder' as const, passThrough: node.blend === 'pass-through' } : {}),
     clipsApart: !!node.clipsApart,
     alphaFills: !!node.alphaFills,
-    ...(node.mask ? { mask: await psdMask(node.mask, canvas, read) } : {}),
+    ...(frame ? { mask: frameMask(frame, mask, canvas) } : mask ? { mask } : {}),
     ...(node.kind !== 'group' && node.adjustmentSettings ? { settings: node.adjustmentSettings } : {}),
     ...(node.effects ? { effects: node.effects.map(toPsdEffect) } : {}),
     ...(node.psd ? { record: node.psd.record } : {})
@@ -272,6 +279,22 @@ async function psdMask(
     enabled: mask.enabled,
     linked: mask.linked
   };
+}
+
+/** What `frame` clips to as a mask, with the folder's own `mask`, if any, in it. Both lie relative to `canvas`. */
+function frameMask(frame: LayerFrame, mask: PsdNodeMask | undefined, canvas: DocumentRect): PsdNodeMask {
+  const { left, top, width, height } = intersect(frame, canvas) ?? { left: canvas.left, top: canvas.top, width: 0, height: 0 };
+  const shown = { left: left - canvas.left, top: top - canvas.top, width, height };
+  const pixels = new Uint8Array(width * height).fill(mask?.enabled ? mask.outside : 255);
+  const painted = mask?.enabled ? intersect(shown, mask) : undefined;
+  if (mask && painted) {
+    for (let y = painted.top; y < painted.top + painted.height; y++) {
+      const from = (y - mask.top) * mask.width + painted.left - mask.left;
+      pixels.set(mask.pixels.subarray(from, from + painted.width), (y - shown.top) * width + painted.left - shown.left);
+    }
+  }
+
+  return { ...shown, pixels, outside: 0, enabled: true, linked: true };
 }
 
 /** Fills straight RGBA `composite` of `canvas` with what `compose` gives for its parts. */
@@ -351,8 +374,8 @@ export async function isPsdFile(file: Blob) {
 }
 
 /**
- * Reads a Photoshop document as a drawing: its layers and folders with their masks and blending, the canvas's top-left
- * corner at the document origin and the canvas itself as a frame, the top layer active, and a camera that fits the
+ * Reads a Photoshop document as a drawing: a frame named after the file that is its canvas, the top-left corner at the
+ * document origin, with its layers and folders, their masks and blending, the top layer active, and a camera that fits the
  * canvas into `view`. Adjustment layers recolor what is below them; text, smart objects, shapes and fills show as
  * Photoshop last drew them. What the canvas does not show is named in each node's `psd`, and `psdSource` keeps it for
  * `writePsdFile`. `capture` stores each tile, as for `readPaintFile`. Throws `readPsdLayers`' errors for documents it
@@ -383,9 +406,20 @@ export async function readPsdFile(
   }
 
   const ids = psd.nodes.map(allocateId);
+  const { width, height, depth, mode, source } = psd;
+  const canvas = { left: 0, top: 0, width, height };
+  const frame: LayerGroup = {
+    kind: 'group',
+    id: allocateId(),
+    name: (file instanceof File && file.name.replace(/\.[^.]+$/, '').slice(0, 200)) || 'Canvas',
+    visible: true,
+    opacity: 1,
+    blend: 'normal',
+    frame: { ...canvas, clips: true, psdCorner: { left: 0, top: 0 } }
+  };
   const nodes: DocumentNode[] = [];
   for (const [index, source] of psd.nodes.entries()) {
-    const parentId = source.parent === undefined ? undefined : ids[source.parent];
+    const parentId = source.parent === undefined ? frame.id : ids[source.parent]!;
     const mask = source.mask && (await readMask(source.mask, allocateId(), capture));
     // Without the source an adjustment has no settings to show or save: it opens as an empty layer.
     const adjustment =
@@ -395,7 +429,7 @@ export async function readPsdFile(
     const origin = psdOrigin(source, adjustment === noChange);
     const common = {
       id: ids[index]!,
-      ...(parentId === undefined ? {} : { parentId }),
+      parentId,
       name: source.name.slice(0, 200) || (source.group ? `Group ${index + 1}` : `Layer ${index + 1}`),
       visible: source.visible,
       opacity: source.opacity,
@@ -434,15 +468,14 @@ export async function readPsdFile(
   }
 
   const layers = nodes.filter((node): node is Layer => node.kind !== 'group');
-  const { width, height, depth, mode, source } = psd;
+  nodes.push(frame);
   const zoom = Math.max(0.05, Math.min(1, (0.9 * view.width) / width, (0.9 * view.height) / height));
   return {
     nodes,
     layers,
     activeId: (layers.findLast((layer) => !layer.adjustment) ?? layers.at(-1)!).id,
     camera: { x: width / 2, y: height / 2, zoom, angle: 0, mirrored: false },
-    // The canvas has no edges; a frame keeps Photoshop's, to see it and to export it again.
-    features: { frames: { frames: [{ id: 'canvas', name: 'Canvas', left: 0, top: 0, width, height }] } },
+    features: {},
     // Photoshop blends in encoded sRGB unless its color settings say otherwise, which the file does not record.
     linearBlending: false,
     psdOpened: {

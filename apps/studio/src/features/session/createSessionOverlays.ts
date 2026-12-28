@@ -1,4 +1,5 @@
 import { screenToWorld, type Camera, type Point, type ViewSize } from '@taperpaint/core/camera';
+import type { DocumentRect } from '@taperpaint/core/layersInView';
 import { modalEditPolicy, type ActiveModal } from '@taperpaint/core/operations/modal';
 import { createEffect, latest, type Accessor } from 'solid-js';
 import type { PaintError } from '../../shared/errors';
@@ -22,7 +23,8 @@ export function createSessionOverlays(options: {
   size: Accessor<ViewSize>;
   cursor: Accessor<Point | undefined>;
   tool: () => PaintTool;
-  visibleArea: () => { left: number; top: number; width: number; height: number };
+  /** Where a tool that starts at a point may reach; see `workArea`. */
+  areaAt: (point: Point) => DocumentRect;
   /** Applies the open transform as the session's command does, for a tap beside its box. */
   confirmTransform?: () => void;
   onError: (error: PaintError) => void;
@@ -35,7 +37,7 @@ export function createSessionOverlays(options: {
     document: () => latest(engine.state),
     ready: engine.canEdit,
     canChange: () => modalEditPolicy({ modal: 'selection-outline' }, activeModals()).action === 'allow',
-    area: options.visibleArea,
+    area: options.areaAt,
     // A press this close to a polygon's first corner on screen closes it.
     closeDistance: () => 10 / camera.camera().zoom,
     // A stylus or pointer tap within 10 CSS px deselects cleanly instead of creating an invisible tiny selection.

@@ -1,11 +1,11 @@
 import { createEffect, createSignal, For, Show } from 'solid-js';
 import styles from './Frames.module.css';
-import type { Frame } from './framesFeature';
+import type { Frame } from './createFrames';
 
 /**
- * The frame chooser: the whole canvas or one frame, and for the chosen frame its name
- * and actions: show it, export it as a PNG at 100% or a layered PSD, copy a link that opens it, and delete it. A new frame goes around
- * the lasso selection, or else covers the view.
+ * The frame chooser: the canvas outside of frames or one frame, and for the chosen frame its name and actions: show it,
+ * change its rectangle, hide or show what lies outside of it, export it as a PNG at 100% or a layered PSD, copy a link
+ * that opens it, and take it apart. A new frame goes around the lasso selection, or else covers the view.
  */
 export function FramesSection(props: {
   frames: readonly Frame[];
@@ -17,8 +17,10 @@ export function FramesSection(props: {
   /** Whether the active frame shows handles on the canvas for changing its rectangle. */
   adjusting: boolean;
   onAdjust: (adjusting: boolean) => void;
+  /** Hides or shows what the frame's layers have outside of it. */
+  onClip: (id: string, clips: boolean) => void;
   onGoTo: (id: string) => void;
-  /** Exports the frame's rectangle as a flattened PNG or a layered PSD. */
+  /** Exports the frame as a flattened PNG or a layered PSD. */
   onExport: (frame: Frame, format: 'png' | 'psd') => void;
   /** Copies a link to the frame; resolves whether it was copied. */
   onCopyLink: (id: string) => Promise<boolean>;
@@ -52,7 +54,7 @@ export function FramesSection(props: {
               }
             }}
           >
-            <option value="">Whole canvas</option>
+            <option value="">Outside of frames</option>
             <For each={props.frames}>{(frame) => <option value={frame.id}>{frame.name}</option>}</For>
           </select>
         </label>
@@ -80,12 +82,21 @@ export function FramesSection(props: {
             </button>
             <button
               aria-label="Adjust frame"
-              title="Change the frame's rectangle with handles on the canvas"
+              title="Move the frame with its layers, or change its size with handles on the canvas"
               aria-pressed={props.adjusting ? 'true' : 'false'}
               disabled={props.disabled}
               onClick={() => props.onAdjust(!props.adjusting)}
             >
               Adjust
+            </button>
+            <button
+              aria-label="Clip to frame"
+              title="Hide what the frame's layers have outside of it; nothing is lost"
+              aria-pressed={frame.clips ? 'true' : 'false'}
+              disabled={props.disabled}
+              onClick={() => props.onClip(frame.id, !frame.clips)}
+            >
+              Clip
             </button>
             <button
               aria-label="Export frame as PNG"
@@ -110,12 +121,12 @@ export function FramesSection(props: {
               {copied() ? 'Copied' : 'Link'}
             </button>
             <button
-              aria-label="Delete frame"
-              title="Delete the frame; its paint stays"
+              aria-label="Remove frame"
+              title="Remove the frame; its layers stay"
               disabled={props.disabled}
               onClick={() => props.onRemove(frame.id)}
             >
-              Delete
+              Remove
             </button>
           </div>
         )}

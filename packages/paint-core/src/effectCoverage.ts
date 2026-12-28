@@ -1,6 +1,7 @@
 import { psdEffectPainter, type PsdEffectPainter } from '@taperpaint/psd';
 import { TILE_SIZE } from './brush';
 import type { DocumentNode, TileChange } from './document';
+import { frameClip } from './frame';
 import { stageOf, toPsdEffect, type LayerEffect } from './layerEffects';
 import { coverageFactors, coverageTile, MASK_TILE_PIXELS, maskCoverage, type LayerMask } from './layerMask';
 import { composeStack, tileSources } from './layerStack';
@@ -118,7 +119,10 @@ export function createEffectCoverage(
     };
   }
 
-  /** The shape of a folder: the alpha of its contents, effects included, composited on their own, times its mask. */
+  /**
+   * The shape of a folder: the alpha of its contents, effects included, composited on their own, times its mask and
+   * within its frame when that clips.
+   */
   function folderShape(folder: DocumentNode, nodes: readonly DocumentNode[], linear: boolean): Shape {
     const inside = new Set([folder.id]);
     // A folder comes after its contents, so the outer ones are seen first from the end.
@@ -133,7 +137,9 @@ export function createEffectCoverage(
         return contained;
       })
       .reverse();
-    const mask = shownMask(folder);
+    const masks = [shownMask(folder), folder.kind === 'group' ? frameClip(folder.frame) : undefined].filter(
+      (mask) => mask !== undefined
+    );
     const planes = contents.flatMap((node) => [
       ...(node.kind === 'group' ? [] : [node.tiles]),
       ...(node.mask ? [node.mask.tiles] : []),
@@ -146,9 +152,9 @@ export function createEffectCoverage(
     return {
       composited: true,
       // Any change of a node inside makes a new object of it.
-      settings: [mask?.id, mask?.inverted, mask?.outside, ...contents],
+      settings: [...masks.flatMap((mask) => [mask.id, mask.inverted, mask.outside]), ...contents],
       keys: [...new Set(planes.flatMap((tiles) => [...tiles.keys()]))],
-      version: (key) => [mask?.tiles.get(key), ...planes.map((tiles) => tiles.get(key))],
+      version: (key) => [...masks.map(({ tiles }) => tiles.get(key)), ...planes.map((tiles) => tiles.get(key))],
       async alpha(key) {
         const sources = tileSources(key, load);
         const image = await composeStack(
@@ -161,8 +167,10 @@ export function createEffectCoverage(
           undefined,
           { origin: { x: tileCoordinates(key)[0] * TILE_SIZE, y: tileCoordinates(key)[1] * TILE_SIZE } }
         );
-        const factors = mask && (await maskFactors(mask, key));
-        return alphaTile((index) => Math.min(1, image[index * 4 + 3]!) * (factors ? factors[index]! : 1) * 255);
+        const factors = await Promise.all(masks.map((mask) => maskFactors(mask, key)));
+        return alphaTile((index) =>
+          factors.reduce((alpha, factor) => alpha * factor[index]!, Math.min(1, image[index * 4 + 3]!) * 255)
+        );
       }
     };
   }

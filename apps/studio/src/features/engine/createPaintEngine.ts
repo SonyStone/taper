@@ -343,11 +343,11 @@ export function createPaintEngine(options: {
 
   /**
    * Exports the document as a `.paint` file (`document`) or the presented view as a PNG (`view`), or the
-   * `region` of the drawing at 100% in place of the view, and resolves the file instead of downloading it. The engine commits a stroke in progress first. Never rejects.
+   * `frame` or `region` of the drawing at 100% in place of the view, and resolves the file instead of downloading it. The engine commits a stroke in progress first. Never rejects.
    */
   function exportFile(
     kind: 'document' | 'view',
-    picture?: { region: DocumentRect }
+    picture?: { frame: string } | { region: DocumentRect }
   ): Promise<Result<Blob, PaintError>> {
     return rpc.request('export', (requestId) =>
       post(kind === 'document' ? { type: 'download', requestId } : { type: 'png', requestId, ...picture })

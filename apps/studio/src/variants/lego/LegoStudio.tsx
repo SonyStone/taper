@@ -534,6 +534,9 @@ export function LegoStudio(
                     onChange={(rect) =>
                       services.operators.dispatch('frame.edit', { action: 'resize', id: frame().id, rect }, { source: 'session' })
                     }
+                    onMove={({ left, top }) =>
+                      services.operators.dispatch('frame.edit', { action: 'move', id: frame().id, left, top }, { source: 'session' })
+                    }
                     size={session.host.size()}
                     onDone={() => setAdjustingFrame(undefined)}
                   />
@@ -603,6 +606,7 @@ export function LegoStudio(
                     void session.commands.operators.dispatch('selection.configureWand', patch, { source: 'session' })
                   }
                   tool={session.tools.selectionTool()!}
+                  framed={session.document.frames.activeFrame() !== undefined}
                   onTool={(tool) => void session.tools.chooseTool(tool)}
                   onFillSelection={() =>
                     void session.commands.operators.dispatch('selection.fill', undefined, { source: 'session' })

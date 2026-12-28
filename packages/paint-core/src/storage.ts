@@ -5,6 +5,7 @@ import { adjustmentSettingsSchema } from './adjustments';
 import { layerEffectSchema } from './layerEffects';
 import { TILE_SIZE } from './brush';
 import type { Camera } from './camera';
+import { checkFrames, layerFrameSchema, MAX_FRAMES } from './frame';
 import {
   checkMasks,
   MAX_DOCUMENT_BYTES,
@@ -44,6 +45,10 @@ import { packTile, unpackTile, type TileData, type TileReference } from './tileP
  * what an opened Photoshop document keeps: each node's `psd` and `psdSource`, whose pieces are saved as tiles are. In it a clipping base blends as
  * one with the layers clipped to it (see `blendsWithClipped`); before it each clipped layer blended by itself, so older
  * versions open with `clipsApart` set on every base. Written only for a drawing that looks different in older builds.
+ *
+ * Version 8 has the shape of version 7 with frames, a folder's `frame` (see `LayerFrame`), written only for a drawing
+ * with one. Before it, frames were the data of a document feature and named rectangles over the whole drawing: such a
+ * frame opens as one without layers that hides nothing, so the drawing shows as it did.
  */
 export type SavedDocument = ReturnType<typeof snapshotDocument>;
 
@@ -78,8 +83,9 @@ export function snapshotDocument(
         (node.kind !== 'group' && node.adjustment) ||
         (node.blend !== 'pass-through' && !isBasicBlend(blendModes.indexOf(node.blend)))
     );
+  const framed = nodes.some((node) => node.kind === 'group' && node.frame);
   return {
-    version: (blendsAnew ? 7 : masked ? 6 : clipsToFolder ? 5 : 4) as 4 | 5 | 6 | 7,
+    version: (framed ? 8 : blendsAnew ? 7 : masked ? 6 : clipsToFolder ? 5 : 4) as 4 | 5 | 6 | 7 | 8,
     ...(psdIdentity ? { psdIdentity: structuredClone(psdIdentity) } : {}),
     tileSize: TILE_SIZE,
     activeId,
@@ -180,9 +186,10 @@ export function* savedTiles(saved: unknown): Generator<unknown> {
  * returned as the `symmetry` feature's data.
  *
  * Returns the layer tree in canonical order as `nodes`, and its raster layers, the same objects, as `layers`; a
- * document saved before folders opens with its layers at the root, and a version 4 layer clipped to a folder opens
- * unclipped, as it showed. Throws for a tree `orderLayerTree` refuses, one without a raster layer, more than
- * `MAX_LAYERS` layers or `MAX_FOLDERS` folders, and a clipped folder. A `portable` document, one read from a file
+ * document saved before folders opens with its layers at the root, a version 4 layer clipped to a folder opens
+ * unclipped, as it showed, and the frames of the former `frames` feature open as frames of the tree. Throws for a tree
+ * `orderLayerTree` or frames `checkFrames` refuse, one without a raster layer, more than `MAX_LAYERS` layers or
+ * `MAX_FOLDERS` folders, and a clipped folder. A `portable` document, one read from a file
  * rather than storage, must hold its pixels inline and stay within the import budget.
  */
 export function restoreDocument(
@@ -213,7 +220,7 @@ export function restoreDocument(
   );
   if (!rasterEntries.length) throw new Error('A drawing needs at least one layer.');
   if (rasterEntries.length > MAX_LAYERS) throw new Error(`A drawing can contain at most ${MAX_LAYERS} layers.`);
-  if (entries.length - rasterEntries.length > MAX_FOLDERS)
+  if (entries.filter((entry) => 'kind' in entry && entry.kind === 'group' && !('frame' in entry && entry.frame)).length > MAX_FOLDERS)
     throw new Error(`A drawing can contain at most ${MAX_FOLDERS} folders.`);
   /** Stored versions are allowed in checkpoints only; inline pixels count against the import budget. */
   const references = !portable && parsed.version >= 3;
@@ -262,7 +269,8 @@ export function restoreDocument(
       ...restoreMask(mask)
     };
   });
-  let ordered = orderLayerTree(nodes);
+  const { frames, ...features } = parsed.features;
+  let ordered = orderLayerTree([...nodes, ...featureFrames(frames)]);
   if (parsed.version === 4) {
     ordered = unclipFromFolders(ordered);
   }
@@ -270,6 +278,8 @@ export function restoreDocument(
   if (parsed.version < 7) {
     ordered = clipApart(ordered);
   }
+
+  checkFrames(ordered);
 
   const legacy = parsed.symmetry === undefined ? {} : { symmetry: parsed.symmetry };
   // Documents saved before `blending` blend in linear light, unless no layer used Smooth color and one used Normal.
@@ -282,7 +292,7 @@ export function restoreDocument(
     layers: ordered.filter((node): node is Layer => node.kind !== 'group'),
     activeId: parsed.activeId,
     camera: parsed.camera,
-    features: { ...legacy, ...parsed.features },
+    features: { ...legacy, ...features },
     psdIdentity: parsed.psdIdentity,
     linearBlending,
     maskTarget: 'activeMask' in parsed && !!parsed.activeMask,
@@ -299,6 +309,35 @@ function unclipFromFolders(nodes: DocumentNode[]): DocumentNode[] {
   return nodes.map((node) =>
     node.kind !== 'group' && bases.get(node.id)?.kind === 'group' ? { ...node, clipping: false } : node
   );
+}
+
+/** The data of the former `frames` feature as frames without layers; none for data it would not have read. */
+function featureFrames(value: unknown): LayerGroup[] {
+  const parsed = featureFramesSchema.safeParse(value);
+  if (!parsed.success) {
+    return [];
+  }
+
+  return parsed.data.frames.map(({ id, name, picture, ...rect }) => {
+    const left = Math.round(rect.left);
+    const top = Math.round(rect.top);
+    return {
+      kind: 'group',
+      id,
+      name,
+      visible: true,
+      opacity: 1,
+      blend: 'normal',
+      frame: {
+        left,
+        top,
+        width: Math.max(1, Math.round(rect.left + rect.width) - left),
+        height: Math.max(1, Math.round(rect.top + rect.height) - top),
+        clips: false,
+        ...(picture ? { picture } : {})
+      }
+    };
+  });
 }
 
 /** `nodes` with every clipping base that now blends with its clipped layers marked to blend apart, as it did before. */
@@ -384,6 +423,21 @@ export function fromBase64(text: string): Uint8Array {
 }
 
 const finite = z.number().finite();
+const featureFramesSchema = z.object({
+  frames: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(100),
+        name: z.string().max(64),
+        left: finite,
+        top: finite,
+        width: finite.positive(),
+        height: finite.positive(),
+        picture: z.literal(true).optional()
+      })
+    )
+    .max(MAX_FRAMES)
+});
 const unit = finite.min(0).max(1);
 const cameraSchema = z.object({ x: finite, y: finite, zoom: finite.min(0.05).max(32), angle: finite, mirrored: z.boolean() });
 const viewSchema = z.object({ camera: cameraSchema });
@@ -492,6 +546,8 @@ const groupFields = {
   alphaFills: z.literal(true).optional(),
   effects: effectsSchema,
   psd: psdOriginSchema.optional(),
+  /** From version 8. */
+  frame: layerFrameSchema.optional(),
   clipping: z.boolean().optional()
 };
 /** A folder cannot be clipped; one saved clipped would show wrongly, so it is refused. */
@@ -540,7 +596,7 @@ const savedSchema = z.union([
   }),
   z.object({
     ...savedFields,
-    version: z.union([z.literal(6), z.literal(7)]),
+    version: z.union([z.literal(6), z.literal(7), z.literal(8)]),
     activeMask: z.boolean().optional(),
     psdSource: z
       .object({
@@ -556,6 +612,6 @@ const savedSchema = z.union([
     layers: z
       .array(z.discriminatedUnion('kind', [maskedRasterSchema, maskedGroupSchema]))
       .min(1)
-      .max(MAX_LAYERS + MAX_FOLDERS)
+      .max(MAX_LAYERS + MAX_FOLDERS + MAX_FRAMES)
   })
 ]);

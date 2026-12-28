@@ -473,6 +473,43 @@ describe('folders on the drawing', () => {
     expect(model.layers()[1]).toMatchObject({ blend: 'screen', opacity: 35 });
   });
 
+  it('shows the inside of the frame the active layer is in, adds layers there and keeps frames apart', () => {
+    const { model, layers, ids } = owned(() => seeded());
+    const groups = model.groups!;
+    const change = (action: Parameters<typeof layers.action>[0]) => {
+      layers.action(action);
+      flush();
+    };
+    const frame = { left: 0, top: 0, width: 100, height: 100, clips: true };
+    change({ type: 'add-frame', frame, ids: [ids.ink, ids.shadows] });
+    change({ type: 'select', id: ids.ink });
+    const first = model.layers().find((node) => node.name === 'Frame 1')!;
+    expect(first).toMatchObject({ type: 'group', blend: 'normal', frame: true, icon: 'selectRect' });
+    expect(groups.stack()).toEqual([first.id]);
+
+    change({ type: 'add-frame', frame });
+    const second = model.layers().find((node) => node.name === 'Frame 2')!;
+    expect(groups.stack()).toEqual([second.id]);
+    change({ type: 'select', id: ids.sketch });
+    expect(groups.stack()).toEqual([]);
+
+    // Entering a frame and leaving it chooses its top layer, then the frame, whose new layers go inside.
+    groups.enter(first.id);
+    flush();
+    expect([model.activeId(), groups.stack()]).toEqual([ids.ink, [first.id]]);
+    groups.exit();
+    flush();
+    expect([model.activeId(), groups.stack()]).toEqual([first.id, []]);
+    model.addLayer();
+    flush();
+    expect(model.layers().find(({ id }) => id === first.id)!.children![0]!.id).toBe(model.activeId());
+
+    // The engine refuses a frame in a frame, so nothing is sent.
+    vi.mocked(layers.action).mockClear();
+    model.reorder(second.id, first.id, 'into');
+    expect(layers.action).not.toHaveBeenCalled();
+  });
+
   it('sends one engine action per folder command, and keeps a folder’s blending but no clipping or locks', () => {
     const { model, layers, ids, folder } = withFolder();
     const sent = () => vi.mocked(layers.action).mock.calls.map(([action]) => action);

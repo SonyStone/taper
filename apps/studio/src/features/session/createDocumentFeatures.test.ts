@@ -20,7 +20,6 @@ it('broadcasts layer changes without relisting or sending a drawing after a feat
   const [brush] = createSignal(defaultBrush());
   type Engine = Parameters<typeof createDocumentFeatures>[0]['engine'];
   const [folder] = createSignal<ReturnType<Engine['folder']>>(undefined);
-  const [layersInRegions] = createSignal<ReturnType<Engine['layersInRegions']>>({});
   const [layersInView] = createSignal<ReturnType<Engine['layersInView']>>([]);
   const size = { width: 128, height: 128 };
   const send = vi.fn<ReturnType<typeof openLiveConnection>['send']>(() => true);
@@ -37,7 +36,7 @@ it('broadcasts layer changes without relisting or sending a drawing after a feat
     live: createDocumentFeatures({
       engine: {
         state, canEdit: () => true, isDrawing: () => false, features: () => drawing.features, send: vi.fn(),
-        folder, layersInRegions, layersInView, liveList,
+        folder, layersInView, liveList,
         liveRead: async () => ok([])
       },
       camera: { camera, current: camera, navigate: vi.fn() },

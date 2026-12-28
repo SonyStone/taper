@@ -1,6 +1,7 @@
 import type { LayerAction, LayerPlace } from './operations/layerAction';
 import type { DocumentNode, GroupBlendMode, Layer, LayerGroup } from './document';
 import { effectCoats, type EffectCoat } from './layerEffects';
+import { frameClip, type LayerFrame } from './frame';
 import type { LayerMask } from './layerMask';
 
 /**
@@ -10,7 +11,7 @@ import type { LayerMask } from './layerMask';
  * that ends with the folder, and the raster layers, read in list order, are in compositing order.
  */
 
-/** Folders nest at most this deep: no node has more folders above it. */
+/** Folders nest at most this deep: no node has more folders above it, frames not counted. */
 export const MAX_FOLDER_DEPTH = 10;
 
 /** A drawing holds at most this many folders, beside its raster layers. */
@@ -23,7 +24,7 @@ export const MAX_FOLDERS = 500;
 export type { LayerPlace } from './operations/layerAction';
 
 /** What the tree reads of a node: a document node, a saved one or one of the UI state's. */
-export type TreeNode = { id: string; parentId?: string; kind?: 'raster' | 'group' };
+export type TreeNode = { id: string; parentId?: string; kind?: 'raster' | 'group'; frame?: LayerFrame };
 
 /** Key of the root in a children index; never a node id, which is never empty. */
 const ROOT = '';
@@ -80,13 +81,15 @@ export function layerTree<T extends TreeNode>(nodes: readonly T[]) {
 
   for (const node of nodes) {
     const chain = new Set([node.id]);
+    let depth = 0;
     for (let id = node.parentId; id !== undefined; id = byId.get(id)!.parentId) {
       if (chain.has(id)) {
         throw new Error('A folder cannot be inside itself.');
       }
 
       chain.add(id);
-      if (chain.size - 1 > MAX_FOLDER_DEPTH) {
+      depth += byId.get(id)!.frame ? 0 : 1;
+      if (depth > MAX_FOLDER_DEPTH) {
         throw new Error(`Folders can be nested at most ${MAX_FOLDER_DEPTH} deep.`);
       }
     }
@@ -110,14 +113,17 @@ export function parentKey(parentId: string | null | undefined): string {
  * raster that is the bottom one of its folder has no base: it shows as an ordinary layer and is the base of clipped
  * rasters above it, as a clipped bottom layer of a flat drawing always has.
  *
- * A folder that is Pass Through at full strength, without an enabled mask and no clipping base composites as its
- * layers do flat, so it is left out of `group`: a drawing whose folders are all such reads as a flat stack, with no
+ * A folder that is Pass Through at full strength, without an enabled mask, no clipping base and no frame that clips
+ * composites as its layers do flat, so it is left out of `group`: a drawing whose folders are all such reads as a flat stack, with no
  * `group` or `clipGroup` anywhere, and composites exactly as it did before folders could blend (see
  * {@link isFlatStack}).
  *
  * A base that blends as one with its clipped layers (see {@link blendsWithClipped}) and those layers are put in a
  * `CompositeGroup` of their own that carries the base's mode and opacity, while the base itself shows as Normal at full
  * opacity: compositors need no other rule for it.
+ *
+ * A frame that clips composites within its rectangle (`frameClip`), as with a mask. With a mask of its own too, its
+ * layers are in a group with that mask inside of the one that is clipped.
  *
  * A node with effects also blends as one, its effects around and over its pixels, once `coverage` has theirs.
  *
@@ -205,11 +211,16 @@ export function shownLayers(
   const clippedTo = (base: DocumentNode): { clipGroup?: CompositeGroup } => {
     const group =
       base.kind === 'group'
-        ? compositeOf(base.id)
+        ? shapeOf(base)
         : heads.has(base.id) && !blendsWithClipped(base)
           ? unitOf(base)
           : undefined;
     return group ? { clipGroup: group } : {};
+  };
+  /** The group with the whole coverage of folder `base`, which composites on its own as a clipping base does. */
+  const shapeOf = (base: LayerGroup) => {
+    const inner = compositeOf(base.id);
+    return shownMask(base) && frameClip(base.frame) ? inner?.parent : inner;
   };
   /** The innermost folder around a node in folder `id` that composites on its own, if any. */
   const compositeOf = (id: string | undefined): CompositeGroup | undefined => {
@@ -222,25 +233,36 @@ export function shownLayers(
       const unit = heads.has(id) ? unitOf(folder) : undefined;
       const parent = unit ?? compositeOf(folder.parentId);
       const coats = unit ? undefined : coatsOf(folder);
-      const own = groupMode(folder) !== 'pass-through' || baseFolders.has(id) || !!coats;
-      composites.set(
+      const clip = frameClip(folder.frame);
+      const mask = shownMask(folder);
+      const own = groupMode(folder) !== 'pass-through' || baseFolders.has(id) || !!coats || !!clip;
+      // Effects need the shape of the whole folder, which Pass Through does not have.
+      const blend = unit || (coats && folder.blend === 'pass-through') ? 'normal' : folder.blend;
+      const composite: CompositeGroup = {
         id,
-        own
+        visible: folderShown(id),
+        opacity: unit ? 1 : folder.opacity,
+        blend,
+        ...(folder.fill === undefined || unit ? {} : { fill: folder.fill }),
+        ...(folder.alphaFills && !unit ? { alphaFills: true } : {}),
+        ...(coats ? { coats } : {}),
+        base: baseFolders.has(id),
+        ...(clip ? { mask: clip } : mask ? { mask } : {}),
+        ...(parent ? { parent } : {})
+      };
+      const masked: CompositeGroup | undefined =
+        clip && mask
           ? {
-              id,
-              visible: folderShown(id),
-              opacity: unit ? 1 : folder.opacity,
-              // Effects need the shape of the whole folder, which Pass Through does not have.
-              blend: unit || (coats && folder.blend === 'pass-through') ? 'normal' : folder.blend,
-              ...(folder.fill === undefined || unit ? {} : { fill: folder.fill }),
-              ...(folder.alphaFills && !unit ? { alphaFills: true } : {}),
-              ...(coats ? { coats } : {}),
-              base: baseFolders.has(id),
-              ...(folder.mask?.enabled ? { mask: folder.mask } : {}),
-              ...(parent ? { parent } : {})
+              id: `${id}:mask`,
+              visible: composite.visible,
+              opacity: 1,
+              blend: blend === 'pass-through' ? 'pass-through' : 'normal',
+              base: false,
+              mask,
+              parent: composite
             }
-          : parent
-      );
+          : undefined;
+      composites.set(id, own ? (masked ?? composite) : parent);
     }
 
     return composites.get(id);
@@ -325,7 +347,7 @@ export type CompositeGroup = {
    * the folder's visibility, before its opacity, scaled by its mask.
    */
   base: boolean;
-  /** The folder's mask while it is enabled; it scales the folder's composite (see `LayerMask`). */
+  /** The folder's enabled mask or what its frame clips to; it scales the folder's composite (see `LayerMask`). */
   mask?: LayerMask;
 };
 

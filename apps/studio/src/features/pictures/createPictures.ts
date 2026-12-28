@@ -10,23 +10,25 @@ import { saveFile, type NativeShellClient, type ShellInfo } from '../native-shel
 
 /**
  * Pictures brought in to be drawn over, such as a screenshot to mark up: `open` lays one at its own size on free
- * canvas beside the drawing, under a layer for the notes, and frames it. While the active frame, a picture's or any
+ * canvas beside the drawing, under a layer for the notes, both in a frame. While the active frame, a picture's or any
  * other, is in view it is in front (`front`): Copy, Share and Export picture take it at its own size instead of the
- * view. `opened` is the picture among them; `close` drops its frame and leaves the pixels.
+ * view. `opened` is the picture among them; `close` drops its frame and leaves its layers.
  *
  * In the Android app, images other apps share with Paint open this way as they arrive, and Share hands the picture to
  * Android's share sheet. Must be created within a Solid owner.
  */
 export function createPictures(options: {
   engine: Pick<PaintEngine, 'canEdit' | 'exportFile' | 'liveList'>;
-  frames: Pick<Frames, 'activeFrame' | 'add' | 'close' | 'show'>;
+  frames: Pick<Frames, 'activeFrame' | 'add' | 'remove' | 'show'>;
   camera: { camera: Accessor<Camera>; current: () => Camera };
   size: Accessor<ViewSize>;
   /** The area the view shows, in document pixels. */
   visibleArea: () => DocumentRect;
   runEdit: (command: ReturnType<typeof placeImageEdit.command>, requestId: string) => Promise<OperationSettlement>;
   /** Adds an empty layer above the active one. */
-  addLayer: () => unknown;
+  addLayer: () => OperationSettlement | PromiseLike<OperationSettlement>;
+  /** The active layer, as the engine last reported it. */
+  activeId: () => string;
   /** Opens a picture as a command of its own, for one that another app shared. */
   receive: (file: File) => void;
   shell: { client: NativeShellClient | undefined; info: Accessor<ShellInfo | undefined> };
@@ -78,27 +80,32 @@ export function createPictures(options: {
         return placed;
       }
 
-      await options.addLayer();
-      const frame = frames.add({ name, ...rect, picture: true });
-      if (frame) {
-        frames.show(frame);
+      const layer = options.activeId();
+      const noted = await options.addLayer();
+      if (noted.status !== 'committed') {
+        return noted;
       }
 
-      return placed;
+      const framed = await frames.add({ name, ids: [layer, options.activeId()], ...rect, clips: true, picture: true });
+      if (framed.status === 'committed') {
+        frames.show(rect);
+      }
+
+      return framed;
     },
     /** Whether nothing is painted in the view, so that a pasted picture is one to draw over, not a part of a drawing. */
     viewIsEmpty: () => isFree(options.visibleArea()),
-    /** Stops framing the opened picture; its pixels and the notes stay. */
+    /** Stops framing the opened picture; its layer and the notes stay. */
     close() {
       const frame = opened();
       if (frame) {
-        frames.close(frame.id);
+        void frames.remove(frame.id);
       }
     },
     /** What Export picture takes: the frame in front, or undefined for the view. */
     exported: () => {
       const frame = front();
-      return frame && { region: regionOf(frame), name: `${frame.name}.png` };
+      return frame && { frame: frame.id, name: `${frame.name}.png` };
     },
     /** Copies the picture in front, or else the view, to the clipboard as a PNG; absent where the browser cannot. */
     copy:
@@ -130,7 +137,7 @@ export function createPictures(options: {
 
   async function render() {
     const frame = front();
-    const picture = await engine.exportFile('view', frame && { region: regionOf(frame) });
+    const picture = await engine.exportFile('view', frame && { frame: frame.id });
     if (picture.isErr()) {
       throw picture.error;
     }
@@ -224,10 +231,6 @@ function browserShares() {
 /** The file's name without its extension, within what a frame's name holds. */
 function pictureName(file: File) {
   return file.name.replace(/\.[^.]+$/, '').slice(0, 64) || 'Picture';
-}
-
-function regionOf({ left, top, width, height }: Frame): DocumentRect {
-  return { left, top, width, height };
 }
 
 function grown({ left, top, width, height }: DocumentRect, by: number): DocumentRect {

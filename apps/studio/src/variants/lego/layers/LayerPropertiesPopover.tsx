@@ -250,7 +250,7 @@ export function LayerPropertiesPopover(props: {
             title={layer().name}
             lead={
               <div class={styles.nameThumb}>
-                <Show when={layer().type !== 'group'} fallback={<SketchIcon name="folder" size={16} />}>
+                <Show when={layer().type !== 'group'} fallback={<SketchIcon name={layer().icon ?? 'folder'} size={16} />}>
                   <Show when={layer().thumb} fallback={<SketchIcon name={layer().icon ?? 'paper'} size={16} />}>
                     {(src) => <img src={src()} alt="" />}
                   </Show>

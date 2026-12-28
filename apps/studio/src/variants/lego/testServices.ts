@@ -231,7 +231,7 @@ export function createTestServices() {
       },
       update: vi.fn()
     },
-    frames: { canUpdate: ready, add: vi.fn(), activate: vi.fn(), rename: vi.fn(), resize: vi.fn(), remove: vi.fn(), goTo: vi.fn() },
+    frames: { canUpdate: ready, add: vi.fn(), activate: vi.fn(), rename: vi.fn(), resize: vi.fn(), move: vi.fn(), clip: vi.fn(), remove: vi.fn(), goTo: vi.fn(), activeFrame: () => undefined },
     drawingFolder: { supported: false, save: vi.fn(), open: vi.fn(), unlink: vi.fn(), allow: vi.fn() },
     canUpdateSymmetry: () => true,
     mixer: { cancelPick: vi.fn(), command: vi.fn(), pick: vi.fn(), available: off },

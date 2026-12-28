@@ -5,11 +5,11 @@ import { FloatingBar, floatingBarPrimary } from '../../shared/ui/FloatingBar';
 import { placeBeside } from '../../shared/ui/placeBeside';
 import { SketchIcon } from '../../shared/ui/SketchIcon';
 import styles from './Frames.module.css';
-import type { Frame } from './framesFeature';
+import type { Frame } from './createFrames';
 
 /**
- * Handles for changing a frame's rectangle on the canvas: drag a corner or an edge to resize it, or inside to move
- * it. The outline follows the drag and the frame changes once, on release, so a drag is one change of the document.
+ * Handles for changing a frame on the canvas: drag a corner or an edge to resize its rectangle over its layers, or
+ * inside to move it together with them. The outline follows the drag and the frame changes once, on release, so a drag is one change of the document.
  * Pen, mouse and touch all drag, and a drag follows the pointer over the whole window. Done, next to the frame, ends
  * adjusting.
  */
@@ -19,8 +19,10 @@ export function FrameEditor(props: {
   toScreen: (point: Point) => Point;
   /** CSS pixels of the canvas to a document point. */
   toDocument: (point: Point) => Point;
-  /** Receives the frame's new rectangle when a drag ends. */
+  /** Receives the frame's new rectangle when a drag of a handle ends. */
   onChange: (rect: DocumentRect) => void;
+  /** Receives where a drag moved the frame. */
+  onMove: (rect: DocumentRect) => void;
   /** Canvas size in CSS pixels, for placing Done. */
   size: ViewSize;
   onDone: () => void;
@@ -64,7 +66,7 @@ export function FrameEditor(props: {
       const changed = draft();
       release?.();
       if (changed && ended.type === 'pointerup') {
-        props.onChange(changed);
+        (handle === 'move' ? props.onMove : props.onChange)(changed);
       }
 
       setDraft(undefined);

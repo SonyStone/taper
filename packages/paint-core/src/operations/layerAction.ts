@@ -1,6 +1,7 @@
 import { blendModes } from '@taperpaint/gpu/blendModes';
 import { z } from 'zod';
 import { adjustmentSettingsSchema } from '../adjustments';
+import { layerFrameSchema } from '../frame';
 import { layerEffectSchema } from '../layerEffects';
 
 const layerId = z.string().min(1);
@@ -50,6 +51,15 @@ export const layerActionSchema = z.union([
   z.object({ type: z.literal('adjust'), id: layerId, settings: adjustmentSettingsSchema }),
   z.object({ type: z.literal('add-group'), place: layerPlaceSchema.optional() }),
   z.object({ type: z.literal('group'), ids: z.array(layerId).readonly() }),
+  /** Adds a frame with nodes `ids` in it, or else with an empty layer. It goes above whatever they were in, at the root. */
+  z.object({
+    type: z.literal('add-frame'),
+    frame: layerFrameSchema,
+    name: z.string().max(200).optional(),
+    ids: z.array(layerId).readonly().optional()
+  }),
+  /** Moves a frame together with everything in it, in whole document pixels. */
+  z.object({ type: z.literal('move-frame'), id: layerId, dx: z.int(), dy: z.int() }),
   layerPlaceSchema.extend({ type: z.literal('relocate'), id: layerId, clipping: z.boolean().optional() }),
   z.object({ type: z.literal('move'), id: layerId, direction: z.literal([-1, 1]) }),
   z.object({ type: z.literal('reorder'), id: layerId, index: z.int() }),
@@ -65,7 +75,9 @@ export const layerActionSchema = z.union([
       clipping: z.boolean().optional(),
       blend: layerBlendSchema.optional(),
       /** All the layer's effects; an empty list leaves none, in a saved PSD too. */
-      effects: z.array(layerEffectSchema).max(100).optional()
+      effects: z.array(layerEffectSchema).max(100).optional(),
+      /** A folder's new frame. What is inside stays where it is. */
+      frame: layerFrameSchema.optional()
     })
   })
 ]);

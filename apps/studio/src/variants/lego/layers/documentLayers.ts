@@ -1,6 +1,7 @@
 import { newAdjustmentSettings, type AdjustmentSettings } from '@taperpaint/core/adjustments';
 import type { LayerAction } from '@taperpaint/core/document';
 import type { LayerEffect } from '@taperpaint/core/layerEffects';
+import { checkFrames, enclosingFrame } from '@taperpaint/core/frame';
 import { editLayerTree, subtreeIds, type LayerPlace } from '@taperpaint/core/layerTree';
 import type { PaintCommand } from '@taperpaint/core/protocol';
 import { createMemo, createSignal, getOwner, runWithOwner } from 'solid-js';
@@ -70,7 +71,7 @@ export function createDocumentLayers(options: {
 
   const [entered, setEntered] = createSignal<readonly string[]>([]);
   /** The entered folders that still exist, each inside the one before; the first that is not ends the path. */
-  const stack = createMemo(() => {
+  const enteredPath = createMemo(() => {
     const path: string[] = [];
     for (const id of entered()) {
       const node = find(id);
@@ -82,6 +83,29 @@ export function createDocumentLayers(options: {
     }
 
     return path;
+  });
+  /** Folder `id` and those around it, outermost first. */
+  const pathTo = (id: string) => {
+    const path: string[] = [];
+    for (let folder: string | undefined = id; folder !== undefined; folder = find(folder)?.parentId) {
+      path.unshift(folder);
+    }
+
+    return path;
+  };
+  /**
+   * What the narrow strip shows the inside of: the entered folders, but always the frame the active node is in, and no
+   * other one.
+   */
+  const stack = createMemo(() => {
+    const frame = enclosingFrame(engineNodes(), find(activeId())?.parentId)?.id;
+    const path = enteredPath();
+    if (frame !== undefined && !path.includes(frame)) {
+      return pathTo(frame);
+    }
+
+    const other = path.findIndex((id) => isFrame(find(id)) && id !== frame && id !== activeId());
+    return other < 0 ? path : path.slice(0, other);
   });
   const [collapsed, setCollapsed] = createSignal<ReadonlySet<string>>(new Set());
   const expandedIds = createMemo(() =>
@@ -110,14 +134,18 @@ export function createDocumentLayers(options: {
     }
   };
   /**
-   * Where a new layer or folder goes: right above the active node in its folder, or at the top of the folder the
-   * narrow strip has entered while that folder is the active node.
+   * Where a new layer or folder goes: right above the active node in its folder, or at the top of the active node when
+   * that is a frame or the folder the narrow strip has entered.
    */
   const newPlace = (): LayerPlace => {
     const active = find(activeId());
     const current = stack().at(-1);
     if (!active || active.id === current) {
       return { parentId: current ?? null, side: 'above' };
+    }
+
+    if (isFrame(active)) {
+      return { parentId: active.id, side: 'above' };
     }
 
     return { parentId: active.parentId ?? null, anchorId: active.id, side: 'above' };
@@ -279,12 +307,7 @@ export function createDocumentLayers(options: {
           return;
         }
 
-        const path: string[] = [];
-        for (let folder: string | undefined = id; folder !== undefined; folder = find(folder)?.parentId) {
-          path.unshift(folder);
-        }
-
-        setEntered(path);
+        setEntered(pathTo(id));
         // The folder's top node becomes active, or the folder when it is empty.
         select(findNode(tree(), id)?.children?.[0]?.id ?? id);
       },
@@ -334,6 +357,10 @@ type DocumentNode = ReturnType<LegoServices['document']['state']>['nodes'][numbe
 type DocumentLayer = Extract<DocumentNode, { kind: 'raster' }>;
 type DocumentFolder = Extract<DocumentNode, { kind: 'group' }>;
 
+function isFrame(node: DocumentNode | undefined) {
+  return node?.kind === 'group' && !!node.frame;
+}
+
 /** Whether `node` is a layer that holds pixels, rather than a folder or an adjustment. */
 function hasPixels(node: DocumentNode | undefined) {
   return node?.kind === 'raster' && !node.isAdjustment;
@@ -379,13 +406,14 @@ function dropPlace(target: DocumentNode | undefined, zone: ReorderZone): LayerPl
 
 /**
  * What moving node `id` to `place` does in the engine: `moved` when it accepts the place (no folder into itself, an
- * anchor in the folder) and the tree changes, `same` when the node is there already, `undefined` when it refuses.
+ * anchor in the folder, no frame into a frame) and the tree changes, `same` when the node is there already, `undefined` when it refuses.
  */
 function placed(nodes: readonly DocumentNode[], id: string, place: LayerPlace): 'moved' | 'same' | undefined {
   try {
     const draft = editLayerTree(nodes);
     draft.move(id, place);
     const moved = draft.result();
+    checkFrames(moved);
     return moved.some((node, index) => node.id !== nodes[index]!.id || node.parentId !== nodes[index]!.parentId)
       ? 'moved'
       : 'same';
@@ -431,6 +459,7 @@ function folderNode(
     name: folder.name,
     ...(folder.effects ? { effects: folder.effects } : {}),
     type: 'group',
+    ...(folder.frame ? { icon: 'selectRect' as const, frame: true as const } : {}),
     visible: folder.visible,
     blend: folder.blend,
     opacity: Math.round(folder.opacity * 100),

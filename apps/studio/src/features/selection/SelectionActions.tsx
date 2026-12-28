@@ -56,6 +56,8 @@ export function SelectionActions(props: {
   /** The tool working in the selection: drawing selections (`lasso`), the bucket fill or the gradient. */
   tool: SelectionBarTool;
   onTool: (tool: SelectionBarTool) => void;
+  /** Whether a frame is worked in, which a gradient covers without a selection. */
+  framed: boolean;
   /** Fills the whole selection with the color, as one undo step. */
   onFillSelection: () => void;
   /** Optional Fill or Gradient settings popover shown on the bar when the host has no dedicated tool side panel. */
@@ -172,11 +174,10 @@ export function SelectionActions(props: {
           <FloatingBar placement={placement()} label="Selection actions">
             <Show when={props.tool === 'lasso'}>{choices()}</Show>
             <span role="status">
-              {hint(props.busy, props.tool === 'lasso' ? props.selectionTool : props.tool)}
+              {hint(props.busy, props.tool === 'lasso' ? props.selectionTool : props.tool, props.framed)}
             </span>
-            <Show when={props.tool !== 'lasso'} fallback={selectAll()}>
-              {toolOptions()}
-            </Show>
+            <Show when={props.tool !== 'fill' && !(props.tool === 'gradient' && props.framed)}>{selectAll()}</Show>
+            <Show when={props.tool !== 'lasso'}>{toolOptions()}</Show>
             <Show when={props.hasClipboard}>{paste()}</Show>
             <Show when={props.tool === 'lasso'}>{dropSource()}</Show>
           </FloatingBar>
@@ -364,7 +365,7 @@ export function SelectionActions(props: {
 }
 
 /** The hint shown without a selection. */
-function hint(busy: boolean, tool: SelectionTool | Exclude<SelectionBarTool, 'lasso'>) {
+function hint(busy: boolean, tool: SelectionTool | Exclude<SelectionBarTool, 'lasso'>, framed: boolean) {
   if (busy) {
     return 'Applying selection…';
   }
@@ -376,7 +377,9 @@ function hint(busy: boolean, tool: SelectionTool | Exclude<SelectionBarTool, 'la
     ellipse: 'Drag across pixels to select them.',
     wand: 'Press a color to select the area of it.',
     fill: 'Tap an area to fill it up to the lines around it.',
-    gradient: 'Drag to cover the view with a gradient.'
+    gradient: framed
+      ? 'Drag to cover the frame with a gradient.'
+      : 'Select an area or work in a frame to draw a gradient there.'
   }[tool];
 }
 

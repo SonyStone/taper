@@ -2,7 +2,8 @@ import { openPsd } from '@taperpaint/psd/viewer';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { defaultCamera } from './camera';
-import { createDocument, type Layer } from './document';
+import { createDocument, type DocumentNode, type Layer } from './document';
+import { frameContents } from './frame';
 import { composeStack, quantized, tileSources } from './layerStack';
 import { shownLayers } from './layerTree';
 import { readPaintFile, writePaintFile } from './paintFile';
@@ -32,7 +33,7 @@ describe('Photoshop documents as drawings', () => {
   it.each(Object.keys(samples))('%s keeps its look in Photoshop through an untouched save', async (name) => {
     const drawing = await open(name);
     const saved = await bytesOf(
-      await writePsdFile(drawing.nodes, read, undefined, false, undefined, { source: drawing.psdSource })
+      await writePsdFile(inCanvas(drawing.nodes), read, undefined, false, undefined, { source: drawing.psdSource })
     );
     const reopened = await readPsdFile(new Blob([saved]), view);
     const facts = (nodes: ReturnType<typeof outline>) =>
@@ -93,7 +94,7 @@ describe('Photoshop documents as drawings', () => {
       drawing.psdSource
     );
     const reopened = await readPaintFile(await writePaintFile(saved, read));
-    expect(saved.version).toBe(7);
+    expect(saved.version).toBe(8);
     expect(reopened.psdSource).toEqual(drawing.psdSource);
     expect(outline(reopened)).toEqual(outline(drawing));
 
@@ -113,7 +114,7 @@ describe('Photoshop documents as drawings', () => {
     expect(doc.node(text.id)!.psd).toEqual({ ...text.psd, content: undefined });
 
     const contents = async () => {
-      const file = await writePsdFile(doc.nodes, read, undefined, false, undefined, { source: doc.psdSource });
+      const file = await writePsdFile(inCanvas(doc.nodes), read, undefined, false, undefined, { source: doc.psdSource });
       return (await readPsdFile(file, view)).nodes.map(({ psd }) => [psd?.content, psd?.effects]);
     };
     const origin = drawing.nodes.map(({ psd }) => [psd?.content, psd?.effects]);
@@ -137,6 +138,9 @@ describe('Photoshop documents as drawings', () => {
     expect(doc.state().nodes.find((node) => node.id === id)).toMatchObject({ isAdjustment: true });
   });
 });
+
+/** The layers and folders of an opened document, without the frame that is its canvas. */
+const inCanvas = (nodes: Drawing['nodes'] | readonly DocumentNode[]) => frameContents<DocumentNode>(nodes, nodes.at(-1)!.id);
 
 /** What identifies the nodes of a drawing, whatever their IDs. */
 function outline({ nodes }: { nodes: Drawing['nodes'] }) {

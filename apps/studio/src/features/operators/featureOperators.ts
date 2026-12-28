@@ -11,7 +11,7 @@ import { defineDocumentOperator, defineLocalOperator, type OperationHost, type A
 /** Dependencies of the feature commands, shared by editor and catalogue hosts. */
 export type FeatureOperatorContext = OperationHost & Pick<PaintPropertyOwners, 'camera' | 'symmetry' | 'canUpdateSymmetry'> & {
   symmetry: Pick<ReturnType<typeof createSymmetry>, 'toggle' | 'update'>;
-  frames: Pick<ReturnType<typeof createFrames>, 'canUpdate' | 'add' | 'activate' | 'rename' | 'resize' | 'remove' | 'goTo'>;
+  frames: Pick<ReturnType<typeof createFrames>, 'canUpdate' | 'add' | 'activate' | 'rename' | 'resize' | 'move' | 'clip' | 'remove' | 'goTo'>;
 };
 
 /** Defines the feature commands in registry order. */
@@ -53,7 +53,7 @@ export function createFeatureOperators(): readonly AnyOperator<FeatureOperatorCo
       id: 'frame.edit',
       label: 'Edit frames',
       scope: 'document',
-      modal: 'safe',
+      modal: 'edit',
       params: z.discriminatedUnion('action', [
         z.object({ action: z.literal('add') }),
         z.object({ action: z.literal('activate'), id: z.string().optional() }),
@@ -63,18 +63,22 @@ export function createFeatureOperators(): readonly AnyOperator<FeatureOperatorCo
           id: z.string(),
           rect: z.object({ left: z.number(), top: z.number(), width: z.number(), height: z.number() })
         }),
+        z.object({ action: z.literal('move'), id: z.string(), left: z.number(), top: z.number() }),
+        z.object({ action: z.literal('clip'), id: z.string(), clips: z.boolean() }),
         z.object({ action: z.literal('remove'), id: z.string() })
       ]),
       when: (s) => s.frames.canUpdate(),
-      run: (s, params, requestId) => runFeature(s, requestId, (send) => {
+      run(s, params, requestId) {
         switch (params.action) {
-          case 'add': return s.frames.add(undefined, send);
-          case 'activate': return s.frames.activate(params.id, send);
-          case 'rename': return s.frames.rename(params.id, params.name, send);
-          case 'resize': return s.frames.resize(params.id, params.rect, send);
-          case 'remove': return s.frames.remove(params.id, send);
+          case 'add': return s.frames.add(undefined, requestId);
+          case 'activate': return s.frames.activate(params.id, requestId);
+          case 'rename': return s.frames.rename(params.id, params.name, requestId);
+          case 'resize': return s.frames.resize(params.id, params.rect, requestId);
+          case 'move': return s.frames.move(params.id, params, requestId);
+          case 'clip': return s.frames.clip(params.id, params.clips, requestId);
+          case 'remove': return s.frames.remove(params.id, requestId);
         }
-      })
+      }
     }),
     localOperator({
       id: 'frame.goTo',

@@ -4,6 +4,7 @@ import { createOwnBrushes } from '../../features/brush';
 import { type BrushPreset, createFavoritePresets, drawnResources, recentBrushes } from '../../features/brush-library';
 import { hexToHsv, hexToWheel, type Hsv, hsvToHex, wheelToHex, type WheelColor } from '../../features/color';
 import type { Frame } from '../../features/frames';
+import type { Perspective } from '../../features/perspective';
 import { dispatchPropertyWrite } from '../../features/operators';
 import { path } from '../../features/properties';
 import type { PaintSession } from '../../features/session';
@@ -68,6 +69,10 @@ export function createLegoServices(
     adjustingFrame?: () => string | undefined;
     /** Shows handles over the drawing for changing a frame's rectangle, or puts them away. */
     adjustFrame?: (id: string | undefined) => void;
+    /** Whether the handles of the perspective guide's points lie over the drawing; reactive. */
+    adjustingPerspective?: () => boolean;
+    /** Shows those handles, or puts them away. */
+    adjustPerspective?: (on: boolean) => void;
   } = {
     cell: deviceCell,
     setCell: () => {},
@@ -207,6 +212,8 @@ export function createLegoServices(
         followed: session.tools.supportsSymmetry,
         viewCenter: session.canvas.camera.camera
       },
+      /** The document's perspective guide; edits run through `perspective.configure` and its siblings. */
+      perspective: session.document.perspective.perspective,
       /** The document's frames; edits run through `frame.edit`. */
       frames: {
         all: session.document.frames.frames,
@@ -249,7 +256,9 @@ export function createLegoServices(
       placePart: options.placePart,
       togglePart: options.togglePart,
       adjustingFrame: options.adjustingFrame ?? (() => undefined),
-      adjustFrame: options.adjustFrame ?? (() => {})
+      adjustFrame: options.adjustFrame ?? (() => {}),
+      adjustingPerspective: options.adjustingPerspective ?? (() => false),
+      adjustPerspective: options.adjustPerspective ?? (() => {})
     }
   };
 }
@@ -266,6 +275,7 @@ export type LegoSession = {
   };
   document: Pick<PaintSession['document'], 'ready' | 'canUpdateSymmetry'> & {
     symmetry: { symmetry: () => PaintSymmetry };
+    perspective: { perspective: () => Perspective };
     frames: {
       frames: () => readonly Frame[];
       activeFrame: () => Frame | undefined;

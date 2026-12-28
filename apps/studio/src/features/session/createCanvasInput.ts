@@ -15,6 +15,7 @@ import type { createDeveloperSettings } from '../developer';
 import type { PaintEngine } from '../engine';
 import type { LocalUndo } from '../local-undo';
 import type { OperatorDispatcher, PaintOperatorSession } from '../operators';
+import { createStrokeGuide, type Perspective } from '../perspective';
 import type { createPressureCalibration } from '../pressure-calibration';
 import type { Selection, createSelectionGuard } from '../selection';
 import type { Transform } from '../transform';
@@ -139,6 +140,8 @@ export function createCanvasInput(options: {
   pressureCalibration: Pick<ReturnType<typeof createPressureCalibration>, 'mapPressure'>;
   editGate: Pick<EditGate, 'edit' | 'active'>;
   touchHistory: (fingers: number) => void;
+  /** The drawing's perspective guide, which strokes follow; see `createStrokeGuide`. */
+  perspective: () => Perspective;
   setCursor: (point: Point | undefined) => void;
   /** Receives the color of every stroke that lays one down, at its first contact. */
   painted?: (color: string) => void;
@@ -170,6 +173,23 @@ export function createCanvasInput(options: {
   return function canvasInput(
     extra: Pick<CanvasInput, 'touchGestures' | 'tapCloses'> = {}
   ): CanvasInput {
+    const strokeGuide = createStrokeGuide({
+      perspective: options.perspective,
+      send(command) {
+        if (command.type === 'begin') {
+          if (command.brush.tool === 'brush') {
+            options.painted?.(command.brush.color);
+          }
+
+          options.begun?.(command.brush);
+        }
+
+        selectionGuard?.observe(command);
+        editGate.edit(command);
+      }
+    });
+    const { hold, delay } = toolset.quickShape.strokeHold;
+
     return {
       camera: camera.current,
       size,
@@ -182,16 +202,7 @@ export function createCanvasInput(options: {
           case 'begin':
           case 'samples':
           case 'end':
-            if (command.type === 'begin' && command.brush.tool === 'brush') {
-              options.painted?.(command.brush.color);
-            }
-
-            if (command.type === 'begin') {
-              options.begun?.(command.brush);
-            }
-
-            selectionGuard?.observe(command);
-            editGate.edit(command);
+            strokeGuide.guide(command);
         }
       },
       cursor: setCursor,
@@ -200,7 +211,8 @@ export function createCanvasInput(options: {
       mapPressure: pressureCalibration.mapPressure,
       predict: developer.predictStrokes,
       hover: guards.warmup.hover,
-      drawn: guards.inkTrail.drawn,
+      // The system draws its trail at the pen, off the line a guided stroke keeps to.
+      drawn: (event, brush) => (strokeGuide.guiding() ? guards.inkTrail.withheld(event) : guards.inkTrail.drawn(event, brush)),
       withheld: guards.inkTrail.withheld,
       canvasAction: createSessionCanvasRouter({
         mixer: toolset.mixer.canvasAction,
@@ -213,7 +225,8 @@ export function createCanvasInput(options: {
         gradient: toolset.gradient.canvasAction
       }, editGate.active),
       adjust: toolset.brushAdjust.adjust,
-      strokeHold: toolset.quickShape.strokeHold,
+      // A guided stroke is a straight line already, and not where the hand drew it.
+      strokeHold: { delay, hold: (samples) => (strokeGuide.guiding() ? undefined : hold(samples)) },
       touchGestures: extra.touchGestures ?? { tap: options.touchHistory },
       tapCloses: extra.tapCloses,
       selection: {

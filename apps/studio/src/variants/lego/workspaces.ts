@@ -274,7 +274,7 @@ export type WorkspaceControls = Pick<
  * the eraser, the fill and the gradient, Smudge, the local undo where Photoshop has its History Brush, the pipette and symmetry); along the top the options strip, starting with the file commands, then the brush's own options as
  * Photoshop's options bar has them (the brush library, Brush settings, then size and opacity as numbers that a drag
  * scrubs, as Photoshop's fields are) with undo and redo; the view's
- * zoom, rotation, full screen, Zen mode and the frames at the bottom left, where Photoshop shows the zoom; and on the right edge, docked, the
+ * zoom, rotation, full screen, Zen mode, the frames and the perspective guide at the bottom left, where Photoshop shows the zoom; and on the right edge, docked, the
  * color (fore/back, the clear color, hex and a picker) over the active layer's blend mode and opacity and the layers in their wide tree look, which take every row left. The right
  * column is six cells wide, so the tree has its 160 px from a 24 px cell up. Free panels lie at fractions of the view's
  * corners, so they keep their corners as the view turns; the top strip has room between the docked columns of an
@@ -321,7 +321,8 @@ export const photoshopBoard: Board = {
         part('ps-rotation', 'action:rotation', 2, 0, 2),
         part('ps-fullscreen', 'action:fullscreen', 4, 0),
         part('ps-zen', 'action:zen', 5, 0),
-        part('ps-frames', 'action:frames', 6, 0)
+        part('ps-frames', 'action:frames', 6, 0),
+        part('ps-perspective', 'action:perspective', 7, 0)
       ]
     },
     {
@@ -358,7 +359,8 @@ const moreToolsParts = [
   part('local-undo', 'action:local-undo', 2, 1),
   part('frames', 'action:frames', 0, 2),
   part('flip', 'action:flip', 1, 2),
-  part('zen', 'action:zen', 2, 2)
+  part('zen', 'action:zen', 2, 2),
+  part('perspective', 'action:perspective', 0, 3)
 ];
 
 /**

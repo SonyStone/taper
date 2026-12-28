@@ -18,6 +18,7 @@ import {
   type PaintOperatorSession
 } from '../../features/operators';
 import { createPaintProperties } from '../../features/properties';
+import { createPerspective } from '../../features/perspective';
 import { createSymmetry } from '../../features/symmetry';
 import { engineError, type PaintError } from '../../shared/errors';
 import { fourLayers, seededDocument } from '../../shared/seededLayers';
@@ -119,6 +120,10 @@ export function createCatalogueFixture() {
       present: () => {}
     },
     symmetry: createSymmetry({ features: () => undefined, canUpdate: ready, send: () => {} }),
+    perspective: createPerspective({
+      features: () => undefined, canUpdate: ready, send: () => {},
+      view: () => ({ center: { x: 0, y: 0 }, width: 800, height: 600 })
+    }),
     frames: { canUpdate: ready,
       add: unchanged, activate: unchanged, rename: unchanged, resize: unchanged, move: unchanged, clip: unchanged,
       remove: unchanged, goTo: () => {}, activeFrame: () => undefined
@@ -191,6 +196,7 @@ export function createCatalogueFixture() {
       ready,
       canUpdateSymmetry: context.canUpdateSymmetry,
       symmetry: context.symmetry,
+      perspective: context.perspective,
       frames: { frames: () => [], activeFrame: () => undefined, linkTo: (id: string) => id },
       engine: { state: engineState, maskView: createMemo(() => ({ overlay: false, paint: 'reveal' as const })) }
     },

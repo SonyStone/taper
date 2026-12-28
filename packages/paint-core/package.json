@@ -17,6 +17,7 @@
     "./composition/abrStrokeProcessor": "./src/composition/abrStrokeProcessor.ts",
     "./composition/contracts": "./src/composition/contracts.ts",
     "./composition/documentEdit": "./src/composition/documentEdit.ts",
+    "./composition/documentFeature": "./src/composition/documentFeature.ts",
     "./composition/layerThumbnailObserver": "./src/composition/layerThumbnailObserver.ts",
     "./composition/memoryStorage": "./src/composition/memoryStorage.ts",
     "./composition/placeImageEdit": "./src/composition/placeImageEdit.ts",

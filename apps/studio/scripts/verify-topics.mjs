@@ -71,6 +71,7 @@ export const topics = [
   { pattern: /\/features\/(?:abr|brush|brush-editor|brush-library|brush-size|stroke-redraw)\//, specs: ['brush-panel', 'saved-value', 'stroke-redraw', 'there-and-back'] },
   { pattern: /\/features\/(?:color|color-wheel|coolorus-wheel|hue-triangle|mixing-palette)\//, specs: ['pen-menu', 'there-and-back'] },
   { pattern: /\/features\/(?:fill|gradient|hidden-layer|local-undo|selection)\/|\/shared\/(?:floodFill|sampleArea|paintTools)/, specs: ['session-features', 'tool-edges'] },
+  { pattern: /\/features\/perspective\//, specs: ['pen-buttons', 'perspective', 'session-features'] },
   { pattern: /\/features\/transform\//, specs: ['large-transform', 'pen-buttons', 'there-and-back', 'transform-mask', 'transform-stamp'] },
   { pattern: /\/features\/frames\/|\/parts\/frames\./, specs: ['pictures', 'psd-layers', 'session-features'] },
   { pattern: /\/features\/(?:native-shell|pictures)\//, specs: ['pictures'] },

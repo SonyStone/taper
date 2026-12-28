@@ -187,7 +187,8 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
   });
   const canvasInput = createCanvasInput({
     camera, size, tools, engine, selection, selectionGuard, transform, localUndo, toolset, guards, developer,
-    pressureCalibration, editGate, touchHistory, setCursor, painted: recentColors.paint, begun: strokeRedraw.begun
+    pressureCalibration, editGate, touchHistory, setCursor, painted: recentColors.paint, begun: strokeRedraw.begun,
+    perspective: documentFeatures.perspective.perspective
   });
 
   if (trace) {

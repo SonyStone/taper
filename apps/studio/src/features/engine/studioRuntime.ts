@@ -13,6 +13,7 @@ import { createTileStore } from '@taperpaint/core/tileStore';
 import { fillEdit } from '../fill/fillEdit';
 import { gradientEdit } from '../gradient/gradientEdit';
 import { localUndoEdit } from '../local-undo/localUndoEdit';
+import { perspectiveFeature } from '../perspective/perspective';
 import { selectionEdit } from '../selection/selectionEdit';
 import { transformEdit } from '../transform/transformEdit';
 import { studioBrushRecipe } from './studioBrushes';
@@ -46,7 +47,7 @@ export function createStudioRuntime(
     ...studioBrushRecipe,
     resources: createBrushResources,
     observers: [layerThumbnailObserver],
-    features: [symmetryFeature],
+    features: [symmetryFeature, perspectiveFeature],
     edits: [placeImageEdit, selectionEdit, fillEdit, gradientEdit, transformEdit, localUndoEdit]
   });
 }

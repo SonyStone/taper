@@ -11,13 +11,14 @@ import type { PaintEngine } from '../engine';
 import { createFrames } from '../frames';
 import { createLayerFilter } from '../layers';
 import { createLiveBroadcast, liveRelayUrl } from '../live';
+import { createPerspective } from '../perspective';
 import type { Selection } from '../selection';
 import { createSymmetry } from '../symmetry';
 import { createViewOptions } from '../view-options';
 import type { EditGate } from './createEditGate';
 
 /**
- * Document- and viewport-coupled feature controllers for one Paint session: paint symmetry, pixel/blending view
+ * Document- and viewport-coupled feature controllers for one Paint session: paint symmetry, the perspective guide, pixel/blending view
  * options, disk drawing-folder sync, frames, in-view layer filtering, drag-and-drop image placement, and
  * live broadcast. Must be created within a Solid owner.
  */
@@ -44,6 +45,16 @@ export function createDocumentFeatures(options: {
     features: engine.features,
     canUpdate: canUpdateSymmetry,
     send: configureFeature
+  });
+
+  const perspective = createPerspective({
+    features: engine.features,
+    canUpdate: canUpdateSymmetry,
+    send: configureFeature,
+    view: () => {
+      const { x, y } = camera.current();
+      return { center: { x, y }, ...visibleAreaOf(camera.current(), size()) };
+    }
   });
 
   const viewOptions = createViewOptions({ ready: engine.canEdit, send: engine.send });
@@ -90,6 +101,7 @@ export function createDocumentFeatures(options: {
 
   return {
     symmetry,
+    perspective,
     viewOptions,
     drawingFolder,
     frames,

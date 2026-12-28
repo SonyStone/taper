@@ -1,0 +1,78 @@
+.guide {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0.55;
+
+  &[data-active='false'] {
+    opacity: 0.25;
+  }
+
+  path {
+    fill: none;
+    stroke: var(--point);
+    stroke-width: 1;
+  }
+
+  .horizon {
+    stroke: #6b7280;
+    stroke-width: 1.5;
+  }
+}
+
+/* The colors of the points, on paper as on paint: blue, orange and green. */
+[data-point='0'] {
+  --point: #2b8fd0;
+}
+
+[data-point='1'] {
+  --point: #d9722b;
+}
+
+[data-point='2'] {
+  --point: #3f9d58;
+}
+
+.handle:is(button) {
+  position: absolute;
+  width: 40px;
+  min-width: 0;
+  height: 40px;
+  margin: -20px 0 0 -20px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: grab;
+  pointer-events: auto;
+  touch-action: none;
+
+  &::before {
+    content: '';
+    display: block;
+    width: 18px;
+    height: 18px;
+    margin: 11px;
+    box-sizing: border-box;
+    border: 3px solid var(--point);
+    border-radius: 50%;
+    corner-shape: round;
+    background: #fff;
+    box-shadow: 0 1px 4px rgb(0 0 0 / 0.3);
+  }
+
+  /* At the edge, for a point beyond it. */
+  &[data-away]::before {
+    background: var(--point);
+    border-color: #fff;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--point);
+    outline-offset: -4px;
+    border-radius: 50%;
+    corner-shape: round;
+  }
+}

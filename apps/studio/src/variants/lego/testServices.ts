@@ -4,6 +4,7 @@ import type { Brush } from '@taperpaint/core/brush';
 import { defaultBrush } from '@taperpaint/core/brush';
 import { createDocument, type LayerAction } from '@taperpaint/core/document';
 import { isIdentityPressureCurve, type PressureCurve } from '@taperpaint/core/pressureCurve';
+import { defaultPerspective, type Perspective } from '../../features/perspective';
 import { defaultPaintSymmetry, type PaintSymmetry } from '@taperpaint/core/symmetry';
 import { errorMessage } from '@taperpaint/solid-gpu/errors';
 import { ok } from 'neverthrow';
@@ -69,6 +70,20 @@ export function createTestServices() {
   const [accent, setAccentSignal] = createSignal<LegoAccent>(defaultAccent);
   const [corners, setCornersSignal] = createSignal<LegoCorners>(defaultCorners);
   const [view, setView] = createSignal({ zoom: 1, angle: 0, mirrored: false });
+  const [perspective, setPerspective] = createSignal<Perspective>(defaultPerspective());
+  const guide = {
+    perspective,
+    toggle: () => {
+      const { points, on, snap } = perspective();
+      setPerspective({ on: !on, snap, points: points.length ? points : [{ x: 0, y: 0 }] });
+      return true;
+    },
+    setCount: vi.fn(() => true),
+    update: (settings: Perspective) => {
+      setPerspective(settings);
+      return true;
+    }
+  };
   const [symmetryMode, setSymmetryModeSignal] = createSignal<PaintSymmetry['mode']>('off');
   const [canUndo, setCanUndo] = createSignal(true);
   const [canRedo, setCanRedo] = createSignal(true);
@@ -231,6 +246,7 @@ export function createTestServices() {
       },
       update: vi.fn()
     },
+    perspective: guide,
     frames: { canUpdate: ready, add: vi.fn(), activate: vi.fn(), rename: vi.fn(), resize: vi.fn(), move: vi.fn(), clip: vi.fn(), remove: vi.fn(), goTo: vi.fn(), activeFrame: () => undefined },
     drawingFolder: { supported: false, save: vi.fn(), open: vi.fn(), unlink: vi.fn(), allow: vi.fn() },
     canUpdateSymmetry: () => true,
@@ -346,6 +362,7 @@ export function createTestServices() {
         ready,
         canUpdateSymmetry: context.canUpdateSymmetry,
         symmetry: context.symmetry,
+        perspective: context.perspective,
         frames: { frames: () => [], activeFrame: () => undefined, linkTo: (id: string) => id },
         engine: { state: engineState, maskView: createMemo(() => ({ overlay: false, paint: 'reveal' as const })) }
       },

@@ -13,6 +13,7 @@ import { PerformancePanel } from '../performance';
 import { QuickShapeHint } from '../quickshape';
 import { selectionClipPath } from '../selection';
 import { SymmetryGuide } from '../symmetry';
+import { PerspectiveGuide } from '../perspective';
 import { TransformOverlay } from '../transform';
 import type { PaintSession } from './createPaintSession';
 import styles from './PaintEditor.module.css';
@@ -90,7 +91,7 @@ export function PaintStage(props: {
   );
 }
 
-/** Frame outlines and the symmetry axes, drawn on the canvas under every other overlay. */
+/** Frame outlines, the perspective guide and the symmetry axes, drawn on the canvas under every other overlay. */
 export function StageGuides(props: { session: PaintSession }) {
   const toScreen = (point: { x: number; y: number }) =>
     worldToScreen(point, props.session.canvas.camera.camera(), props.session.host.size());
@@ -101,6 +102,13 @@ export function StageGuides(props: { session: PaintSession }) {
         frames={props.session.document.frames.frames()}
         activeId={props.session.document.frames.activeFrame()?.id}
         toScreen={toScreen}
+      />
+      <PerspectiveGuide
+        perspective={props.session.document.perspective.perspective()}
+        camera={props.session.canvas.camera.camera()}
+        size={props.session.host.size()}
+        toScreen={toScreen}
+        active={props.session.tools.paintsWithBrush()}
       />
       <SymmetryGuide
         symmetry={props.session.document.symmetry.symmetry()}

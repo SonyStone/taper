@@ -74,6 +74,9 @@ const paths = {
   distort: 'M7 5l11-1 2 15-16 1ZM7 5a1 1 0 1 0 0 .1M18 4a1 1 0 1 0 0 .1M20 19a1 1 0 1 0 0 .1M4 20a1 1 0 1 0 0 .1',
   warp: 'M4 5c5 3 11-3 16 0M4 12c5 3 11-3 16 0M4 19c5 3 11-3 16 0M4 5v14M12 6v14M20 5v14',
   perspective: 'M8 5h8l5 14H3ZM12 5v14M5.5 12h13',
+  /* Lines that meet on a horizon. */
+  vanishing: 'M2 9h20M12 9 3 20M12 9l9 11M12 9v11M12 9 2 13.5M12 9l10 4.5',
+  magnet: 'M5 4v8a7 7 0 0 0 14 0V4h-4v8a3 3 0 0 1-6 0V4ZM5 8h4M15 8h4',
   selectRect: 'M4 6h3M10 6h4M17 6h3v3M20 12v3M20 18v0h-3M14 18h-4M7 18H4v-3M4 12V9',
   selectEllipse: 'M12 5c4.5 0 8 3 8 7M20 12c0 4-3.5 7-8 7M12 19c-4.5 0-8-3-8-7M4 12c0-4 3.5-7 8-7',
   selectPolygon: 'M5 19 8 5l9 4 2 10ZM5 19h.01M8 5h.01M17 9h.01M19 19h.01',

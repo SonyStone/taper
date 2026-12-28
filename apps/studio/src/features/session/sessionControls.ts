@@ -67,7 +67,7 @@ export function toolControls(
 
 /** Exposes the document and engine observations and dispatches connection changes. */
 export function documentControls(engine: PaintEngine, features: ReturnType<typeof createDocumentFeatures>, operators: Dispatcher) {
-  const { symmetry, canUpdateSymmetry, viewOptions, drawingFolder, frames, layerFilter, live } = features;
+  const { symmetry, canUpdateSymmetry, perspective, viewOptions, drawingFolder, frames, layerFilter, live } = features;
   return {
     engine: sessionView(engine,
       'session', 'mode', 'switching', 'state', 'saveState', 'metrics', 'paging', 'subscribeTelemetry',
@@ -85,6 +85,7 @@ export function documentControls(engine: PaintEngine, features: ReturnType<typeo
     ready: engine.ready,
     symmetry: sessionView(symmetry, 'symmetry'),
     canUpdateSymmetry,
+    perspective: sessionView(perspective, 'perspective'),
     viewOptions: sessionView(viewOptions, 'settings'),
     drawingFolder: sessionView(drawingFolder, 'status', 'supported'),
     frames: sessionView(frames, 'frames', 'activeFrame', 'linkTo'),

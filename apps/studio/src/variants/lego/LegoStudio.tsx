@@ -14,6 +14,7 @@ import { FrameEditor } from '../../features/frames';
 import type { OpenedGallery } from '../../features/gallery';
 import { GradientPanel } from '../../features/gradient';
 import { LiveBadge } from '../../features/live';
+import { PerspectiveEditor } from '../../features/perspective';
 import { isPicture, PictureBar } from '../../features/pictures';
 import { path } from '../../features/properties';
 import { RecordingControls } from '../../features/recording';
@@ -269,6 +270,11 @@ export function LegoStudio(
     }
   };
   const [adjustingFrame, setAdjustingFrame] = createSignal<string>();
+  /** The handles of the perspective guide lie over the drawing, until another one opens. */
+  const [adjustingPerspective, setAdjustingPerspective] = createSignal(() => {
+    void session.document.engine.session();
+    return false;
+  });
   const services = createLegoServices(
     session,
     () => send({ type: 'toggleBrushPanel', page: 'settings', anchor: controlRect('action:brush-editor') }),
@@ -297,7 +303,9 @@ export function LegoStudio(
       placePart: (kind, span) => boardControls()?.place(kind, span ?? partDefaultSpan(kind)),
       togglePart: (kind) => togglePart(kind, partDefaultSpan(kind)),
       adjustingFrame,
-      adjustFrame: setAdjustingFrame
+      adjustFrame: setAdjustingFrame,
+      adjustingPerspective,
+      adjustPerspective: setAdjustingPerspective
     }
   );
   /** The frame whose handles lie over the drawing; they go with the frame, or as another becomes active. */
@@ -560,6 +568,25 @@ export function LegoStudio(
                     onDone={() => setAdjustingFrame(undefined)}
                   />
                 )}
+              </Show>
+              <Show
+                when={
+                  !editing() && adjustingPerspective() && session.document.perspective.perspective().on &&
+                  !session.canvas.transform.active()
+                }
+              >
+                <PerspectiveEditor
+                  perspective={session.document.perspective.perspective()}
+                  toScreen={(point) => worldToScreen(point, session.canvas.camera.camera(), session.host.size())}
+                  toDocument={(point) => screenToWorld(point, session.canvas.camera.current(), session.host.size())}
+                  area={actionArea()}
+                  onChange={(perspective) =>
+                    void services.operators.dispatch('perspective.configure', perspective, { source: 'session' })
+                  }
+                  onCount={(count) => void services.operators.dispatch('perspective.setCount', { count }, { source: 'session' })}
+                  onOff={() => void services.operators.dispatch('perspective.toggle', undefined, { source: 'session' })}
+                  onDone={() => setAdjustingPerspective(false)}
+                />
               </Show>
               <StageDiagnostics session={session} />
               <StageOverlays session={session} actionArea={actionArea()} />

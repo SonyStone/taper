@@ -187,6 +187,24 @@ export const actionParts = [
       )
     }
   }),
+  // The first press shows the guide and sets it up; with the guide on, a press shows or hides its handles.
+  action('perspective', 'aids', 'Perspective', 'vanishing', (s, f) => ({
+    get active() {
+      return s.document.perspective().on;
+    },
+    get disabled() {
+      return !s.document.canUpdateFeatures();
+    },
+    onPress: f.command(() => {
+      if (s.document.perspective().on) {
+        s.workspace.adjustPerspective(!s.workspace.adjustingPerspective());
+        return undefined;
+      }
+
+      s.workspace.adjustPerspective(true);
+      return s.operators.dispatch('perspective.toggle', undefined, { source: 'part' });
+    })
+  })),
   // Opens the Menu: on this device's drawings, or for a host with one drawing, on the editor's own settings.
   action('options', 'interface', 'Menu', 'menu', (s, f) => ({
     onPress: f.command(() =>

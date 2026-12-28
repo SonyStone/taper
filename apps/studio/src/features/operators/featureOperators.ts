@@ -4,6 +4,7 @@ import type { PaintCommand } from '@taperpaint/core/protocol';
 import { paintSymmetrySchema } from '@taperpaint/core/symmetry';
 import { z } from 'zod';
 import type { createFrames } from '../frames';
+import { perspectiveSchema, type createPerspective } from '../perspective';
 import { propertyOperations, type PaintPropertyOwners } from '../properties';
 import type { createSymmetry } from '../symmetry';
 import { defineDocumentOperator, defineLocalOperator, type OperationHost, type AnyOperator } from './defineOperator';
@@ -11,6 +12,7 @@ import { defineDocumentOperator, defineLocalOperator, type OperationHost, type A
 /** Dependencies of the feature commands, shared by editor and catalogue hosts. */
 export type FeatureOperatorContext = OperationHost & Pick<PaintPropertyOwners, 'camera' | 'symmetry' | 'canUpdateSymmetry'> & {
   symmetry: Pick<ReturnType<typeof createSymmetry>, 'toggle' | 'update'>;
+  perspective: Pick<ReturnType<typeof createPerspective>, 'toggle' | 'setCount' | 'update'>;
   frames: Pick<ReturnType<typeof createFrames>, 'canUpdate' | 'add' | 'activate' | 'rename' | 'resize' | 'move' | 'clip' | 'remove' | 'goTo'>;
 };
 
@@ -46,6 +48,40 @@ export function createFeatureOperators(): readonly AnyOperator<FeatureOperatorCo
       params: paintSymmetrySchema,
       when: (s) => s.canUpdateSymmetry(),
       run: (s, settings, requestId) => runFeature(s, requestId, (send) => s.symmetry.update(settings, send))
+    }),
+
+    // Perspective guide
+    documentOperator({
+      id: 'perspective.toggle',
+      label: 'Perspective guide',
+      scope: 'document',
+      modal: 'safe',
+      category: 'perspective',
+      description: 'Shows the perspective guide, with one vanishing point in the view the first time, or puts it away.',
+      when: (s) => s.canUpdateSymmetry(),
+      run: (s, _params, requestId) => runFeature(s, requestId, (send) => s.perspective.toggle(send))
+    }),
+    documentOperator({
+      id: 'perspective.setCount',
+      label: 'Set vanishing points',
+      scope: 'document',
+      modal: 'safe',
+      category: 'perspective',
+      description: 'Shows the guide with `count` vanishing points, keeping the ones it has.',
+      params: z.object({ count: z.int().min(1).max(3) }),
+      when: (s) => s.canUpdateSymmetry(),
+      run: (s, { count }, requestId) => runFeature(s, requestId, (send) => s.perspective.setCount(count, send))
+    }),
+    documentOperator({
+      id: 'perspective.configure',
+      label: 'Configure the perspective guide',
+      scope: 'document',
+      modal: 'safe',
+      category: 'perspective',
+      description: 'Sets the guide: `points` in document pixels, whether it is `on`, and whether strokes `snap` to it.',
+      params: perspectiveSchema,
+      when: (s) => s.canUpdateSymmetry(),
+      run: (s, settings, requestId) => runFeature(s, requestId, (send) => s.perspective.update(settings, send))
     }),
 
     // Frames

@@ -14,15 +14,18 @@ export function defineDocumentFeature<const Id extends string, Data, Command = n
   id: Id;
   /** Validates stored, imported or reported data; throws for data the feature cannot use. */
   parse: (input: unknown) => Data;
-  /** Data of a new document, or of one stored before the feature existed. */
-  initial: () => Data;
+  /**
+   * Data of a new document, or of one stored before the feature existed. Without it such a document holds none until a
+   * command sets some: a feature that was never used then leaves no trace in the document, its files or its hash.
+   */
+  initial?: () => Data;
   /**
    * Changes the data. Commands arrive as `{ type: 'feature', feature: id, command }`; `parse` validates the untrusted
-   * payload and `apply` returns the next data. A change versions the document outside undo history. Features that
+   * payload and `apply` returns the next data from the present one, absent in a document that holds none. A change versions the document outside undo history. Features that
    * decorate a stroke are captured at contact, so a command affects subsequent contacts.
    */
-  commands?: { parse: (input: unknown) => Command; apply: (data: Data, command: Command) => Data };
-  /** Wraps the renderer for one stroke, for example to paint mirrored copies. Called at pen-down. */
+  commands?: { parse: (input: unknown) => Command; apply: (data: Data | undefined, command: Command) => Data };
+  /** Wraps the renderer for one stroke, for example to paint mirrored copies. Called at pen-down, where there is data. */
   decorateStroke?: (context: { data: Data; brush: Brush; renderer: BrushStrokeRenderer }) => BrushStrokeRenderer;
 }) {
   if (!definition.id.trim()) throw new Error('A document feature needs a nonempty ID.');
@@ -30,14 +33,19 @@ export function defineDocumentFeature<const Id extends string, Data, Command = n
   const feature: DocumentFeature = {
     id: definition.id,
     parse: definition.parse,
-    initial: definition.initial,
+    ...(definition.initial && { initial: definition.initial }),
     ...(commands
-      ? { apply: (data: unknown, command: unknown) => commands.apply(definition.parse(data), commands.parse(command)) }
+      ? {
+          apply: (data: unknown, command: unknown) =>
+            commands.apply(data === undefined ? undefined : definition.parse(data), commands.parse(command))
+        }
       : {}),
     ...(definition.decorateStroke
       ? {
           decorateStroke: ({ data, brush, renderer }) =>
-            definition.decorateStroke!({ data: definition.parse(data), brush, renderer })
+            data === undefined && !definition.initial
+              ? renderer
+              : definition.decorateStroke!({ data: definition.parse(data), brush, renderer })
         }
       : {})
   };
@@ -69,14 +77,14 @@ export function defineDocumentFeature<const Id extends string, Data, Command = n
 export type DocumentFeature = {
   id: string;
   parse: (input: unknown) => unknown;
-  initial: () => unknown;
+  initial?: () => unknown;
   apply?: (data: unknown, command: unknown) => unknown;
   decorateStroke?: (context: { data: unknown; brush: Brush; renderer: BrushStrokeRenderer }) => BrushStrokeRenderer;
 };
 
 /**
- * Feature data of a document: registered features parse their stored data, falling back to their initial data when
- * it is absent or invalid; data of features the runtime does not have is kept as stored.
+ * Feature data of a document: registered features parse their stored data, falling back to their initial data, if they
+ * have any, when it is absent or invalid; data of features the runtime does not have is kept as stored.
  */
 export function restoreFeatureData(
   features: readonly DocumentFeature[],
@@ -84,7 +92,12 @@ export function restoreFeatureData(
 ): Record<string, unknown> {
   const data: Record<string, unknown> = { ...stored };
   for (const feature of features) {
-    data[feature.id] = Object.hasOwn(stored, feature.id) ? parseOr(feature, stored[feature.id]) : feature.initial();
+    const value = Object.hasOwn(stored, feature.id) ? parseOr(feature, stored[feature.id]) : feature.initial?.();
+    if (value === undefined) {
+      delete data[feature.id];
+    } else {
+      data[feature.id] = value;
+    }
   }
 
   return data;
@@ -94,6 +107,6 @@ function parseOr(feature: DocumentFeature, value: unknown) {
   try {
     return feature.parse(value);
   } catch {
-    return feature.initial();
+    return feature.initial?.();
   }
 }

@@ -15,7 +15,7 @@ export function describePaintFeatures() {
       id: 'document',
       provides: [
         'engine', 'connectCanvas', 'takeOverDrawing', 'retryDrawing', 'ready', 'setWorkerEnabled',
-        'layerThumbnails', 'symmetry', 'canUpdateSymmetry', 'viewOptions', 'drawingFolder', 'frames',
+        'layerThumbnails', 'symmetry', 'canUpdateSymmetry', 'perspective', 'viewOptions', 'drawingFolder', 'frames',
         'layerFilter', 'live', 'images', 'pictures', 'hiddenLayer', 'gallery'
       ]
     },

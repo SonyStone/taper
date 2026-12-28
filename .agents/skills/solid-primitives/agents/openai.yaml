@@ -1,0 +1,4 @@
+interface:
+  display_name: "Solid Primitives"
+  short_description: "Choose primitives from a searchable catalogue"
+  default_prompt: "Use $solid-primitives to check what Solid already covers, find suitable packages in the catalogue, and implement this feature with them."

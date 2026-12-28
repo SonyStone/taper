@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "skills": {
+    "solid-jsx-architecture": {
+      "source": "SonyStone/solid-skills",
+      "sourceType": "github",
+      "skillPath": "skills/solid-jsx-architecture/SKILL.md",
+      "computedHash": "09d2ae6f656a1f089c0a608b8298a06f8677bb909f7b3c8bea7b6b78b782b647"
+    },
+    "solid-primitives": {
+      "source": "SonyStone/solid-skills",
+      "sourceType": "github",
+      "skillPath": "skills/solid-primitives/SKILL.md",
+      "computedHash": "05672343822818deefdbd28f3e2d38acb4cc8278c4a21423525baaf7af36a4b3"
+    }
+  }
+}

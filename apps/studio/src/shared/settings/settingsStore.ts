@@ -26,6 +26,7 @@ export const settingsKeys = {
     favoritePresets: 'prefs.favoritePresets',
     fill: 'prefs.fill',
     gradient: 'prefs.gradient',
+    shapes: 'prefs.shapes',
     localUndo: 'prefs.localUndo',
     palmRejection: 'prefs.palmRejection',
     penHoverSeen: 'prefs.penHoverSeen',

@@ -6,6 +6,7 @@ import type { PaintEvent } from '../protocol';
 import * as selectionPixels from '../selection';
 import { areaSelection, emptySelection, summarizeSelection, type SelectionPreview } from '../selectionMask';
 import { TILE_BYTES } from '../tilePixels';
+import type { VectorShape } from '../vectorShapes';
 import * as selection from './selectionService';
 
 afterEach(() => {
@@ -94,6 +95,26 @@ it('copies into a new layer from the sheet below once the active layer has nothi
     await expect(selection.edit(runtime, {
       type: 'selection', action: 'delete', layerId: document.activeId, layerRevision: document.layerRevision
     })).rejects.toThrow('no pixels on the active layer');
+  } finally {
+    await dispose();
+  }
+});
+
+it('copies pixels out of a vector layer into one of plain pixels, and cuts none out of it', async () => {
+  const { runtime, document, dispose } = await start();
+  try {
+    const shapes: VectorShape[] = [
+      { id: 'one', geometry: { kind: 'rect', width: 256, height: 256 }, matrix: [1, 0, 0, 1, 0, 0], fill: '#ffffff' }
+    ];
+    const layerId = document.activeId;
+    document.commit(
+      [{ layerId, key: '0,0', before: undefined, after: new Uint8Array(TILE_BYTES).fill(255) }], undefined, { layerId, shapes }
+    );
+    selection.changeSelection(runtime, areaSelection({ left: 0, top: 0, width: 1, height: 1 }, Uint8Array.of(255)));
+    const command = { type: 'selection', layerId, layerRevision: document.layerRevision } as const;
+    await expect(selection.edit(runtime, { ...command, action: 'cut' })).rejects.toThrow('holds shapes');
+    await selection.edit(runtime, { ...command, action: 'copy-layer' });
+    expect(document.layers.map((layer) => [layer.tiles.size, layer.shapes])).toEqual([[1, shapes], [1, undefined]]);
   } finally {
     await dispose();
   }

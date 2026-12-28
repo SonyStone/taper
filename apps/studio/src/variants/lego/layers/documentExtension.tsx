@@ -15,18 +15,26 @@ import { LegoSlider } from './LegoSlider';
  * - Fill beside Opacity, where it does something Opacity does not: in the modes that take it inside the blend, on a
  *   layer with effects, which Fill leaves alone, and where it was lowered already;
  * - the drawing in each blend mode, over the mode's name;
+ * - a badge and a page on a layer of shapes, which can be turned into pixels there;
  * - one small badge on a layer that has effects or is more than pixels in the Photoshop document it came from, and one
  *   popover row that opens the details, in place of a control for every such setting.
  */
 export function createDocumentExtension(
   { state, blendPictures }: Pick<LegoServices['document'], 'state' | 'blendPictures'>,
-  model: Pick<LayersModel, 'properties'>
+  model: Pick<LayersModel, 'properties'>,
+  /** Turns the shapes of a vector layer into pixels. */
+  rasterize: (id: string) => void
 ): LayersStripExtension {
   const nodes = createMemo(() => new Map(state().nodes.map((node) => [node.id, node])));
+  /** The shapes of the layer `id`, if it is a vector one. */
+  const shapes = (id: string) => {
+    const node = nodes().get(id);
+    return node?.kind === 'raster' ? node.shapes : undefined;
+  };
 
   return {
     badges: (layer) => (
-      <Show when={badge(nodes().get(layer().id))}>
+      <Show when={shapes(layer().id) ? shapesBadge : badge(nodes().get(layer().id))}>
         {(mark) => (
           <span class={styles.originBadge} title={mark().title}>
             {mark().text}
@@ -73,6 +81,22 @@ export function createDocumentExtension(
 
     pages: [
       {
+        id: 'shapes',
+        title: 'Shapes',
+        icon: 'shapes',
+        offered: (layer) => !!shapes(layer.id),
+        summary: (layer) => {
+          const count = shapes(layer().id)?.length ?? 0;
+          return count === 1 ? '1 shape' : `${count} shapes`;
+        },
+        body: () => (
+          <div class={styles.originPage}>
+            <p>Shapes stay sharp and can be changed with the Shapes tool. As pixels they can be painted on.</p>
+          </div>
+        ),
+        headerAction: { label: 'Turn into pixels', icon: 'pixels', run: ({ id }) => rasterize(id) }
+      },
+      {
         id: 'photoshop',
         title: 'Photoshop',
         icon: 'layers',
@@ -98,6 +122,8 @@ export function createDocumentExtension(
     ]
   };
 }
+
+const shapesBadge = { text: 'Sh', title: 'Shapes' };
 
 type DocumentNode = ReturnType<LegoServices['document']['state']>['nodes'][number];
 type Origin = NonNullable<DocumentNode['psd']>;

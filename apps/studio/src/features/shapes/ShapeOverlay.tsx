@@ -1,0 +1,202 @@
+import type { Point } from '@taperpaint/core/camera';
+import { placedOutline, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { createSignal, For, onCleanup, Show } from 'solid-js';
+import { boxPoint, isLine, lineEnds, type ShapeHandle } from './shapeDrag';
+import type { Shapes } from './createShapes';
+import styles from './Shapes.module.css';
+
+/**
+ * The selected shape's handles over the canvas, and the shape being drawn. A box is dragged by its corners and sides,
+ * from what is opposite of them, and turned by the round handle above it; Shift keeps its proportions and turns by steps.
+ * A line is dragged by its ends. Pen, mouse and touch all drag, over the whole window until they are released.
+ */
+export function ShapeOverlay(props: {
+  /** The selected shape, if any. */
+  shape: VectorShape | undefined;
+  /** The shape being drawn. */
+  drawing: VectorShape | undefined;
+  /** Document point to CSS pixels of the canvas, and back. */
+  toScreen: (point: Point) => Point;
+  toDocument: (point: Point) => Point;
+  /** CSS pixels a document pixel takes. */
+  scale: number;
+  /** Takes hold of a handle; see `dragHandle` of `createShapes`. */
+  onDrag: Shapes['dragHandle'];
+}) {
+  let svg!: SVGSVGElement;
+  /** Removes the window listeners of the drag in progress. */
+  let release: (() => void) | undefined;
+  const [dragging, setDragging] = createSignal(false);
+  onCleanup(() => release?.());
+
+  const local = (event: PointerEvent) => {
+    const box = svg.getBoundingClientRect();
+    return props.toDocument({ x: event.clientX - box.left, y: event.clientY - box.top });
+  };
+  const begin = (handle: ShapeHandle) => (event: PointerEvent) => {
+    if (event.button !== 0 || release) {
+      return;
+    }
+
+    event.preventDefault();
+    event.stopPropagation();
+    const drag = props.onDrag(handle, local(event));
+    if (!drag) {
+      return;
+    }
+
+    const id = event.pointerId;
+    const move = (moved: PointerEvent) => {
+      if (moved.pointerId === id) {
+        drag.move(local(moved), moved.shiftKey);
+      }
+    };
+    const end = (ended: PointerEvent) => {
+      if (ended.pointerId === id) {
+        release?.();
+        drag.done(ended.type !== 'pointerup');
+      }
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+    setDragging(true);
+    release = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+      setDragging(false);
+      release = undefined;
+    };
+  };
+
+  return (
+    <svg ref={svg} class={styles.overlay} aria-label="Shape handles" data-dragging={dragging() ? '' : undefined}>
+      <Show when={props.drawing}>
+        {(shape) => (
+          <path
+            data-drawing
+            d={screenPath(shape(), props.toScreen)}
+            fill={shape().fill ?? 'none'}
+            stroke={shape().stroke?.color}
+            stroke-width={(shape().stroke?.width ?? 0) * props.scale}
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        )}
+      </Show>
+      <Show when={!props.drawing && props.shape}>
+        {(shape) => (
+          <Show when={!isLine(shape())} fallback={<LineHandles shape={shape()} toScreen={props.toScreen} begin={begin} />}>
+            <BoxHandles shape={shape()} toScreen={props.toScreen} begin={begin} />
+          </Show>
+        )}
+      </Show>
+    </svg>
+  );
+}
+
+type HandleProps = {
+  shape: VectorShape;
+  toScreen: (point: Point) => Point;
+  begin: (handle: ShapeHandle) => (event: PointerEvent) => void;
+};
+
+function LineHandles(props: HandleProps) {
+  const ends = () => lineEnds(props.shape).map(props.toScreen);
+  return (
+    <>
+      <path class={styles.outline} d={`M${ends().map(({ x, y }) => `${x} ${y}`).join('L')}`} />
+      <For each={[0, 1] as const}>
+        {(end) => (
+          <circle
+            class={styles.handle}
+            cx={ends()[end]!.x}
+            cy={ends()[end]!.y}
+            r={8}
+            aria-label={end ? 'End of the line' : 'Start of the line'}
+            onPointerDown={props.begin({ end })}
+          />
+        )}
+      </For>
+    </>
+  );
+}
+
+function BoxHandles(props: HandleProps) {
+  const at = (point: Point) => props.toScreen(boxPoint(props.shape, point));
+  const side = (a: Point, b: Point) => {
+    const [from, to] = [at(a), at(b)];
+    return Math.hypot(to.x - from.x, to.y - from.y);
+  };
+  /** Sides too short for a handle between those of the corners have none. */
+  const fits = ({ x, y }: { x: number; y: number }) =>
+    (x !== 0 && y !== 0) ||
+    (x === 0 ? side({ x: -1, y: -1 }, { x: 1, y: -1 }) : side({ x: -1, y: -1 }, { x: -1, y: 1 })) >= roomySide;
+  /** The handle that turns the box, away from its middle over its top side. */
+  const turn = () => {
+    const [center, top] = [at({ x: 0, y: 0 }), at({ x: 0, y: -1 })];
+    const length = Math.hypot(top.x - center.x, top.y - center.y);
+    return {
+      top,
+      x: top.x + ((top.x - center.x) / length) * turnDistance,
+      y: top.y + ((top.y - center.y) / length) * turnDistance
+    };
+  };
+
+  return (
+    <>
+      <polygon class={styles.outline} points={corners.map((corner) => `${at(corner).x},${at(corner).y}`).join(' ')} />
+      <path class={styles.outline} d={`M${turn().top.x} ${turn().top.y}L${turn().x} ${turn().y}`} />
+      <circle
+        class={[styles.handle, styles.turn]}
+        cx={turn().x}
+        cy={turn().y}
+        r={8}
+        aria-label="Turn the shape"
+        onPointerDown={props.begin('turn')}
+      />
+      <For each={handles}>
+        {(handle) => (
+          <Show when={fits(handle)}>
+            <rect
+              class={styles.handle}
+              x={at(handle).x - 7}
+              y={at(handle).y - 7}
+              width={14}
+              height={14}
+              data-handle={`${handle.x},${handle.y}`}
+              aria-label="Resize the shape"
+              onPointerDown={props.begin(handle)}
+            />
+          </Show>
+        )}
+      </For>
+    </>
+  );
+}
+
+/** The outline of `shape` as an SVG path in CSS pixels of the canvas. */
+function screenPath(shape: VectorShape, toScreen: (point: Point) => Point): string {
+  const pair = (point: Point) => {
+    const { x, y } = toScreen(point);
+    return `${x} ${y}`;
+  };
+  return placedOutline(shape)
+    .map(({ start, curves, closed }) =>
+      `M${pair(start)}${curves.map((points) => `C${points.map(pair).join(' ')}`).join('')}${closed ? 'Z' : ''}`)
+    .join('');
+}
+
+const corners = [{ x: -1, y: -1 }, { x: 1, y: -1 }, { x: 1, y: 1 }, { x: -1, y: 1 }];
+
+/** Side handles under the corner ones, clockwise from the top. */
+const handles = [
+  { x: 0, y: -1 }, { x: 1, y: 0 }, { x: 0, y: 1 }, { x: -1, y: 0 },
+  { x: -1, y: -1 }, { x: 1, y: -1 }, { x: 1, y: 1 }, { x: -1, y: 1 }
+] as const;
+
+/** CSS pixels a side needs for a handle in its middle. */
+const roomySide = 48;
+/** How far over the box the handle that turns it is, in CSS pixels. */
+const turnDistance = 32;

@@ -1,0 +1,347 @@
+import { z } from 'zod';
+import type { Point } from './camera';
+
+const finite = z.number().finite();
+const point = z.object({ x: finite, y: finite });
+const length = finite.min(0).max(1_000_000);
+const color = z.string().regex(/^#[0-9a-f]{6}$/i);
+
+/** A point of a path. `in` and `out` are where its curves are pulled to, before and after it; a corner has neither. */
+const nodeSchema = point.extend({ in: point.optional(), out: point.optional() });
+
+/**
+ * One shape of a vector layer: its outline in a space of its own, where that space lies on the drawing, and its paint.
+ * A rectangle and an ellipse fill the box from (0, 0) to their width and height, so that they stay what they are when
+ * they are resized; anything else is a path.
+ */
+export const vectorShapeSchema = z.object({
+  id: z.string().min(1).max(64),
+  geometry: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('rect'), width: length, height: length, radius: length.optional() }),
+    z.object({ kind: z.literal('ellipse'), width: length, height: length }),
+    z.object({
+      kind: z.literal('path'),
+      subpaths: z.array(z.object({ closed: z.boolean(), nodes: z.array(nodeSchema).min(1).max(20_000) })).min(1).max(5_000)
+    })
+  ]),
+  /** `[a, b, c, d, e, f]`: the outline's (x, y) lies at (a x + c y + e, b x + d y + f) of the drawing. */
+  matrix: z.tuple([finite, finite, finite, finite, finite, finite]),
+  /** What the outline holds, by the nonzero rule; absent for a hollow shape. */
+  fill: color.optional(),
+  /** The line along the outline, half of its width on either side, in pixels of the drawing whatever `matrix` does. */
+  stroke: z.object({ color, width: finite.positive().max(5_000) }).optional()
+});
+
+/** The shapes of a vector layer, bottom to top. */
+export const vectorShapesSchema = z.array(vectorShapeSchema).max(5_000).refine(
+  (shapes) => new Set(shapes.map(({ id }) => id)).size === shapes.length,
+  { message: 'Two shapes have the same id.' }
+);
+
+export type VectorShape = z.infer<typeof vectorShapeSchema>;
+export type VectorGeometry = VectorShape['geometry'];
+export type VectorNode = z.infer<typeof nodeSchema>;
+export type ShapeMatrix = VectorShape['matrix'];
+/** A rectangle along the axes; right and bottom are exclusive where it names pixels. */
+export type ShapeBounds = { left: number; top: number; right: number; bottom: number };
+
+/** An outline piece: where it starts, then cubic curves, each as two control points and an end. */
+export type Curves = { start: Point; curves: [Point, Point, Point][]; closed: boolean };
+
+/** The outline of `geometry` in its own space. Straight edges are curves too, their control points on their ends. */
+export function outline(geometry: VectorGeometry): Curves[] {
+  switch (geometry.kind) {
+    case 'rect':
+      return [roundedRect(geometry.width, geometry.height, geometry.radius ?? 0)];
+    case 'ellipse':
+      return [ellipse(geometry.width, geometry.height)];
+    case 'path':
+      return geometry.subpaths.map(({ nodes, closed }) => {
+        const curves = nodes.slice(1).map((node, index) => between(nodes[index]!, node));
+        if (closed && nodes.length > 1) {
+          curves.push(between(nodes.at(-1)!, nodes[0]!));
+        }
+
+        return { start: at(nodes[0]!), curves, closed };
+      });
+  }
+}
+
+/** The outline of `shape` where it lies on the drawing. */
+export function placedOutline(shape: Pick<VectorShape, 'geometry' | 'matrix'>): Curves[] {
+  const place = (point: Point) => applyMatrix(shape.matrix, point);
+  return outline(shape.geometry).map(({ start, curves, closed }) => ({
+    start: place(start), curves: curves.map(([a, b, c]) => [place(a), place(b), place(c)]), closed
+  }));
+}
+
+/** The box `geometry` fills in its own space, its line left out. A path's is that of its curves. */
+export function geometryBox(geometry: VectorGeometry): ShapeBounds {
+  return geometry.kind === 'path'
+    ? curveBounds(outline(geometry))
+    : { left: 0, top: 0, right: geometry.width, bottom: geometry.height };
+}
+
+/** Where `shape` paints on the drawing, its line included; the points of a sharp corner may reach a little further. */
+export function shapeBounds(shape: VectorShape): ShapeBounds {
+  const { left, top, right, bottom } = curveBounds(placedOutline(shape));
+  const half = (shape.stroke?.width ?? 0) / 2;
+  return { left: left - half, top: top - half, right: right + half, bottom: bottom + half };
+}
+
+/** The topmost of `shapes` under `point`, within `reach` of its line or its edge. */
+export function shapeAt(shapes: readonly VectorShape[], point: Point, reach: number): VectorShape | undefined {
+  return shapes.findLast((shape) => {
+    const bounds = shapeBounds(shape);
+    if (
+      point.x < bounds.left - reach || point.x > bounds.right + reach ||
+      point.y < bounds.top - reach || point.y > bounds.bottom + reach
+    ) {
+      return false;
+    }
+
+    const lines = placedOutline(shape).map(flatten);
+    const near = (shape.stroke?.width ?? 0) / 2 + reach;
+    return (shape.fill !== undefined && winding(lines, point) !== 0) || lines.some((line) => distance(line, point) <= near);
+  });
+}
+
+/** `shape` as `matrix` moves, turns and scales the drawing under it, its line and its rounded corners included. */
+export function transformShape(shape: VectorShape, matrix: ShapeMatrix): VectorShape {
+  const growth = Math.sqrt(Math.abs(matrix[0] * matrix[3] - matrix[1] * matrix[2]));
+  const placed = placeShape(shape, multiplyMatrix(matrix, shape.matrix));
+  const { geometry, stroke } = placed;
+  return {
+    ...placed,
+    ...(geometry.kind === 'rect' && geometry.radius !== undefined && { geometry: { ...geometry, radius: geometry.radius * growth } }),
+    ...(stroke && { stroke: { ...stroke, width: stroke.width * growth } })
+  };
+}
+
+/**
+ * `shape` with its outline lying where `matrix` puts it. The scale in it goes into the outline, so that the placement
+ * keeps only where the shape is and how it is turned; its line and its rounded corners stay as they are.
+ */
+export function placeShape(shape: VectorShape, [a, b, c, d, e, f]: ShapeMatrix): VectorShape {
+  const [wide, high] = [Math.hypot(a, b), Math.hypot(c, d)];
+  return wide && high
+    ? { ...shape, geometry: scaled(shape.geometry, wide, high), matrix: [a / wide, b / wide, c / high, d / high, e, f] }
+    : { ...shape, matrix: [a, b, c, d, e, f] };
+}
+
+/** Moves `shape` over the drawing. */
+export function moveShapeBy(shape: VectorShape, dx: number, dy: number): VectorShape {
+  const [a, b, c, d, e, f] = shape.matrix;
+  return { ...shape, matrix: [a, b, c, d, e + dx, f + dy] };
+}
+
+/** `first` applied after `then`. */
+export function multiplyMatrix(first: ShapeMatrix, then: ShapeMatrix): ShapeMatrix {
+  const [a, b, c, d, e, f] = first;
+  const [g, h, i, j, k, l] = then;
+  return [a * g + c * h, b * g + d * h, a * i + c * j, b * i + d * j, a * k + c * l + e, b * k + d * l + f];
+}
+
+/** Where `matrix` puts `point`. */
+export function applyMatrix([a, b, c, d, e, f]: ShapeMatrix, { x, y }: Point): Point {
+  return { x: a * x + c * y + e, y: b * x + d * y + f };
+}
+
+/** The matrix that takes back `matrix`, or undefined for one that flattens everything onto a line. */
+export function invertMatrix([a, b, c, d, e, f]: ShapeMatrix): ShapeMatrix | undefined {
+  const determinant = a * d - b * c;
+  if (!determinant) {
+    return undefined;
+  }
+
+  return [
+    d / determinant, -b / determinant, -c / determinant, a / determinant,
+    (c * f - d * e) / determinant, (b * e - a * f) / determinant
+  ];
+}
+
+function scaled(geometry: VectorGeometry, wide: number, high: number): VectorGeometry {
+  switch (geometry.kind) {
+    case 'rect':
+    case 'ellipse':
+      return { ...geometry, width: geometry.width * wide, height: geometry.height * high };
+    case 'path': {
+      const scale = ({ x, y }: Point) => ({ x: x * wide, y: y * high });
+      return {
+        kind: 'path',
+        subpaths: geometry.subpaths.map(({ closed, nodes }) => ({
+          closed,
+          nodes: nodes.map((node) => ({
+            ...scale(node), ...(node.in && { in: scale(node.in) }), ...(node.out && { out: scale(node.out) })
+          }))
+        }))
+      };
+    }
+  }
+}
+
+function at({ x, y }: Point): Point {
+  return { x, y };
+}
+
+function between(from: VectorNode, to: VectorNode): [Point, Point, Point] {
+  return [at(from.out ?? from), at(to.in ?? to), at(to)];
+}
+
+function edge(from: Point, to: Point): [Point, Point, Point] {
+  return [from, to, to];
+}
+
+/** How far the control points of a quarter circle lie from its ends, as a share of its radius. */
+const quarter = (4 / 3) * (Math.SQRT2 - 1);
+
+function ellipse(width: number, height: number): Curves {
+  const [rx, ry] = [width / 2, height / 2];
+  const [kx, ky] = [rx * quarter, ry * quarter];
+  return {
+    start: { x: width, y: ry },
+    closed: true,
+    curves: [
+      [{ x: width, y: ry + ky }, { x: rx + kx, y: height }, { x: rx, y: height }],
+      [{ x: rx - kx, y: height }, { x: 0, y: ry + ky }, { x: 0, y: ry }],
+      [{ x: 0, y: ry - ky }, { x: rx - kx, y: 0 }, { x: rx, y: 0 }],
+      [{ x: rx + kx, y: 0 }, { x: width, y: ry - ky }, { x: width, y: ry }]
+    ]
+  };
+}
+
+/** A rectangle, its corners rounded as far as its sides allow. */
+function roundedRect(width: number, height: number, radius: number): Curves {
+  const r = Math.min(radius, width / 2, height / 2);
+  const k = r * (1 - quarter);
+  if (!r) {
+    const corners = [{ x: width, y: 0 }, { x: width, y: height }, { x: 0, y: height }, { x: 0, y: 0 }];
+    return { start: { x: 0, y: 0 }, closed: true, curves: corners.map((corner, index) => edge(corners.at(index - 1)!, corner)) };
+  }
+
+  return {
+    start: { x: r, y: 0 },
+    closed: true,
+    curves: [
+      edge({ x: r, y: 0 }, { x: width - r, y: 0 }),
+      [{ x: width - k, y: 0 }, { x: width, y: k }, { x: width, y: r }],
+      edge({ x: width, y: r }, { x: width, y: height - r }),
+      [{ x: width, y: height - k }, { x: width - k, y: height }, { x: width - r, y: height }],
+      edge({ x: width - r, y: height }, { x: r, y: height }),
+      [{ x: k, y: height }, { x: 0, y: height - k }, { x: 0, y: height - r }],
+      edge({ x: 0, y: height - r }, { x: 0, y: r }),
+      [{ x: 0, y: k }, { x: k, y: 0 }, { x: r, y: 0 }]
+    ]
+  };
+}
+
+/** The box around curves, exactly: a curve turns back where its slope along an axis is zero. */
+function curveBounds(pieces: readonly Curves[]): ShapeBounds {
+  const bounds = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
+  const include = ({ x, y }: Point) => {
+    bounds.left = Math.min(bounds.left, x);
+    bounds.right = Math.max(bounds.right, x);
+    bounds.top = Math.min(bounds.top, y);
+    bounds.bottom = Math.max(bounds.bottom, y);
+  };
+  for (const { start, curves } of pieces) {
+    let from = start;
+    include(from);
+    for (const [a, b, to] of curves) {
+      include(to);
+      for (const axis of ['x', 'y'] as const) {
+        for (const t of turns(from[axis], a[axis], b[axis], to[axis])) {
+          include(along(from, a, b, to, t));
+        }
+      }
+
+      from = to;
+    }
+  }
+
+  return bounds;
+}
+
+/** Where between 0 and 1 the cubic through these values stops rising or falling. */
+function turns(p0: number, p1: number, p2: number, p3: number): number[] {
+  const a = -p0 + 3 * p1 - 3 * p2 + p3;
+  const b = 2 * (p0 - 2 * p1 + p2);
+  const c = p1 - p0;
+  const found: number[] = [];
+  if (Math.abs(a) < 1e-12) {
+    if (b) {
+      found.push(-c / b);
+    }
+  } else {
+    const root = b * b - 4 * a * c;
+    if (root >= 0) {
+      found.push((-b + Math.sqrt(root)) / (2 * a), (-b - Math.sqrt(root)) / (2 * a));
+    }
+  }
+
+  return found.filter((t) => t > 0 && t < 1);
+}
+
+function along(p0: Point, p1: Point, p2: Point, p3: Point, t: number): Point {
+  const s = 1 - t;
+  const [w0, w1, w2, w3] = [s * s * s, 3 * s * s * t, 3 * s * t * t, t * t * t];
+  return { x: w0 * p0.x + w1 * p1.x + w2 * p2.x + w3 * p3.x, y: w0 * p0.y + w1 * p1.y + w2 * p2.y + w3 * p3.y };
+}
+
+type Polyline = { points: Point[]; closed: boolean };
+
+/** Curves as short straight lines, for telling what lies under a point. */
+function flatten({ start, curves, closed }: Curves): Polyline {
+  const points = [start];
+  let from = start;
+  for (const [a, b, to] of curves) {
+    // How far the control points stand off the chord bounds how far the curve does.
+    const bend = Math.max(offChord(from, to, a), offChord(from, to, b));
+    const steps = Math.min(64, Math.max(1, Math.ceil(Math.sqrt(bend) * 2)));
+    for (let step = 1; step <= steps; step++) {
+      points.push(along(from, a, b, to, step / steps));
+    }
+
+    from = to;
+  }
+
+  return { points, closed };
+}
+
+function offChord(from: Point, to: Point, point: Point) {
+  return segmentDistance(from, to, point);
+}
+
+/** How often the lines go round `point`, open ones as if closed, as a fill has them. */
+function winding(lines: readonly Polyline[], point: Point): number {
+  let count = 0;
+  for (const { points } of lines) {
+    points.forEach((a, index) => {
+      const b = points[(index + 1) % points.length]!;
+      const side = (b.x - a.x) * (point.y - a.y) - (point.x - a.x) * (b.y - a.y);
+      if (a.y <= point.y && b.y > point.y && side > 0) {
+        count++;
+      } else if (a.y > point.y && b.y <= point.y && side < 0) {
+        count--;
+      }
+    });
+  }
+
+  return count;
+}
+
+function distance({ points, closed }: Polyline, point: Point): number {
+  let least = Math.hypot(point.x - points[0]!.x, point.y - points[0]!.y);
+  for (let index = 1; index < points.length + (closed ? 1 : 0); index++) {
+    least = Math.min(least, segmentDistance(points[index - 1]!, points[index % points.length]!, point));
+  }
+
+  return least;
+}
+
+function segmentDistance(a: Point, b: Point, { x, y }: Point): number {
+  const [dx, dy] = [b.x - a.x, b.y - a.y];
+  const squared = dx * dx + dy * dy;
+  const t = squared ? Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / squared)) : 0;
+  return Math.hypot(x - a.x - t * dx, y - a.y - t * dy);
+}

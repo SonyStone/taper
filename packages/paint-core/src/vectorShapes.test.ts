@@ -1,0 +1,149 @@
+import { describe, expect, it } from 'vitest';
+import { defaultCamera } from './camera';
+import { createDocument } from './document';
+import { readPaintFile, writePaintFile } from './paintFile';
+import { decodeDocument, encodeDocument, snapshotDocument } from './storage';
+import { TILE_BYTES } from './tilePixels';
+import { documentHash } from './tileHash';
+import {
+  geometryBox, invertMatrix, moveShapeBy, multiplyMatrix, placedOutline, shapeAt, shapeBounds, transformShape,
+  vectorShapesSchema, type ShapeMatrix, type VectorShape
+} from './vectorShapes';
+import { pathData, shapeTiles } from './vectorTiles';
+
+const still: ShapeMatrix = [1, 0, 0, 1, 0, 0];
+
+describe('shapes', () => {
+  it('measures outlines where they lie, curves by their farthest points and lines with half their width', () => {
+    expect(shapeBounds(rect({ matrix: [1, 0, 0, 1, 5, 7] }))).toEqual({ left: 5, top: 7, right: 45, bottom: 27 });
+    // Turned by a quarter around the origin: (x, y) goes to (−y, x).
+    expect(shapeBounds(rect({ matrix: [0, 1, -1, 0, 0, 0], stroke: { color: '#000000', width: 4 } }))).toEqual({
+      left: -22, top: -2, right: 2, bottom: 42
+    });
+    const circle = shapeBounds({ id: 'c', geometry: { kind: 'ellipse', width: 40, height: 40 }, matrix: [Math.SQRT1_2, Math.SQRT1_2, -Math.SQRT1_2, Math.SQRT1_2, 0, 0] });
+    expect(circle.right - circle.left).toBeCloseTo(40, 1);
+    // The control points of a curve pull it, but it does not reach them.
+    expect(geometryBox(arch)).toEqual({ left: 0, top: -30, right: 40, bottom: 0 });
+    expect(pathData({ geometry: arch, matrix: still })).toBe('M0 0C0 -40 40 -40 40 0');
+  });
+
+  it('finds the topmost shape under a point: in its fill, or near its line where it is hollow', () => {
+    const under = rect({ id: 'under' });
+    const ring = rect({ id: 'ring', fill: undefined, stroke: { color: '#000000', width: 2 } });
+    expect(shapeAt([under, ring], { x: 20, y: 10 }, 0)?.id).toBe('under');
+    expect(shapeAt([under, ring], { x: 20, y: 1 }, 0)?.id).toBe('ring');
+    expect(shapeAt([under, ring], { x: 20, y: 5 }, 4)?.id).toBe('ring');
+    expect(shapeAt([under, ring], { x: 20, y: 30 }, 4)).toBeUndefined();
+    const curve: VectorShape = { id: 'curve', geometry: arch, matrix: still, stroke: { color: '#000000', width: 2 } };
+    expect(shapeAt([curve], { x: 20, y: -30 }, 1)?.id).toBe('curve');
+    expect(shapeAt([curve], { x: 20, y: -15 }, 1)).toBeUndefined();
+    // The corner of an ellipse's box is not the ellipse.
+    expect(shapeAt([{ id: 'e', geometry: { kind: 'ellipse', width: 40, height: 20 }, matrix: still, fill: '#ff0000' }], { x: 2, y: 2 }, 0)).toBeUndefined();
+  });
+
+  it('takes a scale into the outline and its line, and a turn into the placement', () => {
+    const shape = rect({ geometry: { kind: 'rect', width: 40, height: 20, radius: 4 }, stroke: { color: '#000000', width: 3 } });
+    // Three times wider, twice higher, then a quarter turn.
+    const placed = transformShape(shape, [0, 3, -2, 0, 100, 50]);
+    expect(placed.geometry).toEqual({ kind: 'rect', width: 120, height: 40, radius: expect.closeTo(4 * Math.sqrt(6)) });
+    expect(placed.stroke!.width).toBeCloseTo(3 * Math.sqrt(6));
+    expect(placed.matrix.map((value) => value + 0)).toEqual([0, 1, -1, 0, 100, 50]);
+    // The same corners, whichever holds the scale.
+    const corner = placedOutline({ ...shape, geometry: { kind: 'rect', width: 40, height: 20 }, matrix: [0, 3, -2, 0, 100, 50] })[0]!.curves[1]![2];
+    expect(placedOutline({ ...placed, geometry: { kind: 'rect', width: 120, height: 40 } })[0]!.curves[1]![2]).toEqual(corner);
+
+    const path = transformShape({ id: 'p', geometry: arch, matrix: still, fill: '#ffffff' }, [2, 0, 0, 2, 1, 0]);
+    expect(shapeBounds(path)).toEqual({ left: 1, top: -60, right: 81, bottom: 0 });
+    expect(shapeBounds(moveShapeBy(path, 9, 5))).toEqual({ left: 10, top: -55, right: 90, bottom: 5 });
+
+    const matrix: ShapeMatrix = [2, 1, -1, 3, 7, 9];
+    expect(multiplyMatrix(matrix, invertMatrix(matrix)!).map((value) => Math.round(value * 1e9) / 1e9 + 0)).toEqual(still);
+    expect(invertMatrix([1, 2, 2, 4, 0, 0])).toBeUndefined();
+  });
+
+  it('names the tiles it paints in, and refuses two shapes of one id', () => {
+    expect(shapeTiles(rect({ matrix: [1, 0, 0, 1, 230, -10] }))).toEqual(['0,-1', '1,-1', '0,0', '1,0']);
+    expect(vectorShapesSchema.safeParse([rect({}), rect({})]).success).toBe(false);
+  });
+});
+
+describe('vector layers', () => {
+  it('keep their shapes through undo, copies and files, and lose them to other pixels', async () => {
+    const document = createDocument();
+    const shapes = [rect({})];
+    document.commit([change('vector', 1)], layer('vector', shapes));
+    expect(document.node('vector')).toMatchObject({ shapes });
+    expect(document.activeId).toBe('vector');
+    // Nothing paints on it but its shapes.
+    expect(document.activeTarget).toEqual({ type: 'none' });
+    expect(document.state().activePaintable).toBe(false);
+
+    const moved = [moveShapeBy(shapes[0]!, 5, 0)];
+    const before = documentHash(hashed(document));
+    document.commit([change('vector', 2, 1)], undefined, { layerId: 'vector', shapes: moved });
+    expect(document.node('vector')).toMatchObject({ shapes: moved });
+    expect(documentHash(hashed(document))).not.toBe(before);
+    document.undo();
+    expect(document.node('vector')).toMatchObject({ shapes });
+    document.redo();
+
+    // Shapes that paint nothing new are a change all the same.
+    document.commit([], undefined, { layerId: 'vector', shapes: [] });
+    expect(document.node('vector')).toMatchObject({ shapes: [] });
+    document.undo();
+
+    document.changeLayer({ type: 'duplicate', id: 'vector' });
+    expect(document.nodes.filter((node) => node.kind !== 'group' && node.shapes)).toHaveLength(2);
+    document.undo();
+
+    const saved = snapshotDocument(document.nodes, document.activeId, defaultCamera());
+    expect(saved.version).toBe(9);
+    expect(decodeDocument(encodeDocument(saved)).nodes.find(({ id }) => id === 'vector')).toMatchObject({ shapes: moved });
+    const file = await readPaintFile(await writePaintFile(saved, async (data) => data as Uint8Array));
+    expect(file.nodes.find(({ id }) => id === 'vector')).toMatchObject({ shapes: moved });
+
+    document.changeLayer({ type: 'rasterize', id: 'vector' });
+    expect(document.node('vector')).not.toHaveProperty('shapes');
+    expect(document.activeTarget).toEqual({ type: 'pixels' });
+    document.undo();
+    document.commit([change('vector', 3, 2)]);
+    expect(document.node('vector')).not.toHaveProperty('shapes');
+  });
+
+  it('go along with the frame they are in', () => {
+    const document = createDocument();
+    document.commit([change('vector', 1)], layer('vector', [rect({})]));
+    document.changeLayer({ type: 'add-frame', frame: { left: 0, top: 0, width: 100, height: 100, clips: false }, ids: ['vector'] });
+    const frame = document.nodes.find(({ kind }) => kind === 'group')!;
+    document.moveFrame(frame.id, { dx: 256, dy: 0 }, new Map([['vector', new Map([['1,0', pixels(1)]])]]));
+    expect(document.node('vector')).toMatchObject({ shapes: [{ matrix: [1, 0, 0, 1, 256, 0] }] });
+  });
+});
+
+const arch: VectorShape['geometry'] = {
+  kind: 'path',
+  subpaths: [{ closed: false, nodes: [{ x: 0, y: 0, out: { x: 0, y: -40 } }, { x: 40, y: 0, in: { x: 40, y: -40 } }] }]
+};
+
+function rect(patch: Partial<VectorShape>): VectorShape {
+  return { id: 'rect', geometry: { kind: 'rect', width: 40, height: 20 }, matrix: still, fill: '#ff0000', ...patch };
+}
+
+function layer(id: string, shapes: VectorShape[]) {
+  return { id, name: 'Shapes', visible: true, opacity: 1, blend: 'normal' as const, shapes };
+}
+
+const tiles = new Map<number, Uint8Array>();
+function pixels(value: number) {
+  const made = tiles.get(value) ?? new Uint8Array(TILE_BYTES).fill(value);
+  tiles.set(value, made);
+  return made;
+}
+
+function change(layerId: string, value: number, before?: number) {
+  return { layerId, key: '0,0', before: before === undefined ? undefined : pixels(before), after: pixels(value) };
+}
+
+function hashed(document: ReturnType<typeof createDocument>) {
+  return { nodes: document.nodes, linearBlending: true, activeId: document.activeId, maskTarget: false };
+}

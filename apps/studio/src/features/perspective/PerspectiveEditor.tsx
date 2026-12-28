@@ -2,6 +2,7 @@ import type { Point, ViewSize } from '@taperpaint/core/camera';
 import { For } from 'solid-js';
 import { FloatingBar, floatingBarPrimary, FloatingBarSeparator } from '../../shared/ui/FloatingBar';
 import { followPointer } from '../../shared/ui/followPointer';
+import { placeAtBottom } from '../../shared/ui/placeBeside';
 import { SketchIcon } from '../../shared/ui/SketchIcon';
 import type { Perspective } from './perspective';
 import styles from './Perspective.module.css';
@@ -70,7 +71,7 @@ export function PerspectiveEditor(props: {
       </For>
       <FloatingBar
         label="Perspective guide"
-        placement={{ left: props.area.left + props.area.width / 2, top: props.area.height - barRoom }}
+        placement={placeAtBottom(props.area)}
       >
         <For each={[1, 2, 3]}>
           {(count) => (
@@ -119,8 +120,6 @@ function isAway(point: Point, at: Point) {
 
 /** How far a handle stays from the edges of the area, in CSS pixels. */
 const margin = 24;
-/** The height the bar takes at the bottom of the area, with what stays free under it. */
-const barRoom = 76;
 /** What a press of an arrow key moves a point by, in CSS pixels. */
 const steps: Readonly<Record<string, Point>> = {
   ArrowLeft: { x: -4, y: 0 }, ArrowRight: { x: 4, y: 0 }, ArrowUp: { x: 0, y: -4 }, ArrowDown: { x: 0, y: 4 }

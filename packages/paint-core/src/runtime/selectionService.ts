@@ -94,12 +94,12 @@ async function editPixels(runtime: SelectionEditRuntime, command: Command<'selec
     if (document.activeId !== command.layerId || stale) {
       throw new Error('The layer changed. Select the pixels again.');
     }
-    const active = paintTarget(document);
+    const copies = command.action === 'copy' || command.action === 'copy-layer';
+    const active = paintTarget(document, { reads: copies });
     if (!active.visible) {
       throw new Error('Show the active layer before editing its pixels.');
     }
     const pixels = { read: requireStore(runtime).read, write: (pixels: Uint8Array) => stage(runtime, pixels) };
-    const copies = command.action === 'copy' || command.action === 'copy-layer';
     const { layer: target, selected } =
       command.action === 'paste'
         ? { layer: active, selected: selectionState.clipboard }
@@ -116,7 +116,7 @@ async function editPixels(runtime: SelectionEditRuntime, command: Command<'selec
       return;
     }
     // A layer made from the selection takes its source's own properties, not those it shows with.
-    const properties = document.nodes.find((node) => node.id === target.id) as Layer;
+    const { shapes: _shapes, ...properties } = document.nodes.find((node) => node.id === target.id) as Layer;
     const added =
       command.action === 'new-layer' || command.action === 'copy-layer'
         ? { ...properties, id: allocateId(), name: `${properties.name} selection`, tiles: new Map() }

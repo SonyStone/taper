@@ -264,7 +264,7 @@ function mount(nodes: DocumentNode[]) {
         >[0]['layerProperties']['bind']
       }
     });
-    const extension = createDocumentExtension({ state, blendPictures: undefined }, model);
+    const extension = createDocumentExtension({ state, blendPictures: undefined }, model, vi.fn());
     return <LayersStripPart model={model} extension={extension} wide={false} interactive />;
   }, host);
   flush();

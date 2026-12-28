@@ -1,4 +1,4 @@
-import type { HistoryStep, Layer, LayerMask, RasterInfo, TileChange } from '../document';
+import type { HistoryStep, Layer, LayerContent, LayerMask, RasterInfo, TileChange } from '../document';
 import type { FloatingPixels } from '../gpu/floatingPixels';
 import type { ResampleTiles } from '../gpu/resampleTiles';
 import type { ShownLayer } from '../layerTree';
@@ -54,8 +54,9 @@ export function defineDocumentEdit<const Id extends string, Command>(definition:
 
 /**
  * The active layer of `context`, for an edit that changes or reads its pixels. Throws, asking the user to select a
- * layer, while a folder is active: a folder has no pixels of its own; and while a mask is the paint target, which an
- * edit that reads this changes nothing of (an edit that can change a mask reads `context.mask` first).
+ * layer, while a folder is active: a folder has no pixels of its own; for a vector layer, whose shapes paint its pixels;
+ * and while a mask is the paint target, which an edit that reads this changes nothing of (an edit that can change a mask
+ * reads `context.mask` first).
  */
 export function editedLayer(context: Pick<DocumentEditContext, 'active' | 'mask'>): Layer {
   if (context.mask) {
@@ -64,6 +65,10 @@ export function editedLayer(context: Pick<DocumentEditContext, 'active' | 'mask'
 
   if (!context.active) {
     throw new Error('Select a layer with pixels: folders and adjustments have none of their own to edit.');
+  }
+
+  if (context.active.shapes) {
+    throw new Error('This layer holds shapes. Turn them into pixels to change those, or use another layer.');
   }
 
   return context.active;
@@ -187,6 +192,8 @@ export type DocumentEditResult = {
   /** Optional coarse image. The runtime checks every tile identity before using it. */
   overview?: PreparedOverview;
   layer?: RasterInfo;
+  /** The next shapes of a vector layer, with `changes` of the pixels they paint; see `commit` of the document. */
+  content?: LayerContent;
   amend?: boolean;
   /** A successful no-op, such as confirming an unchanged preview. Ignored if the edit actually changed anything. */
   noopReason?: string;

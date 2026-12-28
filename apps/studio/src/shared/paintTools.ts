@@ -10,12 +10,12 @@ const selectionPainters = ['fill', 'gradient'] as const;
 export type SelectionBarTool = 'lasso' | (typeof selectionPainters)[number];
 
 /** Stable IDs shared by commands and stored settings. Order is visible to operator discovery. */
-export const paintTools = [...brushSlots, 'lasso', ...selectionPainters, 'local-undo'] as const;
+export const paintTools = [...brushSlots, 'lasso', ...selectionPainters, 'shape', 'local-undo'] as const;
 
 export type PaintTool = (typeof paintTools)[number];
 
 /** Toggle commands return to the previous slot. */
-export const toggleTools = ['eraser', 'lasso', ...selectionPainters, 'local-undo'] as const satisfies readonly PaintTool[];
+export const toggleTools = ['eraser', 'lasso', ...selectionPainters, 'shape', 'local-undo'] as const satisfies readonly PaintTool[];
 
 export type ToggleTool = (typeof toggleTools)[number];
 

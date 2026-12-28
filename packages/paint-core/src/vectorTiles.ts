@@ -1,0 +1,124 @@
+import { TILE_SIZE } from './brush';
+import { MAX_DOCUMENT_TILES } from './document';
+import { packTile, tileCoordinates, tileHasAlpha } from './tilePixels';
+import { placedOutline, shapeBounds, type VectorShape } from './vectorShapes';
+
+/**
+ * Paints vector shapes into tiles of premultiplied RGBA8, as a vector layer's pixels are made: smooth edges, round line
+ * joins and ends, one shape over another. Needs a 2D canvas off the page, which browsers have in workers too.
+ */
+export function createVectorPainter() {
+  const canvas = new OffscreenCanvas(TILE_SIZE, TILE_SIZE);
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  if (!context) {
+    throw new Error('This browser cannot draw shapes.');
+  }
+
+  const paths = new WeakMap<VectorShape, Path2D>();
+  context.lineJoin = 'round';
+  context.lineCap = 'round';
+
+  return {
+    /** The tile at `key` with `shapes`, bottom to top, or undefined where none of them paints. */
+    tile(shapes: readonly VectorShape[], key: string): Uint8Array | undefined {
+      const [column, row] = tileCoordinates(key);
+      const [left, top] = [column * TILE_SIZE, row * TILE_SIZE];
+      const reaching = shapes.filter((shape) => {
+        const bounds = shapeBounds(shape);
+        return bounds.left < left + TILE_SIZE && bounds.right > left && bounds.top < top + TILE_SIZE && bounds.bottom > top;
+      });
+      if (!reaching.length) {
+        return undefined;
+      }
+
+      context.setTransform(1, 0, 0, 1, 0, 0);
+      context.clearRect(0, 0, TILE_SIZE, TILE_SIZE);
+      context.setTransform(1, 0, 0, 1, -left, -top);
+      for (const shape of reaching) {
+        const path = pathOf(shape);
+        if (shape.fill !== undefined) {
+          context.fillStyle = shape.fill;
+          context.fill(path);
+        }
+
+        if (shape.stroke) {
+          context.strokeStyle = shape.stroke.color;
+          context.lineWidth = shape.stroke.width;
+          context.stroke(path);
+        }
+      }
+
+      const pixels = premultiplied(context.getImageData(0, 0, TILE_SIZE, TILE_SIZE).data);
+      return tileHasAlpha(pixels) ? packTile(pixels) : undefined;
+    }
+  };
+
+  function pathOf(shape: VectorShape) {
+    let path = paths.get(shape);
+    if (!path) {
+      path = new Path2D(pathData(shape));
+      paths.set(shape, path);
+    }
+
+    return path;
+  }
+}
+
+/** Paints `shapes` as {@link createVectorPainter} does; see its `tile`. */
+export type VectorPainter = ReturnType<typeof createVectorPainter>;
+
+/** The outline of `shape` on the drawing in the notation of an SVG path. */
+export function pathData(shape: Pick<VectorShape, 'geometry' | 'matrix'>): string {
+  return placedOutline(shape).map(({ start, curves, closed }) => [
+    `M${start.x} ${start.y}`,
+    ...curves.map((curve) => `C${curve.map(({ x, y }) => `${x} ${y}`).join(' ')}`),
+    ...(closed ? ['Z'] : [])
+  ].join('')).join('');
+}
+
+/** The keys of the tiles `shape` paints in. Throws for one that reaches over more of them than a drawing has. */
+export function shapeTiles(shape: VectorShape): string[] {
+  const { left, top, right, bottom } = shapeBounds(shape);
+  if (((right - left) / TILE_SIZE + 1) * ((bottom - top) / TILE_SIZE + 1) > MAX_DOCUMENT_TILES) {
+    throw new Error('This shape covers too much of the canvas. Make it smaller.');
+  }
+
+  const keys: string[] = [];
+  for (let row = Math.floor(top / TILE_SIZE); row * TILE_SIZE < bottom; row++) {
+    for (let column = Math.floor(left / TILE_SIZE); column * TILE_SIZE < right; column++) {
+      keys.push(`${column},${row}`);
+    }
+  }
+
+  return keys;
+}
+
+/** `pixels` with straight alpha, as a 2D canvas gives them, premultiplied. */
+function premultiplied(pixels: Uint8ClampedArray): Uint8Array {
+  const out = new Uint8Array(pixels.length);
+  for (let index = 0; index < pixels.length; index += 4) {
+    const alpha = pixels[index + 3]!;
+    for (let channel = 0; channel < 3; channel++) {
+      out[index + channel] = Math.round((pixels[index + channel]! * alpha) / 255);
+    }
+
+    out[index + 3] = alpha;
+  }
+
+  return out;
+}
+
+/**
+ * The tiles that differ between a layer with the shapes `before` and the same one with `next`, by key, each with a
+ * function that draws it with those; one without paint is undefined. A shape is the same as long as its object is.
+ */
+export function redrawnTiles(before: readonly VectorShape[], next: readonly VectorShape[]): Map<string, () => Uint8Array | undefined> {
+  const [known, kept] = [new Set(before), new Set(next)];
+  const touched = [...before.filter((shape) => !kept.has(shape)), ...next.filter((shape) => !known.has(shape))];
+  painter ??= createVectorPainter();
+  const { tile } = painter;
+  return new Map([...new Set(touched.flatMap(shapeTiles))].map((key) => [key, () => tile(next, key)] as const));
+}
+
+/** One canvas serves every tile of the realm. */
+let painter: VectorPainter | undefined;

@@ -26,7 +26,8 @@ describe('createSessionCanvasRouter', () => {
       hiddenLayer: action(),
       localUndo: action(),
       fill: action(),
-      gradient: action()
+      gradient: action(),
+      shape: action()
     }, () => new Set());
 
     expect(router.routes.map((route) => route.id)).toEqual([
@@ -37,7 +38,8 @@ describe('createSessionCanvasRouter', () => {
       'mixer',
       'local-undo',
       'fill',
-      'gradient'
+      'gradient',
+      'shape'
     ]);
     expect(router.routes.every((route) => typeof route.priority === 'string' && route.priority.length > 0)).toBe(true);
   });
@@ -55,7 +57,8 @@ describe('createSessionCanvasRouter', () => {
       hiddenLayer: action(false),
       localUndo: action(true),
       fill: action(true),
-      gradient: action(true)
+      gradient: action(true),
+      shape: action(true)
     }, () => active);
 
     expect(router.enabled(altPen)).toBe(true);
@@ -91,7 +94,8 @@ describe('createSessionCanvasRouter', () => {
       hiddenLayer: action(false),
       localUndo,
       fill,
-      gradient: action(true)
+      gradient: action(true),
+      shape: action(true)
     }, () => new Set());
 
     expect(router.enabled(pen)).toBe(true);

@@ -31,6 +31,11 @@ export function placeBeside(
   };
 }
 
+/** Where a bar of `height` goes that is not next to anything: in the middle of `area`, over the editor's bottom row of buttons. */
+export function placeAtBottom(area: ViewSize & { left: number }, height = 48): { left: number; top: number } {
+  return { left: area.left + area.width / 2, top: Math.max(8, area.height - height - bottomControls) };
+}
+
 /** Height kept clear at the top of the view for the zoom and view controls. */
 const topControls = 64;
 

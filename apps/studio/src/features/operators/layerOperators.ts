@@ -266,6 +266,18 @@ export function createLayerOperators(): readonly AnyOperator<LayerOperatorContex
         runLayer(s, { type: 'apply-mask', id: activeLayerId(s, params?.id) }, requestId)
     }),
     documentOperator({
+      id: 'layer.rasterize',
+      scope: 'document',
+      modal: 'edit',
+      label: 'Turn shapes into pixels',
+      category: 'layer',
+      description: 'Makes the active or specified vector layer one of plain pixels, which brushes can paint on.',
+      params: z.object({ id: z.string().optional() }).optional(),
+      when: (s) => s.ready(),
+      run: (s, params, requestId) =>
+        runLayer(s, { type: 'rasterize', id: activeLayerId(s, params?.id) }, requestId)
+    }),
+    documentOperator({
       ...documentOperations.maskOverlay,
       gremlin: standardGremlinOperators['layer.setMaskOverlay'],
       run: (s, params, requestId) => s.operate({ id: documentOperations.maskOverlay.id, params }, requestId)

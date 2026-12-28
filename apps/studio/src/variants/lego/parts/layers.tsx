@@ -61,7 +61,9 @@ export const layerParts = [
       const model = documentLayersModel(s, f);
       return {
         model,
-        extension: createDocumentExtension(s.document, model),
+        extension: createDocumentExtension(s.document, model, (id) => {
+          void s.operators.dispatch('layer.rasterize', { id }, { source: 'part' });
+        }),
         get wide() {
           return f.look === 'wide';
         },

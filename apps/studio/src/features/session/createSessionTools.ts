@@ -2,6 +2,7 @@ import { blockEraserSize, isBlockEraser } from '@taperpaint/abr-brush/blockErase
 import { record } from '@taperpaint/abr-brush/form';
 import { worldToScreen, type Camera, type Point, type ViewSize } from '@taperpaint/core/camera';
 import type { DocumentRect } from '@taperpaint/core/layersInView';
+import type { OperationSettlement } from '@taperpaint/core/operations/document';
 import { supportsPaintSymmetry } from '@taperpaint/core/symmetry';
 import { ok } from 'neverthrow';
 import { createEffect, flush, latest, untrack, type Accessor } from 'solid-js';
@@ -23,6 +24,7 @@ import { createLayerPicker } from '../layers';
 import type { LocalUndo } from '../local-undo';
 import { createQuickShape } from '../quickshape';
 import type { Selection } from '../selection';
+import { createShapes, vectorEdit, vectorLayersOf, type VectorCommand } from '../shapes';
 import type { Transform } from '../transform';
 import type { EditGate } from './createEditGate';
 import type { createSessionWindows } from './createSessionWindows';
@@ -32,7 +34,7 @@ import type { createSessionWindows } from './createSessionWindows';
  * session.
  *
  * Groups the controllers that coordinate around the active tool and brush (`uploads`, `mixer`,
- * `brushAdjust`, `colorPicker`, `layerPicker`, `recentPresets`, `fill`, `gradient`, `hiddenLayer`, `quickShape`) together with the
+ * `brushAdjust`, `colorPicker`, `layerPicker`, `recentPresets`, `fill`, `gradient`, `shapes`, `hiddenLayer`, `quickShape`) together with the
  * cross-controller tool commands (`chooseTool`, `toggleTool`, `usePreset`, `loadColor`, `setColor`, `rememberTools`,
  * `chooseLocalUndo`, `toggleTransform`). Must be created within a Solid owner.
  */
@@ -60,6 +62,8 @@ export function createSessionTools(options: {
   canStartEdit: () => boolean;
   edit: EditGate['edit'];
   runEdit: EditGate['runEdit'];
+  /** Changes shapes through the session's command, which reports a failure. */
+  changeShapes: (command: VectorCommand) => Promise<OperationSettlement>;
   /** Makes a layer picked from the canvas active. */
   selectLayer: (id: string) => void;
   onError: (error: PaintError) => void;
@@ -137,9 +141,22 @@ export function createSessionTools(options: {
     runEdit: options.runEdit
   });
 
+  const shapes = createShapes({
+    active: () => tool() === 'shape',
+    colors: () => ({ foreground: brush().color, background: brush().backgroundColor ?? '#ffffff' }),
+    layers: () => vectorLayersOf(latest(engine.state)),
+    activeLayer: () => latest(engine.state).activeId,
+    selectLayer: options.selectLayer,
+    scale: () => camera.current().zoom,
+    canEdit: options.canStartEdit,
+    commit: options.changeShapes,
+    preview: (command) => options.runEdit(vectorEdit.command(command))
+  });
+
   const hiddenLayer = createHiddenLayerGuard({
-    paints: () => paintsWithBrush() || paintsSelection(tool()),
-    layer: () => paintTarget(engine.state())
+    paints: () =>
+      paintsWithBrush() || paintsSelection(tool()) || (tool() === 'shape' && shapes.settings().kind !== 'select'),
+    layer: () => paintTarget(engine.state(), { shapes: tool() === 'shape' })
   });
 
   const quickShape = createQuickShape({ send: options.edit, camera: camera.current });
@@ -172,6 +189,7 @@ export function createSessionTools(options: {
     layerPicker,
     fill,
     gradient,
+    shapes,
     hiddenLayer,
     quickShape,
     recentPresets,
@@ -312,11 +330,11 @@ export function createSessionTools(options: {
   }
 
   /**
-   * Loads the brush with `color`, as from a mixing palette: the fill and the gradient keep their tool and use it,
+   * Loads the brush with `color`, as from a mixing palette: the fill, the gradient and shapes keep their tool and use it,
    * other tools switch to the brush; a Mixer Brush preset also fills its reservoir with it.
    */
   function loadColor(color: string) {
-    if (tool() !== 'brush' && !paintsSelection(tool())) {
+    if (tool() !== 'brush' && !paintsSelection(tool()) && tool() !== 'shape') {
       chooseTool('brush');
     }
 
@@ -374,11 +392,11 @@ export function createSessionTools(options: {
   }
 
   /**
-   * The tool paints color, so Alt/Option-click picks a color: the fill, gradient, and round presets and ABR Brush
+   * The tool paints color, so Alt/Option-click picks a color: the fill, gradient, shapes, and round presets and ABR Brush
    * or Pencil presets. ABR erasers keep Alt for erasing to history, and the Mixer Brush for loading paint.
    */
   function paintsColor() {
-    if (paintsSelection(tool())) {
+    if (paintsSelection(tool()) || tool() === 'shape') {
       return true;
     }
 

@@ -10,6 +10,14 @@
   padding: 4px;
   pointer-events: auto;
 
+  &[data-wrap] {
+    flex-wrap: wrap;
+    justify-content: center;
+    width: max-content;
+    /* The last row stays where a bar of one row is. */
+    transform: translate(-50%, calc(48px - 100%));
+  }
+
   /* Self-contained button rules so FloatingBar renders crisply in both PaintStudio and LegoStudio. */
   > button:is(button) {
     min-width: 0;

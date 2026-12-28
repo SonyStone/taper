@@ -35,6 +35,8 @@ import {
   unpackTile,
   type TileData
 } from '@taperpaint/core/tilePixels';
+import { transformShape, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { redrawnTiles } from '@taperpaint/core/vectorTiles';
 import { z } from 'zod';
 import { invertProjective, type Projective } from './projective';
 import { placeRaster } from './transformPlacement';
@@ -53,6 +55,9 @@ import { maxWarpCells, warpNumbers, type Warp } from './warp';
  *
  * The result is resampled bicubically in premultiplied color, or takes the nearest pixel for pixel art. Runs in the engine's realm.
  *
+ * The shapes of a vector layer are what moves, scales and turns in the end: the floating pixels stand for them until
+ * then, and the layer is drawn anew from where the shapes went. They cannot be distorted or warped.
+ *
  * A mask linked to its layer goes with the whole layer, whether the pixels or the mask are the paint target: the floating
  * pixels carry it, and the end moves both in the one undo step. A mask that is not linked stays where it is, as either
  * does while selected pixels move, and cannot be moved by itself yet. A stamped copy is a layer without a mask, of the
@@ -67,12 +72,12 @@ export const transformEdit = defineDocumentEdit({
     if (command.phase === 'begin') {
       const started = await begin(context);
       context.state.set(started);
-      const { layerId, bounds, shown } = started;
+      const { layerId, bounds, shown, shapes } = started;
       context.floating.show({
         layerId, bounds, tiles: (shown ?? started).tiles, matrix: identity, interpolation: started.interpolation,
         ...(shown && { masked: true })
       });
-      return { changes: [], reply: { bounds } };
+      return { changes: [], reply: { bounds, ...(shapes && { shapes: true }) } };
     }
 
     if (!session) {
@@ -82,6 +87,10 @@ export const transformEdit = defineDocumentEdit({
     if (command.phase === 'update') {
       if (!invertProjective(command.matrix)) {
         throw new Error('The transform is too thin to draw.');
+      }
+
+      if (session.shapes && (command.warp || !isAffine(command.matrix))) {
+        throw new Error('Shapes cannot be distorted or warped. Turn them into pixels first.');
       }
 
       session.preparation?.cancel();
@@ -187,6 +196,8 @@ type TransformSession = TransformRaster & {
   stamped?: Pick<TransformSession, 'matrix' | 'warp'>;
   /** The layer's tiles when the transform began; the source of every change's `before`. */
   original: ReadonlyMap<string, TileData>;
+  /** The shapes the pixels are drawn from, for a vector layer. */
+  shapes?: readonly VectorShape[];
   /** The latest transform and resampling, which `end` draws into the layer; a warp replaces the matrix. */
   matrix: Projective;
   warp?: Warp;
@@ -212,7 +223,8 @@ async function begin(context: DocumentEditContext): Promise<TransformSession> {
     );
   }
 
-  const layer = linked ? context.active! : editedLayer(context);
+  const whole = !selection && context.active?.shapes && !context.mask;
+  const layer = linked || whole ? context.active! : editedLayer(context);
   if (layer.adjustment) {
     throw new Error('An adjustment has no pixels to move. Choose the layer it recolors.');
   }
@@ -252,6 +264,7 @@ async function begin(context: DocumentEditContext): Promise<TransformSession> {
       ...(layer.effects && { effects: layer.effects })
     },
     original: new Map(layer.tiles),
+    ...(layer.shapes && { shapes: layer.shapes }),
     ...raster,
     matrix: identity,
     interpolation: 'smooth',
@@ -315,10 +328,11 @@ async function place(context: DocumentEditContext, session: TransformSession): P
   }
 
   const id = context.allocateId!();
+  const { content, ...pixels } = placed;
   return {
-    ...placed,
+    ...pixels,
     changes: placed.changes.map((change) => ({ ...change, layerId: id })),
-    layer: { id, ...session.copyInfo }
+    layer: { id, ...session.copyInfo, ...(content && { shapes: content.shapes }) }
   };
 }
 
@@ -328,6 +342,11 @@ function sourceLayer(context: DocumentEditContext, session: TransformSession) {
     throw new Error('The transformed layer was deleted.');
   }
   return layer;
+}
+
+/** Whether `matrix` keeps parallel lines parallel. */
+function isAffine([, , , , , , g, h, i]: Projective) {
+  return !g && !h && i !== 0;
 }
 
 /** Only a whole-pixel move can bypass the resampling pass without changing the result. */
@@ -498,7 +517,11 @@ async function materialize(
   layer: ReturnType<typeof sourceLayer>,
   session: TransformSession,
   check?: () => void
-) {
+): Promise<DocumentEditResult> {
+  if (session.shapes) {
+    return placedShapes(context, session, session.shapes, check);
+  }
+
   const offset = integerOffset(session);
   // A copy goes to an empty layer, where nothing was lifted from and nothing is selected.
   const copy = session.stamped && {
@@ -532,6 +555,34 @@ async function materialize(
   }
 
   return { changes: [...changes, ...moved] };
+}
+
+/** The shapes of a vector layer where the transform puts them, or for a copy those of a new layer, drawn there. */
+async function placedShapes(
+  context: DocumentEditContext, session: TransformSession, shapes: readonly VectorShape[], check?: () => void
+): Promise<DocumentEditResult> {
+  const { layerId, matrix, original, stamped } = session;
+  const [a, c, e, b, d, f, , , w] = matrix;
+  const next = shapes.map((shape) => transformShape(shape, [a / w, b / w, c / w, d / w, e / w, f / w]));
+  const retain = resultBudget(original);
+  const changes: TileChange[] = [];
+  const before = stamped ? [] : shapes;
+  const pause = workYield(check);
+  for (const [key, draw] of redrawnTiles(before, next)) {
+    const after = draw();
+    const tile = stamped ? undefined : original.get(key);
+    if (after || tile) {
+      changes.push({ layerId, key, before: tile, after: after && retain(after) });
+    }
+
+    await pause();
+  }
+
+  const moved = !stamped && session.mask
+    ? await movedMask(context, session, session.mask, integerOffset(session), check)
+    : [];
+  check?.();
+  return { changes: [...changes, ...moved], content: { layerId, shapes: next } };
 }
 
 /**

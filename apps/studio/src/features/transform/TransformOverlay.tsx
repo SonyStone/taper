@@ -35,6 +35,8 @@ import { locateOnWarp, warpCells, warpOutline, warpSide } from './warp';
 export function TransformOverlay(props: {
   bounds: TransformBounds;
   box: BoxState;
+  /** The box moves shapes, which cannot be distorted, warped or resampled. */
+  shapes: boolean;
   settings: TransformSettings;
   /** Available area for the actions in canvas CSS pixels. */
   size: ViewSize & { left?: number };
@@ -316,6 +318,7 @@ export function TransformOverlay(props: {
           onSettings={props.onSettings}
           onFlip={props.onFlip}
           onRotate={props.onRotate}
+          shapes={props.shapes}
           distorted={props.box.corners !== undefined && !props.box.warp}
           perspective={props.settings.perspective}
           onDistort={props.onDistort}

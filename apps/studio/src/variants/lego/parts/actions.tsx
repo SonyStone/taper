@@ -33,7 +33,7 @@ const symmetryLooks: readonly LookSpec[] = [
 const repeatedActions: ReadonlySet<string> = new Set(['undo', 'redo', 'quickshape', 'mixing']);
 
 /** Tools worth a moment between strokes of another. */
-const lentTools: ReadonlySet<string> = new Set(['eraser', 'lasso', 'fill', 'gradient']);
+const lentTools: ReadonlySet<string> = new Set(['eraser', 'lasso', 'fill', 'gradient', 'shape']);
 
 /** Single-command definitions. Each binding reads only the capability needed by its button. */
 export const actionParts = [
@@ -308,6 +308,7 @@ export const actionParts = [
   tool('lasso', 'Lasso', 'lasso'),
   tool('fill', 'Fill', 'fill'),
   tool('gradient', 'Gradient', 'gradient'),
+  tool('shape', 'Shapes', 'shapes'),
   action('transform', 'tools', 'Transform', 'move', (s, f) => ({
     get active() {
       return s.tools.transforming();
@@ -508,7 +509,7 @@ function ReadoutPart(props: {
 
 /** A part that selects the tool `id` while active; `group` sets which neighbours it fuses with (default `tools`). */
 function tool(
-  id: 'eraser' | 'lasso' | 'fill' | 'gradient' | 'local-undo',
+  id: 'eraser' | 'lasso' | 'fill' | 'gradient' | 'shape' | 'local-undo',
   label: string,
   icon: SketchIconName,
   defaultSpan?: Span,

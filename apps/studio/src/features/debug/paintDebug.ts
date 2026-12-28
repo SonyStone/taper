@@ -15,6 +15,7 @@ import type { EditReceipt, StateEvent, TelemetryEvent } from '@taperpaint/core/p
 import type { PaintIntentTape } from '@taperpaint/core/intentLog';
 import type { PaintIntentReplay } from '@taperpaint/core/intentLog/replay';
 import { toBase64 } from '@taperpaint/core/storage';
+import type { VectorShape } from '@taperpaint/core/vectorShapes';
 import type { MonitorReport } from '@taperpaint/solid-gpu/performance/makePerformanceReports';
 import type { Result } from 'neverthrow';
 import { documentOperations } from '@taperpaint/core/operations/document';
@@ -136,6 +137,8 @@ export type PaintDebugState = {
     maskId?: string;
     /** Of a folder that is a frame. */
     frame?: LayerFrame;
+    /** Of a vector layer. */
+    shapes?: readonly VectorShape[];
   }[];
   activeId: string;
   activeTarget: 'layer' | 'mask';
@@ -457,7 +460,11 @@ export function installPaintDebug(
         layers: document.nodes.map((node) => {
           const { id, name, kind, visible, opacity, blend, mask } = node;
           const frame = node.kind === 'group' ? node.frame : undefined;
-          return { id, name, kind, visible, opacity, blend, hasMask: !!mask, maskId: mask?.id, ...(frame ? { frame } : {}) };
+          const shapes = node.kind === 'raster' ? node.shapes : undefined;
+          return {
+            id, name, kind, visible, opacity, blend, hasMask: !!mask, maskId: mask?.id,
+            ...(frame ? { frame } : {}), ...(shapes ? { shapes: structuredClone(shapes) } : {})
+          };
         }),
         activeId: document.activeId,
         activeTarget: document.activeTarget.type === 'mask' ? 'mask' : 'layer',

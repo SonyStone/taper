@@ -311,6 +311,7 @@ const deepImportAllowlist = new Set<string>([
   'features/engine/studioRuntime.ts (import) -> features/local-undo/localUndoEdit.ts',
   'features/engine/studioRuntime.ts (import) -> features/perspective/perspective.ts',
   'features/engine/studioRuntime.ts (import) -> features/selection/selectionEdit.ts',
+  'features/engine/studioRuntime.ts (import) -> features/shapes/vectorEdit.ts',
   'features/engine/studioRuntime.ts (import) -> features/transform/transformEdit.ts',
 
   // jsdom has no WebGPU or OffscreenCanvas, so these tests replace the engine's transport module, which

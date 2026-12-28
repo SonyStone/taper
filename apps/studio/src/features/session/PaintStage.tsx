@@ -12,6 +12,7 @@ import { PalmRejectionDebug } from '../palm-rejection';
 import { PerformancePanel } from '../performance';
 import { QuickShapeHint } from '../quickshape';
 import { selectionClipPath } from '../selection';
+import { ShapeOverlay } from '../shapes';
 import { SymmetryGuide } from '../symmetry';
 import { PerspectiveGuide } from '../perspective';
 import { TransformOverlay } from '../transform';
@@ -80,6 +81,7 @@ export function PaintStage(props: {
               tool() === 'lasso' ||
               tool() === 'fill' ||
               tool() === 'gradient' ||
+              tool() === 'shape' ||
               (tool() === 'local-undo' && !session.tools.masksWithBrush())
             }
             ref={session.host.setCanvas}
@@ -122,7 +124,8 @@ export function StageGuides(props: { session: PaintSession }) {
 
 /**
  * Overlays of work in progress on the canvas: the brush size and opacity HUD while adjusting, the transform box, the
- * brush cursor, the local undo's area and mask brush cursor, the color picker loupe, the gradient preview, the Mixer
+ * brush cursor, the local undo's area and mask brush cursor, the color picker loupe, the gradient preview, the
+ * handles of the selected shape, the Mixer
  * Brush pick hint and the name of the shape a held stroke became.
  */
 export function StageOverlays(props: {
@@ -135,7 +138,7 @@ export function StageOverlays(props: {
   const session = untrack(() => props.session);
   const { camera, transform, selection, localUndo } = session.canvas;
   const { size } = session.host;
-  const { current: brush, colorPicker, gradient, mixer, quickShape } = session.tools;
+  const { current: brush, colorPicker, gradient, mixer, quickShape, shapes } = session.tools;
   const toScreen = (point: { x: number; y: number }) => worldToScreen(point, camera.camera(), size());
   const toDocument = (point: { x: number; y: number }) => screenToWorld(point, camera.current(), size());
   const dispatch = (id: string, params?: unknown) => session.commands.operators.dispatch(id, params, { source: 'session' });
@@ -158,6 +161,7 @@ export function StageOverlays(props: {
           <TransformOverlay
             bounds={bounds()}
             box={transform.box()}
+            shapes={transform.shapes()}
             settings={transform.settings()}
             size={props.actionArea ?? size()}
             toScreen={toScreen}
@@ -217,6 +221,16 @@ export function StageOverlays(props: {
             clip={selectionClipPath(selection.summary(), toScreen, size())}
           />
         )}
+      </Show>
+      <Show when={session.tools.tool() === 'shape' && !transform.active()}>
+        <ShapeOverlay
+          shape={shapes.selected()}
+          drawing={shapes.drawing()}
+          toScreen={toScreen}
+          toDocument={toDocument}
+          scale={camera.camera().zoom}
+          onDrag={shapes.dragHandle}
+        />
       </Show>
       <Show when={mixer.picking()}>
         <StageHint role="status">Tap the canvas to load paint. Escape to cancel.</StageHint>

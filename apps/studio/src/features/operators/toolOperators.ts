@@ -1,6 +1,6 @@
 import { standardGremlinOperators } from '@taperpaint/core/fuzz/standardOperators';
 import { documentOperations, type OperationSettlement } from '@taperpaint/core/operations/document';
-import type { SelectionAction } from '@taperpaint/core/protocol';
+import type { PaintCommand, SelectionAction } from '@taperpaint/core/protocol';
 import { z } from 'zod';
 import { paintTools, toggleTools, type SelectionBarTool, type ToggleTool } from '../../shared/paintTools';
 import type { PaintTool } from '../brush';
@@ -8,6 +8,7 @@ import type { PaintEngine } from '../engine';
 import type { createFill } from '../fill';
 import type { createGradient } from '../gradient';
 import type { createSelection } from '../selection';
+import { shapeKinds, vectorCommandSchema, vectorEdit, type Shapes } from '../shapes';
 import { settleEdit } from './operatorSettlement';
 import { defineDocumentOperator, defineLocalOperator, type AnyOperator } from './defineOperator';
 
@@ -20,6 +21,8 @@ export type ToolOperatorContext = {
   selectionAction: (action: SelectionAction, requestId: string) => Promise<OperationSettlement>;
   fill: Pick<ReturnType<typeof createFill>, 'update'>;
   gradient: Pick<ReturnType<typeof createGradient>, 'fillSelection' | 'update'>;
+  shapes: Pick<Shapes, 'update' | 'selected' | 'remove' | 'duplicate' | 'deselect'>;
+  runEdit: (command: Extract<PaintCommand, { type: 'edit' }>, requestId: string) => Promise<OperationSettlement>;
   chooseTool: (next: PaintTool) => void;
   toggleTool: (next: ToggleTool) => void;
   selectionTool: () => SelectionBarTool | undefined;
@@ -109,6 +112,47 @@ export function createToolOperators(): readonly AnyOperator<ToolOperatorContext>
         opacity: z.number(), mixing: z.enum(['linear', 'classic'])
       }).partial(),
       run: (s, patch) => s.gradient.update(patch)
+    }),
+
+    // Shapes
+    localOperator({
+      id: 'shape.configure',
+      label: 'Configure shapes',
+      description: 'Chooses what the shape tool draws and how the next shape looks.',
+      params: z.object({
+        kind: z.enum(shapeKinds), filled: z.boolean(), stroked: z.boolean(), width: z.number(), radius: z.number()
+      }).partial(),
+      run: (s, patch) => s.shapes.update(patch)
+    }),
+    documentOperator({
+      id: 'shape.edit',
+      label: 'Change shapes',
+      description: 'Adds, changes or removes shapes of a vector layer, as one undo step.',
+      scope: 'document',
+      modal: 'edit',
+      params: vectorCommandSchema,
+      when: (s) => s.engine.canEdit(),
+      run: (s, command, requestId) => s.runEdit(vectorEdit.command(command), requestId)
+    }),
+    localOperator({
+      id: 'shape.delete',
+      label: 'Delete shape',
+      description: 'Removes the selected shape.',
+      when: (s) => s.shapes.selected() !== undefined,
+      run: (s) => { void s.shapes.remove(); }
+    }),
+    localOperator({
+      id: 'shape.duplicate',
+      label: 'Duplicate shape',
+      description: 'Puts a copy of the selected shape beside it.',
+      when: (s) => s.shapes.selected() !== undefined,
+      run: (s) => { void s.shapes.duplicate(); }
+    }),
+    localOperator({
+      id: 'shape.deselect',
+      label: 'Deselect shape',
+      when: (s) => s.shapes.selected() !== undefined,
+      run: (s) => { s.shapes.deselect(); }
     }),
     documentOperator({
       id: 'selection.copy',

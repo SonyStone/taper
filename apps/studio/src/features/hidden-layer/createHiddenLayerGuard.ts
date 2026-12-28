@@ -3,8 +3,8 @@ import { createMemo, createSignal, onCleanup } from 'solid-js';
 
 /**
  * Refuses contacts of the tools that put down color while the active layer cannot take paint, which the drawing engine would ignore
- * without a word, and says why instead: the layer is hidden, a folder it is in is hidden, or the active node is a
- * folder or an adjustment, which have no pixels of their own. `notice` names the layer, and the hidden folder, until that changes, the
+ * without a word, and says why instead: the layer is hidden, a folder it is in is hidden, the layer holds shapes, or the
+ * active node is a folder or an adjustment, which have no pixels of their own. `notice` names the layer, and the hidden folder, until that changes, the
  * notice is dismissed, or {@link noticeMs} pass. Pen and mouse contacts only; touch keeps navigating and Alt/Option
  * is left to color picking. Must be created within a Solid owner.
  */
@@ -29,6 +29,7 @@ export function createHiddenLayerGuard(options: {
       name: layer.name,
       ...(layer.folder ? { folder: true } : {}),
       ...(layer.adjustment ? { adjustment: true } : {}),
+      ...(layer.shapes ? { shapes: true } : {}),
       ...(layer.hiddenFolder ? { hiddenFolder: layer.hiddenFolder } : {})
     };
   });
@@ -64,24 +65,32 @@ export type PaintTarget = {
   folder?: boolean;
   /** The active node is an adjustment and its mask, if any, is not the paint target. */
   adjustment?: boolean;
+  /** The active node shows and is a vector layer, whose pixels only its shapes change, and its mask, if any, is not the paint target. */
+  shapes?: boolean;
   /** The nearest hidden folder the layer is in, which hides it whatever its own visibility. */
   hiddenFolder?: { id: string; name: string };
 };
 
-/** The active node of an engine state as the guard reads it; undefined when the state names none. */
+/**
+ * The active node of an engine state as the guard reads it; undefined when the state names none. `tool.shapes` says that
+ * the tool puts down shapes: a vector layer takes those, and for any other node they get a layer of their own.
+ */
 export function paintTarget(state: {
-  nodes: readonly { id: string; name: string; visible: boolean; kind: 'raster' | 'group'; parentId?: string; isAdjustment?: true }[];
+  nodes: readonly {
+    id: string; name: string; visible: boolean; kind: 'raster' | 'group'; parentId?: string; isAdjustment?: true;
+    shapes?: readonly unknown[];
+  }[];
   activeId: string;
   activeTarget?: { type: string };
-}): PaintTarget | undefined {
+}, tool: { shapes: boolean } = { shapes: false }): PaintTarget | undefined {
   const byId = new Map(state.nodes.map((node) => [node.id, node]));
   const node = byId.get(state.activeId);
   if (!node) {
     return undefined;
   }
 
-  const target = { id: node.id, name: node.name, visible: node.visible };
-  if (node.kind === 'group') {
+  const target = { id: node.id, name: node.name, visible: node.visible || (tool.shapes && !node.shapes) };
+  if (node.kind === 'group' && !tool.shapes) {
     return { ...target, folder: true };
   }
 
@@ -91,8 +100,8 @@ export function paintTarget(state: {
     }
   }
 
-  if (node.isAdjustment && state.activeTarget?.type !== 'mask') {
-    return { ...target, adjustment: true };
+  if (!tool.shapes && state.activeTarget?.type !== 'mask') {
+    return { ...target, ...(node.isAdjustment && { adjustment: true }), ...(node.shapes && node.visible && { shapes: true }) };
   }
 
   return target;
@@ -100,5 +109,5 @@ export function paintTarget(state: {
 
 /** Whether a stroke cannot paint `target`. */
 function refuses(target: PaintTarget | undefined) {
-  return !!target && (!target.visible || !!target.folder || !!target.adjustment || !!target.hiddenFolder);
+  return !!target && (!target.visible || !!target.folder || !!target.adjustment || !!target.shapes || !!target.hiddenFolder);
 }

@@ -438,9 +438,9 @@ async function runEdit(runtime: EditRuntime, command: Command<'edit'>, op: EditT
         throw new Error('The drawing changed while this edit was in progress.');
       }
 
-      reverted = document.amendLatest(edits.lastEdit.historyId, result.changes, result.layer);
-    } else if (result.changes.length || result.layer) {
-      document.commit(result.changes, result.layer);
+      reverted = document.amendLatest(edits.lastEdit.historyId, result.changes, result.layer, result.content);
+    } else if (result.changes.length || result.layer || result.content) {
+      document.commit(result.changes, result.layer, result.content);
     }
     edits.editStates.set(edit.id, editState);
   } catch (error) {
@@ -464,7 +464,7 @@ async function runEdit(runtime: EditRuntime, command: Command<'edit'>, op: EditT
     edits.tilePreview = undefined;
   }
 
-  if (result.changes.length) {
+  if (result.changes.length || result.content) {
     edits.lastEdit = { edit: edit.id, historyId: document.latestHistoryId! };
   } else if (result.amend) {
     edits.lastEdit = undefined;

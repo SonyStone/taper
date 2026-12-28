@@ -103,6 +103,12 @@ export const paintKeymap: readonly ShortcutBinding[] = [
   { match: ({ event }) => event.key === 'Enter', operator: 'session.confirm' },
   {
     match: ({ key }) => key === 'delete' || key === 'backspace',
+    operator: 'shape.delete',
+    preventDefault: true,
+    requireEnabled: true
+  },
+  {
+    match: ({ key }) => key === 'delete' || key === 'backspace',
     operator: 'selection.delete',
     preventDefault: true,
     requireEnabled: true
@@ -141,6 +147,7 @@ export const paintKeymap: readonly ShortcutBinding[] = [
   { match: ({ plain, key }) => plain && key === 'e', operator: 'tool.choose', params: { tool: 'eraser' }, lends: true },
   { match: ({ plain, key }) => plain && key === 'l', operator: 'tool.choose', params: { tool: 'lasso' }, lends: true },
   { match: ({ plain, key }) => plain && key === 'g', operator: 'tool.choose', params: { tool: 'fill' }, lends: true },
+  { match: ({ plain, key }) => plain && key === 'u', operator: 'tool.choose', params: { tool: 'shape' }, lends: true },
   // Y is Photoshop's History Brush, the nearest relative of the local undo.
   { match: ({ plain, key }) => plain && key === 'y', operator: 'tool.choose', params: { tool: 'local-undo' } },
   { match: ({ plain, key }) => plain && key === 'w', operator: 'tool.chooseWand', lends: true },
@@ -162,6 +169,7 @@ export const paintKeymap: readonly ShortcutBinding[] = [
   },
   // As Clip Studio's transparent color.
   { match: ({ plain, event, key }) => plain && !event.repeat && key === 'c', operator: 'color.setClear', lends: true },
+  { match: ({ event }) => event.key === 'Escape', operator: 'shape.deselect', requireEnabled: true },
   { match: ({ event }) => event.key === 'Escape', operator: 'session.cancel' },
   { match: ({ plain, key }) => plain && key === '[', operator: 'brush.scaleSize', params: { factor: 0.8 } },
   { match: ({ plain, key }) => plain && key === ']', operator: 'brush.scaleSize', params: { factor: 1.25 } }

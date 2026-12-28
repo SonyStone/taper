@@ -1,0 +1,214 @@
+// @vitest-environment jsdom
+import type { OperationSettlement } from '@taperpaint/core/operations/document';
+import { applyMatrix, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { createRoot, createSignal, flush } from 'solid-js';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { createShapes, vectorLayersOf, type VectorLayerView } from './createShapes';
+import type { VectorCommand } from './vectorEdit';
+
+let dispose: (() => void) | undefined;
+beforeEach(() => localStorage.clear());
+afterEach(() => dispose?.());
+
+const pen = { shiftKey: false, altKey: false, pressure: 1 };
+
+/** The tool over a drawing that keeps every change at once, or once `settle` is called with `held`. */
+function mount(layers: VectorLayerView[] = [], held = false) {
+  const [drawing, setDrawing] = createSignal<{ layers: readonly VectorLayerView[]; activeId: string }>({
+    layers, activeId: layers.at(-1)?.id ?? 'pixels'
+  });
+  const waiting: (() => void)[] = [];
+  const settled = () => new Promise<void>((resolve) => (held ? void waiting.push(resolve) : resolve()));
+  const commands: VectorCommand[] = [];
+  const previews: VectorCommand[] = [];
+  const shapes = createRoot((stop) => {
+    dispose = stop;
+    return createShapes({
+      active: () => true,
+      colors: () => ({ foreground: '#112233', background: '#ffffff' }),
+      layers: () => drawing().layers,
+      activeLayer: () => drawing().activeId,
+      selectLayer: (activeId) => { setDrawing((state) => ({ ...state, activeId })); },
+      scale: () => 2,
+      canEdit: () => true,
+      async commit(command): Promise<OperationSettlement> {
+        commands.push(command);
+        await settled();
+        setDrawing(applied(command));
+        flush();
+        return { status: 'committed' };
+      },
+      async preview(command) {
+        previews.push(command);
+        await settled();
+      }
+    });
+  });
+  flush();
+
+  const drag = async (from: [number, number], ...to: [number, number][]) => {
+    shapes.canvasAction.run({ x: from[0], y: from[1] });
+    for (const [x, y] of to) {
+      shapes.canvasAction.move({ x, y }, pen);
+      flush();
+    }
+    shapes.canvasAction.end(false);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    flush();
+  };
+  return {
+    shapes, commands, previews, drag, layers: () => drawing().layers,
+    async settle() {
+      waiting.shift()?.();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      flush();
+    }
+  };
+
+  function applied(command: VectorCommand) {
+    return ({ layers, activeId }: { layers: readonly VectorLayerView[]; activeId: string }) => {
+      const change = (id: string, next: (shapes: readonly VectorShape[]) => readonly VectorShape[]) => ({
+        activeId, layers: layers.map((layer) => (layer.id === id ? { id, shapes: next(layer.shapes) } : layer))
+      });
+      switch (command.action) {
+        case 'add':
+          return layers.some(({ id }) => id === activeId)
+            ? change(activeId, (shapes) => [...shapes, command.shape])
+            : { activeId: 'new', layers: [...layers, { id: 'new', shapes: [command.shape] }] };
+        case 'put':
+          return change(command.layerId, (shapes) => shapes.map((shape) => command.shapes.find(({ id }) => id === shape.id) ?? shape));
+        case 'remove':
+          return change(command.layerId, (shapes) => shapes.filter(({ id }) => !command.ids.includes(id)));
+        default:
+          return { layers, activeId };
+      }
+    };
+  }
+}
+
+const square = (id: string, x: number, y: number): VectorShape => ({
+  id, geometry: { kind: 'rect', width: 20, height: 20 }, matrix: [1, 0, 0, 1, x, y], fill: '#ff0000'
+});
+const corner = (shape: VectorShape | undefined) => shape && applyMatrix(shape.matrix, { x: 0, y: 0 });
+
+it('draws a shape with a drag and selects it, showing it while the drag goes on', async () => {
+  const { shapes, commands, drag } = mount();
+  shapes.canvasAction.run({ x: 10, y: 10 });
+  shapes.canvasAction.move({ x: 40, y: 30 }, pen);
+  flush();
+  expect(shapes.drawing()).toMatchObject({ geometry: { kind: 'rect', width: 30, height: 20 }, fill: '#112233' });
+  shapes.canvasAction.end(true);
+  flush();
+  expect(shapes.drawing()).toBeUndefined();
+  expect(commands).toEqual([]);
+
+  await drag([10, 10], [40, 30]);
+  expect(commands).toHaveLength(1);
+  expect(shapes.drawing()).toBeUndefined();
+  expect(shapes.selected()).toMatchObject({ geometry: { width: 30, height: 20 } });
+});
+
+it('selects with a tap, also on another layer, moves the selected shape and lets go beside it', async () => {
+  const { shapes, commands, drag, layers } = mount([
+    { id: 'a', shapes: [square('one', 0, 0)] }, { id: 'b', shapes: [square('two', 100, 0)] }
+  ]);
+  await drag([10, 10]);
+  expect(shapes.selected()?.id).toBe('one');
+  await drag([10, 10], [15, 12]);
+  expect(commands).toHaveLength(1);
+  expect(corner(layers()[0]!.shapes[0])).toEqual({ x: 5, y: 2 });
+  expect(shapes.selected()?.id).toBe('one');
+  await drag([60, 60]);
+  expect(shapes.selected()).toBeUndefined();
+  expect(commands).toHaveLength(1);
+});
+
+it('takes hold of a shape with one drag only while selecting, and draws over it with a shape chosen', async () => {
+  const { shapes, commands, drag } = mount([{ id: 'a', shapes: [square('one', 0, 0)] }]);
+  await drag([10, 10], [30, 30]);
+  expect(commands.map(({ action }) => action)).toEqual(['add']);
+  // Choosing a shape lets go of the one just drawn, so that the next drag draws too.
+  shapes.update({ kind: 'ellipse' });
+  flush();
+  await drag([12, 12], [30, 30]);
+  shapes.update({ kind: 'select' });
+  flush();
+  await drag([2, 2], [6, 2]);
+  expect(commands.map(({ action }) => action)).toEqual(['add', 'add', 'put']);
+});
+
+it('shows a drag as fast as the engine draws, skipping what was passed by, and keeps the last one', async () => {
+  const { shapes, commands, previews, settle } = mount([{ id: 'a', shapes: [square('one', 0, 0)] }], true);
+  shapes.update({ kind: 'select' });
+  flush();
+  shapes.canvasAction.run({ x: 10, y: 10 });
+  for (const x of [20, 30, 40, 50]) {
+    shapes.canvasAction.move({ x, y: 10 }, pen);
+  }
+  flush();
+  expect(corner(shapes.selected())).toEqual({ x: 40, y: 0 });
+  expect(previews).toHaveLength(1);
+  await settle();
+  expect(previews.map((command) => command.action === 'preview' && corner(command.shapes[0])!.x)).toEqual([10, 40]);
+
+  shapes.canvasAction.end(false);
+  flush();
+  expect(commands).toHaveLength(1);
+  // Taken again before the drawing has the change, the shape goes on from where it was left.
+  shapes.canvasAction.run({ x: 50, y: 10 });
+  shapes.canvasAction.move({ x: 50, y: 40 }, pen);
+  flush();
+  expect(corner(shapes.selected())).toEqual({ x: 40, y: 30 });
+});
+
+it('drops a cancelled move', async () => {
+  const { shapes, commands, previews } = mount([{ id: 'a', shapes: [square('one', 0, 0)] }]);
+  shapes.update({ kind: 'select' });
+  flush();
+  shapes.canvasAction.run({ x: 10, y: 10 });
+  shapes.canvasAction.move({ x: 40, y: 10 }, pen);
+  shapes.canvasAction.end(true);
+  flush();
+  expect(corner(shapes.selected())).toEqual({ x: 0, y: 0 });
+  await vi.waitFor(() => expect(previews.at(-1)).toEqual({ action: 'cancel' }));
+  expect(commands).toEqual([]);
+});
+
+it('changes the look of the selected shape and remembers it for the next one', async () => {
+  const { shapes, layers, drag } = mount([{ id: 'a', shapes: [square('one', 0, 0)] }]);
+  await drag([10, 10]);
+  expect(shapes.look()).toMatchObject({ kind: 'rect', fill: '#ff0000', stroke: undefined });
+  await shapes.style({ stroke: '#112233', width: 5 });
+  await shapes.style({ fill: null });
+  expect(layers()[0]!.shapes[0]).toMatchObject({ stroke: { color: '#112233', width: 5 } });
+  expect(layers()[0]!.shapes[0]!.fill).toBeUndefined();
+
+  shapes.deselect();
+  flush();
+  await drag([200, 200], [240, 240]);
+  const drawn = layers()[0]!.shapes.at(-1)!;
+  expect(drawn.fill).toBeUndefined();
+  expect(drawn.stroke).toEqual({ color: '#112233', width: 5 });
+});
+
+it('puts a copy on top and removes the selected shape', async () => {
+  const { shapes, layers, drag } = mount([{ id: 'a', shapes: [square('one', 0, 0)] }]);
+  await drag([10, 10]);
+  await shapes.duplicate();
+  flush();
+  expect(layers()[0]!.shapes).toHaveLength(2);
+  expect(shapes.selected()?.id).not.toBe('one');
+  expect(corner(shapes.selected())).toEqual({ x: 8, y: 8 });
+  await shapes.remove();
+  flush();
+  expect(layers()[0]!.shapes.map(({ id }) => id)).toEqual(['one']);
+  expect(shapes.selected()).toBeUndefined();
+});
+
+it('finds shapes only on layers that show', () => {
+  const nodes = [
+    { id: 'a', visible: true, shapes: [] }, { id: 'b', visible: false, shapes: [] }, { id: 'c', visible: true },
+    { id: 'd', visible: true, parentId: 'f', shapes: [] }, { id: 'f', visible: false }
+  ];
+  expect(vectorLayersOf({ nodes }).map(({ id }) => id)).toEqual(['a']);
+});

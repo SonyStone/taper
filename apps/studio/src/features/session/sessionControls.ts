@@ -17,7 +17,7 @@ export function toolControls(
   toolset: SessionTools, operators: Dispatcher
 ) {
   const {
-    uploads, mixer, brushAdjust, colorPicker, layerPicker, fill, gradient, quickShape, recentPresets,
+    uploads, mixer, brushAdjust, colorPicker, layerPicker, fill, gradient, shapes, quickShape, recentPresets,
     canChangeBrush, selectionTool, paintsWithBrush, supportsSymmetry, masksWithBrush
   } = toolset;
 
@@ -44,6 +44,8 @@ export function toolControls(
     layerPicker: sessionView(layerPicker, 'armed', 'find'),
     fill: sessionView(fill, 'settings'),
     gradient: sessionView(gradient, 'settings', 'preview'),
+    /** The shape tool; a shape's changes are kept by the session's commands. */
+    shapes: sessionView(shapes, 'settings', 'look', 'selected', 'drawing', 'dragHandle', 'style', 'revert'),
     quickShape: sessionView(quickShape, 'settings', 'hint'),
     /** Captures a reversible tool preview for the command palette. */
     rememberTools: toolset.rememberTools,
@@ -183,7 +185,7 @@ export function canvasControls(
     },
     selection: sessionView(selection, 'summary', 'selected', 'busy', 'isBusy', 'drawing', 'hasClipboard', 'source', 'tool', 'mode', 'wand'),
     selectionGuard: sessionView(selectionGuard, 'notice', 'dismiss'),
-    transform: sessionView(transform, 'active', 'bounds', 'box', 'settings'),
+    transform: sessionView(transform, 'active', 'bounds', 'box', 'shapes', 'settings'),
     /** The local undo tool's settings and session; see `createLocalUndo`. */
     localUndo: sessionView(localUndo, 'settings', 'gesture', 'shown', 'open', 'depth'),
     chooseLocalUndo: () => operators.dispatch('localUndo.choose', undefined, { source: 'session' }),

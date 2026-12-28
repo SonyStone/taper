@@ -145,6 +145,14 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
     strength: createBrushStrength({ brush: tools.brush, update: tools.updateBrush, settings: brushSettings }),
     canStartEdit, edit: editGate.edit, runEdit: editGate.runEdit,
     selectLayer: (id) => void operators.dispatch('layer.select', { id }, { source: 'session' }),
+    changeShapes: async (command) => {
+      const outcome = await operators.dispatch('shape.edit', command, { source: 'session' });
+      if (outcome.status === 'rolled-back') {
+        setError(engineError('failed', outcome.reason));
+      }
+
+      return outcome;
+    },
     onError: setError
   });
   engine.onPrepare(toolset.uploads.restore);

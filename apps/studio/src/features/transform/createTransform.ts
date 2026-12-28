@@ -46,11 +46,13 @@ export function createTransform(options: {
   const owner = getOwner()!;
   const view = createTransactionalStore<{
     bounds: TransformBounds | undefined;
+    shapes: boolean;
     box: BoxState;
     starting: boolean;
     settings: TransformSettings;
   }>({
     bounds: undefined,
+    shapes: false,
     box: initialBox,
     starting: false,
     settings: { proportional: true, interpolation: 'smooth', perspective: true }
@@ -94,6 +96,8 @@ export function createTransform(options: {
     /** The current transform from those bounds to where the pixels go. */
     matrix,
     box,
+    /** What moves are the shapes of a vector layer, which cannot be distorted or warped. */
+    shapes: () => read('shapes'),
     /** How corner handles scale and how pixels are resampled. */
     settings,
     /** Changes the settings; a new interpolation or perspective redraws the pixels. */
@@ -147,8 +151,8 @@ export function createTransform(options: {
      */
     distort(on: boolean) {
       // Distorting replaces a warp.
-      const { box: { warp, ...current }, bounds } = view.peek((s) => s);
-      if (!bounds || (on === !!current.corners && !warp)) {
+      const { box: { warp, ...current }, bounds, shapes } = view.peek((s) => s);
+      if (!bounds || shapes || (on === !!current.corners && !warp)) {
         return;
       }
 
@@ -172,8 +176,8 @@ export function createTransform(options: {
      * off, the box returns to its shape from before the warp. Replaces distorting.
      */
     warp(on: boolean) {
-      const { box: current, bounds, settings } = view.peek((s) => s);
-      if (!bounds || on === !!current.warp) {
+      const { box: current, bounds, shapes, settings } = view.peek((s) => s);
+      if (!bounds || shapes || on === !!current.warp) {
         return;
       }
 
@@ -291,7 +295,9 @@ export function createTransform(options: {
         s.starting = false;
         if (!current.finishing) {
           s.box = initialBox;
-          s.bounds = (begun.value as { bounds: TransformBounds }).bounds;
+          const { bounds, shapes } = begun.value as { bounds: TransformBounds; shapes?: true };
+          s.bounds = bounds;
+          s.shapes = !!shapes;
         }
       });
 

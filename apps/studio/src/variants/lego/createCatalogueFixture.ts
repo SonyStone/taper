@@ -135,6 +135,10 @@ export function createCatalogueFixture() {
     layerPicker: { cancel: () => {}, toggle: () => {} },
     fill: { update: () => {} },
     gradient: { fillSelection: () => ({ status: 'noop', reason: 'There is no selection to fill.' }), update: () => {} },
+    shapes: {
+      update: () => {}, selected: () => undefined, remove: () => undefined, duplicate: () => undefined, deselect: () => undefined
+    },
+    runEdit: unchanged,
     pictures: {
       open: unchanged,
       close: () => {},

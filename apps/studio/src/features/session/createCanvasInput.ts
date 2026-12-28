@@ -40,6 +40,7 @@ import type { SessionTools } from './createSessionTools';
  *    the fallback paint brush.
  * 7. `fill` — Active fill tool claims non-Alt pen/mouse contacts for bucket fills.
  * 8. `gradient` — Active gradient tool claims non-Alt pen/mouse contacts for gradient drags.
+ * 9. `shape` — Active shape tool claims non-Alt pen/mouse contacts to draw, select and move shapes.
  *
  * Unmatched contacts fall through in `attachInput` to selection gestures (when `lasso` is active), touch navigation,
  * or standard brush/eraser painting. Brush drag-adjustment (`adjust`) runs ahead of `canvasAction` inside `attachInput`.
@@ -53,6 +54,7 @@ export function createSessionCanvasRouter(actions: {
   localUndo: CanvasAction;
   fill: CanvasAction;
   gradient: CanvasAction;
+  shape: CanvasAction;
 }, active: () => ReadonlySet<ActiveModal>) {
   const routes: readonly CanvasInteractionRoute<SessionCanvasRouteId>[] = [
     {
@@ -94,6 +96,11 @@ export function createSessionCanvasRouter(actions: {
       id: 'gradient',
       priority: 'gradient drag claims non-Alt pen/mouse contacts while the gradient tool is active',
       action: admitted(actions.gradient, { modal: 'edit' })
+    },
+    {
+      id: 'shape',
+      priority: 'shape drags and taps claim non-Alt pen/mouse contacts while the shape tool is active',
+      action: admitted(actions.shape, { modal: 'edit' })
     }
   ];
 
@@ -116,7 +123,8 @@ export type SessionCanvasRouteId =
   | 'mixer'
   | 'local-undo'
   | 'fill'
-  | 'gradient';
+  | 'gradient'
+  | 'shape';
 
 /**
  * Builds the `canvasInput` factory for `PaintStage` / `PaintCanvas`, applying developer latency switches, device
@@ -133,7 +141,7 @@ export function createCanvasInput(options: {
   localUndo: Pick<LocalUndo, 'canvasAction'>;
   toolset: Pick<
     SessionTools,
-    'uploads' | 'colorPicker' | 'layerPicker' | 'hiddenLayer' | 'mixer' | 'fill' | 'gradient' | 'brushAdjust' | 'quickShape'
+    'uploads' | 'colorPicker' | 'layerPicker' | 'hiddenLayer' | 'mixer' | 'fill' | 'gradient' | 'shapes' | 'brushAdjust' | 'quickShape'
   >;
   guards: Pick<DeviceGuards, 'warmup' | 'inkTrail'>;
   developer: Pick<ReturnType<typeof createDeveloperSettings>, 'showPenCursor' | 'markRawReceived' | 'predictStrokes'>;
@@ -222,7 +230,8 @@ export function createCanvasInput(options: {
         hiddenLayer: toolset.hiddenLayer.canvasAction,
         localUndo: localUndo.canvasAction,
         fill: toolset.fill.canvasAction,
-        gradient: toolset.gradient.canvasAction
+        gradient: toolset.gradient.canvasAction,
+        shape: toolset.shapes.canvasAction
       }, editGate.active),
       adjust: toolset.brushAdjust.adjust,
       // A guided stroke is a straight line already, and not where the hand drew it.

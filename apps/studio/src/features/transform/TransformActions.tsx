@@ -19,6 +19,8 @@ export function TransformActions(props: {
   onSettings: (patch: Partial<TransformSettings>) => void;
   onFlip: (axis: 'x' | 'y') => void;
   onRotate: () => void;
+  /** The box moves shapes: what bends or resamples pixels is left out. */
+  shapes: boolean;
   /** Whether the box is distorted by its corners. */
   distorted: boolean;
   /** Whether a distortion foreshortens in perspective rather than stretching bilinearly; see `TransformSettings`. */
@@ -66,22 +68,24 @@ export function TransformActions(props: {
         <button aria-label="Rotate 90°" onClick={() => props.onRotate()} {...on.rotate}>
           <SketchIcon name="rotate" size={20} />
         </button>
-        <button
-          aria-label="Distort"
-          aria-pressed={props.distorted ? 'true' : 'false'}
-          onClick={() => props.onDistort(!props.distorted)}
-          {...on.distort}
-        >
-          <SketchIcon name="distort" size={20} />
-        </button>
-        <button
-          aria-label="Warp"
-          aria-pressed={props.warped ? 'true' : 'false'}
-          onClick={() => props.onWarp(!props.warped)}
-          {...on.warp}
-        >
-          <SketchIcon name="warp" size={20} />
-        </button>
+        <Show when={!props.shapes}>
+          <button
+            aria-label="Distort"
+            aria-pressed={props.distorted ? 'true' : 'false'}
+            onClick={() => props.onDistort(!props.distorted)}
+            {...on.distort}
+          >
+            <SketchIcon name="distort" size={20} />
+          </button>
+          <button
+            aria-label="Warp"
+            aria-pressed={props.warped ? 'true' : 'false'}
+            onClick={() => props.onWarp(!props.warped)}
+            {...on.warp}
+          >
+            <SketchIcon name="warp" size={20} />
+          </button>
+        </Show>
         <button
           aria-label="Exact values"
           aria-pressed={props.numbers ? 'true' : 'false'}
@@ -99,16 +103,18 @@ export function TransformActions(props: {
         >
           <SketchIcon name="proportions" size={20} />
         </button>
-        <button
-          aria-label="Pixel art"
-          aria-pressed={props.settings.interpolation === 'pixels' ? 'true' : 'false'}
-          onClick={() =>
-            props.onSettings({ interpolation: props.settings.interpolation === 'pixels' ? 'smooth' : 'pixels' })
-          }
-          {...on.pixels}
-        >
-          <SketchIcon name="pixels" size={20} />
-        </button>
+        <Show when={!props.shapes}>
+          <button
+            aria-label="Pixel art"
+            aria-pressed={props.settings.interpolation === 'pixels' ? 'true' : 'false'}
+            onClick={() =>
+              props.onSettings({ interpolation: props.settings.interpolation === 'pixels' ? 'smooth' : 'pixels' })
+            }
+            {...on.pixels}
+          >
+            <SketchIcon name="pixels" size={20} />
+          </button>
+        </Show>
         <FloatingBarSeparator />
         <button aria-label="Reset" onClick={() => props.onReset()} {...on.reset}>
           <SketchIcon name="reset" size={20} />

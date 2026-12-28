@@ -29,6 +29,7 @@ import {
 } from './layerTree';
 import { orderEffects, type LayerEffect } from './layerEffects';
 import { packTile, type TileData } from './tilePixels';
+import { moveShapeBy, type VectorShape } from './vectorShapes';
 import { canonicalJson, snapshotFeatures } from './documentFeatures';
 export type { BlendMode } from '@taperpaint/gpu/blendModes';
 export type { LayerAction } from './operations/layerAction';
@@ -67,6 +68,11 @@ export type Layer = {
   adjustment?: ColorTable;
   /** What `adjustment` was made of, for the adjustments Paint can edit; see `setAdjustment` of {@link createDocument}. */
   adjustmentSettings?: AdjustmentSettings;
+  /**
+   * Makes the layer a vector one: the shapes its pixels are drawn from, bottom to top. Its pixels change only with them;
+   * see `commit` of {@link createDocument}. Whatever else changes the pixels drops the shapes, and undo brings them back.
+   */
+  shapes?: readonly VectorShape[];
   /**
    * The layer effects Paint draws, bottom first, on the shape the layer has: around it and over its pixels, before its
    * opacity. The pixels do not have them, and an adjustment shows none.
@@ -194,6 +200,8 @@ export type TileChange = {
   before: TileData | undefined;
   after: TileData | undefined;
 };
+/** The next shapes of vector layer `layerId`; see `commit` of {@link createDocument}. */
+export type LayerContent = { layerId: string; shapes: readonly VectorShape[] };
 /** One undoable step as edits read it; see `undoSteps` of {@link createDocument}. */
 export type HistoryStep = { readonly id: number; readonly changes: readonly Readonly<TileChange>[] };
 type HistoryEntry = {
@@ -315,7 +323,7 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
       return { type: 'mask', id: current.mask.id };
     }
 
-    return current?.kind === 'group' || current?.adjustment ? { type: 'none' } : { type: 'pixels' };
+    return current?.kind === 'group' || current?.adjustment || current?.shapes ? { type: 'none' } : { type: 'pixels' };
   };
   /** Where a new node goes that names no place: the top of the frame the active node is in, or else of the root. */
   const defaultPlace = (): LayerPlace => ({ parentId: enclosingFrame(nodes, active)?.id ?? null, side: 'above' });
@@ -533,7 +541,7 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
          * and every folder it is in visible, or the mask of a node that shows. Strokes on anything else are ignored,
          * and pixel edits refused.
          */
-        activePaintable: maskTarget ? nodeShows(nodes, active) : !!layer?.visible,
+        activePaintable: maskTarget ? nodeShows(nodes, active) : !!layer?.visible && !layer.shapes,
         /** Layers blend in linear light ("Smooth color") rather than in encoded sRGB; see `setLinearBlending`. */
         linearBlending,
         canUndo: undo.length > 0,
@@ -544,10 +552,11 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
     },
     /**
      * Commits pixels and an optional new raster layer, which goes right above the active node in the same folder, or
-     * into the active frame, as one atomic history entry.
+     * into the active frame, as one atomic history entry. `content` gives a vector layer its next shapes, whose pixels
+     * `tiles` has; pixels without them make it an ordinary layer.
      */
-    commit(tiles: TileChange[], addedLayer?: RasterInfo) {
-      if (!tiles.length) return;
+    commit(tiles: TileChange[], addedLayer?: RasterInfo, content?: LayerContent) {
+      if (!tiles.length && !content) return;
       if (addedLayer && (rasters(nodes).length >= MAX_LAYERS || node(addedLayer.id)))
         throw new Error(`Cannot add this layer. A drawing can contain at most ${MAX_LAYERS} unique layers.`);
       const masks = maskOwners(nodes);
@@ -585,7 +594,10 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
         bytes: tileBytes(tiles)
       };
       const painted = new Set(tiles.map(({ layerId }) => layerId));
-      entry.after = entry.after.map((info) => (painted.has(info.id) ? withoutContent(info) : info));
+      entry.after = entry.after.map((info) => {
+        const next = painted.has(info.id) ? withoutContent(info) : info;
+        return info.id === content?.layerId ? ({ ...next, shapes: content.shapes } as LayerInfo) : next;
+      });
       if (addedLayer) {
         const anchor = node(active)!;
         const tree = editLayerTree(entry.after);
@@ -814,6 +826,12 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
           next = nodes.map((node) => (node.id === action.id ? withoutMask(node) : node));
           break;
         }
+        case 'rasterize': {
+          const current = node(action.id);
+          if (!current || current.kind === 'group' || !current.shapes) return;
+          next = nodes.map((node) => (node.id === action.id ? withoutContent(node) : node));
+          break;
+        }
         case 'apply-mask':
           throw new Error('Apply a mask through the runtime, which reads its pixels.');
         case 'add-adjustment':
@@ -1000,8 +1018,15 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
           return { ...node, frame: next } as LayerGroup;
         }
 
+        if (!inside.has(node.id)) {
+          return node;
+        }
+
         // Text and the like keep their place in the Photoshop document only in the frame that has its canvas.
-        return inside.has(node.id) && !frame.psdCorner ? withoutContent(node) : node;
+        const moved = frame.psdCorner ? node : withoutOriginal(node);
+        return moved.kind !== 'group' && moved.shapes
+          ? { ...moved, shapes: moved.shapes.map((shape) => moveShapeBy(shape, dx, dy)) }
+          : moved;
       });
       recordChange(before, active, maskTarget, tiles);
       return tiles;
@@ -1023,7 +1048,9 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
      * Replaces an interactive edit's latest step, or removes it when the replacement is empty.
      * A rejected replacement preserves the original pixels, selection, history and revision.
      */
-    amendLatest(id: number, tiles: TileChange[], layer?: RasterInfo): readonly TileChange[] {
+    amendLatest(
+      id: number, tiles: TileChange[], layer?: RasterInfo, content?: LayerContent
+    ): readonly TileChange[] {
       const entry = undo.at(-1);
       if (!entry || entry.id !== id) {
         throw new Error('The drawing changed while this edit was in progress.');
@@ -1035,8 +1062,8 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
       historyBytes -= entry.bytes;
       apply(entry, 'before', false);
       try {
-        if (tiles.length) {
-          this.commit(tiles, layer);
+        if (tiles.length || content) {
+          this.commit(tiles, layer, content);
         } else {
           touchPsdLayers(psdIdentity, entry);
           advanceLayers();
@@ -1378,6 +1405,16 @@ function removedTiles(layerId: string, tiles: ReadonlyMap<string, TileData>, cha
 
 /** `node` once its pixels are its own: no longer text, a smart object, a shape or a fill. */
 function withoutContent<T extends LayerInfo | DocumentNode>(node: T): T {
+  if (node.kind === 'group' || !node.shapes) {
+    return withoutOriginal(node);
+  }
+
+  const { shapes: _shapes, ...pixels } = node;
+  return withoutOriginal(pixels as unknown as T);
+}
+
+/** `node` without what made its pixels in Photoshop. */
+function withoutOriginal<T extends LayerInfo | DocumentNode>(node: T): T {
   if (!node.psd?.content || node.psd.content === 'adjustment') {
     return node;
   }
@@ -1402,7 +1439,7 @@ function checkMaskPatch(patch: MaskPatch) {
 }
 
 /** Whether node `id` of `nodes` shows: it and every folder it is in are visible. */
-export function nodeShows(nodes: readonly DocumentNode[], id: string): boolean {
+export function nodeShows(nodes: readonly { id: string; parentId?: string; visible: boolean }[], id: string): boolean {
   const byId = new Map(nodes.map((node) => [node.id, node]));
   for (let current = byId.get(id); current; current = current.parentId ? byId.get(current.parentId) : undefined) {
     if (!current.visible) {

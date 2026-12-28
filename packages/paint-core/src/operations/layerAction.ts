@@ -25,6 +25,8 @@ export const layerActionSchema = z.union([
   z.object({ type: z.enum(['delete', 'duplicate', 'merge-down', 'ungroup']), id: layerId }),
   z.object({ type: z.literal('select'), id: layerId, target: z.enum(['pixels', 'mask']).optional() }),
   z.object({ type: z.enum(['add-mask', 'delete-mask', 'apply-mask']), id: layerId }),
+  /** Leaves a vector layer its pixels without the shapes they were drawn from, for painting on it. */
+  z.object({ type: z.literal('rasterize'), id: layerId }),
   z.object({
     type: z.literal('update-mask'),
     id: layerId,

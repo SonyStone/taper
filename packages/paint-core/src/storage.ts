@@ -22,6 +22,7 @@ import {
 import { coverageTile, unpackMaskTile, type LayerMask } from './layerMask';
 import { blendsWithClipped, clipBases, MAX_FOLDERS, orderLayerTree } from './layerTree';
 import { packTile, unpackTile, type TileData, type TileReference } from './tilePixels';
+import { vectorShapesSchema } from './vectorShapes';
 
 /**
  * Versioned on-disk format. Tile pixels remain premultiplied; no lossy image conversion occurs. Versions 1 and 2 are
@@ -49,6 +50,9 @@ import { packTile, unpackTile, type TileData, type TileReference } from './tileP
  * Version 8 has the shape of version 7 with frames, a folder's `frame` (see `LayerFrame`), written only for a drawing
  * with one. Before it, frames were the data of a document feature and named rectangles over the whole drawing: such a
  * frame opens as one without layers that hides nothing, so the drawing shows as it did.
+ *
+ * Version 9 has the shape of version 8 with vector layers, a raster's `shapes`, written only for a drawing with one: an
+ * older build would show it alike, but save it without them.
  */
 export type SavedDocument = ReturnType<typeof snapshotDocument>;
 
@@ -84,8 +88,9 @@ export function snapshotDocument(
         (node.blend !== 'pass-through' && !isBasicBlend(blendModes.indexOf(node.blend)))
     );
   const framed = nodes.some((node) => node.kind === 'group' && node.frame);
+  const drawn = nodes.some((node) => node.kind !== 'group' && node.shapes);
   return {
-    version: (framed ? 8 : blendsAnew ? 7 : masked ? 6 : clipsToFolder ? 5 : 4) as 4 | 5 | 6 | 7 | 8,
+    version: (drawn ? 9 : framed ? 8 : blendsAnew ? 7 : masked ? 6 : clipsToFolder ? 5 : 4) as 4 | 5 | 6 | 7 | 8 | 9,
     ...(psdIdentity ? { psdIdentity: structuredClone(psdIdentity) } : {}),
     tileSize: TILE_SIZE,
     activeId,
@@ -523,6 +528,8 @@ const rasterFields = {
   /** Unreadable settings leave an adjustment that shows as it did and cannot be edited. */
   adjustmentSettings: adjustmentSettingsSchema.optional().catch(undefined),
   effects: effectsSchema,
+  /** From version 9. */
+  shapes: vectorShapesSchema.optional(),
   psd: psdOriginSchema.optional(),
   alphaLock: z.boolean().optional(),
   clipping: z.boolean().optional(),
@@ -596,7 +603,7 @@ const savedSchema = z.union([
   }),
   z.object({
     ...savedFields,
-    version: z.union([z.literal(6), z.literal(7), z.literal(8)]),
+    version: z.union([z.literal(6), z.literal(7), z.literal(8), z.literal(9)]),
     activeMask: z.boolean().optional(),
     psdSource: z
       .object({

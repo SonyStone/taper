@@ -73,3 +73,22 @@ it('refuses strokes on a folder and on a layer in a hidden folder, naming the fo
   expect(guard.notice()).toEqual({ id: 'f', name: 'Sketches', folder: true });
   dispose();
 });
+
+it('refuses strokes on a layer of shapes but on its mask, and lets the shape tool work there and beside', () => {
+  const shapes = { id: 's', name: 'Shapes', visible: true, kind: 'raster' as const, shapes: [] };
+  const hidden = { id: 'h', name: 'Sketch', visible: false, kind: 'raster' as const };
+  const folder = { id: 'f', name: 'Folder', visible: true, kind: 'group' as const };
+  const nodes = [shapes, hidden, folder];
+  const tool = { shapes: true };
+  expect(paintTarget({ nodes, activeId: 's' })).toMatchObject({ shapes: true });
+  expect(paintTarget({ nodes, activeId: 's', activeTarget: { type: 'mask' } })).not.toHaveProperty('shapes');
+  // Hidden comes first: turning a layer nobody sees into pixels would not help.
+  expect(paintTarget({ nodes: [{ ...shapes, visible: false }], activeId: 's' })).toEqual({ id: 's', name: 'Shapes', visible: false });
+
+  // Beside any other node the shapes get a layer of their own, which shows.
+  for (const activeId of ['s', 'h', 'f']) {
+    expect(paintTarget({ nodes, activeId }, tool)).toMatchObject({ id: activeId, visible: true });
+    expect(paintTarget({ nodes, activeId }, tool)).not.toMatchObject({ shapes: true });
+  }
+  expect(paintTarget({ nodes: [{ ...shapes, visible: false }], activeId: 's' }, tool)).toMatchObject({ visible: false });
+});

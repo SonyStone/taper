@@ -85,6 +85,7 @@ function setup() {
       canStartEdit: () => true,
       edit,
       runEdit: async () => ({ status: 'committed' }),
+      changeShapes: async () => ({ status: 'committed' }),
       selectLayer: vi.fn(),
       onError
     });

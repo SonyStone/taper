@@ -73,10 +73,15 @@ export function SessionNotices(props: {
               name={notice().name}
               folder={notice().folder}
               adjustment={notice().adjustment}
+              shapes={notice().shapes}
               hiddenFolder={notice().hiddenFolder?.name}
               onShow={() => {
                 const id = notice().hiddenFolder?.id ?? notice().id;
                 void operators.dispatch(documentOperations.layer.id, { type: 'update', id, patch: { visible: true } });
+                hiddenLayer.dismiss();
+              }}
+              onRasterize={() => {
+                void operators.dispatch('layer.rasterize', { id: notice().id }, { source: 'session' });
                 hiddenLayer.dismiss();
               }}
               onDismiss={hiddenLayer.dismiss}

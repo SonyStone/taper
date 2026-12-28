@@ -19,6 +19,7 @@ import { isPicture, PictureBar } from '../../features/pictures';
 import { path } from '../../features/properties';
 import { RecordingControls } from '../../features/recording';
 import { SelectionActions } from '../../features/selection';
+import { ShapeBar } from '../../features/shapes';
 import {
   createPaintSession,
   PaintEditor,
@@ -607,6 +608,22 @@ export function LegoStudio(
                     onClose={() => services.operators.dispatch('file.closePicture', undefined, { source: 'session' })}
                   />
                 )}
+              </Show>
+              <Show when={session.tools.tool() === 'shape' && !session.canvas.transform.active() && !editing()}>
+                <ShapeBar
+                  kind={session.tools.shapes.settings().kind}
+                  look={session.tools.shapes.look()}
+                  color={session.tools.current().color}
+                  selected={session.tools.shapes.selected() !== undefined}
+                  area={actionArea()}
+                  onKind={(kind) => void services.operators.dispatch('shape.configure', { kind }, { source: 'session' })}
+                  onStyle={(style) => void session.tools.shapes.style(style)}
+                  onPreview={(style) =>
+                    void (style ? session.tools.shapes.style(style, false) : session.tools.shapes.revert())
+                  }
+                  onDuplicate={() => void services.operators.dispatch('shape.duplicate', undefined, { source: 'session' })}
+                  onRemove={() => void services.operators.dispatch('shape.delete', undefined, { source: 'session' })}
+                />
               </Show>
               <Show when={session.tools.selectionTool() && !session.canvas.transform.active() && !editing()}>
                 <SelectionActions

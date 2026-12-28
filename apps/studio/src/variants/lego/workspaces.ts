@@ -271,7 +271,7 @@ export type WorkspaceControls = Pick<
 
 /**
  * Photoshop's layout at the reference cells: in the corner the menu, under it the tools in a column docked to the left edge (move, lasso, the brush,
- * the eraser, the fill and the gradient, Smudge, the local undo where Photoshop has its History Brush, the pipette, symmetry and shapes); along the top the options strip, starting with the file commands, then the brush's own options as
+ * the eraser, the fill and the gradient, Smudge, the local undo where Photoshop has its History Brush, the pipette, symmetry, text and shapes); along the top the options strip, starting with the file commands, then the brush's own options as
  * Photoshop's options bar has them (the brush library, Brush settings, then size and opacity as numbers that a drag
  * scrubs, as Photoshop's fields are) with undo and redo; the view's
  * zoom, rotation, full screen, Zen mode, the frames and the perspective guide at the bottom left, where Photoshop shows the zoom; and on the right edge, docked, the
@@ -298,7 +298,8 @@ export const photoshopBoard: Board = {
         part('ps-history', 'action:local-undo', 0, 8),
         part('ps-pipette', 'color:here', 0, 9),
         part('ps-symmetry', 'action:symmetry', 0, 10),
-        part('ps-shape', 'action:shape', 0, 11)
+        part('ps-text', 'action:text', 0, 11),
+        part('ps-shape', 'action:shape', 0, 12)
       ]
     },
     {
@@ -362,7 +363,8 @@ const moreToolsParts = [
   part('flip', 'action:flip', 1, 2),
   part('zen', 'action:zen', 2, 2),
   part('perspective', 'action:perspective', 0, 3),
-  part('shape', 'action:shape', 1, 3)
+  part('shape', 'action:shape', 1, 3),
+  part('text', 'action:text', 2, 3)
 ];
 
 /**

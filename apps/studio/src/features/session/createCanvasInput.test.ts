@@ -27,6 +27,7 @@ describe('createSessionCanvasRouter', () => {
       localUndo: action(),
       fill: action(),
       gradient: action(),
+      text: action(),
       shape: action()
     }, () => new Set());
 
@@ -39,6 +40,7 @@ describe('createSessionCanvasRouter', () => {
       'local-undo',
       'fill',
       'gradient',
+      'text',
       'shape'
     ]);
     expect(router.routes.every((route) => typeof route.priority === 'string' && route.priority.length > 0)).toBe(true);
@@ -58,6 +60,7 @@ describe('createSessionCanvasRouter', () => {
       localUndo: action(true),
       fill: action(true),
       gradient: action(true),
+      text: action(true),
       shape: action(true)
     }, () => active);
 
@@ -95,6 +98,7 @@ describe('createSessionCanvasRouter', () => {
       localUndo,
       fill,
       gradient: action(true),
+      text: action(true),
       shape: action(true)
     }, () => new Set());
 

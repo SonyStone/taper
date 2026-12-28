@@ -20,6 +20,7 @@ import { path } from '../../features/properties';
 import { RecordingControls } from '../../features/recording';
 import { SelectionActions } from '../../features/selection';
 import { ShapeBar } from '../../features/shapes';
+import { createKeyboardInset, isText, TextControls } from '../../features/text';
 import {
   createPaintSession,
   PaintEditor,
@@ -29,6 +30,7 @@ import {
   StageGuides,
   StageOverlays
 } from '../../features/session';
+import { placesShapes } from '../../shared/paintTools';
 import { NoticeBar } from '../../shared/ui/FloatingBar';
 import { menuPopoverOpen } from '../../shared/ui/menuPopoverOpen';
 import { SketchIcon } from '../../shared/ui/SketchIcon';
@@ -453,10 +455,17 @@ export function LegoStudio(
   );
   const [noticeStack, setNoticeStack] = createSignal<HTMLElement>();
   const notices = createElementSize(noticeStack);
+  const keyboard = createKeyboardInset();
   const actionArea = createMemo(() => {
     const area = canvasArea();
-    return { ...area, height: Math.max(0, area.height - (notices.height ?? 0)) };
+    const bottom = Math.min(area.height - (notices.height ?? 0), session.host.size().height - keyboard());
+    return { ...area, height: Math.max(0, bottom) };
   });
+  const [shapeBar, setShapeBar] = createSignal<HTMLElement>();
+  const shapeBarSize = createElementSize(shapeBar);
+  /** The text being written, which the bar of shapes then is about. */
+  const writing = () => session.tools.text.view();
+  const nextIsText = () => session.tools.tool() === 'text' && !session.tools.shapes.selected();
   const rightInset = () => Math.max(0, session.host.size().width - canvasArea().left - canvasArea().width);
 
   /** The edge of the hand that does not hold the pen. */
@@ -590,7 +599,7 @@ export function LegoStudio(
                 />
               </Show>
               <StageDiagnostics session={session} />
-              <StageOverlays session={session} actionArea={actionArea()} />
+              <StageOverlays session={session} actionArea={actionArea()} shapeBarHeight={shapeBarSize.height ?? undefined} />
               <Show
                 when={
                   !session.tools.selectionTool() && !session.canvas.transform.active() && !editing() && !adjusted() &&
@@ -609,21 +618,37 @@ export function LegoStudio(
                   />
                 )}
               </Show>
-              <Show when={session.tools.tool() === 'shape' && !session.canvas.transform.active() && !editing()}>
+              <Show when={placesShapes(session.tools.tool()) && !session.canvas.transform.active() && !editing()}>
                 <ShapeBar
-                  kind={session.tools.shapes.settings().kind}
-                  look={session.tools.shapes.look()}
+                  ref={setShapeBar}
+                  label={session.tools.tool() === 'text' ? 'Text' : 'Shapes'}
+                  kind={session.tools.tool() === 'shape' && !writing() ? session.tools.shapes.settings().kind : undefined}
+                  look={session.tools.shapes.look(writing()?.shape)}
                   color={session.tools.current().color}
-                  selected={session.tools.shapes.selected() !== undefined}
+                  paints={session.tools.tool() === 'shape' || !!writing() || !!session.tools.shapes.selected()}
+                  selected={!writing() && !!session.tools.shapes.selected()}
                   area={actionArea()}
                   onKind={(kind) => void services.operators.dispatch('shape.configure', { kind }, { source: 'session' })}
-                  onStyle={(style) => void session.tools.shapes.style(style)}
-                  onPreview={(style) =>
-                    void (style ? session.tools.shapes.style(style, false) : session.tools.shapes.revert())
-                  }
+                  onStyle={(style) => void (writing() ? session.tools.text.paint(style) : session.tools.shapes.style(style))}
+                  onPreview={(style) => {
+                    if (writing()) {
+                      session.tools.text.paint(style, false);
+                    } else {
+                      void (style ? session.tools.shapes.style(style, false) : session.tools.shapes.revert());
+                    }
+                  }}
                   onDuplicate={() => void services.operators.dispatch('shape.duplicate', undefined, { source: 'session' })}
                   onRemove={() => void services.operators.dispatch('shape.delete', undefined, { source: 'session' })}
-                />
+                >
+                  <Show when={writing() || isText(session.tools.shapes.selected()) || nextIsText()}>
+                    <TextControls
+                      look={session.tools.text.look()}
+                      ready={session.tools.text.ready()}
+                      onStyle={(style) => void services.operators.dispatch('text.configure', style, { source: 'session' })}
+                      onPreview={(style) => session.tools.text.style(style, false)}
+                    />
+                  </Show>
+                </ShapeBar>
               </Show>
               <Show when={session.tools.selectionTool() && !session.canvas.transform.active() && !editing()}>
                 <SelectionActions

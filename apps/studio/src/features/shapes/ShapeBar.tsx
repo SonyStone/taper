@@ -1,4 +1,5 @@
 import type { ViewSize } from '@taperpaint/core/camera';
+import type { JSX } from '@solidjs/web';
 import { For, Show } from 'solid-js';
 import { FloatingBar, FloatingBarSeparator } from '../../shared/ui/FloatingBar';
 import { placeAtBottom } from '../../shared/ui/placeBeside';
@@ -10,14 +11,19 @@ import styles from './Shapes.module.css';
 /**
  * The shape tool's bar over the canvas: what a drag draws, the fill and the line of the selected shape or of the next
  * one, and what else can be done with a selected one. A press of a color gives that paint the current color, and takes
- * the paint away if it has it already.
+ * the paint away if it has it already. The text tool has the same bar, with its own controls as `children`.
  */
 export function ShapeBar(props: {
-  kind: ShapeSettings['kind'];
+  ref?: (element: HTMLDivElement) => void;
+  label?: string;
+  /** What a drag draws; undefined for a tool that draws no shapes. */
+  kind: ShapeSettings['kind'] | undefined;
   look: ShapeLook;
   /** The current color, `#rrggbb`. */
   color: string;
-  /** Whether a shape is selected. */
+  /** Whether there is a fill and a line to choose. */
+  paints: boolean;
+  /** Whether a shape is selected that can be copied and deleted. */
   selected: boolean;
   /** The part of the canvas free of the board, in CSS pixels. */
   area: ViewSize & { left: number };
@@ -27,24 +33,28 @@ export function ShapeBar(props: {
   onPreview: (style: ShapeStyle | undefined) => void;
   onDuplicate: () => void;
   onRemove: () => void;
+  children?: JSX.Element;
 }) {
   return (
-    <FloatingBar label="Shapes" wrap placement={placeAtBottom(props.area)}>
-      <For each={shapeKinds}>
-        {(kind) => (
-          <button
-            type="button"
-            aria-label={kinds[kind].label}
-            title={kinds[kind].title}
-            aria-pressed={props.kind === kind ? 'true' : 'false'}
-            onClick={() => props.onKind(kind)}
-          >
-            <SketchIcon name={kinds[kind].icon} size={20} />
-          </button>
-        )}
-      </For>
-      <FloatingBarSeparator />
-      <Show when={props.look.kind !== 'line'}>
+    <FloatingBar ref={props.ref} label={props.label ?? 'Shapes'} wrap placement={placeAtBottom(props.area)}>
+      <Show when={props.kind !== undefined}>
+        <For each={shapeKinds}>
+          {(kind) => (
+            <button
+              type="button"
+              aria-label={kinds[kind].label}
+              title={kinds[kind].title}
+              aria-pressed={props.kind === kind ? 'true' : 'false'}
+              onClick={() => props.onKind(kind)}
+            >
+              <SketchIcon name={kinds[kind].icon} size={20} />
+            </button>
+          )}
+        </For>
+        <FloatingBarSeparator />
+      </Show>
+      {props.children}
+      <Show when={props.paints && props.look.kind !== 'line'}>
         <PaintButton
           name="Fill"
           shown={props.look.fill}
@@ -53,15 +63,17 @@ export function ShapeBar(props: {
           onChange={(fill) => props.onStyle({ fill })}
         />
       </Show>
-      <PaintButton
-        name="Line"
-        hollow
-        shown={props.look.stroke}
-        color={props.color}
-        only={props.look.kind === 'line' || !props.look.fill}
-        onChange={(stroke) => props.onStyle({ stroke })}
-      />
-      <Show when={props.look.stroke}>
+      <Show when={props.paints}>
+        <PaintButton
+          name="Line"
+          hollow
+          shown={props.look.stroke}
+          color={props.color}
+          only={props.look.kind === 'line' || !props.look.fill}
+          onChange={(stroke) => props.onStyle({ stroke })}
+        />
+      </Show>
+      <Show when={props.paints && props.look.stroke}>
         <Length
           label="Line width"
           value={props.look.width}
@@ -121,6 +133,8 @@ function PaintButton(props: {
       title={title()}
       aria-pressed={props.shown ? 'true' : 'false'}
       class={styles.paint}
+      // The keyboard stays with text that is being written.
+      onMouseDown={(event) => event.preventDefault()}
       disabled={removes() && props.only}
       onClick={() => props.onChange(removes() ? null : props.color)}
     >

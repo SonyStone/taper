@@ -138,6 +138,7 @@ export function createCatalogueFixture() {
     shapes: {
       update: () => {}, selected: () => undefined, remove: () => undefined, duplicate: () => undefined, deselect: () => undefined
     },
+    text: { style: () => {} },
     runEdit: unchanged,
     pictures: {
       open: unchanged,

@@ -13,18 +13,18 @@ import type { VectorCommand } from './vectorEdit';
  * selected shape, and the canvas drags. With a shape chosen in the settings a pen or mouse drag draws one, on the active
  * vector layer or on a new one, and selects it; a tap selects the shape under it, on any vector layer. A drag that
  * starts on the selected shape moves it, and with `select` chosen a drag takes hold of any shape. Touch keeps
- * navigating. Changes show at once and are kept, as one undo step, when the drag ends; a cancelled drag changes nothing.
+ * navigating. Text among the shapes is changed as they are, but written by the text tool. Changes show at once and are kept, as one undo step, when the drag ends; a cancelled drag changes nothing.
  * Must be created within a Solid owner.
  */
 export function createShapes(options: {
-  /** The shape tool is active. */
+  /** A tool that works with shapes is active: this one, or the text tool. */
   active: () => boolean;
   /** Foreground and background colors, `#rrggbb`. */
   colors: () => { foreground: string; background: string };
   /** The vector layers that show, bottom to top. */
   layers: () => readonly VectorLayerView[];
   activeLayer: () => string;
-  selectLayer: (id: string) => void;
+  selectLayer: (id: string) => unknown;
   /** CSS pixels a document pixel takes on the screen. */
   scale: () => number;
   /** Whether a shape can be changed now: the engine accepts edits and no stroke or other edit runs. */
@@ -33,21 +33,25 @@ export function createShapes(options: {
   commit: (command: VectorCommand) => Promise<OperationSettlement>;
   /** Shows a change that is not kept yet. */
   preview: (command: VectorCommand) => Promise<unknown>;
+  /** Receives a tap on the shape that was selected already, which it may answer by opening it; true if it did. */
+  press?: (held: PlacedShape, point: Point) => boolean;
+  /** What a drag of a handle makes of a shape that has more to it than its size; undefined leaves it to `dragShape`. */
+  reflow?: (shape: VectorShape, handle: ShapeHandle, start: Point, end: Point) => VectorShape | undefined;
 }) {
   const { settings, current: currentSettings, update } = createStoredSettings<ShapeSettings>(entry);
   const [selection, setSelection] = createSignal<{ layerId: string; id: string }>();
   /** The selected shape as a change in progress has it, until the drawing has it too. */
-  const [draft, setDraft] = createSignal<Draft>();
+  const [draft, setDraft] = createSignal<PlacedShape>();
   /** A shape being drawn, until it is on its layer. */
   const [drawing, setDrawing] = createSignal<VectorShape>();
   let contact: Contact | undefined;
   /** The latest change on its way into the drawing, which the next one starts from. */
-  let kept: Draft | undefined;
+  let kept: PlacedShape | undefined;
   /** A preview the engine has not shown yet, and the one to show after it. */
   let showing = false;
-  let next: Draft | undefined;
+  let next: PlacedShape | undefined;
 
-  const selected = createMemo((): Draft | undefined => {
+  const selected = createMemo((): PlacedShape | undefined => {
     return options.active() ? (draft() ?? stored()) : undefined;
   });
 
@@ -65,12 +69,11 @@ export function createShapes(options: {
     selected: () => selected()?.shape,
     /** A shape being drawn, to show over the canvas. */
     drawing,
-    /** The colors, the line and the corners the bar shows: those of the selected shape, or of the next one drawn. */
-    look: (): ShapeLook => {
-      const shape = selected()?.shape;
+    /** The colors, the line and the corners the bar shows: those of `shape`, the selected one, or of the next one drawn. */
+    look: (shape = selected()?.shape): ShapeLook => {
       if (shape) {
         return {
-          kind: shape.geometry.kind === 'path' ? (isLine(shape) ? 'line' : 'path') : shape.geometry.kind,
+          kind: isLine(shape) ? 'line' : shape.geometry.kind,
           fill: shape.fill, stroke: shape.stroke?.color, width: shape.stroke?.width ?? settings().width,
           radius: shape.geometry.kind === 'rect' ? (shape.geometry.radius ?? 0) : 0
         };
@@ -83,7 +86,8 @@ export function createShapes(options: {
     deselect: () => setSelection(undefined),
     /** Changes the look of the selected shape, and of the next one drawn. `keep` false only shows it. */
     style(patch: ShapeStyle, keep = true): Promise<OperationSettlement> | undefined {
-      if (keep) {
+      const at = held();
+      if (keep && at?.shape.geometry.kind !== 'text') {
         update({
           ...(patch.fill !== undefined && { filled: patch.fill !== null }),
           ...(patch.stroke !== undefined && { stroked: patch.stroke !== null }),
@@ -92,38 +96,50 @@ export function createShapes(options: {
         });
       }
 
-      const at = base();
       if (!at || !options.canEdit()) {
         return undefined;
       }
 
-      const change = { ...at, shape: styled(at.shape, patch, currentSettings().width) };
+      const change = { ...at, shape: styledShape(at.shape, patch, currentSettings().width) };
       return keep ? put(change) : void show(change);
     },
     /** Drops what `style` or a drag shows without keeping it. */
     revert,
-    /** Removes the selected shape. */
-    remove(): Promise<OperationSettlement> | undefined {
-      const at = base();
+    /** The selected shape as the drawing has it, or is about to, for a change to start from. */
+    held,
+    /** The topmost shape under a point, those of the active layer first. */
+    under: (point: Point) => shapeUnder(point, pressReach / options.scale()),
+    /** Selects a shape and makes its layer active; resolves once that is so. */
+    select,
+    /** Shows a change of a shape without keeping it. */
+    show,
+    /** Keeps a change of a shape. */
+    put,
+    /** Shows a shape over the canvas that no layer has yet, or stops that. */
+    draw: (shape: VectorShape | undefined) => setDrawing(shape),
+    /** Puts a new shape on the active vector layer, or on a new one called `name`, and selects it. */
+    add,
+    /** Removes the selected shape, or the one given. */
+    remove(at = held()): Promise<OperationSettlement> | undefined {
       return at && options.commit({ action: 'remove', layerId: at.layerId, ids: [at.shape.id] });
     },
     /** Puts a copy of the selected shape beside it, on top, and selects it. */
     duplicate(): Promise<OperationSettlement> | undefined {
-      const at = base();
+      const at = held();
       const step = duplicateOffset / options.scale();
       return at && add({ ...moveShapeBy(at.shape, step, step), id: crypto.randomUUID() });
     },
     /** A drag of a handle of the selected shape, in document points; `done` keeps or drops the change. */
     dragHandle(handle: ShapeHandle, start: Point) {
-      const at = base();
+      const at = held();
       if (!at || !options.canEdit()) {
         return undefined;
       }
 
-      let change: Draft | undefined;
+      let change: PlacedShape | undefined;
       return {
         move(point: Point, even: boolean) {
-          change = { ...at, shape: dragShape(at.shape, handle, start, point, even) };
+          change = { ...at, shape: options.reflow?.(at.shape, handle, start, point) ?? dragShape(at.shape, handle, start, point, even) };
           show(change);
         },
         done(cancelled: boolean) {
@@ -143,30 +159,29 @@ export function createShapes(options: {
         }
 
         const reach = pressReach / options.scale();
-        const own = base();
-        const held = own && shapeAt([own.shape], point, reach)
-          ? own
-          : currentSettings().kind === 'select' ? shapeUnder(point, reach) : undefined;
-        if (held) {
-          select(held);
+        const own = held();
+        const again = !!own && !!shapeAt([own.shape], point, reach);
+        const under = again ? own : currentSettings().kind === 'select' ? shapeUnder(point, reach) : undefined;
+        if (under) {
+          void select(under);
         }
 
-        contact = { start: point, held, moved: false };
+        contact = { start: point, held: under, again, moved: false };
       },
       move(point: Point, { shiftKey }: { shiftKey: boolean }) {
         if (!contact) {
           return;
         }
 
-        const { start, held } = contact;
+        const { start, held: at } = contact;
         contact.moved ||= Math.hypot(point.x - start.x, point.y - start.y) * options.scale() > tapSlop;
         if (!contact.moved) {
           return;
         }
 
         const { kind } = currentSettings();
-        if (held) {
-          contact.change = { ...held, shape: moveShapeBy(held.shape, point.x - start.x, point.y - start.y) };
+        if (at) {
+          contact.change = { ...at, shape: moveShapeBy(at.shape, point.x - start.x, point.y - start.y) };
           show(contact.change);
         } else if (kind !== 'select') {
           contact.drawn = newShape(contact.drawn?.id ?? crypto.randomUUID(), kind, start, point, shiftKey);
@@ -192,8 +207,12 @@ export function createShapes(options: {
 
         if (!cancelled && !ended.moved) {
           const under = shapeUnder(ended.start, pressReach / options.scale());
+          if (ended.again && under?.shape.id === ended.held?.shape.id && options.press?.(under!, ended.start)) {
+            return;
+          }
+
           if (under) {
-            select(under);
+            void select(under);
           } else {
             setSelection(undefined);
           }
@@ -203,7 +222,7 @@ export function createShapes(options: {
   };
 
   /** The selected shape as the drawing has it. */
-  function stored(): Draft | undefined {
+  function stored(): PlacedShape | undefined {
     const at = selection();
     const layer = at?.layerId === options.activeLayer() ? options.layers().find(({ id }) => id === at.layerId) : undefined;
     const shape = layer?.shapes.find(({ id }) => id === at!.id);
@@ -211,12 +230,12 @@ export function createShapes(options: {
   }
 
   /** The selected shape that a change starts from, whatever is shown of it. */
-  function base(): Draft | undefined {
+  function held(): PlacedShape | undefined {
     return kept ?? stored();
   }
 
   /** The topmost shape under `point`, those of the active layer first. */
-  function shapeUnder(point: Point, reach: number): Draft | undefined {
+  function shapeUnder(point: Point, reach: number): PlacedShape | undefined {
     const active = options.activeLayer();
     const layers = options.layers();
     for (const layer of [...layers.filter(({ id }) => id === active), ...layers.filter(({ id }) => id !== active).reverse()]) {
@@ -227,10 +246,10 @@ export function createShapes(options: {
     }
   }
 
-  function select({ layerId, shape }: Draft) {
+  async function select({ layerId, shape }: PlacedShape) {
     setSelection({ layerId, id: shape.id });
     if (layerId !== options.activeLayer()) {
-      options.selectLayer(layerId);
+      await options.selectLayer(layerId);
     }
   }
 
@@ -253,8 +272,8 @@ export function createShapes(options: {
     };
   }
 
-  async function add(shape: VectorShape) {
-    const added = await options.commit({ action: 'add', shape, name: 'Shapes' });
+  async function add(shape: VectorShape, name = 'Shapes') {
+    const added = await options.commit({ action: 'add', shape, name });
     setDrawing((shown) => (shown?.id === shape.id ? undefined : shown));
     if (added.status === 'committed') {
       setSelection({ layerId: options.activeLayer(), id: shape.id });
@@ -264,7 +283,7 @@ export function createShapes(options: {
   }
 
   /** Shows a change on the canvas: the outline at once, the pixels as fast as the engine draws them. */
-  function show(change: Draft) {
+  function show(change: PlacedShape) {
     setDraft(change);
     next = change;
     if (!showing) {
@@ -285,7 +304,7 @@ export function createShapes(options: {
     }
   }
 
-  async function put(change: Draft) {
+  async function put(change: PlacedShape) {
     next = undefined;
     kept = change;
     setDraft(change);
@@ -337,7 +356,7 @@ export type ShapeSettings = {
 
 /** What the tool's bar shows; see `look` of {@link createShapes}. */
 export type ShapeLook = {
-  kind: ShapeSettings['kind'] | 'path';
+  kind: ShapeSettings['kind'] | 'path' | 'text';
   fill: string | undefined;
   stroke: string | undefined;
   width: number;
@@ -350,13 +369,14 @@ export type ShapeStyle = { fill?: string | null; stroke?: string | null; width?:
 /** What the tool can do, in the order the bar lists it. */
 export const shapeKinds = ['select', 'rect', 'ellipse', 'line'] as const satisfies readonly ShapeSettings['kind'][];
 
-type Draft = { layerId: string; shape: VectorShape };
+/** A shape and the layer it is on. */
+export type PlacedShape = { layerId: string; shape: VectorShape };
 
-/** A pen or mouse contact: on a shape it holds, or on the canvas where it draws one. */
-type Contact = { start: Point; held: Draft | undefined; moved: boolean; change?: Draft; drawn?: VectorShape };
+/** A pen or mouse contact: on a shape it holds, which `again` says was selected before, or on the canvas where it draws one. */
+type Contact = { start: Point; held: PlacedShape | undefined; again: boolean; moved: boolean; change?: PlacedShape; drawn?: VectorShape };
 
 /** `shape` with `patch`; a line that comes back has `width`. */
-function styled({ fill, stroke, ...shape }: VectorShape, patch: ShapeStyle, width: number): VectorShape {
+export function styledShape({ fill, stroke, ...shape }: VectorShape, patch: ShapeStyle, width = defaultSettings.width): VectorShape {
   const nextFill = patch.fill === undefined ? fill : (patch.fill ?? undefined);
   const color = patch.stroke === undefined ? stroke?.color : (patch.stroke ?? undefined);
   const { geometry } = shape;

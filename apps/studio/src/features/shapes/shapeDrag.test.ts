@@ -47,6 +47,16 @@ describe('dragShape', () => {
     expect(after.geometry).toMatchObject({ kind: 'rect', radius: 4 });
   });
 
+  it('keeps the proportions of text, whose letters grow with the box', () => {
+    const text: VectorShape = {
+      id: 't', matrix: [1, 0, 0, 1, 0, 0], fill: '#000000',
+      geometry: { kind: 'text', text: 'A', font: 'sans', size: 10, lineHeight: 1, align: 'left', width: 40, height: 10, outlines: [], letters: [] }
+    };
+    const after = dragShape(text, { x: 1, y: 1 }, { x: 40, y: 10 }, { x: 80, y: 20 });
+    expect(after.geometry).toMatchObject({ size: 20, width: 80, height: 20 });
+    expect(after.matrix).toEqual([1, 0, 0, 1, 0, 0]);
+  });
+
   it('moves a side along its own direction only', () => {
     const after = dragShape(rect(), { x: 1, y: 0 }, { x: 140, y: 60 }, { x: 160, y: 95 });
     expect(after.geometry).toMatchObject({ width: 60, height: 20 });
@@ -54,8 +64,11 @@ describe('dragShape', () => {
   });
 
   it('keeps the proportions when even', () => {
-    const after = dragShape(rect(), { x: 1, y: 1 }, { x: 140, y: 70 }, { x: 180, y: 72 }, true);
-    expect(after.geometry).toMatchObject({ width: 80, height: 40 });
+    const dragged = (x: number, y: number) => dragShape(rect(), { x: 1, y: 1 }, { x: 140, y: 70 }, { x, y }, true).geometry;
+    expect(dragged(180, 90)).toMatchObject({ width: 80, height: 40 });
+    // Beside the diagonal the corner is where the pointer is nearest to it, on the way in as on the way out.
+    expect(dragged(178, 94)).toMatchObject({ width: 80, height: 40 });
+    expect(dragged(115, 70)).toMatchObject({ width: 20, height: 10 });
   });
 
   it('comes back from a corner dragged onto and past the opposite one', () => {

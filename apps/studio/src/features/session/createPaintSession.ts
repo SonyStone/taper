@@ -28,7 +28,7 @@ import { createAutoRestore } from './createAutoRestore';
 import { createCanvasInput, createTouchHistory } from './createCanvasInput';
 import { createDeviceGuards } from './createDeviceGuards';
 import { boundsCorners, createDocumentFeatures, visibleAreaOf } from './createDocumentFeatures';
-import { createEditGate } from './createEditGate';
+import { createEditGate, type EditGate } from './createEditGate';
 import { createSessionCommands } from './createSessionCommands';
 import { createSessionOverlays } from './createSessionOverlays';
 import { createSessionTools } from './createSessionTools';
@@ -129,7 +129,11 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
       );
     }
   }
-  const editGate = createEditGate({
+  const editGate: EditGate = createEditGate({
+    text: {
+      settle: () => toolset.text.settle(), step: (direction) => toolset.text.step(direction),
+      isWriting: () => toolset.text.isWriting()
+    },
     engine, selection, transform: { cancel: transform.cancelAndWait, end: transform.end }, localUndo: { cancel: localUndo.cancelAndWait },
     active: activeModals, finishes,
     recorder: {
@@ -144,7 +148,7 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
     engine, camera, size, cursor, areaAt, framed: () => activeFrame() !== undefined, selection, transform, localUndo, windows, library, tools,
     strength: createBrushStrength({ brush: tools.brush, update: tools.updateBrush, settings: brushSettings }),
     canStartEdit, edit: editGate.edit, runEdit: editGate.runEdit,
-    selectLayer: (id) => void operators.dispatch('layer.select', { id }, { source: 'session' }),
+    selectLayer: async (id) => operators.dispatch('layer.select', { id }, { source: 'session' }),
     changeShapes: async (command) => {
       const outcome = await operators.dispatch('shape.edit', command, { source: 'session' });
       if (outcome.status === 'rolled-back') {
@@ -167,7 +171,9 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
     shell: guards.nativeShell
   });
   const { index } = options.gallery ?? {};
-  const gallery = options.gallery && index && createGallery({ opened: { ...options.gallery, index }, engine, onError: setError });
+  const gallery = options.gallery && index && createGallery({
+    opened: { ...options.gallery, index }, engine, settle: toolset.text.settle, onError: setError
+  });
   const commands = createSessionCommands({
     context: {
       ...editGate, ...toolset, ...documentFeatures, engine, ready: engine.ready, tool: tools.tool, tools, camera,

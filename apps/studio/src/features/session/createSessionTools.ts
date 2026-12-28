@@ -6,7 +6,7 @@ import type { OperationSettlement } from '@taperpaint/core/operations/document';
 import { supportsPaintSymmetry } from '@taperpaint/core/symmetry';
 import { ok } from 'neverthrow';
 import { createEffect, flush, latest, untrack, type Accessor } from 'solid-js';
-import { isBrushSlot, paintsSelection, type ToggleTool } from '../../shared/paintTools';
+import { isBrushSlot, paintsSelection, placesShapes, type ToggleTool } from '../../shared/paintTools';
 import type { PaintError } from '../../shared/errors';
 import { createBrushAdjust, createMixerBrush, type createBrushTools, type PaintTool } from '../brush';
 import {
@@ -25,6 +25,7 @@ import type { LocalUndo } from '../local-undo';
 import { createQuickShape } from '../quickshape';
 import type { Selection } from '../selection';
 import { createShapes, vectorEdit, vectorLayersOf, type VectorCommand } from '../shapes';
+import { createText } from '../text';
 import type { Transform } from '../transform';
 import type { EditGate } from './createEditGate';
 import type { createSessionWindows } from './createSessionWindows';
@@ -34,7 +35,7 @@ import type { createSessionWindows } from './createSessionWindows';
  * session.
  *
  * Groups the controllers that coordinate around the active tool and brush (`uploads`, `mixer`,
- * `brushAdjust`, `colorPicker`, `layerPicker`, `recentPresets`, `fill`, `gradient`, `shapes`, `hiddenLayer`, `quickShape`) together with the
+ * `brushAdjust`, `colorPicker`, `layerPicker`, `recentPresets`, `fill`, `gradient`, `shapes`, `text`, `hiddenLayer`, `quickShape`) together with the
  * cross-controller tool commands (`chooseTool`, `toggleTool`, `usePreset`, `loadColor`, `setColor`, `rememberTools`,
  * `chooseLocalUndo`, `toggleTransform`). Must be created within a Solid owner.
  */
@@ -64,8 +65,8 @@ export function createSessionTools(options: {
   runEdit: EditGate['runEdit'];
   /** Changes shapes through the session's command, which reports a failure. */
   changeShapes: (command: VectorCommand) => Promise<OperationSettlement>;
-  /** Makes a layer picked from the canvas active. */
-  selectLayer: (id: string) => void;
+  /** Makes a layer picked from the canvas active, and resolves once it is. */
+  selectLayer: (id: string) => Promise<unknown>;
   onError: (error: PaintError) => void;
 }) {
   const { tools, library, engine, camera, selection, transform, localUndo, windows } = options;
@@ -142,7 +143,7 @@ export function createSessionTools(options: {
   });
 
   const shapes = createShapes({
-    active: () => tool() === 'shape',
+    active: () => placesShapes(tool()),
     colors: () => ({ foreground: brush().color, background: brush().backgroundColor ?? '#ffffff' }),
     layers: () => vectorLayersOf(latest(engine.state)),
     activeLayer: () => latest(engine.state).activeId,
@@ -150,13 +151,26 @@ export function createSessionTools(options: {
     scale: () => camera.current().zoom,
     canEdit: options.canStartEdit,
     commit: options.changeShapes,
-    preview: (command) => options.runEdit(vectorEdit.command(command))
+    preview: (command) => options.runEdit(vectorEdit.command(command)),
+    press: (held, point) => text.press(held, point),
+    reflow: (shape, handle, start, end) => text.reflow(shape, handle, start, end)
+  });
+
+  const text = createText({
+    active: () => tool() === 'text',
+    tool,
+    shapes,
+    color: () => brush().color,
+    scale: () => camera.current().zoom,
+    canEdit: options.canStartEdit,
+    onError: options.onError
   });
 
   const hiddenLayer = createHiddenLayerGuard({
     paints: () =>
-      paintsWithBrush() || paintsSelection(tool()) || (tool() === 'shape' && shapes.settings().kind !== 'select'),
-    layer: () => paintTarget(engine.state(), { shapes: tool() === 'shape' })
+      paintsWithBrush() || paintsSelection(tool()) || tool() === 'text' ||
+      (tool() === 'shape' && shapes.settings().kind !== 'select'),
+    layer: () => paintTarget(engine.state(), { shapes: placesShapes(tool()) })
   });
 
   const quickShape = createQuickShape({ send: options.edit, camera: camera.current });
@@ -190,6 +204,7 @@ export function createSessionTools(options: {
     fill,
     gradient,
     shapes,
+    text,
     hiddenLayer,
     quickShape,
     recentPresets,
@@ -267,7 +282,8 @@ export function createSessionTools(options: {
     mixer.cancelPick();
     colorPicker.cancel();
     layerPicker.cancel();
-    return transform.start(requestId);
+    const settling = text.settle();
+    return settling ? settling.then(() => transform.start(requestId)) : transform.start(requestId);
   }
 
   /** Uploads a preset's images if needed and makes the brush tool `slot`, the active one by default, use it. */
@@ -330,11 +346,11 @@ export function createSessionTools(options: {
   }
 
   /**
-   * Loads the brush with `color`, as from a mixing palette: the fill, the gradient and shapes keep their tool and use it,
+   * Loads the brush with `color`, as from a mixing palette: the fill, the gradient, shapes and text keep their tool and use it,
    * other tools switch to the brush; a Mixer Brush preset also fills its reservoir with it.
    */
   function loadColor(color: string) {
-    if (tool() !== 'brush' && !paintsSelection(tool()) && tool() !== 'shape') {
+    if (tool() !== 'brush' && !paintsSelection(tool()) && !placesShapes(tool())) {
       chooseTool('brush');
     }
 
@@ -392,11 +408,11 @@ export function createSessionTools(options: {
   }
 
   /**
-   * The tool paints color, so Alt/Option-click picks a color: the fill, gradient, shapes, and round presets and ABR Brush
+   * The tool paints color, so Alt/Option-click picks a color: the fill, gradient, shapes, text, and round presets and ABR Brush
    * or Pencil presets. ABR erasers keep Alt for erasing to history, and the Mixer Brush for loading paint.
    */
   function paintsColor() {
-    if (paintsSelection(tool()) || tool() === 'shape') {
+    if (paintsSelection(tool()) || placesShapes(tool())) {
       return true;
     }
 

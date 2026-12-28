@@ -1,8 +1,10 @@
 import { fillShapesBlend } from '@taperpaint/core/blendModes';
 import type { GroupBlendMode } from '@taperpaint/core/document';
 import { effectNames } from '@taperpaint/core/layerEffects';
+import type { VectorShape } from '@taperpaint/core/vectorShapes';
 import { createMemo, For, Show, untrack } from 'solid-js';
 import { BlendModeGrid, BlendPreview, createBlendPictures } from '../../../features/layers';
+import { isText } from '../../../features/text';
 import type { LegoServices } from '../LegoServices';
 import type { LayersStripExtension } from './layersExtension';
 import type { LayersModel } from './layersModel';
@@ -34,7 +36,7 @@ export function createDocumentExtension(
 
   return {
     badges: (layer) => (
-      <Show when={shapes(layer().id) ? shapesBadge : badge(nodes().get(layer().id))}>
+      <Show when={shapesBadge(shapes(layer().id)) ?? badge(nodes().get(layer().id))}>
         {(mark) => (
           <span class={styles.originBadge} title={mark().title}>
             {mark().text}
@@ -123,7 +125,10 @@ export function createDocumentExtension(
   };
 }
 
-const shapesBadge = { text: 'Sh', title: 'Shapes' };
+/** The mark of a layer that holds `shapes`, which may all be text. */
+function shapesBadge(shapes: readonly VectorShape[] | undefined) {
+  return shapes && (shapes.length && shapes.every(isText) ? { text: 'T', title: 'Text' } : { text: 'Sh', title: 'Shapes' });
+}
 
 type DocumentNode = ReturnType<LegoServices['document']['state']>['nodes'][number];
 type Origin = NonNullable<DocumentNode['psd']>;

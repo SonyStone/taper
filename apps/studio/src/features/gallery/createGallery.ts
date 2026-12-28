@@ -16,6 +16,8 @@ import { rememberDrawing, type OpenedGallery } from './openGallery';
 export function createGallery(options: {
   opened: OpenedGallery & { index: NonNullable<OpenedGallery['index']> };
   engine: Pick<PaintEngine, 'canEdit' | 'state' | 'saveState' | 'session' | 'send' | 'drawingPicture' | 'openStorage'>;
+  /** Finishes what is still open on the drawing, such as text being written, before the drawing changes places. */
+  settle?: () => Promise<unknown> | undefined;
   onError: (error: PaintError) => void;
 }) {
   const { engine } = options;
@@ -233,7 +235,7 @@ export function createGallery(options: {
   }
 
   function enqueue(run: () => Promise<OperationSettlement>): Promise<OperationSettlement> {
-    const done = queue.then(run).catch((cause: unknown): OperationSettlement => {
+    const done = queue.then(options.settle).then(run).catch((cause: unknown): OperationSettlement => {
       options.onError(engineError('failed', message(cause), cause));
       return { status: 'refused', code: 'failed', reason: message(cause) };
     });

@@ -57,7 +57,7 @@ export function boxPoint({ geometry, matrix }: VectorShape, { x, y }: Point): Po
 
 /**
  * `shape` after a drag of `handle` from `start` to `end`, points of the drawing. `even` keeps the proportions of the
- * box, turns by steps of 15° and puts a line on the nearest of the eight directions.
+ * box, as text always does, turns by steps of 15° and puts a line on the nearest of the eight directions.
  */
 export function dragShape(shape: VectorShape, handle: ShapeHandle, start: Point, end: Point, even = false): VectorShape {
   if (handle === 'turn') {
@@ -82,7 +82,7 @@ export function dragShape(shape: VectorShape, handle: ShapeHandle, start: Point,
     return { ...shape, ...drawnShape('line', ...ends) };
   }
 
-  return resized(shape, handle, start, end, even);
+  return resized(shape, handle, start, end, even || shape.geometry.kind === 'text');
 }
 
 function resized(
@@ -99,7 +99,10 @@ function resized(
   let wide = width ? 1 + (handle.x * (to.x - from.x)) / width : 1;
   let high = height ? 1 + (handle.y * (to.y - from.y)) / height : 1;
   if (even && width && height) {
-    const both = handle.x && handle.y ? (Math.abs(wide) > Math.abs(high) ? wide : high) : handle.x ? wide : high;
+    // A corner stays on its diagonal, as near to the pointer as that comes.
+    const both = handle.x && handle.y
+      ? (wide * width ** 2 + high * height ** 2) / (width ** 2 + height ** 2)
+      : handle.x ? wide : high;
     [wide, high] = [both, both];
   }
 

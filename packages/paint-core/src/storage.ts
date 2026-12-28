@@ -53,6 +53,8 @@ import { vectorShapesSchema } from './vectorShapes';
  *
  * Version 9 has the shape of version 8 with vector layers, a raster's `shapes`, written only for a drawing with one: an
  * older build would show it alike, but save it without them.
+ *
+ * Version 10 has the shape of version 9 with text among the shapes, written only for a drawing with some.
  */
 export type SavedDocument = ReturnType<typeof snapshotDocument>;
 
@@ -89,8 +91,9 @@ export function snapshotDocument(
     );
   const framed = nodes.some((node) => node.kind === 'group' && node.frame);
   const drawn = nodes.some((node) => node.kind !== 'group' && node.shapes);
+  const written = nodes.some((node) => node.kind !== 'group' && node.shapes?.some(({ geometry }) => geometry.kind === 'text'));
   return {
-    version: (drawn ? 9 : framed ? 8 : blendsAnew ? 7 : masked ? 6 : clipsToFolder ? 5 : 4) as 4 | 5 | 6 | 7 | 8 | 9,
+    version: (written ? 10 : drawn ? 9 : framed ? 8 : blendsAnew ? 7 : masked ? 6 : clipsToFolder ? 5 : 4) as 4 | 5 | 6 | 7 | 8 | 9 | 10,
     ...(psdIdentity ? { psdIdentity: structuredClone(psdIdentity) } : {}),
     tileSize: TILE_SIZE,
     activeId,
@@ -603,7 +606,7 @@ const savedSchema = z.union([
   }),
   z.object({
     ...savedFields,
-    version: z.union([z.literal(6), z.literal(7), z.literal(8), z.literal(9)]),
+    version: z.union([z.literal(6), z.literal(7), z.literal(8), z.literal(9), z.literal(10)]),
     activeMask: z.boolean().optional(),
     psdSource: z
       .object({

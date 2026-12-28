@@ -20,6 +20,7 @@ function setup(overrides: {
   selectionBusy?: boolean;
   transform?: Parameters<typeof createEditGate>[0]['transform'];
   localUndo?: Parameters<typeof createEditGate>[0]['localUndo'];
+  text?: Partial<Parameters<typeof createEditGate>[0]['text']>;
   session?: Parameters<typeof createEditGate>[0]['engine']['session'];
   selection?: Parameters<typeof createEditGate>[0]['selection'];
   finishes?: ReturnType<typeof createModalFinishes>;
@@ -38,6 +39,7 @@ function setup(overrides: {
     selection: overrides.selection ?? { cancel: cancelSelection, action: vi.fn() },
     transform: overrides.transform ?? { cancel: cancelTransform, end: endTransform },
     localUndo: overrides.localUndo ?? { cancel: cancelLocalUndo },
+    text: { settle: () => undefined, step: () => false, isWriting: () => false, ...overrides.text },
     active: overrides.active ?? (() => {
       const result = new Set<ActiveModal>();
       if (overrides.transformActive) {
@@ -76,6 +78,32 @@ describe('createEditGate', () => {
     });
     expect(cancelLocalUndo).toHaveBeenCalledTimes(1);
     expect(operate).not.toHaveBeenCalled();
+  });
+
+  it('steps through typing before the history of the drawing, and waits until the drawing has the text', async () => {
+    const order: string[] = [];
+    let steps = 1;
+    const { gate, operate, recordCommand } = setup({
+      text: {
+        step: () => steps-- > 0,
+        settle: async () => {
+          order.push('settled');
+        },
+        isWriting: () => true
+      }
+    });
+    operate.mockImplementation(async () => {
+      order.push('sent');
+      return { status: 'committed' as const };
+    });
+
+    // Two fingers undo typing where the drawing has nothing to undo.
+    expect(gate.canTapHistory(2, false)).toBe(true);
+    await expect(gate.operate({ id: 'history.undo' }, 'typing')).resolves.toMatchObject({ status: 'noop' });
+    expect(order).toEqual([]);
+    expect(recordCommand).not.toHaveBeenCalled();
+    await gate.operate({ id: 'history.undo' }, 'undo');
+    expect(order).toEqual(['settled', 'sent']);
   });
 
   it('cancels an active transform on undo, blocks redo, and allows view/export commands', async () => {

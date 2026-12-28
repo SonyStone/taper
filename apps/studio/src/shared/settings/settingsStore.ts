@@ -27,6 +27,7 @@ export const settingsKeys = {
     fill: 'prefs.fill',
     gradient: 'prefs.gradient',
     shapes: 'prefs.shapes',
+    text: 'prefs.text',
     localUndo: 'prefs.localUndo',
     palmRejection: 'prefs.palmRejection',
     penHoverSeen: 'prefs.penHoverSeen',

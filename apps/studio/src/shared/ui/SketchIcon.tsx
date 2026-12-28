@@ -49,6 +49,11 @@ const paths = {
   shapeEllipse: 'M12 6c5 0 9 2.7 9 6s-4 6-9 6-9-2.7-9-6 4-6 9-6Z',
   shapeLine: 'M5 19 19 5',
   corner: 'M4 20v-6A10 10 0 0 1 14 4h6',
+  text: 'M5 8V5h14v3M12 5v14M9 19h6',
+  alignLeft: 'M4 6h16M4 10h10M4 14h16M4 18h10',
+  alignCenter: 'M4 6h16M7 10h10M4 14h16M7 18h10',
+  alignRight: 'M4 6h16M10 10h10M4 14h16M10 18h10',
+  lineSpacing: 'M11 6h9M11 12h9M11 18h9M5 5v14M2.5 7.5 5 5l2.5 2.5M2.5 16.5 5 19l2.5-2.5',
   pressure: 'M4 3v17h17M4 20C15 20 9 4 21 4',
   symmetry:
     'M12 3v18M12 9C9 2 2 2 3 9c0 3 4 4 9 3C5 11 3 16 5 20c3 2 5-2 7-6M12 9c3-7 10-7 9 0 0 3-4 4-9 3 7-1 9 4 7 8-3 2-5-2-7-6',

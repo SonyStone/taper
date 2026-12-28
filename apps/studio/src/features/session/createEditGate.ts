@@ -12,6 +12,7 @@ import type { PaintEngine } from '../engine';
 import { OperatorUnavailable, settleEdit } from '../operators';
 import type { createInputRecorder } from '../recording';
 import type { Selection } from '../selection';
+import type { Text } from '../text';
 
 /**
  * Coordinates document-mutating commands through the session's active modal guards and input recorder.
@@ -25,6 +26,8 @@ export function createEditGate(options: {
   selection: Pick<Selection, 'cancel' | 'action'>;
   transform: { cancel: FinishModal; end: FinishModal };
   localUndo: { cancel: FinishModal };
+  /** Text being written: other changes wait until the drawing has it, and undo first steps through the typing. */
+  text: Pick<Text, 'settle' | 'step' | 'isWriting'>;
   active: () => ReadonlySet<ActiveModal>;
   finishes: ModalFinishes;
   recorder: Pick<ReturnType<typeof createInputRecorder>, 'command'>;
@@ -39,7 +42,7 @@ export function createEditGate(options: {
     /** Applies the same history admission rules to taps in every layout. */
     canTapHistory(fingers: 2 | 3, hasStep: boolean) {
       const operation = fingers === 2 ? documentOperations.undo : documentOperations.redo;
-      return canTapHistory(operation, active(), hasStep || (fingers === 2 && !!options.finishes.pending()));
+      return canTapHistory(operation, active(), hasStep || (fingers === 2 && (!!options.finishes.pending() || options.text.isWriting())));
     }
   };
 
@@ -100,6 +103,11 @@ export function createEditGate(options: {
    * An operation triggered immediately after Undo waits for the in-flight cancellation before entering the worker.
    */
   function operate(operation: DocumentOperation, requestId: string): Promise<OperationSettlement> {
+    const step = operation.id === documentOperations.undo.id ? 'undo' : operation.id === documentOperations.redo.id ? 'redo' : undefined;
+    if (step && options.text.step(step)) {
+      return Promise.resolve({ status: 'noop', reason: 'Went through the typing.' });
+    }
+
     const command = recordOperation(operation, requestId);
     return runOperation(documentOperationDefinition(operation), requestId, () => options.engine.operate(command));
   }
@@ -121,6 +129,11 @@ export function createEditGate(options: {
   async function runOperation(
     definition: ModalOperation, requestId: string, send: () => Promise<OperationSettlement>
   ): Promise<OperationSettlement> {
+    const settling = definition.modal !== 'view' && options.text.settle();
+    if (settling) {
+      await settling;
+    }
+
     if (appliesTransform(definition)) {
       await options.transform.end();
     }

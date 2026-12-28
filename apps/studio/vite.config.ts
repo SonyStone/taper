@@ -36,7 +36,7 @@ export default defineConfig(({ command }) => ({
       workbox: {
         // Precache the editor, the drawing worker and color-management WASM.
         // ABR and PSD runtimes are cached after their first use, preserving lazy loading.
-        globPatterns: ['**/*.{js,css,html,svg,png,jpg,ico,woff2,wasm}'],
+        globPatterns: ['**/*.{js,css,html,svg,png,jpg,ico,woff2,ttf,wasm}'],
         globIgnores: [
           '**/abr-js-runtime-*.js', '**/abr-wasm-runtime-*.js', '**/abr_codec_wasm_bg-*.wasm',
           '**/psd_codec_wasm_bg-*.wasm', '**/psd_viewer_wasm_bg-*.wasm'

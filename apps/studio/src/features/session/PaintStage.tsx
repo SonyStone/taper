@@ -1,6 +1,8 @@
-import { screenToWorld, worldToScreen } from '@taperpaint/core/camera';
+import { panCamera, screenToWorld, worldToScreen } from '@taperpaint/core/camera';
 import type { JSX } from '@solidjs/web';
 import { Show, untrack } from 'solid-js';
+import { placesShapes } from '../../shared/paintTools';
+import { placeAtBottom } from '../../shared/ui/placeBeside';
 import { BrushAdjustHud } from '../brush';
 import { BrushCursor, CanvasDebug, PaintCanvas } from '../canvas';
 import { ColorPickerLoupe } from '../color';
@@ -14,6 +16,7 @@ import { QuickShapeHint } from '../quickshape';
 import { selectionClipPath } from '../selection';
 import { ShapeOverlay } from '../shapes';
 import { SymmetryGuide } from '../symmetry';
+import { TextOverlay } from '../text';
 import { PerspectiveGuide } from '../perspective';
 import { TransformOverlay } from '../transform';
 import type { PaintSession } from './createPaintSession';
@@ -81,7 +84,7 @@ export function PaintStage(props: {
               tool() === 'lasso' ||
               tool() === 'fill' ||
               tool() === 'gradient' ||
-              tool() === 'shape' ||
+              placesShapes(tool()) ||
               (tool() === 'local-undo' && !session.tools.masksWithBrush())
             }
             ref={session.host.setCanvas}
@@ -125,12 +128,14 @@ export function StageGuides(props: { session: PaintSession }) {
 /**
  * Overlays of work in progress on the canvas: the brush size and opacity HUD while adjusting, the transform box, the
  * brush cursor, the local undo's area and mask brush cursor, the color picker loupe, the gradient preview, the
- * handles of the selected shape, the Mixer
+ * handles of the selected shape, the caret of text being written, the Mixer
  * Brush pick hint and the name of the shape a held stroke became.
  */
 export function StageOverlays(props: {
   /** Canvas space available for transform actions, excluding docks and notices. */
   actionArea?: { left: number; width: number; height: number };
+  /** CSS pixels the bar of shapes and text is high, at the bottom of that space. */
+  shapeBarHeight?: number;
   session: PaintSession;
   /** Shows the brush cursor where the pointer hovers; true by default. A variant hides it while a press would not draw. */
   cursor?: boolean;
@@ -138,9 +143,14 @@ export function StageOverlays(props: {
   const session = untrack(() => props.session);
   const { camera, transform, selection, localUndo } = session.canvas;
   const { size } = session.host;
-  const { current: brush, colorPicker, gradient, mixer, quickShape, shapes } = session.tools;
+  const { current: brush, colorPicker, gradient, mixer, quickShape, shapes, text } = session.tools;
   const toScreen = (point: { x: number; y: number }) => worldToScreen(point, camera.camera(), size());
   const toDocument = (point: { x: number; y: number }) => screenToWorld(point, camera.current(), size());
+  /** What the bar of the text tool leaves free. */
+  const writingArea = () => {
+    const area = props.actionArea ?? { left: 0, ...size() };
+    return { ...area, height: placeAtBottom(area, props.shapeBarHeight).top };
+  };
   const dispatch = (id: string, params?: unknown) => session.commands.operators.dispatch(id, params, { source: 'session' });
 
   return (
@@ -222,14 +232,22 @@ export function StageOverlays(props: {
           />
         )}
       </Show>
-      <Show when={session.tools.tool() === 'shape' && !transform.active()}>
+      <Show when={placesShapes(session.tools.tool()) && !transform.active()}>
         <ShapeOverlay
-          shape={shapes.selected()}
+          shape={text.view() ? undefined : shapes.selected()}
           drawing={shapes.drawing()}
           toScreen={toScreen}
           toDocument={toDocument}
           scale={camera.camera().zoom}
           onDrag={shapes.dragHandle}
+        />
+        <TextOverlay
+          view={text.view()}
+          frame={text.frame()}
+          editor={text.editor}
+          toScreen={toScreen}
+          area={writingArea()}
+          onReveal={(delta) => camera.navigate(panCamera(camera.current(), size(), delta))}
         />
       </Show>
       <Show when={mixer.picking()}>

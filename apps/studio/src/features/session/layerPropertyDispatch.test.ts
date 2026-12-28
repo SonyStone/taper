@@ -26,6 +26,7 @@ it('routes property and explicit opacity writes through the gate with their own 
         selection: { cancel: vi.fn(), action: vi.fn() },
         transform: { cancel: vi.fn(), end: vi.fn() },
         localUndo: { cancel: vi.fn() },
+        text: { settle: () => undefined, step: () => false, isWriting: () => false },
         active: () => new Set(),
         recorder: { command: vi.fn() },
         finishes: createModalFinishes()

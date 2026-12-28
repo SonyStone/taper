@@ -309,6 +309,7 @@ export const actionParts = [
   tool('fill', 'Fill', 'fill'),
   tool('gradient', 'Gradient', 'gradient'),
   tool('shape', 'Shapes', 'shapes'),
+  tool('text', 'Text', 'text'),
   action('transform', 'tools', 'Transform', 'move', (s, f) => ({
     get active() {
       return s.tools.transforming();
@@ -509,7 +510,7 @@ function ReadoutPart(props: {
 
 /** A part that selects the tool `id` while active; `group` sets which neighbours it fuses with (default `tools`). */
 function tool(
-  id: 'eraser' | 'lasso' | 'fill' | 'gradient' | 'shape' | 'local-undo',
+  id: 'eraser' | 'lasso' | 'fill' | 'gradient' | 'shape' | 'text' | 'local-undo',
   label: string,
   icon: SketchIconName,
   defaultSpan?: Span,

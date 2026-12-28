@@ -7,7 +7,7 @@ import { TILE_BYTES } from './tilePixels';
 import { documentHash } from './tileHash';
 import {
   geometryBox, invertMatrix, moveShapeBy, multiplyMatrix, placedOutline, shapeAt, shapeBounds, transformShape,
-  vectorShapesSchema, type ShapeMatrix, type VectorShape
+  vectorShapesSchema, type ShapeMatrix, type TextGeometry, type VectorShape
 } from './vectorShapes';
 import { pathData, shapeTiles } from './vectorTiles';
 
@@ -61,6 +61,26 @@ describe('shapes', () => {
     expect(invertMatrix([1, 2, 2, 4, 0, 0])).toBeUndefined();
   });
 
+  it('keeps text its letters, places and scales them with it, and takes hold of it between them', () => {
+    const shape = text({ matrix: [1, 0, 0, 1, 100, 50] });
+    // Two letters, each a triangle of an em on its baseline, which lies an em down.
+    expect(shapeBounds(shape)).toEqual({ left: 100, top: 50, right: 130, bottom: 60 });
+    expect(geometryBox(shape.geometry)).toEqual({ left: 0, top: 0, right: 40, bottom: 12 });
+    expect(shapeAt([shape], { x: 115, y: 55 }, 0)?.id).toBe('text');
+    expect(shapeAt([shape], { x: 145, y: 55 }, 0)).toBeUndefined();
+
+    // Twice as large and, on its side, half as wide again.
+    const larger = transformShape(shape, [0, 3, -2, 0, 0, 0]);
+    expect(larger.geometry).toMatchObject({ size: 20, width: 80, height: 24, letters: [[0, 0, 1], [0, 2, 1]] });
+    expect(larger.matrix.map((value) => value + 0)).toEqual([0, 1.5, -1, 0, -100, 300]);
+    expect(shapeBounds(larger)).toEqual({ left: -120, top: 300, right: -100, bottom: 390 });
+
+    const empty = text({ geometry: { ...written, text: ' ', outlines: [], letters: [] }, matrix: [1, 0, 0, 1, 7, 9] });
+    expect(shapeBounds(empty)).toEqual({ left: 7, top: 9, right: 7, bottom: 9 });
+    expect(vectorShapesSchema.safeParse([shape]).success).toBe(true);
+    expect(vectorShapesSchema.safeParse([text({ geometry: { ...written, letters: [[1, 0, 0]] } })]).success).toBe(false);
+  });
+
   it('names the tiles it paints in, and refuses two shapes of one id', () => {
     expect(shapeTiles(rect({ matrix: [1, 0, 0, 1, 230, -10] }))).toEqual(['0,-1', '1,-1', '0,0', '1,0']);
     expect(vectorShapesSchema.safeParse([rect({}), rect({})]).success).toBe(false);
@@ -110,6 +130,15 @@ describe('vector layers', () => {
     expect(document.node('vector')).not.toHaveProperty('shapes');
   });
 
+  it('are saved in a format of their own once there is text, which builds without it refuse', async () => {
+    const document = createDocument();
+    document.commit([change('vector', 1)], layer('vector', [rect({}), text({})]));
+    const saved = snapshotDocument(document.nodes, document.activeId, defaultCamera());
+    expect(saved.version).toBe(10);
+    const file = await writePaintFile(saved, async (data) => data as Uint8Array);
+    expect((await readPaintFile(file)).nodes.find(({ id }) => id === 'vector')).toMatchObject({ shapes: [{}, text({})] });
+  });
+
   it('go along with the frame they are in', () => {
     const document = createDocument();
     document.commit([change('vector', 1)], layer('vector', [rect({})]));
@@ -124,6 +153,15 @@ const arch: VectorShape['geometry'] = {
   kind: 'path',
   subpaths: [{ closed: false, nodes: [{ x: 0, y: 0, out: { x: 0, y: -40 } }, { x: 40, y: 0, in: { x: 40, y: -40 } }] }]
 };
+
+const written: TextGeometry = {
+  kind: 'text', text: 'AA', font: 'sans', size: 10, lineHeight: 1.2, align: 'left', width: 40, height: 12,
+  outlines: [[[0, 0, 0.25, -0.5, 0.5, -1, 0.75, -0.5, 1, 0, 0.5, 0, 0, 0]]], letters: [[0, 0, 1], [0, 2, 1]]
+};
+
+function text(patch: Partial<VectorShape>): VectorShape {
+  return { id: 'text', geometry: written, matrix: still, fill: '#ff0000', ...patch };
+}
 
 function rect(patch: Partial<VectorShape>): VectorShape {
   return { id: 'rect', geometry: { kind: 'rect', width: 40, height: 20 }, matrix: still, fill: '#ff0000', ...patch };

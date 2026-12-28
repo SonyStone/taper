@@ -10,10 +10,12 @@ export function FloatingBar(props: {
   placement: { left: number; top: number };
   label: string;
   wrap?: boolean;
+  ref?: (element: HTMLDivElement) => void;
   children: JSX.Element;
 }) {
   return (
     <div
+      ref={props.ref}
       data-pen-buttons
       data-wrap={props.wrap ? '' : undefined}
       class={styles.bar}

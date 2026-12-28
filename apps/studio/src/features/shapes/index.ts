@@ -3,3 +3,4 @@ export * from './createShapes';
 export * from './ShapeBar';
 export * from './ShapeOverlay';
 export * from './vectorEdit';
+export type { ShapeHandle } from './shapeDrag';

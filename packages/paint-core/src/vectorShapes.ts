@@ -10,9 +10,40 @@ const color = z.string().regex(/^#[0-9a-f]{6}$/i);
 const nodeSchema = point.extend({ in: point.optional(), out: point.optional() });
 
 /**
+ * Text and how it was laid out, in a box from (0, 0) to its width and height. The letters come along as outlines, so
+ * that the drawing shows the same wherever it is opened and nothing but the text tool, which lays the text out anew
+ * when it changes, needs the fonts.
+ */
+const textSchema = z.object({
+  kind: z.literal('text'),
+  /** What was typed; lines end with `\n`. */
+  text: z.string().max(20_000),
+  font: z.enum(['sans', 'serif', 'mono']),
+  /** Size of the letters, their em. The lines are `lineHeight` times that apart. */
+  size: finite.positive().max(100_000),
+  lineHeight: finite.positive().max(10),
+  align: z.enum(['left', 'center', 'right']),
+  bold: z.boolean().optional(),
+  italic: z.boolean().optional(),
+  underline: z.boolean().optional(),
+  strike: z.boolean().optional(),
+  /** Lines break to fit `width`. Without it they end only where the text says so, and `width` is that of the longest. */
+  wraps: z.boolean().optional(),
+  width: length,
+  height: length,
+  /**
+   * The letters used, each once: its contours as `[x, y, cx, cy, x, y, …]`, a start and then quadratic curves of a
+   * control point and an end, in ems with y down from the baseline.
+   */
+  outlines: z.array(z.array(z.array(finite).min(6).refine((values) => values.length % 4 === 2)).max(5_000)).max(60_000),
+  /** The letters of the text, each as its place in `outlines` and where its origin lies, in ems from (0, 0). */
+  letters: z.array(z.tuple([z.number().int().nonnegative(), finite, finite])).max(60_000)
+});
+
+/**
  * One shape of a vector layer: its outline in a space of its own, where that space lies on the drawing, and its paint.
  * A rectangle and an ellipse fill the box from (0, 0) to their width and height, so that they stay what they are when
- * they are resized; anything else is a path.
+ * they are resized; text stays text, and anything else is a path.
  */
 export const vectorShapeSchema = z.object({
   id: z.string().min(1).max(64),
@@ -22,6 +53,9 @@ export const vectorShapeSchema = z.object({
     z.object({
       kind: z.literal('path'),
       subpaths: z.array(z.object({ closed: z.boolean(), nodes: z.array(nodeSchema).min(1).max(20_000) })).min(1).max(5_000)
+    }),
+    textSchema.refine(({ outlines, letters }) => letters.every(([index]) => index < outlines.length), {
+      message: 'A letter has no outline.'
     })
   ]),
   /** `[a, b, c, d, e, f]`: the outline's (x, y) lies at (a x + c y + e, b x + d y + f) of the drawing. */
@@ -40,6 +74,7 @@ export const vectorShapesSchema = z.array(vectorShapeSchema).max(5_000).refine(
 
 export type VectorShape = z.infer<typeof vectorShapeSchema>;
 export type VectorGeometry = VectorShape['geometry'];
+export type TextGeometry = z.infer<typeof textSchema>;
 export type VectorNode = z.infer<typeof nodeSchema>;
 export type ShapeMatrix = VectorShape['matrix'];
 /** A rectangle along the axes; right and bottom are exclusive where it names pixels. */
@@ -64,6 +99,9 @@ export function outline(geometry: VectorGeometry): Curves[] {
 
         return { start: at(nodes[0]!), curves, closed };
       });
+    case 'text':
+      return geometry.letters.flatMap(([index, x, y]) =>
+        geometry.outlines[index]!.map((contour) => letterCurves(contour, x, y, geometry.size)));
   }
 }
 
@@ -82,16 +120,36 @@ export function geometryBox(geometry: VectorGeometry): ShapeBounds {
     : { left: 0, top: 0, right: geometry.width, bottom: geometry.height };
 }
 
-/** Where `shape` paints on the drawing, its line included; the points of a sharp corner may reach a little further. */
+/**
+ * Where `shape` paints on the drawing, its line included; the points of a sharp corner may reach a little further. Text
+ * without a letter to paint has an empty box where it starts.
+ */
 export function shapeBounds(shape: VectorShape): ShapeBounds {
-  const { left, top, right, bottom } = curveBounds(placedOutline(shape));
-  const half = (shape.stroke?.width ?? 0) / 2;
-  return { left: left - half, top: top - half, right: right + half, bottom: bottom + half };
+  let bounds = measured.get(shape);
+  if (!bounds) {
+    const outlines = placedOutline(shape);
+    const [, , , , x, y] = shape.matrix;
+    const { left, top, right, bottom } = outlines.length ? curveBounds(outlines) : { left: x, top: y, right: x, bottom: y };
+    const half = outlines.length ? (shape.stroke?.width ?? 0) / 2 : 0;
+    bounds = { left: left - half, top: top - half, right: right + half, bottom: bottom + half };
+    measured.set(shape, bounds);
+  }
+
+  return bounds;
 }
 
-/** The topmost of `shapes` under `point`, within `reach` of its line or its edge. */
+/** Shapes never change, and every tile of a layer asks for the bounds of all of its shapes. */
+const measured = new WeakMap<VectorShape, ShapeBounds>();
+
+/** The topmost of `shapes` under `point`, within `reach` of its line or its edge. Text is as large as its box. */
 export function shapeAt(shapes: readonly VectorShape[], point: Point, reach: number): VectorShape | undefined {
   return shapes.findLast((shape) => {
+    if (shape.geometry.kind === 'text') {
+      const { width, height } = shape.geometry;
+      const box = placedOutline({ geometry: { kind: 'rect', width, height }, matrix: shape.matrix }).map(flatten);
+      return winding(box, point) !== 0 || distance(box[0]!, point) <= reach;
+    }
+
     const bounds = shapeBounds(shape);
     if (
       point.x < bounds.left - reach || point.x > bounds.right + reach ||
@@ -120,10 +178,12 @@ export function transformShape(shape: VectorShape, matrix: ShapeMatrix): VectorS
 
 /**
  * `shape` with its outline lying where `matrix` puts it. The scale in it goes into the outline, so that the placement
- * keeps only where the shape is and how it is turned; its line and its rounded corners stay as they are.
+ * keeps only where the shape is and how it is turned; its line and its rounded corners stay as they are. Letters are
+ * scaled by their height, and what they are stretched by beyond that stays in the placement.
  */
 export function placeShape(shape: VectorShape, [a, b, c, d, e, f]: ShapeMatrix): VectorShape {
-  const [wide, high] = [Math.hypot(a, b), Math.hypot(c, d)];
+  const high = Math.hypot(c, d);
+  const wide = shape.geometry.kind === 'text' ? high : Math.hypot(a, b);
   return wide && high
     ? { ...shape, geometry: scaled(shape.geometry, wide, high), matrix: [a / wide, b / wide, c / high, d / high, e, f] }
     : { ...shape, matrix: [a, b, c, d, e, f] };
@@ -165,6 +225,8 @@ function scaled(geometry: VectorGeometry, wide: number, high: number): VectorGeo
     case 'rect':
     case 'ellipse':
       return { ...geometry, width: geometry.width * wide, height: geometry.height * high };
+    case 'text':
+      return { ...geometry, size: geometry.size * high, width: geometry.width * high, height: geometry.height * high };
     case 'path': {
       const scale = ({ x, y }: Point) => ({ x: x * wide, y: y * high });
       return {
@@ -190,6 +252,22 @@ function between(from: VectorNode, to: VectorNode): [Point, Point, Point] {
 
 function edge(from: Point, to: Point): [Point, Point, Point] {
   return [from, to, to];
+}
+
+/** A contour of a letter as {@link TextGeometry} keeps it, at (x, y) ems and `size` large, its curves made cubic. */
+function letterCurves(contour: readonly number[], x: number, y: number, size: number): Curves {
+  const placed = (index: number): Point => ({ x: (x + contour[index]!) * size, y: (y + contour[index + 1]!) * size });
+  const toward = (from: Point, to: Point): Point => ({ x: from.x + ((to.x - from.x) * 2) / 3, y: from.y + ((to.y - from.y) * 2) / 3 });
+  const start = placed(0);
+  const curves: Curves['curves'] = [];
+  let from = start;
+  for (let index = 2; index < contour.length; index += 4) {
+    const [control, to] = [placed(index), placed(index + 2)];
+    curves.push([toward(from, control), toward(to, control), to]);
+    from = to;
+  }
+
+  return { start, curves, closed: true };
 }
 
 /** How far the control points of a quarter circle lie from its ends, as a share of its radius. */

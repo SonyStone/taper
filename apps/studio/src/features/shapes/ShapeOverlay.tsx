@@ -129,10 +129,14 @@ function BoxHandles(props: HandleProps) {
     const [from, to] = [at(a), at(b)];
     return Math.hypot(to.x - from.x, to.y - from.y);
   };
-  /** Sides too short for a handle between those of the corners have none. */
+  /**
+   * Sides too short for a handle between those of the corners have none, nor do the upper and lower one of text: it is
+   * as high as its lines.
+   */
   const fits = ({ x, y }: { x: number; y: number }) =>
     (x !== 0 && y !== 0) ||
-    (x === 0 ? side({ x: -1, y: -1 }, { x: 1, y: -1 }) : side({ x: -1, y: -1 }, { x: -1, y: 1 })) >= roomySide;
+    (!(y && props.shape.geometry.kind === 'text') &&
+      (x === 0 ? side({ x: -1, y: -1 }, { x: 1, y: -1 }) : side({ x: -1, y: -1 }, { x: -1, y: 1 })) >= roomySide);
   /** The handle that turns the box, away from its middle over its top side. */
   const turn = () => {
     const [center, top] = [at({ x: 0, y: 0 }), at({ x: 0, y: -1 })];
@@ -197,6 +201,6 @@ const handles = [
 ] as const;
 
 /** CSS pixels a side needs for a handle in its middle. */
-const roomySide = 48;
+const roomySide = 36;
 /** How far over the box the handle that turns it is, in CSS pixels. */
 const turnDistance = 32;

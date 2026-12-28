@@ -7,8 +7,7 @@ test('a new drawing leaves the one before in the gallery, which opens again with
   await stroke(paint);
   const first = await hash(paint);
 
-  await fileCommand(paint, 'New drawing');
-  await opened(paint);
+  await another(paint, () => fileCommand(paint, 'New drawing'));
   expect((await state(paint)).canUndo).toBe(false);
   expect(await hash(paint)).not.toBe(first);
   // The tool in hand stays; only the drawing is another one.
@@ -21,9 +20,8 @@ test('a new drawing leaves the one before in the gallery, which opens again with
   await expect(gallery.getByRole('button', { name: /^Open / })).toHaveCount(2);
   // Both cards show their paint, not just the paper.
   await expect(gallery.locator('img')).toHaveCount(2);
-  await gallery.getByRole('button', { name: /^Open / }).nth(1).click();
+  await another(paint, () => gallery.getByRole('button', { name: /^Open / }).nth(1).click());
   await expect(gallery).toHaveCount(0);
-  await opened(paint);
   await expect.poll(() => hash(paint)).toBe(first);
   await page.keyboard.press('ControlOrMeta+z');
   await expect.poll(async () => (await state(paint)).canRedo).toBe(true);
@@ -35,8 +33,7 @@ test('a new drawing leaves the one before in the gallery, which opens again with
   await paint.waitSettled();
   expect(await hash(paint)).toBe(first);
   await fileCommand(paint, 'Gallery');
-  await gallery.getByRole('button', { name: /^Open / }).nth(0).click();
-  await opened(paint);
+  await another(paint, () => gallery.getByRole('button', { name: /^Open / }).nth(0).click());
   await expect.poll(() => hash(paint)).toBe(second);
 });
 
@@ -50,12 +47,12 @@ test('an opened file becomes a drawing of its own, named after it, and a broken 
   await stroke(paint, 150);
   const changed = await hash(paint);
 
-  await openFile(paint, { name: 'Harbour.paint', mimeType: 'application/octet-stream', buffer });
+  await another(paint, () => openFile(paint, { name: 'Harbour.paint', mimeType: 'application/octet-stream', buffer }));
   await expect.poll(() => hash(paint)).toBe(first);
   await fileCommand(paint, 'Gallery');
   const gallery = page.getByRole('region', { name: 'Gallery' });
   await expect(gallery.getByRole('button', { name: 'Open Harbour' })).toHaveAttribute('aria-current', 'true');
-  await gallery.getByRole('button', { name: 'Open Untitled' }).click();
+  await another(paint, () => gallery.getByRole('button', { name: 'Open Untitled' }).click());
   await expect.poll(() => hash(paint)).toBe(changed);
 
   await openFile(paint, { name: 'Broken.paint', mimeType: 'application/octet-stream', buffer: Buffer.from('no drawing') });
@@ -155,6 +152,14 @@ async function fileCommand({ page }: Pick<PaintPage, 'page'>, name: string) {
 async function openFile(paint: PaintPage, file: { name: string; mimeType: string; buffer: Buffer }) {
   const [chooser] = await Promise.all([paint.page.waitForEvent('filechooser'), fileCommand(paint, 'Open drawing')]);
   await chooser.setFiles(file);
+}
+
+/** Runs `open`, which puts another drawing in place of the open one, until that one is there; the address names it. */
+async function another(paint: PaintPage, open: () => Promise<unknown>) {
+  const before = paint.page.url();
+  await open();
+  await expect.poll(() => paint.page.url()).not.toBe(before);
+  await opened(paint);
 }
 
 /** Waits for the engine that took over, whose drawing is loaded and saved. */

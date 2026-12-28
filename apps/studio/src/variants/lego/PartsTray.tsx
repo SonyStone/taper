@@ -469,7 +469,7 @@ export function PartsTray(props: {
                   onPointerDown={grip}
                   onClose={props.onClose}
                 />
-                <div class={dialogStyles.pane}>
+                <div class={[dialogStyles.pane, selectedItem().id === galleryCategoryId && dialogStyles.filled]}>
                   <Show
                     when={!isMenu()}
                     fallback={

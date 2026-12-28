@@ -3,6 +3,7 @@
   /* Quiet UI defaults (Dark L=15, Blue accent); LegoStudio overrides these dynamically via resolveLegoTheme(). */
   --lego-plate: #25262a;
   --lego-well: #191a1d;
+  --lego-sunk: #191a1d;
   --lego-modal: #2e2f34;
   --lego-edit-tile: #3a3b41;
   --lego-tile: #3a3b41;
@@ -125,6 +126,7 @@
   --panel-quiet: var(--lego-quiet);
   --panel-tile: var(--lego-tile);
   --panel-well: var(--lego-well);
+  --panel-sunk: var(--lego-sunk);
   --panel-hover: var(--lego-hover);
   --panel-chosen: var(--lego-accent-soft);
   --panel-chosen-ink: var(--lego-accent-ink);

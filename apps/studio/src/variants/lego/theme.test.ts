@@ -37,6 +37,13 @@ describe('resolveLegoTheme', () => {
     expect(meanChannel(dark.editTile)).toBeGreaterThan(meanChannel(dark.plate));
   });
 
+  it('keeps what lies sunk in a panel darker than the panel at every brightness', () => {
+    for (let luminance = luminanceRange.min; luminance <= luminanceRange.max; luminance += 1) {
+      const theme = resolveLegoTheme(luminance, defaultAccent);
+      expect(meanChannel(theme.vars['--lego-sunk'] as string), `at ${luminance}`).toBeLessThan(meanChannel(theme.modal) - 6);
+    }
+  });
+
   it('switches ink polarity at luminance 46 and keeps edit tiles distinctly lifted across all presets', () => {
     expect(resolveLegoTheme(45, defaultAccent).isLight).toBe(false);
     expect(resolveLegoTheme(46, defaultAccent).isLight).toBe(true);

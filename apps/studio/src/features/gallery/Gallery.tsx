@@ -8,7 +8,7 @@ import type { GalleryEntry } from './galleryIndex';
 /**
  * The drawings of this device as cards, the one changed last first, after a card that starts a new one. A press on a
  * picture opens the drawing. The button beside a name shows what else can be done with it: rename, duplicate and,
- * after another press, delete. It takes the width it is given, and the host scrolls it and names it.
+ * after another press, delete. The cards lie sunk in the panel and scroll there, in the room the host gives.
  */
 export function GalleryPage(props: {
   drawings: readonly GalleryEntry[];

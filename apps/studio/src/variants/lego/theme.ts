@@ -194,6 +194,8 @@ export function resolveLegoTheme(luminance: number, accentId: LegoAccent): LegoT
     '--lego-plate': plate,
     '--lego-control-bg': controlBg,
     '--lego-well': well,
+    // Always darker than a panel, for an area of it that scrolls on its own; the plate is, where wells invert upward.
+    '--lego-sunk': isOled ? plate : well,
     '--lego-modal': modal,
     '--lego-edit-tile': editTile,
     '--lego-tile': tile,

@@ -207,6 +207,14 @@
   touch-action: pan-y;
 }
 
+/* The gallery fills its page and scrolls on its own. */
+.filled {
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  align-content: stretch;
+  padding: 0 8px 8px;
+  overflow: hidden;
+}
+
 /* Interface settings: appearance theme controls, grid size slider, live sample, Edit layout and Reset board. */
 .interface {
   display: grid;

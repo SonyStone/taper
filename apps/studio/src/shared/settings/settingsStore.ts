@@ -35,7 +35,8 @@ export const settingsKeys = {
     faceMode: 'prefs.faceMode',
     viewOptions: 'prefs.viewOptions',
     windows: 'prefs.windows',
-    live: 'prefs.live'
+    live: 'prefs.live',
+    lastDrawing: 'prefs.lastDrawing'
   },
   workspace: {
     board: 'workspace.board',
@@ -500,6 +501,14 @@ function storageNames(storage: Storage | undefined): string[] | undefined {
     return undefined;
   }
 }
+
+/** The storage name of the drawing this device had open last. */
+export const lastDrawing = textSetting<string | undefined>(
+  prefs.lastDrawing,
+  undefined,
+  (raw) => raw || undefined,
+  (value) => value
+);
 
 /** Zen mode told its ways back on this device. */
 export const zenHintSeen = textSetting(

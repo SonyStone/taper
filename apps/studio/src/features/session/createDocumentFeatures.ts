@@ -24,7 +24,7 @@ import type { EditGate } from './createEditGate';
 export function createDocumentFeatures(options: {
   engine: Pick<
     PaintEngine,
-    'canEdit' | 'isDrawing' | 'features' | 'send' | 'folder' | 'state' | 'layersInView' | 'liveList' | 'liveRead'
+    'canEdit' | 'isDrawing' | 'features' | 'send' | 'folder' | 'state' | 'layersInView' | 'liveList' | 'liveRead' | 'storageName'
   >;
   camera: Pick<ReturnType<typeof createPaintCamera>, 'camera' | 'current' | 'navigate'>;
   size: Accessor<ViewSize>;
@@ -50,6 +50,7 @@ export function createDocumentFeatures(options: {
 
   const drawingFolder = createDrawingFolder({
     status: engine.folder,
+    storageName: engine.storageName,
     onError: options.onError
   });
 

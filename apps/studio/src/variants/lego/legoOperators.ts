@@ -29,6 +29,8 @@ export type LegoHostActions = {
   exitEdit: () => void;
   toggleZen?: () => void;
   togglePenMenu?: () => void;
+  /** Absent for a host with one drawing. */
+  openGallery?: () => void;
   setCell: (cell: number) => void;
   setLuminance?: (luminance: number) => void;
   setAccent?: (accent: LegoAccent) => void;
@@ -75,6 +77,14 @@ function defineLegoOperators<Context>(actions: () => LegoHostActions): readonly 
       description: 'Opens the Menu dialog on the requested section (defaults to parts).',
       params: z.object({ target: catalogTargetSchema.optional() }).optional(),
       run: (_ctx, params) => actions().openCatalog(params?.target ?? 'parts')
+    }),
+    defineOperator<Context>({
+      id: 'studio.openGallery',
+      label: 'Gallery',
+      category: 'studio',
+      description: 'Shows the drawings of this device.',
+      when: () => actions().openGallery !== undefined,
+      run: () => actions().openGallery?.()
     }),
     defineOperator<Context>({
       id: 'studio.editLayout',

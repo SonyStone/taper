@@ -75,6 +75,7 @@ export const topics = [
   { pattern: /\/features\/(?:native-shell|pictures)\//, specs: ['pictures'] },
   { pattern: /\/features\/(?:palm-rejection|pen-hover|pressure-calibration|quickshape|symmetry|view-options)\//, specs: ['pen-buttons', 'session-features'] },
   { pattern: /\/features\/(?:layer-thumbnails|layers)\/|\/lego\/(?:layer|parts\/layer)/i, specs: ['lego-vertical-slice', 'psd-layers', 'there-and-back', 'tool-edges'] },
+  { pattern: /\/features\/gallery\/|\/lego\/GalleryDialog|^packages\/paint-core\/src\/(?:storedDrawings|runtime\/drawingPicture)/, specs: ['gallery'] },
   { pattern: /\/features\/psd\//, specs: ['psd-layers'] },
   { pattern: /\/features\/(?:gpu-faces|gpu-warmup|ink-trail)\/|\/lego\/GpuFace/, specs: ['gpu-faces'] },
   { pattern: /\/features\/recording\//, specs: ['recording-replay'] },
@@ -83,7 +84,7 @@ export const topics = [
   { pattern: /\/features\/debug\//, specs: ['blackbox', 'devtools-mcp', 'operators', 'pixel-provenance'] },
   { pattern: /\/features\/(?:developer|performance)\//, specs: ['operators', 'pen-latency'] },
   { pattern: /\/features\/(?:camera|canvas|engine|session)\//, specs: ['fault-injection', 'operators', 'pen-buttons', 'receipts', 'tool-edges', 'tool-loan'] },
-  { pattern: /\/features\/(?:drawing-folder|fresh-tab|storage-lock)\/|\/shared\/(?:settings\/|createStoredSettings)/, specs: ['fault-injection', 'settings-persistence'] },
+  { pattern: /\/features\/(?:drawing-folder|fresh-tab|storage-lock)\/|\/shared\/(?:settings\/|createStoredSettings)/, specs: ['fault-injection', 'gallery', 'settings-persistence'] },
 
   // Studio's board
   { pattern: /\/lego\/(?:penMenu|PenMenuAnchor|SpawnMenu)/, specs: ['pen-menu', 'tool-loan'] },
@@ -96,7 +97,7 @@ export const topics = [
   { pattern: /^packages\/paint-core\/(?:src|tests\/fixtures)\/(?:intentLog\/|maskUndo)/, specs: ['recording-replay'] },
   { pattern: /^packages\/paint-core\/src\/fuzz\//, specs: ['gremlin-fuzzer'] },
   { pattern: /^packages\/paint-core\/src\/(?:debug|pixelProvenance|presentedReadback|tileHash)/, specs: ['pixel-provenance', 'recording-replay'] },
-  { pattern: /^packages\/paint-core\/src\/(?:drawingFolder|idbRequest|paintFile|storage|tileCodec|tileStore|runtime\/storageService)/, specs: ['fault-injection', 'lego-vertical-slice', 'psd-layers'] },
+  { pattern: /^packages\/paint-core\/src\/(?:drawingFolder|idbRequest|paintFile|storage|tileCodec|tileStore|runtime\/storageService)/, specs: ['fault-injection', 'gallery', 'lego-vertical-slice', 'psd-layers'] },
   { pattern: /^packages\/paint-core\/src\/(?:frame|shiftTiles|imageTiles|runtime\/ioService)/, specs: ['pictures', 'psd-layers', 'session-features'] },
   { pattern: /^packages\/paint-core\/src\/(?:document|layer)/, specs: ['lego-vertical-slice', 'psd-layers', 'session-features', 'tool-edges'] },
   { pattern: /^packages\/paint-core\/src\/(?:operations|protocol|runtime)/, specs: ['fault-injection', 'operators', 'receipts', 'tool-edges'] },

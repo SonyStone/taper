@@ -5,6 +5,7 @@ import { createCameraOperators, type CameraOperatorContext } from './cameraOpera
 import { createColorOperators, type ColorOperatorContext } from './colorOperators';
 import { createFeatureOperators, type FeatureOperatorContext } from './featureOperators';
 import { createFileOperators, type FileOperatorContext } from './fileOperators';
+import { createGalleryOperators, type GalleryOperatorContext } from './galleryOperators';
 import { createLayerOperators, type LayerOperatorContext } from './layerOperators';
 import { createPreferenceOperators, type PreferenceOperatorContext } from './preferenceOperators';
 import { createPreviewOperators, type PreviewOperatorContext } from './previewOperators';
@@ -25,6 +26,7 @@ export type PaintOperatorSession = PaintPropertyOwners &
   FeatureOperatorContext &
   PreviewOperatorContext &
   FileOperatorContext &
+  GalleryOperatorContext &
   SessionOperatorContext &
   PreferenceOperatorContext;
 
@@ -39,6 +41,7 @@ export function createPaintOperators(): readonly AnyOperator<PaintOperatorSessio
     ...createFeatureOperators(),
     ...createPreviewOperators(),
     ...createFileOperators(),
+    ...createGalleryOperators(),
     ...createSessionOperators(),
     ...createPreferenceOperators()
   ];

@@ -55,6 +55,8 @@ export function createLegoServices(
     penPoint?: () => Point | undefined;
     toggleZen?: () => void;
     togglePenMenu?: () => void;
+    /** Shows the gallery; absent without one. */
+    openGallery?: () => void;
     workspaces?: WorkspaceControls;
     /** Whether a part of `kind` already lies on the current board; reactive. */
     onBoard?: (kind: string) => boolean;
@@ -93,6 +95,7 @@ export function createLegoServices(
       exitEdit: options.exitEdit ?? (() => {}),
       toggleZen: options.toggleZen,
       togglePenMenu: options.togglePenMenu,
+      openGallery: options.openGallery,
       setCell: options.setCell,
       setLuminance: options.setLuminance,
       setAccent: options.setAccent,

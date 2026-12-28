@@ -28,7 +28,7 @@ export async function download(runtime: DownloadRuntime, command: Command<'downl
   post({
     type: 'download',
     blob: await writePaintFile(snapshot(runtime), requireStore(runtime).read),
-    name: 'drawing.paint',
+    name: command.name ?? 'drawing.paint',
     requestId: command.requestId
   });
 }

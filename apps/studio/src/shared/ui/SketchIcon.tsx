@@ -64,6 +64,7 @@ const paths = {
   layerPick: 'm11 2 9 4.5-9 4.5-9-4.5ZM2 11.5l7 3.5M2 16l6 3M13 12l8 4-3.4 1.4L16 21Z',
   brush: 'm14 3 7 7-9 9-7-7ZM6 13c-4 0-4 5-4 8 3 0 8 0 8-4M12 5l7 7',
   scene: 'm12 2 9 5v10l-9 5-9-5V7Zm0 10v10M3 7l9 5 9-5M12 2v10',
+  gallery: 'M4 4h7v7H4ZM13 4h7v7h-7ZM4 13h7v7H4ZM13 13h7v7h-7Z',
   animation: 'M3 5h18v14H3ZM7 5v14M17 5v14M3 9h4M3 15h4M17 9h4M17 15h4',
   undo: 'M9 5 3 11l6 6M3 11h11a6 6 0 0 1 6 6',
   localUndo: 'M10 7 6 11l4 4M6 11h7a4 4 0 0 1 0 8h-2M3 4h2M8 4h2M13 4h2M18 4h2M21 7v2M21 12v2',

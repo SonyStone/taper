@@ -4,13 +4,14 @@ import { paintDebugEnabled } from '@taperpaint/core/paintDebugEnabled';
 import { createEventListener } from '@solid-primitives/event-listener';
 import { createElementSize } from '@solid-primitives/resize-observer';
 import type { JSX } from '@solidjs/web';
-import { createEffect, createMemo, createSignal, Match, onCleanup, Show, Switch, untrack, useContext } from 'solid-js';
+import { createEffect, createMemo, createSignal, Match, onCleanup, onSettled, Show, Switch, untrack, useContext } from 'solid-js';
 import { isViewMeasured } from '../../features/camera';
 import type { BrushPreset } from '../../features/brush-library';
 import { createSideButtonMenu } from '../../features/canvas';
 import { PaintDebugHost } from '../../features/debug';
 import { FillPanel } from '../../features/fill';
 import { FrameEditor } from '../../features/frames';
+import type { OpenedGallery } from '../../features/gallery';
 import { GradientPanel } from '../../features/gradient';
 import { LiveBadge } from '../../features/live';
 import { isPicture, PictureBar } from '../../features/pictures';
@@ -53,6 +54,7 @@ import styles from './LegoStudio.module.css';
 import { LookChooser } from './LookChooser';
 import { chooseLook } from './looks';
 import { createLegoOptions, deviceCell } from './options';
+import { GalleryDialog } from './GalleryDialog';
 import { PartFrame } from './PartFrame';
 import { catalogName, type MenuSessionSections } from './PartsTray';
 import { PenMenuAnchor } from './PenMenuAnchor';
@@ -108,6 +110,8 @@ export function LegoStudio(
      * value that is not a positive number counts as absent.
      */
     cellSize?: number;
+    /** The drawings of this device; see `openGallery`. Without it the editor has one drawing. */
+    gallery?: OpenedGallery;
     /** Host-owned installation, offline status and build identity in the File menu. */
     applicationControls?: JSX.Element;
   }
@@ -147,6 +151,7 @@ export function LegoStudio(
   let uiElement: HTMLDivElement | undefined;
   const session = createPaintSession({
     debugBridge: debugHost,
+    gallery: untrack(() => props.gallery),
     panel: () => {
       const open = popup()?.popup;
       const page = ui().brushPanel?.page;
@@ -287,6 +292,11 @@ export function LegoStudio(
       penPoint: () => ui().penMenu,
       toggleZen,
       togglePenMenu: () => sideButton.toggle(),
+      openGallery: session.document.gallery && (() => {
+        // The open drawing's card shows it as it is now.
+        void session.document.gallery?.refresh();
+        send({ type: 'openGallery' });
+      }),
       workspaces: workspaceControls,
       onBoard,
       placePart: (kind, span) => boardControls()?.place(kind, span ?? partDefaultSpan(kind)),
@@ -334,6 +344,12 @@ export function LegoStudio(
     get ready() {
       return services.document.ready();
     },
+    get gallery() {
+      return session.document.gallery && (() => services.operators.dispatch('studio.openGallery', undefined, { source: 'menu' }));
+    },
+    get newDrawing() {
+      return session.document.gallery && (() => services.operators.dispatch('gallery.new', undefined, { source: 'menu' }));
+    },
     import: (file) =>
       services.operators.dispatch(isPicture(file) ? 'file.openPicture' : 'file.import', { file }, { source: 'menu' }),
     download: () => services.operators.dispatch('file.download', undefined, { source: 'menu' }),
@@ -371,6 +387,13 @@ export function LegoStudio(
     services.operators.canRun(id)
       ? () => void services.operators.dispatch(id, undefined, { source: 'session' })
       : undefined;
+
+  onSettled(() => {
+    if (props.gallery?.missing) {
+      const text = 'The linked drawing is not on this device.';
+      send({ type: 'showPopup', popup: { popup: { kind: 'note', text }, rect: new DOMRect() } });
+    }
+  });
 
   // A copy shows nothing of its own, whether the menu or the keyboard asked for it.
   services.operators.observe(({ id, outcome }) => {
@@ -763,6 +786,18 @@ export function LegoStudio(
                     }}
                   </Show>
                 )}
+                <Show when={openLegoModal(ui(), 'gallery') && session.document.gallery}>
+                  {(gallery) => (
+                    <RegionBoundary name="The gallery" onClose={() => send({ type: 'closeGallery' })}>
+                      <GalleryDialog
+                        gallery={gallery()}
+                        error={session.host.error()?.message}
+                        dispatch={session.commands.operators.dispatch}
+                        onClose={() => send({ type: 'closeGallery' })}
+                      />
+                    </RegionBoundary>
+                  )}
+                </Show>
                 <RegionBoundary name="The popup" onClose={() => send({ type: 'closePopup' })}>
                   <Show when={popup() && popupPlace()}>
                     {(place) => (

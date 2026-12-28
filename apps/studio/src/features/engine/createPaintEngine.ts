@@ -83,6 +83,8 @@ export function createPaintEngine(options: {
     restart,
     takeOver,
     moveOut,
+    openStorage,
+    storageName,
     post
   } = createEngineConnection(options, {
     debug,
@@ -174,11 +176,14 @@ export function createPaintEngine(options: {
     restart,
     takeOver,
     moveOut,
+    openStorage,
+    storageName,
     putResources,
     runBrushCommand,
     pickColor,
     layersAt,
     blendPictures,
+    drawingPicture,
     runEdit,
     liveList,
     liveRead,
@@ -341,6 +346,11 @@ export function createPaintEngine(options: {
     );
   }
 
+  /** Draws all of the drawing small, as a PNG of `size` pixels, or `null` when nothing painted shows. Never rejects. */
+  function drawingPicture(size: ViewSize): Promise<Result<WireReply<'drawing-picture'>, PaintError>> {
+    return rpc.request('picture', (requestId) => post({ type: 'drawing-picture', requestId, size }));
+  }
+
   /**
    * Exports the document as a `.paint` file (`document`) or the presented view as a PNG (`view`), or the
    * `frame` or `region` of the drawing at 100% in place of the view, and resolves the file instead of downloading it. The engine commits a stroke in progress first. Never rejects.
@@ -412,6 +422,7 @@ type EngineReplies = {
   operation: WireReply<'operated'>;
   layers: WireReply<'layers-found'>;
   blends: WireReply<'blend-pictures'>;
+  picture: WireReply<'drawing-picture'>;
   liveList: WireReply<'live-listed'>;
   liveTiles: WireReply<'live-tiles'>;
   export: Blob;

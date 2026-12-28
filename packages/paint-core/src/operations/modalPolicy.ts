@@ -83,6 +83,7 @@ const commandModalIntents = {
   'pick-color': 'edit',
   'layers-at': 'edit',
   'blend-pictures': 'edit',
+  'drawing-picture': 'safe',
   'live-list': 'edit',
   'live-read': 'edit',
   'live-apply': 'edit',

@@ -44,7 +44,8 @@ export function FileMenu(
 }
 
 /**
- * The file commands as menu rows, shared by the File part's menu and the File section of Menu: open a
+ * The file commands as menu rows, shared by the File part's menu and the File section of Menu: the gallery of this
+ * device's drawings and a new one, where the host has a gallery; open a
  * drawing (`.paint` or Photoshop) or a picture to draw over, place an image as a new layer, save the drawing, export the framed picture or
  * the visible canvas as PNG, copy it to the clipboard or share it, and export every layer as PSD. Saved and exported files are browser downloads, or land in Downloads/Paint in the Android
  * app. Each command waits for the engine (`ready`); `onDone` runs once one ran or a file was picked. The
@@ -85,6 +86,13 @@ export function FileCommands(props: { commands: FileCommandSet; onDone: () => vo
           }
         }}
       />
+      <Show when={props.commands.gallery}>
+        {(gallery) => <Item icon="gallery" label="Gallery" disabled={false} onSelect={() => run(gallery())} />}
+      </Show>
+      <Show when={props.commands.newDrawing}>
+        {/* Also while the open drawing belongs to another tab. */}
+        {(create) => <Item icon="plus" label="New drawing" disabled={false} onSelect={() => run(create())} />}
+      </Show>
       <Item
         icon="paper"
         label="Open drawing"
@@ -143,6 +151,9 @@ export function FileCommands(props: { commands: FileCommandSet; onDone: () => vo
  */
 export type FileCommandSet = {
   readonly ready: boolean;
+  /** Shows the drawings of this device; with `newDrawing`, absent for a host with one drawing. */
+  gallery?: () => unknown;
+  newDrawing?: () => unknown;
   import: (file: File) => unknown;
   download: () => unknown;
   png: () => unknown;

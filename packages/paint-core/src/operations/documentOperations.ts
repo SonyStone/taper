@@ -119,7 +119,7 @@ export const documentOperations = {
   },
   download: {
     id: 'file.download', label: 'Save drawing', description: 'Downloads a Paint file.',
-    modal: 'safe', scope: 'document', params: noOperationParams
+    modal: 'safe', scope: 'document', params: z.object({ name: z.string().optional() }).optional()
   },
   png: {
     id: 'file.exportPng', label: 'Export picture', description: 'Exports the visible canvas as a PNG image.',
@@ -202,7 +202,7 @@ export const documentOperationSchema = z.discriminatedUnion('id', [
     params: selectionPixelParams
   }),
   wireOperation(documentOperations.import),
-  z.object({ id: z.literal(documentOperations.download.id) }),
+  wireOperation(documentOperations.download),
   wireOperation(documentOperations.png),
   wireOperation(documentOperations.psd),
   wireOperation(documentOperations.historySource),

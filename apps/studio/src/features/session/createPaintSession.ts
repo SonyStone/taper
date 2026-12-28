@@ -15,6 +15,7 @@ import { createDeveloperSettings } from '../developer';
 import { createPaintEngine } from '../engine';
 import { activeFrameOf, workArea } from '../frames';
 import { arrivalStorageWaitMs } from '../fresh-tab';
+import { createGallery, type OpenedGallery } from '../gallery';
 import { createImagePlacement } from '../layers';
 import { createLayerThumbnails } from '../layer-thumbnails';
 import { saveFile } from '../native-shell';
@@ -42,6 +43,8 @@ export type PaintSessionOptions = {
    * name of its own, so trying it never touches the user's drawing.
    */
   storageName?: string;
+  /** The drawings of this device, opened by the host; its current one opens. Without it there is one drawing. */
+  gallery?: OpenedGallery;
   /** The primary standalone editor may expose its dev/test bridge. */
   debugBridge?: boolean;
 };
@@ -73,7 +76,7 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
       (import.meta.env.DEV && !!trace && paintFrameBreadcrumbsEnabled()),
     observers: [layerThumbnails.observer],
     debug: trace?.observer,
-    storageName: options.storageName,
+    storageName: options.gallery?.current ?? options.storageName,
     storageWaitMs: arrivalStorageWaitMs(),
     save: (blob, name) => void saveFile(blob, name).catch((cause: unknown) =>
       setError(engineError('failed', `${name} could not be saved: ${errorMessage(cause)}`, cause))
@@ -153,11 +156,13 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
     receive: (file) => void operators.dispatch('file.openPicture', { file }, { source: 'session' }),
     shell: guards.nativeShell
   });
+  const { index } = options.gallery ?? {};
+  const gallery = options.gallery && index && createGallery({ opened: { ...options.gallery, index }, engine, onError: setError });
   const commands = createSessionCommands({
     context: {
       ...editGate, ...toolset, ...documentFeatures, engine, ready: engine.ready, tool: tools.tool, tools, camera,
       brushSettings, brushCheckpoints, fullscreen: guards.fullscreen, selection, transform, localUndo, recentColors, windows,
-      pictures,
+      pictures, gallery,
       drawingConnection: {
         canSwitchWorker: () => !toolset.uploads.isBusy() && !engine.isCommandBusy(),
         setWorkerEnabled,
@@ -270,7 +275,9 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
       images,
       /** The framed picture in view that is being drawn over; see `createPictures`. */
       pictures: { opened: pictures.opened },
-      hiddenLayer: toolset.hiddenLayer
+      hiddenLayer: toolset.hiddenLayer,
+      /** The drawings of this device and the open one; absent for a host with one drawing. */
+      gallery
     },
     /** The brush library, active tools, and shared color preferences. */
     tools: {

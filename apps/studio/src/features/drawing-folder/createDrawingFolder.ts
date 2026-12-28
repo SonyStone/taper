@@ -15,8 +15,8 @@ export function createDrawingFolder(options: {
   /** The folder the engine reports, if the drawing is kept in one. */
   status: () => FolderStatus | undefined;
   onError: (error: PaintError) => void;
-  /** Storage the engine keeps the drawing in; the engine's default. */
-  storageName?: string;
+  /** Storage the engine keeps the drawing in now; the engine's default without it. */
+  storageName?: () => string | undefined;
 }) {
   /** Looked up when used, so that a picker provided later, such as by a test, is found. */
   const picker = () =>
@@ -67,7 +67,7 @@ export function createDrawingFolder(options: {
     /** Asks the user to let the browser use the drawing's folder again, after a restart; call it from a click. */
     async allow(send: SendFolder) {
       try {
-        const directory = await readLinkedFolder(options.storageName ?? defaultStorage);
+        const directory = await readLinkedFolder(options.storageName?.() ?? defaultStorage);
         if (
           directory &&
           (await (directory as FolderPermission).requestPermission({ mode: 'readwrite' })) === 'granted'

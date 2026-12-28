@@ -21,15 +21,7 @@ import { idbRequest } from './idbRequest';
  * Tiles and overviews are stored compressed (`compressTile`); the cache and every reader see packed pixels.
  */
 export async function createTileStore(name: string, budget = 64 * 1048576) {
-  const opening = indexedDB.open(name, 3);
-  opening.onupgradeneeded = () => {
-    for (const store of ['documents', 'tiles', 'overviews', 'overviewIndex']) {
-      if (!opening.result.objectStoreNames.contains(store)) {
-        opening.result.createObjectStore(store);
-      }
-    }
-  };
-  const db = await idbRequest(opening);
+  const db = await openTileDatabase(name);
   db.onversionchange = () => db.close();
   let failNextCheckpoint = false;
   // A newly edited ancestor cannot already be on disk. Avoid queuing a guaranteed-miss
@@ -572,6 +564,19 @@ export async function createTileStore(name: string, budget = 64 * 1048576) {
   };
 }
 
+/** Opens the database of the drawing in storage `name`, made empty when there is none. */
+export function openTileDatabase(name: string): Promise<IDBDatabase> {
+  const opening = indexedDB.open(name, 3);
+  opening.onupgradeneeded = () => {
+    for (const store of ['documents', 'tiles', 'overviews', 'overviewIndex']) {
+      if (!opening.result.objectStoreNames.contains(store)) {
+        opening.result.createObjectStore(store);
+      }
+    }
+  };
+  return idbRequest(opening);
+}
+
 /**
  * The folder the drawing in storage `name` is kept in, if any, for the page to ask the user again for access to it
  * (`requestPermission` needs a click, which a worker cannot have). Reads the same record as the tile store.
@@ -643,7 +648,7 @@ export function uselessOverviews(
 const historyBytes = 16 * 1048576;
 
 /** The version ids a saved checkpoint refers to; folders refer to none. */
-function checkpointTiles(checkpoint: unknown): string[] {
+export function checkpointTiles(checkpoint: unknown): string[] {
   return [...savedTiles(checkpoint)].flatMap((pixels) =>
     pixels && typeof pixels === 'object' && 'storageId' in pixels && typeof pixels.storageId === 'string'
       ? [pixels.storageId]

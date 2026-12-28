@@ -1,3 +1,4 @@
+import { Show } from 'solid-js';
 import { floatingBarPrimary, NoticeBar } from '../../shared/ui/FloatingBar';
 import { SketchIcon } from '../../shared/ui/SketchIcon';
 import styles from './StorageLockNotice.module.css';
@@ -6,9 +7,14 @@ import styles from './StorageLockNotice.module.css';
  * Covers the canvas while the drawing belongs to Paint in another tab: `busy` when this tab could not open it, `lost`
  * when another tab took it over and this one stopped saving, `moved` when this tab handed it to a new one, where the
  * pen hovers again. One drawing is kept by one tab at a time, so that neither saves over the other or removes the
- * other's tiles. "Draw here" takes the drawing for this tab; the other one stops.
+ * other's tiles. "Draw here" takes the drawing for this tab; the other one stops. The gallery, where the host has one,
+ * leads to another drawing instead.
  */
-export function StorageLockNotice(props: { state: 'busy' | 'lost' | 'moved'; onTakeOver: () => void }) {
+export function StorageLockNotice(props: {
+  state: 'busy' | 'lost' | 'moved';
+  onTakeOver: () => void;
+  onGallery?: () => void;
+}) {
   return (
     <div class={styles.cover}>
       <NoticeBar role="alertdialog" label={texts[props.state].title}>
@@ -16,6 +22,7 @@ export function StorageLockNotice(props: { state: 'busy' | 'lost' | 'moved'; onT
           <strong>{texts[props.state].title}</strong>
           <p>{texts[props.state].text}</p>
         </div>
+        <Show when={props.onGallery}>{(open) => <button onClick={() => open()()}>Gallery</button>}</Show>
         <button class={floatingBarPrimary} onClick={() => props.onTakeOver()}>
           Draw here
         </button>

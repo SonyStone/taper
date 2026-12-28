@@ -36,7 +36,7 @@ it('broadcasts layer changes without relisting or sending a drawing after a feat
     live: createDocumentFeatures({
       engine: {
         state, canEdit: () => true, isDrawing: () => false, features: () => drawing.features, send: vi.fn(),
-        folder, layersInView, liveList,
+        folder, layersInView, liveList, storageName: () => undefined,
         liveRead: async () => ok([])
       },
       camera: { camera, current: camera, navigate: vi.fn() },

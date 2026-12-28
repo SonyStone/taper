@@ -36,6 +36,12 @@ export function reduceLegoUi(state: LegoUi, event: LegoUiEvent): LegoUi {
     case 'closeCatalog':
       return closeModal(state, 'catalog');
 
+    case 'openGallery':
+      return openModal(closeModal(withoutPopup(state), 'catalog'), { kind: 'gallery' });
+
+    case 'closeGallery':
+      return closeModal(state, 'gallery');
+
     case 'enterEdit':
       return setLayout(state, 'editing');
 
@@ -140,7 +146,9 @@ export type LegoBrushPanel = {
 /** A modal dialog with what it opened on. */
 export type LegoModal =
   /** Menu on `target`'s section. */
-  { kind: 'catalog'; target: CatalogTarget };
+  | { kind: 'catalog'; target: CatalogTarget }
+  /** The gallery of this device's drawings, in place of what led to it. */
+  | { kind: 'gallery' };
 
 /** Modal dialog identifiers, in `LegoUi.modals` order; Escape and Back close the last first. */
 export type LegoModalName = LegoModal['kind'];
@@ -165,6 +173,8 @@ export type LegoUiEvent =
   /** Menu on its Interface section, as the Options part and File → Options open it. */
   | { type: 'openOptions' }
   | { type: 'closeCatalog' }
+  | { type: 'openGallery' }
+  | { type: 'closeGallery' }
   | { type: 'enterEdit' }
   | { type: 'exitEdit' }
   /** The active workspace is about to change. */

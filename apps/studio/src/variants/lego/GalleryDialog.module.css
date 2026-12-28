@@ -1,0 +1,38 @@
+.dialog {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--panel-ink);
+  font-size: var(--panel-text);
+
+  &::backdrop {
+    background: transparent;
+  }
+
+  &:focus {
+    outline: none;
+  }
+}
+
+.plate {
+  --panel-pad: 12px;
+
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  width: min(1040px, calc(100% - 16px));
+  height: min(800px, calc(100% - 16px));
+  margin: auto;
+  padding: var(--panel-pad);
+  overflow: hidden;
+  border-radius: var(--lego-r-plate);
+  background: var(--lego-modal);
+  box-shadow: var(--lego-shadow);
+}

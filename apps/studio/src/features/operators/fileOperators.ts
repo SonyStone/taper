@@ -2,6 +2,7 @@ import { documentOperations, type OperationSettlement } from '@taperpaint/core/o
 import { z } from 'zod';
 import type { DrawingFolderControl } from '../drawing-folder';
 import type { Frame } from '../frames';
+import type { Gallery } from '../gallery';
 import type { Pictures } from '../pictures';
 import { defineDocumentOperator, defineLocalOperator, type OperationHost, type AnyOperator } from './defineOperator';
 
@@ -12,6 +13,8 @@ export type FileOperatorContext = OperationHost & {
   /** The frame in front, which the picture commands take in place of the view, and opening a picture. */
   pictures: Pick<Pictures, 'open' | 'close' | 'opened' | 'exported' | 'copy' | 'share' | 'canShare'>;
   frames: { activeFrame: () => Frame | undefined };
+  /** Where a drawing from outside goes, and the open drawing's name; without one it replaces the open drawing. */
+  gallery?: Pick<Gallery, 'arrive' | 'name'>;
   /** Connection controls exist only when the operator registry belongs to an open drawing. */
   drawingConnection?: {
     canSwitchWorker: () => boolean;
@@ -31,11 +34,29 @@ export function createFileOperators(): readonly AnyOperator<FileOperatorContext>
     // File
     documentOperator({
       ...documentOperations.import,
-      run: (s, params, requestId) => s.operate({ id: documentOperations.import.id, params }, requestId)
+      description: 'Opens a Paint or PSD file or a serialized Paint drawing as a new drawing of the gallery.',
+      params: z.union([
+        z.object({
+          file: z.instanceof(Blob).describe('Drawing file supplied by the host'),
+          /** Loads the file into the open drawing, whose content is lost, as a debug tool restores a state. */
+          replace: z.literal(true).optional()
+        }),
+        z.object({ text: z.string() })
+      ]),
+      run(s, params, requestId) {
+        const source = 'file' in params ? { file: params.file } : params;
+        const load = () => s.operate({ id: documentOperations.import.id, params: source }, requestId);
+        return s.gallery && !('replace' in params)
+          ? s.gallery.arrive('file' in params ? fileTitle(params.file) : undefined, load)
+          : load();
+      }
     }),
     documentOperator({
       ...documentOperations.download,
-      run: (s, _params, requestId) => s.operate({ id: documentOperations.download.id }, requestId)
+      run(s, params, requestId) {
+        const name = namedFile(s, 'paint');
+        return s.operate({ id: documentOperations.download.id, params: params ?? (name ? { name } : undefined) }, requestId);
+      }
     }),
     documentOperator({
       ...documentOperations.png,
@@ -74,7 +95,8 @@ export function createFileOperators(): readonly AnyOperator<FileOperatorContext>
       description: 'Exports the layers of the frame worked in, or else of the whole drawing, as a PSD file.',
       run(s, params, requestId) {
         const frame = s.frames.activeFrame();
-        const active = frame && { frame: frame.id, name: `${frame.name}.psd` };
+        const name = namedFile(s, 'psd');
+        const active = frame ? { frame: frame.id, name: `${frame.name}.psd` } : name ? { name } : undefined;
         return s.operate({ id: documentOperations.psd.id, params: params ?? active }, requestId);
       }
     }),
@@ -85,7 +107,8 @@ export function createFileOperators(): readonly AnyOperator<FileOperatorContext>
       run: async (s, { action }, requestId) => {
         let outcome: Promise<OperationSettlement> | undefined;
         await s.drawingFolder[action]((params) => {
-          outcome = s.operate({ id: documentOperations.folder.id, params }, requestId);
+          const run = () => s.operate({ id: documentOperations.folder.id, params }, requestId);
+          outcome = s.gallery && params.action === 'open' ? s.gallery.arrive(params.directory.name, run) : run();
         });
         return outcome ?? { status: 'noop', reason: 'The drawing folder did not change.' };
       }
@@ -142,4 +165,15 @@ export function createFileOperators(): readonly AnyOperator<FileOperatorContext>
       run: (s) => s.drawingConnection!.takeOver()
     })
   ];
+}
+
+/** A file's name without its extension; none for a blob. */
+function fileTitle(file: Blob) {
+  return file instanceof File ? file.name.replace(/\.[^.]+$/, '') : undefined;
+}
+
+/** A file name after the open drawing's name, or undefined for a drawing without one. */
+function namedFile(s: Pick<FileOperatorContext, 'gallery'>, extension: string) {
+  const name = s.gallery?.name()?.replace(/[\\/:*?"<>|]/g, '-');
+  return name && `${name}.${extension}`;
 }

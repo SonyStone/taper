@@ -63,6 +63,7 @@
     "./selection": "./src/selection.ts",
     "./selectionMask": "./src/selectionMask.ts",
     "./shapeFit": "./src/shapeFit.ts",
+    "./storedDrawings": "./src/storedDrawings.ts",
     "./storage": "./src/storage.ts",
     "./strokeProcessors": "./src/strokeProcessors.ts",
     "./strokeSettings": "./src/strokeSettings.ts",

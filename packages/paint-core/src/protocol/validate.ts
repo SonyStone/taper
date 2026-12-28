@@ -60,9 +60,10 @@ export function validInput(
     case 'blend-pictures':
       return id(value.requestId) && id(value.layer) && validSize(value.size) && optional(value.camera, validCamera) &&
         list(value.modes, (mode) => oneOf(mode, ['pass-through', ...blendModes]));
+    case 'drawing-picture': return id(value.requestId) && validSize(value.size);
     case 'debug-probe': return id(value.requestId) && debugProbe(value.probe);
     case 'operation': return operationCommandSchema.safeParse(value).success;
-    case 'download': return optional(value.requestId, id);
+    case 'download': return optional(value.requestId, id) && optional(value.name, string);
     case 'png': case 'psd':
       return optional(value.requestId, id) && optional(value.frame, id) && optional(value.region, rect) &&
         optional(value.name, string);
@@ -139,7 +140,7 @@ export function validOutput(value: unknown): value is PaintConnectionEvent {
       return id(value.requestId) && result(value.result) && optional(value.previewOpId, positiveInteger) &&
         optional(value.settlement, (settlement) => operationSettlementSchema.safeParse(settlement).success);
     case 'brush-resources': case 'brush-command': case 'imported': case 'picked-color': case 'layers-found': case 'blend-pictures':
-    case 'debug-probed': case 'live-listed': case 'live-tiles':
+    case 'drawing-picture': case 'debug-probed': case 'live-listed': case 'live-tiles':
       return id(value.requestId) && result(value.result);
     case 'ingress-warning':
       return positiveInteger(value.seq) && positiveInteger(value.generation) &&

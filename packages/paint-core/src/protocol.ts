@@ -100,6 +100,8 @@ export type PaintCommand =
       size: ViewSize;
       camera?: Camera;
     }
+  /** Draws all of the drawing small, `size` pixels, for a list of drawings; see `drawDrawingPicture`. Changes nothing. */
+  | { type: 'drawing-picture'; requestId: string; size: ViewSize }
   | { type: 'live-tail'; enabled: boolean }
   | { type: 'adaptive-quality'; enabled: boolean }
   /** Whether every layer blends in linear light ("Smooth color") or in encoded sRGB; saved with the document. */
@@ -178,7 +180,7 @@ export type PaintCommand =
    * Exports the document as a `.paint` file (`download`) or the presented view as a PNG (`png`). With a `requestId`,
    * the `download` event carries it back, so the client can keep the file instead of offering it to the user.
    */
-  | { type: 'download'; requestId?: string }
+  | { type: 'download'; requestId?: string; name?: string }
   /**
    * With a `frame`, the PNG shows that frame's layers, or with a `region` that document rectangle, at 100% instead of
    * the view, reduced to the renderer's pixel budget when larger, and is named `name`. A frame without layers is a
@@ -390,6 +392,8 @@ export type PaintEvent =
   | { type: 'layers-found'; requestId: string; result: Result<string[], string> }
   /** The pictures a `blend-pictures` command asked for, in the order of its modes. */
   | { type: 'blend-pictures'; requestId: string; result: Result<BlendPictures, string> }
+  /** The picture a `drawing-picture` command asked for, or `null` for a drawing without paint that shows. */
+  | { type: 'drawing-picture'; requestId: string; result: Result<Blob | null, string> }
   | { type: 'live-listed'; requestId: string; result: Result<LiveListing, string> }
   | { type: 'live-tiles'; requestId: string; result: Result<LiveTileBytes[], string> }
   | ObserverEvent

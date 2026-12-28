@@ -57,6 +57,16 @@ export const actionParts = [
         get ready() {
           return s.document.ready();
         },
+        get gallery() {
+          return s.operators.canRun('studio.openGallery')
+            ? f.command(() => s.operators.dispatch('studio.openGallery', undefined, { source: 'part' }))
+            : undefined;
+        },
+        get newDrawing() {
+          return s.operators.canRun('studio.openGallery')
+            ? f.command(() => s.operators.dispatch('gallery.new', undefined, { source: 'part' }))
+            : undefined;
+        },
         import: f.command((file: File) =>
           s.operators.dispatch(isPicture(file) ? 'file.openPicture' : 'file.import', { file }, { source: 'part' })
         ),

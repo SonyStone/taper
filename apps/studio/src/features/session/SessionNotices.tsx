@@ -108,7 +108,17 @@ export function SessionNotices(props: {
         </Show>
       </div>
       <Show when={engine.storageLock()}>
-        {(state) => <StorageLockNotice state={state()} onTakeOver={props.session.document.takeOverDrawing} />}
+        {(state) => (
+          <StorageLockNotice
+            state={state()}
+            onTakeOver={props.session.document.takeOverDrawing}
+            onGallery={
+              operators.canRun('studio.openGallery')
+                ? () => void operators.dispatch('studio.openGallery', undefined, { source: 'session' })
+                : undefined
+            }
+          />
+        )}
       </Show>
     </>
   );

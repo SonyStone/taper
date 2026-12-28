@@ -45,6 +45,8 @@ export function createEngineConnection(
   const mode = () => status.read((s) => s.session.mode);
   /** The next engine takes the drawing's storage from the one holding it; see `takeOver`. */
   let takeOverNext = false;
+  /** The storage the next engine opens; see `openStorage`. */
+  let storageName = options.storageName;
   let preparation: Parameters<typeof onPrepare>[0] | undefined;
   const switching = () => status.read((s) => s.switchTarget !== undefined);
 
@@ -90,6 +92,9 @@ export function createEngineConnection(
     restart,
     takeOver,
     moveOut,
+    openStorage,
+    /** The storage of the drawing the engine has, or the engine's default. */
+    storageName: () => storageName,
     post
   };
 
@@ -129,7 +134,7 @@ export function createEngineConnection(
       dpr: devicePixelRatio,
       ...handoff,
       ...(debug ? { debugBridge: true } : {}),
-      ...(options.storageName ? { storageName: options.storageName } : {}),
+      ...(storageName ? { storageName } : {}),
       ...(takeOver ? { takeOver } : {}),
       ...(storageWaitMs === undefined ? {} : { storageWaitMs })
     };
@@ -440,6 +445,25 @@ export function createEngineConnection(
     });
     events.resetSelection();
     return move();
+  }
+
+  /**
+   * Opens the drawing in storage `next` with a new engine. The one before commits a stroke in progress, saves its drawing
+   * with the undo history, for the next time that is opened, and stops.
+   */
+  function openStorage(next: string) {
+    storageName = next;
+    void handOver?.();
+    handOver = undefined;
+    handoff = {};
+    endSwitchWait();
+    status.transact((s) => {
+      s.ready = false;
+      s.switchTarget = undefined;
+      s.storageLock = undefined;
+      s.session = { mode: s.session.mode };
+    });
+    events.resetForReplacement();
   }
 
   /**

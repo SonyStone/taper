@@ -95,7 +95,8 @@ test('an opened Photoshop file is a frame with its layers, which is exported wit
     page.getByRole('menuitem', { name: /Open drawing/ }).click()
   ]);
   await chooser.setFiles({ name: 'Poster.psd', mimeType: 'image/vnd.adobe.photoshop', buffer });
-  await expect.poll(async () => (await frame(paint)).left).toBe(0);
+  // The file opens as a drawing of its own, which starts empty.
+  await expect.poll(async () => (await state(paint)).layers.find((layer) => layer.frame)?.frame?.left).toBe(0);
   expect(await frame(paint)).toMatchObject({ top: 0, width: drawn.width, height: drawn.height, clips: true });
   expect((await state(paint)).layers.map(({ kind, name }) => [kind, name])).toEqual([
     ['raster', 'Layer 2'],

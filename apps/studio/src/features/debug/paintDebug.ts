@@ -363,7 +363,7 @@ export function installPaintDebug(
     },
     async loadPaintFile(base64) {
       const bytes = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
-      const outcome = await api.dispatch(documentOperations.import.id, { file: new Blob([bytes]) });
+      const outcome = await api.dispatch(documentOperations.import.id, { file: new Blob([bytes]), replace: true });
       if (outcome.status !== 'committed') {
         throw new Error(outcome.reason);
       }

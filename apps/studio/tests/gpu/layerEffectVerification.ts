@@ -11,7 +11,7 @@ import { packTile, type TileData } from '@taperpaint/core/tilePixels';
  * Renders layers and folders with effects through the real renderer and compares the composed pixels with the CPU
  * compositor (`composeStack`), whose effects paint-core's `layerEffects.photoshop` test checks against Photoshop's, in
  * both blending settings: 99.5% must be within 2 levels. Then moves a layer's pixels and checks that the changed
- * coverage reaches the screen, and reports what a frame costs with effects and without.
+ * coverage reaches the screen.
  */
 export async function verifyLayerEffects(report: (message: string) => void) {
   const errors: string[] = [];
@@ -42,22 +42,6 @@ export async function verifyLayerEffects(report: (message: string) => void) {
         renderer.refreshTiles(changes);
         await check(`${label}, moved`, await composed(nodes, coverage), nodes, coverage, linear);
       }
-    }
-
-    const nodes = [backdrop, ...scenarios['every effect over one another']!()];
-    const { coverage } = await createEffectCoverage(read).update(nodes, true);
-    for (const [name, shown] of [
-      ['every effect', coverage],
-      ['the same layers without effects', new Map()]
-    ] as const) {
-      const start = performance.now();
-      for (let frame = 0; frame < 20; frame++) {
-        renderer.invalidateView();
-        await renderer.render([...shownLayers(nodes, shown)], camera, { width: 1920, height: 1080 }, 1, true);
-        await renderer.submitted();
-      }
-
-      report(`1920×1080, ${name}: ${((performance.now() - start) / 20).toFixed(2)} ms per frame`);
     }
   } finally {
     renderer.destroy();

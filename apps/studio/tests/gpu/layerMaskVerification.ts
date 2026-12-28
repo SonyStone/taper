@@ -14,8 +14,7 @@ import type { CompositeGroup, ShownLayer } from '@taperpaint/core/layerTree';
  * that clip, with a mask too; each over a transparent and an opaque backdrop and in both blending settings. Every
  * channel must be within 2 of the CPU result, as `isolated-folders` allows.
  *
- * Then reports the cost of a full-view recomposition of 1920×1080 with 1, 8 and 32 layers covering the view, masked by
- * masks with tiles over the whole view, against the same layers without masks, and the GPU memory the masks add.
+ * Then checks that a frame clips turned views alike, and that the clip of a large one is drawn without its tiles.
  */
 export async function verifyLayerMasks(report: (message: string) => void) {
   let worst = 0;
@@ -100,14 +99,12 @@ export async function verifyLayerMasks(report: (message: string) => void) {
     }
   }
 
-  for (const streaming of [true, false]) {
-    for (const count of [1, 8, 32]) {
-      const plain = await recomposition(count, false, streaming);
-      const masked = await recomposition(count, true, streaming);
-      report(
-        `${count} layer${count > 1 ? 's' : ''} covering 1920×1080${streaming ? ', virtual texture on' : ', tiles only'}: ${masked.ms.toFixed(2)} ms per full frame with masks, ${plain.ms.toFixed(2)} ms without; masks add ${((masked.bytes - plain.bytes) / 1048576).toFixed(1)} MiB of GPU memory (${masked.tiles} resident and ${masked.display} display tiles against ${plain.tiles} and ${plain.display})`
-      );
-    }
+  // The clip of this frame has 16,641 tiles, which took seconds to draw one by one.
+  const clipped = await largeFrameTiles(true);
+  const open = await largeFrameTiles(false);
+  report(`A frame of 32,768 pixels a side in view: ${clipped} display tiles when it clips, ${open} when it does not`);
+  if (clipped !== open) {
+    throw new Error(`The clip of a frame was drawn from ${clipped - open} tiles instead of as one rectangle.`);
   }
 }
 
@@ -343,69 +340,23 @@ async function renderImage(layers: ShownLayer[], linear: boolean, view: number |
 }
 
 /**
- * Median GPU-inclusive time to recompose a 1920×1080 view of `count` translucent layers covering it over an opaque
- * backdrop, each with a mask whose tiles cover it too when `masked`; and the renderer's GPU bytes and tile counts.
+ * The tiles the display cache holds after showing all of a very large frame with a little paint in it, streamed as the
+ * editor streams it, so that only masks are drawn from tiles.
  */
-async function recomposition(count: number, masked: boolean, streaming: boolean) {
-  const size = { width: 1920, height: 1080 };
-  const columns = Math.ceil(size.width / 256),
-    rows = Math.ceil(size.height / 256);
-  // Paged, as a drawing kept in storage is: shared tile versions would otherwise count once per layer.
-  const doc = createDocument({ paged: true });
-  const cover = (layerId: string, tile: Uint8Array) => {
-    const changes = [];
-    for (let y = 0; y < rows; y++) {
-      for (let x = 0; x < columns; x++) {
-        changes.push({ layerId, key: `${x},${y}`, before: undefined, after: tile });
-      }
-    }
-
-    doc.commit(changes);
-  };
-  cover(doc.activeId, solidTile([30, 40, 60], 255));
-  const coverage = new Uint8Array(MASK_TILE_PIXELS);
-  for (let index = 0; index < coverage.length; index++) {
-    coverage[index] = (index * 7) & 255;
-  }
-
-  for (let layer = 0; layer < count; layer++) {
-    doc.changeLayer({ type: 'add' });
-    const id = doc.activeId;
-    cover(id, solidTile([230, 180 - layer * 4, 90], 128));
-    if (masked) {
-      doc.changeLayer({ type: 'add-mask', id });
-      cover(doc.node(id)!.mask!.id, coverage);
-    }
-  }
-
-  // As the editor runs it: committed pixels stream through the virtual texture, masks are drawn from their tiles.
-  const renderer = await createPaintRenderer(new OffscreenCanvas(size.width, size.height), () => {}, {
-    cacheTiles: 1024,
-    ...(streaming ? { virtualTexture: true, readTile: async (data) => data as Uint8Array } : {})
+async function largeFrameTiles(clips: boolean) {
+  const doc = createDocument();
+  doc.changeLayer({ type: 'add-frame', frame: { left: 13, top: 13, width: 32768, height: 32768, clips } });
+  doc.commit([{ layerId: doc.activeId, key: '1,1', before: undefined, after: solidTile([220, 40, 30], 255) }]);
+  const renderer = await createPaintRenderer(new OffscreenCanvas(1920, 1080), () => {}, {
+    virtualTexture: true,
+    readTile: async (data) => data as Uint8Array
   });
   try {
-    const camera = { x: size.width / 2, y: size.height / 2, zoom: 1, angle: 0, mirrored: false };
+    const camera = { x: 16384, y: 16384, zoom: 0.05, angle: 0, mirrored: false };
     await renderer.prepareOverview(doc.layers);
-    await renderer.render(doc.layers, camera, size, 1);
+    await renderer.render(doc.layers, camera, { width: 1920, height: 1080 }, 1);
     await renderer.submitted();
-    await renderer.render(doc.layers, camera, size, 1);
-    await renderer.submitted();
-    const times: number[] = [];
-    for (let frame = 0; frame < 15; frame++) {
-      renderer.invalidateView();
-      const start = performance.now();
-      await renderer.render(doc.layers, camera, size, 1);
-      await renderer.submitted();
-      times.push(performance.now() - start);
-    }
-
-    const stats = renderer.stats();
-    return {
-      ms: times.sort((a, b) => a - b)[7]!,
-      bytes: stats.gpuBytes,
-      tiles: stats.residentTiles,
-      display: stats.displayTiles
-    };
+    return renderer.stats().displayTiles;
   } finally {
     renderer.destroy();
   }

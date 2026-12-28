@@ -11,7 +11,7 @@ import { maskStrokeBrush } from '@taperpaint/core/testing/maskStroke';
  * mask half way, `old + 0.5 × (goal − old)`, towards Reveal (255), Hide (0) or, with the eraser, Hide; an inverted mask
  * stores the goals reversed; a stroke that leaves a tile all `outside` commits no tile; and pixels outside the dab keep
  * their coverage. Checks that the stroke in progress shows on the canvas before it is committed, the mask's own
- * damage. Then reports the frame cost of a mask stroke in progress against a stroke on the layer's pixels.
+ * damage.
  */
 export async function verifyMaskPainting(report: (message: string) => void) {
   const cases: {
@@ -96,12 +96,6 @@ export async function verifyMaskPainting(report: (message: string) => void) {
   }
 
   await verifyOverlay(report);
-
-  for (const target of ['pixels', 'mask'] as const) {
-    report(
-      `Stroke in progress on the ${target}, 1920×1080, masked layer covering the view: ${(await strokeFrame(target)).toFixed(2)} ms per frame`
-    );
-  }
 }
 
 /**
@@ -181,54 +175,4 @@ function maskedDrawing(outside: number, inverted = false) {
   const nodes = doc.nodes.map((node): DocumentNode => (node.id === id ? { ...node, mask } : node));
   doc.replace(nodes, id, doc.linearBlending(), undefined, true);
   return doc;
-}
-
-/** Median frame time while a stroke on `target` is in progress, over a 1920×1080 masked layer covering the view. */
-async function strokeFrame(target: 'pixels' | 'mask') {
-  const size = { width: 1920, height: 1080 };
-  const doc = createDocument({ paged: true });
-  const id = doc.activeId;
-  const pixels = new Uint8Array(TILE_BYTES).fill(200);
-  const coverage = new Uint8Array(MASK_TILE_PIXELS).fill(180);
-  doc.changeLayer({ type: 'add-mask', id });
-  const maskId = doc.node(id)!.mask!.id;
-  const changes = [];
-  for (let y = 0; y < Math.ceil(size.height / 256); y++) {
-    for (let x = 0; x < Math.ceil(size.width / 256); x++) {
-      changes.push({ layerId: id, key: `${x},${y}`, before: undefined, after: pixels });
-      changes.push({ layerId: maskId, key: `${x},${y}`, before: undefined, after: coverage });
-    }
-  }
-
-  doc.commit(changes);
-  const renderer = await createPaintRenderer(new OffscreenCanvas(size.width, size.height), () => {}, {
-    cacheTiles: 1024,
-    virtualTexture: true,
-    readTile: async (data) => data as Uint8Array
-  });
-  try {
-    const camera = { x: size.width / 2, y: size.height / 2, zoom: 1, angle: 0, mirrored: false };
-    await renderer.prepareOverview(doc.layers);
-    await renderer.render(doc.layers, camera, size, 1);
-    await renderer.submitted();
-    const brush: Brush = { ...defaultBrush(), color: '#000000', size: 60, pressureSize: false };
-    const mask = doc.node(id)!.mask!;
-    renderer.begin(
-      target === 'mask' ? maskPlane(mask) : doc.layers[0]!,
-      target === 'mask' ? maskStrokeBrush(brush, mask, 0) : brush
-    );
-    const times: number[] = [];
-    for (let step = 0; step < 30; step++) {
-      await renderer.paint([{ x: 300 + step * 40, y: 500, radius: 30, flow: 0.35 }]);
-      const start = performance.now();
-      await renderer.render(doc.layers, camera, size, 1);
-      await renderer.submitted();
-      times.push(performance.now() - start);
-    }
-
-    await renderer.finish();
-    return times.sort((a, b) => a - b)[15]!;
-  } finally {
-    renderer.destroy();
-  }
 }

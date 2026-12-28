@@ -276,9 +276,8 @@ async function open(paint: PaintPage, file: string | { name: string; mimeType: s
   await openFileMenu(page);
   await page.locator('input[type="file"][accept*="psd"]').setInputFiles(typeof file === 'string' ? sample(file) : file);
   const bytes = typeof file === 'string' ? await readFile(sample(file)) : file.buffer;
-  // The file's layers and folders, and the frame that is its canvas.
-  const count = (await readPsdLayers(bytes)).nodes.length + 1;
-  await expect.poll(async () => page.evaluate(() => window.__paintDebug!.getState().layers.length)).toBe(count);
+  const count = (await readPsdLayers(bytes)).nodes.filter(({ group }) => !group).length;
+  await expect.poll(() => page.evaluate(() => window.__paintDebug!.getState().layers.filter(({ kind }) => kind === 'raster').length)).toBe(count);
   await paint.waitSettled();
 }
 

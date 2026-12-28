@@ -12,6 +12,8 @@ export default defineConfig({
   resolve: { conditions: ['development', 'browser'] },
   test: {
     environment: 'node',
+    // Finds a hang. A busy machine takes many times longer over a test than an idle one, so it says nothing of speed.
+    testTimeout: 60_000,
     setupFiles: [fileURLToPath(import.meta.resolve('@testing-library/jest-dom/vitest')), './tests/unit/setup.ts'],
     include: ['src/**/*.test.{ts,tsx}']
   }

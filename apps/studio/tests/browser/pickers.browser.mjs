@@ -3,12 +3,13 @@ import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { webGpuSwitches } from '../../scripts/browser/webGpu.mjs';
 
 /** Run against an isolated Vite server with PAINT_URL=http://127.0.0.1:<port>. */
 const browser = await chromium.launch({
   channel: 'chrome',
   headless: true,
-  args: ['--enable-unsafe-webgpu', '--use-angle=metal']
+  args: webGpuSwitches
 });
 try {
   assert.ok(process.env.PAINT_URL, 'PAINT_URL must point to this worktree’s Vite server');

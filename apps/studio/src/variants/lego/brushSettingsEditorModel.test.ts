@@ -1349,7 +1349,8 @@ function bootActions(random: ReturnType<typeof generator>): BootAction[] {
   });
 }
 
-const runs = 60;
+/** Enough for every kind of step to occur, as the end of the test checks. `pnpm verify release` sets more. */
+const runs = Number(process.env.PAINT_EDITOR_RUNS ?? 20);
 const turnsPerRun = 9;
 
 it(`matches a reference of last writer wins per field over ${runs} seeded runs of random interleavings`, async () => {

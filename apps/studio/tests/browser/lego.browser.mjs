@@ -7,6 +7,7 @@ import { startBrowserServer } from '../../scripts/browser/server.mjs';
 import { verifyLegoDebug } from './legoDebug.mjs';
 import { enterEdit, exitEdit, openParts, selectPart, storeBoard, waitForBoard } from './legoEditing.mjs';
 import { verifyLegoFeatures } from './legoFeaturesVerification.mjs';
+import { webGpuSwitches } from '../../scripts/browser/webGpu.mjs';
 
 /**
  * Chrome/WebGPU regression for every LEGO kind and look, box, chooser and carried-kit interactions.
@@ -26,7 +27,7 @@ try {
   browser = await chromium.launch({
     channel: 'chrome',
     headless: true,
-    args: ['--enable-unsafe-webgpu', '--use-angle=metal']
+    args: webGpuSwitches
   });
 
   const context = await browser.newContext({ viewport: { width: 1920, height: 1200 }, deviceScaleFactor: 2 });

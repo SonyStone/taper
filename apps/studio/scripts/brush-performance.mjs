@@ -10,6 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { compareBrushPerformance } from './compare-brush-performance.mjs';
+import { webGpuSwitches } from './browser/webGpu.mjs';
 
 /*
  * Brush timing benchmark.
@@ -191,7 +192,7 @@ async function launchHeadless(url, fixture) {
       headless: true,
       // As in the other browser checks: an installed Chrome where Playwright's own browser is not.
       channel: process.env.PAINT_BROWSER_CHANNEL,
-      args: ['--enable-unsafe-webgpu', ...(process.platform === 'darwin' ? ['--use-angle=metal'] : [])]
+      args: webGpuSwitches
     });
     // Chrome blocks the loopback fixture fetch unless local network access is granted.
     const page = await browser.newPage({ permissions: ['local-network-access'] });

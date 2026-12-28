@@ -1,84 +1,116 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { test } from 'node:test';
 import { createPlan, executeStep, gitChanges, verify } from './verify-paint.mjs';
+import { smokeSpecs, topics } from './verify-topics.mjs';
+
+const ids = plan => plan.map(step => step.id);
+const planned = (...files) => createPlan(['all'], files);
+/** The specs an affected plan names, or the project it runs whole. */
+const e2eOf = plan => plan.find(step => step.id === 'e2e')?.argv.slice(3);
 
 test('tiers deduplicate suites, and expose the bundle gate in build and all', () => {
-  const ids = plan => plan.map(step => step.id);
   assert.deepEqual(ids(createPlan(['fast'])), [
+    'abr-parser-typecheck', 'abr-brush-typecheck', 'abr-paint-typecheck', 'psd-typecheck',
     'solid-gpu-typecheck', 'solid-gpu-unit',
     'paint-gpu-typecheck', 'paint-gpu-unit', 'paint-core-typecheck', 'paint-core-unit', 'brush-preview-typecheck', 'brush-preview-unit',
+    'pressure-calibration-typecheck', 'pressure-calibration-unit', 'paint-live-typecheck', 'paint-live-unit',
     'paint-typecheck', 'paint-unit', 'devtools-node', 'scripts-node'
   ]);
-  assert.deepEqual(ids(createPlan(['gpu', 'lego', 'gpu'])), ['gpu', 'session', 'lego']);
+  assert.deepEqual(ids(createPlan(['gpu', 'lego', 'gpu'])), ['gpu', 'lego', 'live']);
   assert.deepEqual(ids(createPlan(['build'])), ['build']);
-  assert.deepEqual(ids(createPlan(['all'])).slice(-5), ['gpu', 'session', 'e2e', 'lego', 'build']);
+  assert.deepEqual(ids(createPlan(['all'])).slice(-7), ['gpu', 'e2e', 'extended', 'session', 'lego', 'live', 'build']);
+  assert.deepEqual(e2eOf(createPlan(['e2e'])), ['--project=core']);
 });
 
-test('affected paths select downstream consumers and narrow only devtools-only e2e runs', () => {
-  const affected = (...files) => createPlan(['all'], files);
-  assert.deepEqual(affected('apps/studio/README.md', 'docs/example.png'), []);
-  assert.deepEqual(affected(), []);
-  const fullPlan = createPlan(['all']);
-  const without = (...skip) => fullPlan.filter(step => skip.every(prefix => step.id !== prefix && !step.id.startsWith(prefix)));
-  assert.deepEqual(affected('packages/paint-gpu/src/paintRound.ts'), without('solid-gpu'));
-  assert.deepEqual(affected('packages/paint-core/src/tiles.ts'), without('solid-gpu', 'paint-gpu-'));
-  assert.deepEqual(affected('pnpm-lock.yaml'), createPlan(['all']));
-  for (const path of ['apps/studio/scripts/paint-introspect.mjs', 'apps/studio/scripts/paint-introspect.test.mjs']) {
-    assert.deepEqual(affected(path).map(step => step.id), ['scripts-node']);
-  }
-
-  const protocol = 'apps/studio/scripts/paint-devtools/protocol.mjs';
-  const plan = affected(protocol);
-  assert.deepEqual(plan.map(step => step.id), ['devtools-node', 'e2e']);
-  assert.equal(plan[1].argv.at(-1), 'devtools-mcp.spec.ts');
-  assert.ok(affected(protocol, 'apps/studio/src/editor.ts').find(step => step.id === 'e2e').argv.every(arg => !arg.endsWith('.spec.ts')));
-  for (const file of [
-    'browser/viteHost.mjs', 'browser/server.mjs', 'paint-devtools/limits.mjs', 'paint-devtools/credential.mjs'
-  ]) {
-    const steps = affected('apps/studio/scripts/' + file);
-    assert.ok(steps.some(step => step.id === 'paint-unit'), file);
-  }
-  for (const file of ['apps/studio/public/icons/app.png', 'apps/studio/src/help.md', 'packages/paint-core/tests/paintbrush/round.png']) {
-    const unit = file.startsWith('packages/') ? 'paint-core-unit' : 'paint-unit';
-    assert.ok(affected(file).some(step => step.id === unit), file);
-  }
-  assert.deepEqual(affected('apps/studio/docs/icons/app.svg'), []);
-});
-
-test('affected plans keep a browser step for paint and stay narrow for mcp, docs and solid-gpu', () => {
-  const ids = (...files) => createPlan(['all'], files).map(step => step.id);
-  const paint = ids('apps/studio/src/editor.ts');
-  assert.ok(paint.includes('e2e') && paint.includes('paint-typecheck'));
-  assert.ok(createPlan(['all'], ['apps/studio/src/editor.ts']).find(step => step.id === 'e2e').argv.every(arg => !arg.endsWith('.spec.ts')));
-
-  const mcp = ids('apps/studio/scripts/paint-devtools/protocol.mjs');
-  assert.deepEqual(mcp, ['devtools-node', 'e2e']);
-  assert.equal(createPlan(['all'], ['apps/studio/scripts/paint-devtools/protocol.mjs'])[1].argv.at(-1), 'devtools-mcp.spec.ts');
-
-  assert.deepEqual(ids('README.md', 'docs/architecture.md', 'docs/example.png'), []);
-  assert.deepEqual(ids('apps/studio/README.md'), []);
-
-  const solid = ids('packages/solid-gpu/src/errors.ts');
-  assert.deepEqual(createPlan(['fast'], ['packages/solid-gpu/src/errors.ts']).map(step => step.id), [
-    'solid-gpu-typecheck', 'solid-gpu-unit', 'paint-core-typecheck', 'paint-core-unit',
-    'brush-preview-typecheck', 'brush-preview-unit', 'paint-typecheck', 'paint-unit',
-    'devtools-node', 'scripts-node'
+test('changed files run their topic in the browser, and the GPU only where they can change pixels', () => {
+  assert.deepEqual(e2eOf(planned('apps/studio/src/features/transform/createTransform.ts')), [
+    'large-transform.spec.ts', 'pen-buttons.spec.ts', 'there-and-back.spec.ts', 'transform-stamp.spec.ts'
   ]);
-  assert.ok(solid.includes('solid-gpu-typecheck') && solid.includes('e2e'));
-  assert.equal(solid.includes('paint-gpu-typecheck'), false);
+  assert.deepEqual(e2eOf(planned('apps/studio/tests/e2e/pictures.spec.ts')), ['pictures.spec.ts']);
+  assert.deepEqual(e2eOf(planned('apps/studio/src/unnamed.ts')), smokeSpecs.map(name => `${name}.spec.ts`));
+  // Two topics together, each spec once.
+  assert.deepEqual(e2eOf(planned('apps/studio/src/features/frames/createFrames.ts', 'packages/psd/src/index.ts')), [
+    'pictures.spec.ts', 'psd-layers.spec.ts', 'session-features.spec.ts'
+  ]);
+  for (const file of ['apps/studio/playwright.config.ts', 'apps/studio/tests/e2e/support/fixtures.ts', 'apps/studio/scripts/browser/server.mjs']) {
+    assert.deepEqual(e2eOf(planned(file, 'apps/studio/src/features/frames/createFrames.ts')), ['--project=core'], file);
+  }
 
-  const mixedFiles = [
-    'apps/studio/src/editor.ts',
-    'apps/studio/scripts/paint-devtools/protocol.mjs',
-    'packages/solid-gpu/src/worker/openWorker.ts'
-  ];
-  const mixed = ids(...mixedFiles);
-  assert.ok(mixed.includes('solid-gpu-unit') && mixed.includes('devtools-node') && mixed.includes('e2e'));
-  assert.ok(createPlan(['all'], mixedFiles).find(step => step.id === 'e2e').argv.every(arg => !arg.endsWith('.spec.ts')));
+  for (const [file, gpu] of [
+    ['packages/paint-core/src/gpu/shaders.ts', true], ['packages/abr-paint/src/gpu/abrStamps.ts', true],
+    ['packages/paint-core/src/layerTree.ts', true], ['apps/studio/src/features/fill/fillEdit.ts', true],
+    ['apps/studio/tests/gpu/layerMaskVerification.ts', true],
+    ['packages/paint-core/src/storage.ts', false], ['packages/paint-core/src/layerTree.test.ts', false],
+    ['apps/studio/src/variants/lego/LegoStudio.tsx', false]
+  ]) {
+    assert.equal(ids(planned(file)).includes('gpu'), gpu, file);
+  }
+});
+
+test('a changed package checks itself and what is built on it', () => {
+  const units = (...files) => ids(createPlan(['fast'], files)).filter(id => id.endsWith('-unit'));
+  assert.deepEqual(units('packages/paint-gpu/src/paintRound.ts'), ['paint-gpu-unit', 'paint-core-unit', 'brush-preview-unit', 'pressure-calibration-unit', 'paint-unit']);
+  assert.deepEqual(units('packages/paint-core/src/tiles.ts'), ['paint-core-unit', 'brush-preview-unit', 'pressure-calibration-unit', 'paint-unit']);
+  assert.deepEqual(units('packages/paint-live/src/relay.ts'), ['paint-live-unit', 'paint-unit']);
+  assert.ok(ids(planned('packages/psd/src/index.ts')).includes('psd-typecheck'));
+  // A unit test runs with its package alone.
+  assert.deepEqual(ids(planned('packages/paint-core/src/layerTree.test.ts')), ['paint-core-typecheck', 'paint-core-unit']);
+  assert.deepEqual(ids(planned('apps/studio/src/e2ePolicy.test.ts')), ['paint-typecheck', 'paint-unit']);
+});
+
+test('scripts and documents stay narrow, and a path nothing names runs everything', () => {
+  assert.deepEqual(ids(planned('README.md', 'docs/architecture.md', 'docs/example.png', 'apps/studio/docs/icons/app.svg', 'apps/android/build.gradle')), []);
+  assert.deepEqual(planned(), []);
+  assert.deepEqual(planned('pnpm-lock.yaml'), createPlan(['all']));
+  for (const name of ['paint-introspect.mjs', 'paint-introspect.test.mjs', 'verify-paint.mjs', 'verify-topics.mjs']) {
+    assert.deepEqual(ids(planned('apps/studio/scripts/' + name)), ['scripts-node'], name);
+  }
+
+  const devtools = planned('apps/studio/scripts/paint-devtools/protocol.mjs');
+  assert.deepEqual(ids(devtools), ['devtools-node', 'e2e']);
+  assert.deepEqual(e2eOf(devtools), ['devtools-mcp.spec.ts']);
+  for (const file of ['apps/studio/public/icons/app.png', 'apps/studio/src/help.md']) {
+    assert.ok(ids(planned(file)).includes('paint-unit'), file);
+  }
+});
+
+test('topics name specs that exist, and every feature of Studio has one', () => {
+  const studio = join(import.meta.dirname, '..');
+  const specs = new Set(readdirSync(join(studio, 'tests/e2e')).filter(name => name.endsWith('.spec.ts')).map(name => name.slice(0, -8)));
+  for (const name of [...smokeSpecs, ...topics.flatMap(topic => topic.specs)]) {
+    assert.ok(specs.has(name), name);
+  }
+
+  const untested = ['live', 'pwa'];
+  const features = readdirSync(join(studio, 'src/features'), { withFileTypes: true }).filter(entry => entry.isDirectory()).map(({ name }) => name);
+  assert.deepEqual(features.filter(name => !topics.some(({ pattern }) => pattern.test(`apps/studio/src/features/${name}/x.ts`))), untested);
+});
+
+test('an occasion chooses the checks: the topics of an edit, a branch before main, or everything', async () => {
+  const plan = async (occasion, files) => {
+    const bases = [];
+    const lines = [];
+    await verify([occasion, '--list'], { print: line => lines.push(line), changedFiles(base) { bases.push(base); return files; } });
+    return { bases, steps: lines.slice(0, -1).map(line => line.split('  ')[0]), lines };
+  };
+  const board = ['apps/studio/src/variants/lego/LegoStudio.tsx'];
+  const change = await plan('change', board);
+  assert.deepEqual([change.bases, change.steps], [['HEAD'], ['paint-typecheck', 'paint-unit', 'devtools-node', 'scripts-node', 'e2e']]);
+  assert.match(change.lines.at(-2), /opener-stroke\.spec\.ts/);
+
+  const merge = await plan('merge', board);
+  assert.deepEqual(merge.bases, ['main']);
+  assert.deepEqual(merge.steps, ids(createPlan(['fast', 'e2e', 'lego', 'build'])));
+  assert.equal((await plan('merge', ['packages/paint-core/src/gpu/shaders.ts'])).steps.at(-1), 'gpu');
+  const release = await plan('release', []);
+  assert.deepEqual([release.bases, release.steps], [[], ids(createPlan(['all']))]);
+
+  await assert.rejects(verify(['later'], {}), /Expected change, merge, release/);
+  await assert.rejects(verify(['change', '--tier', 'gpu'], {}), /chooses its own checks/);
 });
 
 test('git inputs preserve base commits, both rename paths, staged, unstaged and untracked files', t => {
@@ -244,7 +276,7 @@ test('a failing browser step records the case, rerun, mode, seed, tape and artif
   const argv = execFileSync('sh', ['-c', `pnpm() { printf '%s\\n' "$@"; }\n${failure.rerun}`], {
     cwd: join(import.meta.dirname, '../../..'), encoding: 'utf8'
   }).trimEnd().split('\n');
-  assert.deepEqual(argv.slice(0, -1), ['test:e2e', '--output=test-results/playwright', 'tests/e2e/recording-replay\\.spec\\.ts', '-g']);
+  assert.deepEqual(argv.slice(0, -1), ['test:e2e', '--output=test-results/playwright', 'recording-replay.spec.ts', '-g']);
   const grep = new RegExp(argv.at(-1));
   assert.ok(grep.test(title));
   assert.equal(grep.test(title.replace('[tape].*', 'tt')), false);
@@ -353,7 +385,7 @@ test('bail stops at the first failure even with parallel requested', async t => 
     resultsDir: tempDirectory(t), print() {}, runStep({ id }) { ids.push(id); return 9; }
   });
   assert.equal(code, 1);
-  assert.deepEqual(ids, ['solid-gpu-typecheck']);
+  assert.deepEqual(ids, ['abr-parser-typecheck']);
 });
 
 test('parallel fast steps finish before each exclusive suite, counts require current evidence', async t => {
@@ -380,7 +412,9 @@ test('parallel fast steps finish before each exclusive suite, counts require cur
   });
   assert.equal(code, 0);
   assert.ok(peak > 1);
-  assert.deepEqual(exclusive, [['gpu', 0], ['session', 0], ['e2e', 0], ['lego', 0], ['build', 0]]);
+  assert.deepEqual(exclusive, [
+    ['gpu', 0], ['e2e', 0], ['extended', 0], ['session', 0], ['lego', 0], ['live', 0], ['build', 0]
+  ]);
   const summary = JSON.parse(readFileSync(join(resultsDir, 'verify-summary.json')));
   assert.equal(summary.ok, true);
   assert.deepEqual(summary.failures, []);

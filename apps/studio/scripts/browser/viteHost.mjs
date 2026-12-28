@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createServer, preview } from 'vite';
+import { webGpuSwitches } from './webGpu.mjs';
 
 const [cacheDir, mode, channel, warm = 'paint'] = process.argv.slice(2);
 const entries = ['index.html', 'tests/browser/harness.html', 'variants.html', 'components.html'].filter(entry => existsSync(join(process.cwd(), entry)));
@@ -40,7 +41,7 @@ try {
 async function warmPages(url) {
   const browser = await chromium.launch({
     channel: channel || undefined,
-    args: ['--enable-unsafe-webgpu', ...(process.platform === 'darwin' ? ['--use-angle=metal'] : [])]
+    args: webGpuSwitches
   });
   try {
     for (const [path, api] of [['/', '__paintDebug'], ['/tests/browser/harness.html', 'paintVerifications']]) {

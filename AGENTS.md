@@ -6,6 +6,21 @@
 - Use explicit state, format metadata and completion signals. Never substitute a heuristic for a missing contract. Avoid guessed thresholds, arbitrary delays, silent fallbacks and special cases for individual files or devices. If a required fact is missing, expose the missing input or report the unsupported case.
 - Verify the result through the affected caller. Keep test assertions and tolerances tied to the intended behavior.
 
+## Checks
+
+Run the checks an occasion asks for. Add `--list` to see them first.
+
+- `pnpm verify change` after an edit: types and unit tests of the changed packages, and the browser tests of their topics. Commit once it passes. Compared with the last commit.
+- `pnpm verify merge` before a branch goes into `main`: all types and unit tests, the core browser tests, the board, live drawing and the production build. The GPU verifications run when the branch can change rendering.
+- `pnpm verify release` before a release or when asked: everything, with the fuzzers, long sessions and developer tools.
+
+After changing rendering, also run its GPU verification by name: `pnpm --filter @taperpaint/studio test:browser layer-masks`. Do not edit files while browser tests run: the dev server reloads the page under them.
+
+- Give new code its topic in `apps/studio/scripts/verify-topics.mjs`. A browser test that searches at random, takes minutes or covers developer tools belongs to the `extended` project of `playwright.config.ts`.
+- Test behavior a user or caller relies on. Find a layer by its exact name, and count what the test is about: folders and frames are nodes too.
+- Prefer a unit test. Add a browser test for what needs the page, and a GPU verification for what needs the device.
+- A check must fail when what it guards breaks. Do not add measurements that assert nothing; guard speed through a cause that can be counted, such as tiles drawn.
+
 ## Code
 
 - Put the public API and main flow first. Order helpers by first use.

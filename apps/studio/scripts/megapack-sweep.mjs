@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { webGpuSwitches } from './browser/webGpu.mjs';
 
 /*
  * Megapack brush sweep: one long pen stroke per preset and zoom through the production paint worker.
@@ -77,7 +78,7 @@ const browser = values.cdp
   ? await chromium.connectOverCDP(values.cdp)
   : await chromium.launch({
       headless: true,
-      args: ['--enable-unsafe-webgpu', ...(process.platform === 'darwin' ? ['--use-angle=metal'] : [])]
+      args: webGpuSwitches
     });
 let page;
 

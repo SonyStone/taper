@@ -9,6 +9,9 @@ The main page opens the editor. Drawings belong to the browser origin. Use Save 
 From the repository root:
 
 ```sh
+pnpm verify change                             # after an edit: types, unit tests and browser tests of its topic
+pnpm verify merge                              # before main takes a branch
+pnpm verify release                            # everything, fuzzers and long sessions included
 pnpm --filter @taperpaint/studio dev           # http://localhost:3030
 pnpm --filter @taperpaint/studio typecheck
 pnpm --filter @taperpaint/studio test          # feature tests: engine connection, panels, dialogs, input, PWA

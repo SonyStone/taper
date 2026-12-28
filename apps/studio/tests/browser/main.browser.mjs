@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { webGpuSwitches } from '../../scripts/browser/webGpu.mjs';
 
 /** Checks the main LEGO entry, PWA controls and saved drawing on an isolated dev server. */
 const paint = process.env.PAINT_URL;
@@ -12,7 +13,7 @@ await mkdir(output, { recursive: true });
 const browser = await chromium.launch({
   channel: 'chrome',
   headless: true,
-  args: ['--enable-unsafe-webgpu', '--use-angle=metal']
+  args: webGpuSwitches
 });
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });

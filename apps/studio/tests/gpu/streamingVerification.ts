@@ -83,17 +83,6 @@ export async function verifyStreaming(report: (message: string) => void) {
     report(
       `PASS: 1,024 source tiles render as ${renderer.debugPages().length} visible overview pages in one draw, ${stats.pages} resident including prefetch; warm rotation uploads zero pixels`
     );
-    const times: number[] = [];
-    for (let i = 0; i < 60; i++) {
-      camera.angle = i * 0.002;
-      const start = performance.now();
-      await renderer.render(document.layers, camera, size, 1);
-      await renderer.submitted();
-      times.push(performance.now() - start);
-    }
-    report(
-      `MEASURE: 60 warm rotation frames, ${(times.reduce((a, b) => a + b, 0) / times.length).toFixed(2)} ms mean CPU+GPU, ${times.sort((a, b) => a - b)[56]!.toFixed(2)} ms p95; ${(renderer.stats().virtual!.uploadedBytes - uploaded) / 1048576} MiB uploads`
-    );
     // The pixels cross the old 256 MiB document limit; the file itself is far smaller, its tiles compressed.
     const pixelBytes = saved().layers.reduce(
       (sum, layer) =>

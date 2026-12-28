@@ -16,7 +16,7 @@ description: Verify changes in the running Taper editor. Use for Studio UI and i
 
 - **UI** — Operate visible controls with Playwright. Inspect full-page screenshots at desktop and tablet sizes with relevant overlays open. Check clipping, hit targets, focus, dismissal and the next action. `paint_screenshot` captures drawing pixels only. Diagnose layering with `paint_ui_state` and `paint_ui_hit_test`.
 - **Layers, masks and saves** — Compare the composition and affected pixels before and after the edit. With `paint_document_hash`, check that undo restores the original and redo restores the edit. Wait for the checkpoint, reload, then verify pixels and camera. Use `lego-vertical-slice.spec.ts` for masks and history.
-- **Rendering** — Check both worker and main-thread paths. Compare the committed result with the visible canvas. Run `pnpm verify --tier gpu --affected` for affected GPU checks. Inspect any changed image before accepting a new reference.
+- **Rendering** — Check both worker and main-thread paths. Compare the committed result with the visible canvas. Run the affected GPU verification by name, such as `pnpm --filter @taperpaint/studio test:browser layer-masks`. Inspect any changed image before accepting a new reference.
 - **Pen and brushes** — Replay the same input before and after the change. Use a full recording for interactions involving palm contacts, focus, modifiers or tool changes. A pen contact alone omits those events.
 
 ## Replay and measure a stroke
@@ -28,4 +28,4 @@ description: Verify changes in the running Taper editor. Use for Studio UI and i
 
 ## Confirm the fix
 
-From the repository root, preview coverage with `pnpm verify --affected --tier fast,e2e --list`. The default comparison is against local `main`. If the selection is empty or misses the scenario, choose the relevant test directly. Run `pnpm --filter @taperpaint/studio test:e2e <spec>`, for example `devtools-mcp.spec.ts -g 'MCP pen tools'`. Inspect failure artifacts, repeat the original scenario, and report the environment, measured results and any unverified paths.
+From the repository root, preview coverage with `pnpm verify change --list`, which compares with the last commit. If the selection is empty or misses the scenario, choose the relevant test directly. Run `pnpm --filter @taperpaint/studio test:e2e <spec>`, for example `devtools-mcp.spec.ts -g 'MCP pen tools'`. Inspect failure artifacts, repeat the original scenario, and report the environment, measured results and any unverified paths.

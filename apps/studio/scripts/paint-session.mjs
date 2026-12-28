@@ -47,6 +47,7 @@ import { parseArgs } from 'node:util';
 import { canonicalWorktreeRoot } from './paint-devtools/credential.mjs';
 import { launchLeaseProtocol, sessionStartupMs } from './paint-devtools/limits.mjs';
 import { killTree } from './browser/processTree.mjs';
+import { webGpuSwitches } from './browser/webGpu.mjs';
 
 const paintRoot = fileURLToPath(new URL('../', import.meta.url));
 if (process.send && process.argv[2] === '--session-host') {
@@ -164,8 +165,7 @@ async function hostUntilDisconnect(options) {
       timeout: Math.max(1, Math.min(45_000, startupEndsAt - Date.now())),
       args: [
         ...(options['no-cdp'] ? [] : ['--remote-debugging-port=0']),
-        '--enable-unsafe-webgpu',
-        ...(process.platform === 'darwin' ? ['--use-angle=metal'] : [])
+        ...webGpuSwitches
       ]
     });
     if (stop.signal.aborted) {

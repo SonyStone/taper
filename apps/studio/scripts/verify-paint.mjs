@@ -7,13 +7,29 @@ import {
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, stripVTControlCharacters } from 'node:util';
+import { affectedPaths, renders, specsOf } from './verify-topics.mjs';
 
 const paint = fileURLToPath(new URL('../', import.meta.url));
 const root = resolve(paint, '../..');
 
 /**
- * Runs selected tiers sequentially by default. Returns 0 for success, 1 for failure, or 130 for interruption.
- * @param {string[]} args CLI flags, excluding the executable and script.
+ * What to run and when, by the argument that names it. Explicit flags add to one.
+ *
+ * - `change`, after an edit: types and unit tests of the packages touched since the last commit, and the end-to-end
+ *   specs of their topics.
+ * - `merge`, before main takes a branch: every type and unit test, the core end-to-end suite, the board and live
+ *   checks and the production build; the GPU verifications when the branch can change rendering.
+ * - `release`, or on request: everything, with longer random runs, the fuzzers, long sessions, developer tools and the UX audit.
+ */
+const occasions = {
+  change: { tiers: ['fast', 'e2e'], base: 'HEAD', parallel: true },
+  merge: { tiers: ['fast', 'e2e', 'lego', 'build'], affectedTiers: ['gpu'], base: 'main', parallel: true },
+  release: { tiers: ['all'], parallel: true }
+};
+
+/**
+ * Runs an occasion (see {@link occasions}) or selected tiers, sequentially by default. Returns 0 for success, 1 for failure, or 130 for interruption.
+ * @param {string[]} args An occasion and CLI flags, excluding the executable and script.
  * @param {object} [options] Overrides for programmatic callers.
  * @param {typeof runCommand} [options.runStep] Runs one command and resolves to its exit code.
  * @param {(line: string) => void} [options.print] Receives progress. Defaults to stderr in JSON mode and stdout otherwise.
@@ -30,7 +46,9 @@ export async function verify(args, {
   print ??= options.json ? console.error : console.log;
   const files = options.base ? changedFiles(options.base) : [];
   const affected = { base: options.base, files };
-  const plan = createPlan(options.tiers, options.base ? files : undefined);
+  const plan = options.affectedTiers
+    ? [...createPlan(options.tiers), ...createPlan(options.affectedTiers, files)]
+    : createPlan(options.tiers, options.base ? files : undefined);
   const selection = { tiers: options.tiers, affected };
   if (!plan.length) {
     selection.skipped = 'no affected steps';
@@ -93,7 +111,8 @@ function outputSummary(summary, options, stdout, path = options['json-file']) {
 
 /** Normalizes repeated/comma-separated tiers and treats a bare --affected as a comparison to main. */
 function parseOptions(args) {
-  const { values } = parseArgs({
+  const { values, positionals } = parseArgs({
+    allowPositionals: true,
     args: args.filter(arg => arg !== '--').map((arg, i, flags) =>
       arg === '--affected' && (!flags[i + 1] || flags[i + 1].startsWith('-')) ? '--affected=main' : arg
     ),
@@ -103,9 +122,22 @@ function parseOptions(args) {
       list: { type: 'boolean' }, parallel: { type: 'boolean' }, bail: { type: 'boolean' }
     }
   });
+  const [occasion] = positionals;
+  if (positionals.length > 1 || (occasion && !Object.hasOwn(occasions, occasion))) {
+    throw new Error(`Expected ${Object.keys(occasions).join(', ')} or flags.`);
+  }
+
+  if (occasion) {
+    if (values.tier || values.affected) {
+      throw new Error(`${occasion} chooses its own checks. Leave out --tier and --affected.`);
+    }
+
+    return { ...values, base: null, ...occasions[occasion] };
+  }
+
   const tiers = [...new Set((values.tier ?? ['fast']).flatMap(value => value.split(',')))];
-  if (tiers.some(tier => !['fast', 'gpu', 'e2e', 'lego', 'build', 'all'].includes(tier))) {
-    throw new Error('Expected --tier fast|gpu|e2e|lego|build|all (repeatable or comma-separated).');
+  if (tiers.some(tier => !['fast', 'gpu', 'e2e', 'extended', 'lego', 'build', 'all'].includes(tier))) {
+    throw new Error('Expected --tier fast|gpu|e2e|extended|lego|build|all (repeatable or comma-separated).');
   }
   return { ...values, tiers, base: values.affected ?? null };
 }
@@ -125,11 +157,13 @@ export function gitChanges(base, cwd = root) {
   ])].sort();
 }
 
-/** Intersects tiers with the union of affected steps. An omitted file list selects the whole tier. */
+/** Intersects tiers with the union of what the changed files ask for. An omitted file list selects the whole tier. */
 export function createPlan(tiers, files) {
-  const matches = files?.map(file => affectedPaths.find(({ pattern }) => pattern.test(file)));
-  const targets = new Set(matches?.flatMap(match => match?.targets ?? ['*']) ?? ['*']);
-  const e2eSpecs = [...new Set(matches?.flatMap(match => match?.e2eSpec ? [match.e2eSpec] : []))];
+  const targets = new Set(files ? files.flatMap(targetsOf) : ['*']);
+  // Specs narrow the run only while nothing asks for the whole core suite.
+  const specs = targets.has('*') || targets.has('e2e')
+    ? []
+    : [...new Set(files.filter(reachesBrowser).flatMap(specsOf))].sort().map(name => `${name}.spec.ts`);
   const steps = [];
   function add(id, tier, group, cwd, argv, env) {
     if (!tiers.includes('all') && !tiers.includes(tier)) {
@@ -141,30 +175,54 @@ export function createPlan(tiers, files) {
     steps.push({ id, tier, cwd, argv, env });
   }
 
+  for (const name of ['abr-parser', 'abr-brush', 'abr-paint', 'psd']) {
+    add(`${name}-typecheck`, 'fast', 'formats', join(root, 'packages', name), ['pnpm', 'typecheck']);
+  }
+
   for (const [name, directory] of [
     ['solid-gpu', 'packages/solid-gpu'],
     ['paint-gpu', 'packages/paint-gpu'], ['paint-core', 'packages/paint-core'], ['brush-preview', 'packages/brush-preview'],
+    ['pressure-calibration', 'packages/pressure-calibration'], ['paint-live', 'packages/paint-live'],
     ['paint', 'apps/studio']
   ]) {
     const cwd = join(root, directory);
     add(`${name}-typecheck`, 'fast', name, cwd, ['pnpm', 'typecheck']);
-    add(`${name}-unit`, 'fast', name, cwd, name === 'paint' ? ['pnpm', 'exec', 'vitest', 'run'] : ['pnpm', 'test']);
+    add(`${name}-unit`, 'fast', name, cwd, name === 'paint' ? ['pnpm', 'exec', 'vitest', 'run'] : ['pnpm', 'test'],
+      name === 'paint' && tiers.includes('all') ? { PAINT_EDITOR_RUNS: '60' } : undefined);
   }
 
   add('devtools-node', 'fast', 'paint', paint, ['node', '--test', '--test-reporter=tap', 'scripts/paint-devtools/*.test.mjs']);
   // Includes the headless introspection CLI contract alongside the other standalone scripts.
   add('scripts-node', 'fast', 'paint', paint, ['node', '--test', '--test-reporter=tap', 'scripts/*.test.mjs']);
-  add('gpu', 'gpu', 'paint', paint, ['pnpm', 'test:browser'], { PAINT_BROWSER_CHANNEL: process.env.PAINT_BROWSER_CHANNEL ?? 'chrome' });
-  add('session', 'gpu', 'paint', paint, ['node', '--test', '--test-reporter=tap', 'tests/gpu/paint-session.test.mjs']);
-  // Playwright empties its --output directory at startup. Keep the runner logs outside it.
-  const fullE2e = ['*', 'paint', 'e2e'].some(target => targets.has(target));
-  if (e2eSpecs.length && !fullE2e) {
+  const installedChrome = { PAINT_BROWSER_CHANNEL: process.env.PAINT_BROWSER_CHANNEL ?? 'chrome' };
+  add('gpu', 'gpu', 'gpu', paint, ['pnpm', 'test:browser'], installedChrome);
+  if (specs.length) {
     targets.add('e2e');
   }
-  add('e2e', 'e2e', 'paint', paint, ['pnpm', 'test:e2e', '--output=test-results/playwright', ...(fullE2e ? [] : e2eSpecs)]);
-  add('lego', 'lego', 'paint', paint, ['pnpm', 'test:lego']);
+  // Playwright empties its --output directory at startup. Keep the runner logs outside it.
+  const playwright = ['pnpm', 'test:e2e', '--output=test-results/playwright'];
+  add('e2e', 'e2e', 'e2e', paint, [...playwright, ...(specs.length ? specs : ['--project=core'])]);
+  add('extended', 'extended', 'paint', paint, [...playwright, '--project=extended']);
+  add('session', 'extended', 'paint', paint, ['node', '--test', '--test-reporter=tap', 'tests/gpu/paint-session.test.mjs']);
+  add('lego', 'lego', 'paint', paint, ['pnpm', 'test:lego'], installedChrome);
+  add('live', 'lego', 'paint', paint, ['pnpm', 'test:live'], installedChrome);
   add('build', 'build', 'paint', paint, ['pnpm', 'run', 'build:smoke'], { NODE_ENV: 'production' });
   return steps;
+}
+
+/** What `file` asks for by `affectedPaths`, the GPU verifications included when it can change rendering. */
+function targetsOf(file) {
+  const match = affectedPaths.find(({ pattern }) => pattern.test(file));
+  return match ? [...match.targets, ...(match.browser && renders(file) ? ['gpu'] : [])] : ['*'];
+}
+
+function reachesBrowser(file) {
+  return !!affectedPaths.find(({ pattern }) => pattern.test(file))?.browser;
+}
+
+/** Whether Playwright runs the step and writes its report. */
+function isPlaywright(step) {
+  return step.id === 'e2e' || step.id === 'extended';
 }
 
 /** Captures a command's log, duration, exit code and any test counts, including diagnostics on failure. */
@@ -179,9 +237,9 @@ export async function executeStep(step, { runStep = runCommand, logDir, resultsD
   let freshReport;
   try {
     const report = join(resultsDir, 'results.json');
-    const previous = step.id === 'e2e' && statSync(report, { throwIfNoEntry: false });
+    const previous = isPlaywright(step) && statSync(report, { throwIfNoEntry: false });
     exitCode = await runStep(step, logPath, signal);
-    if (step.id === 'e2e') {
+    if (isPlaywright(step)) {
       const current = statSync(report, { throwIfNoEntry: false });
       if (current && current.ctimeMs !== previous?.ctimeMs) {
         freshReport = JSON.parse(readFileSync(report));
@@ -417,26 +475,6 @@ function printRepro(failures, print) {
     print(`    artifacts: ${failure.artifacts.join(' ')}`);
   }
 }
-
-/** First match wins. Unknown paths select the whole tier. A full e2e target overrides individual specs. */
-const affectedPaths = [
-  { pattern: /^(?!(?:.*\/)?src\/).*\.(?:md|rst)$/i, targets: [] },
-  { pattern: /^(?!(?:.*\/)?src\/)(?:.*\/)?docs\/.*\.(?:avif|bmp|gif|ico|jpe?g|png|svg|tiff?|webp)$/i, targets: [] },
-  { pattern: /^apps\/studio\/scripts\/verify-paint\.mjs$/, targets: ['*'] },
-  { pattern: /^apps\/studio\/scripts\/verify-paint\.test\.mjs$/, targets: ['scripts-node'] },
-  { pattern: /^apps\/studio\/scripts\/paint-introspect(?:\.test)?\.mjs$/, targets: ['scripts-node'] },
-  { pattern: /^apps\/studio\/(?:tests\/e2e\/|playwright\.config\.ts$)/, targets: ['paint-typecheck', 'e2e'] },
-  { pattern: /^apps\/studio\/scripts\/browser\//, targets: ['paint'] },
-  { pattern: /^apps\/studio\/scripts\/paint-devtools\/(?:limits|credential)\.(?:mjs|d\.mts)$/, targets: ['paint'] },
-  { pattern: /^apps\/studio\/scripts\/paint-devtools\/bridgeClient\.mjs$/, targets: ['devtools-node', 'paint-unit'], e2eSpec: 'devtools-mcp.spec.ts' },
-  { pattern: /^apps\/studio\/scripts\/paint-devtools(?:\/|-mcp\.mjs$)/, targets: ['devtools-node'], e2eSpec: 'devtools-mcp.spec.ts' },
-  { pattern: /^apps\/studio\/scripts\/compare-brush-performance/, targets: ['scripts-node'] },
-  { pattern: /^apps\/studio\//, targets: ['paint'] },
-  { pattern: /^packages\/brush-preview\//, targets: ['brush-preview', 'paint'] },
-  { pattern: /^packages\/paint-core\//, targets: ['paint-core', 'brush-preview', 'paint'] },
-  { pattern: /^packages\/paint-gpu\//, targets: ['paint-gpu', 'paint-core', 'brush-preview', 'paint'] },
-  { pattern: /^packages\/solid-gpu\//, targets: ['solid-gpu', 'paint-core', 'brush-preview', 'paint'] }
-];
 
 if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(new URL(import.meta.url))) {
   const controller = new AbortController();

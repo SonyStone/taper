@@ -4,8 +4,7 @@ import { createPaintRenderer } from '@taperpaint/core/gpu/renderer';
 /**
  * Compares stacks of uniform translucent layers, composed by the renderer and presented on the canvas, with the
  * composite formulas evaluated in double precision. With 8-bit composition textures, 40 glazes at 3% drifted by 7
- * levels; float composition keeps every channel within 2 of the exact value. Also reports the time to recompose a
- * 40-layer viewport.
+ * levels; float composition keeps every channel within 2 of the exact value.
  */
 export async function verifyLayerComposite(report: (message: string) => void) {
   const stacks: {
@@ -60,48 +59,8 @@ export async function verifyLayerComposite(report: (message: string) => void) {
   }
 
   report(`Largest channel error: ${worst.toFixed(1)} of 255`);
-  report(`40-layer 1024×1024 recomposition: ${(await recomposeMs()).toFixed(2)} ms per frame`);
   if (worst > 2) {
     throw new Error(`Layer composition drifted ${worst.toFixed(1)} levels from the exact result.`);
-  }
-}
-
-/** Median GPU-inclusive time to recompose a 1024×1024 view of 40 translucent layers over 16 tiles each. */
-async function recomposeMs() {
-  const tiles = (color: Rgb, alpha: number) => {
-    const source = layer('', color, alpha, 1, 'normal').tiles.get('0,0')!;
-    return new Map(Array.from({ length: 16 }, (_, index) => [`${index % 4},${Math.floor(index / 4)}`, source]));
-  };
-  const layers: Layer[] = [
-    { id: 'base', name: 'base', visible: true, opacity: 1, blend: 'normal', tiles: tiles([30, 40, 60], 255) },
-    ...Array.from({ length: 40 }, (_, index) => ({
-      id: `layer-${index}`,
-      name: `layer-${index}`,
-      visible: true,
-      opacity: 0.5,
-      blend: 'normal' as const,
-      tiles: tiles([230, 180, 90], 128)
-    }))
-  ];
-  const renderer = await createPaintRenderer(new OffscreenCanvas(1024, 1024), () => {}, { cacheTiles: 1024 });
-  renderer.setLinearBlending(true);
-  try {
-    const camera = { x: 512, y: 512, zoom: 1, angle: 0, mirrored: false };
-    const size = { width: 1024, height: 1024 };
-    await renderer.render(layers, camera, size, 1);
-    await renderer.submitted();
-    const times: number[] = [];
-    for (let frame = 0; frame < 15; frame++) {
-      renderer.invalidateView();
-      const start = performance.now();
-      await renderer.render(layers, camera, size, 1);
-      await renderer.submitted();
-      times.push(performance.now() - start);
-    }
-
-    return times.sort((a, b) => a - b)[7]!;
-  } finally {
-    renderer.destroy();
   }
 }
 

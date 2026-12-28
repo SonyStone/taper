@@ -12,9 +12,6 @@ import { unpackTile } from '@taperpaint/core/tilePixels';
  * isolated, fading and Pass Through folders, and hidden and empty clipping bases; each over a transparent and an
  * opaque backdrop, so a folder that leaked its backdrop would show, and in both blending settings. Every channel must
  * be within 2 of the CPU result, as `layer-composite` allows against its exact formulas.
- *
- * Then reports the cost of a full-view recomposition of 1920×1080 for nesting depths 1, 3 and `MAX_FOLDER_DEPTH`,
- * against the same layers in plain Pass Through folders: the frame time and the further composition textures it held.
  */
 export async function verifyIsolatedFolders(report: (message: string) => void) {
   let worst = 0;
@@ -49,16 +46,6 @@ export async function verifyIsolatedFolders(report: (message: string) => void) {
   report(`Largest channel error: ${worst} of 255`);
   if (worst > 2) {
     throw new Error(`Folders composited ${worst} levels away from the CPU compositor.`);
-  }
-
-  for (const covering of [true, false]) {
-    for (const depth of [1, 3, MAX_FOLDER_DEPTH]) {
-      const nested = await recomposition(depth, 'normal', covering);
-      const flat = await recomposition(depth, 'pass-through', covering);
-      report(
-        `Depth ${depth}, 1920×1080 full view, layers ${covering ? 'covering the view' : 'of one tile'}: ${nested.ms.toFixed(2)} ms per frame with isolated folders, ${flat.ms.toFixed(2)} ms in Pass Through folders; ${nested.textures} further composition textures, ${(nested.bytes / 1048576).toFixed(1)} MiB`
-      );
-    }
   }
 }
 
@@ -235,60 +222,6 @@ async function renderImage(layers: ShownLayer[], linear: boolean): Promise<Uint8
     }
 
     return copy.getImageData(0, 0, 256, 256).data;
-  } finally {
-    renderer.destroy();
-  }
-}
-
-/**
- * Median GPU-inclusive time to recompose a 1920×1080 view of `depth` nested folders blending as `blend`, each holding
- * one translucent layer that covers the view, or only its first tile without `covering`, over an opaque backdrop; and
- * the further composition textures the frame held, with their bytes.
- */
-async function recomposition(depth: number, blend: GroupBlendMode, covering: boolean) {
-  const size = { width: 1920, height: 1080 };
-  const doc = createDocument();
-  const cover = (layerId: string, color: Rgb, alpha: number) => {
-    const pixels = new Uint8Array(TILE_BYTES);
-    for (let index = 0; index < TILE_BYTES; index += 4) {
-      pixels.set([...color.map((channel) => Math.round((channel * alpha) / 255)), alpha], index);
-    }
-
-    const changes = [];
-    for (let y = 0; y < (covering ? Math.ceil(size.height / 256) : 1); y++) {
-      for (let x = 0; x < (covering ? Math.ceil(size.width / 256) : 1); x++) {
-        changes.push({ layerId, key: `${x},${y}`, before: undefined, after: pixels });
-      }
-    }
-
-    doc.commit(changes);
-  };
-  cover(doc.activeId, [30, 40, 60], 255);
-  let parent: string | null = null;
-  for (let level = 0; level < depth; level++) {
-    parent = addFolder(doc, parent, blend === 'pass-through' ? {} : { blend, opacity: 0.8 });
-    doc.changeLayer({ type: 'add', place: { parentId: parent, side: 'above' } });
-    cover(doc.activeId, [230, 180 - 10 * level, 90], 128);
-  }
-
-  const renderer = await createPaintRenderer(new OffscreenCanvas(size.width, size.height), () => {}, {
-    cacheTiles: 1024
-  });
-  try {
-    const camera = { x: size.width / 2, y: size.height / 2, zoom: 1, angle: 0, mirrored: false };
-    await renderer.render(doc.layers, camera, size, 1);
-    await renderer.submitted();
-    const times: number[] = [];
-    for (let frame = 0; frame < 25; frame++) {
-      renderer.invalidateView();
-      const start = performance.now();
-      await renderer.render(doc.layers, camera, size, 1);
-      await renderer.submitted();
-      times.push(performance.now() - start);
-    }
-
-    const textures = renderer.stats().scratchTextures;
-    return { ms: times.sort((a, b) => a - b)[12]!, textures, bytes: textures * size.width * size.height * 8 };
   } finally {
     renderer.destroy();
   }

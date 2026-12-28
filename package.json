@@ -13,6 +13,7 @@
     "test": "pnpm -r --workspace-concurrency=2 run test",
     "typecheck": "pnpm -r --workspace-concurrency=3 run typecheck",
     "verify": "node apps/studio/scripts/verify-paint.mjs",
+    "verify:on": "node scripts/verify-on.mjs",
     "sync:formats": "node scripts/sync-formats.mjs",
     "paint:introspect": "node apps/studio/scripts/paint-introspect.mjs"
   },

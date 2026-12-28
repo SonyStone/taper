@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { startBrowserServer } from '../../scripts/browser/server.mjs';
 import { readAdobeBrushFixture } from '../../../../scripts/adobe-brush-fixture.mjs';
+import { webGpuSwitches } from '../../scripts/browser/webGpu.mjs';
 
 /**
  * Runs every real-GPU verification exported by `harness.ts` in headless Chromium with WebGPU.
@@ -31,7 +32,7 @@ try {
   browser = await chromium.launch({
     channel: channel || undefined,
     headless: true,
-    args: ['--enable-unsafe-webgpu', ...(process.platform === 'darwin' ? ['--use-angle=metal'] : [])]
+    args: webGpuSwitches
   });
   const available = await withPage(async (page) => {
     await page.goto(`${baseURL}/tests/browser/harness.html`);

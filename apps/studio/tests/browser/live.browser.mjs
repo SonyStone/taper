@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
+import { webGpuSwitches } from '../../scripts/browser/webGpu.mjs';
 
 /**
  * Live broadcasting end to end in headless Chromium: a dev server, the local Bun relay on port 3121, an author who
@@ -33,7 +34,7 @@ const baseURL = server.resolvedUrls.local[0].replace(/\/$/, '');
 const browser = await chromium.launch({
   headless: true,
   channel: process.env.PAINT_BROWSER_CHANNEL || undefined,
-  args: ['--enable-unsafe-webgpu', ...(process.platform === 'darwin' ? ['--use-angle=metal'] : [])]
+  args: webGpuSwitches
 });
 const errors = [];
 

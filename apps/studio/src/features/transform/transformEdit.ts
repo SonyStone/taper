@@ -8,6 +8,15 @@ import {
   type DocumentEditResult
 } from '@taperpaint/core/composition/documentEdit';
 import { MAX_DOCUMENT_BYTES, type RasterInfo, type TileChange } from '@taperpaint/core/document';
+import {
+  coverageTile,
+  effectiveCoverage,
+  MASK_TILE_PIXELS,
+  maskCoverage,
+  maskPixels,
+  packMaskTile,
+  type LayerMask
+} from '@taperpaint/core/layerMask';
 import { captureSelection, editSelection } from '@taperpaint/core/selection';
 import {
   invertSelection,
@@ -16,6 +25,7 @@ import {
   translateSelection,
   type SelectionMask
 } from '@taperpaint/core/selectionMask';
+import { shiftTiles } from '@taperpaint/core/shiftTiles';
 import {
   TILE_BYTES,
   packTile,
@@ -43,8 +53,10 @@ import { maxWarpCells, warpNumbers, type Warp } from './warp';
  *
  * The result is resampled bicubically in premultiplied color, or takes the nearest pixel for pixel art. Runs in the engine's realm.
  *
- * It does not move masks yet: it refuses while a mask is the paint target (see `editedLayer`) and on a layer whose mask
- * is linked to its pixels, which would be left behind.
+ * A mask linked to its layer goes with the whole layer, whether the pixels or the mask are the paint target: the floating
+ * pixels carry it, and the end moves both in the one undo step. A mask that is not linked stays where it is, as either
+ * does while selected pixels move, and cannot be moved by itself yet. A stamped copy is a layer without a mask, of the
+ * pixels as the linked mask showed them.
  */
 export const transformEdit = defineDocumentEdit({
   id: 'transform',
@@ -55,8 +67,11 @@ export const transformEdit = defineDocumentEdit({
     if (command.phase === 'begin') {
       const started = await begin(context);
       context.state.set(started);
-      const { layerId, bounds, tiles } = started;
-      context.floating.show({ layerId, bounds, tiles, matrix: identity, interpolation: started.interpolation });
+      const { layerId, bounds, shown } = started;
+      context.floating.show({
+        layerId, bounds, tiles: (shown ?? started).tiles, matrix: identity, interpolation: started.interpolation,
+        ...(shown && { masked: true })
+      });
       return { changes: [], reply: { bounds } };
     }
 
@@ -98,9 +113,9 @@ export const transformEdit = defineDocumentEdit({
         preparation: undefined
       };
       context.state.set(next);
-      const { layerId, bounds, tiles, matrix, warp, interpolation } = next;
+      const { layerId, bounds, matrix, warp, interpolation } = next;
       context.floating.show({
-        layerId, bounds, tiles, matrix, interpolation, copy: true, ...(warp && { warp: warpNumbers(warp) })
+        layerId, bounds, tiles: (next.shown ?? next).tiles, matrix, interpolation, copy: true, ...(warp && { warp: warpNumbers(warp) })
       });
       return placed;
     }
@@ -178,12 +193,26 @@ type TransformSession = TransformRaster & {
   interpolation: 'smooth' | 'pixels';
   /** The selection whose pixels are transformed; the whole layer's without it. */
   selection?: SelectionMask;
+  /** The layer's linked mask, which moves with its pixels, its tiles as the document has them and loaded. */
+  mask?: { id: string; outside: number; original: ReadonlyMap<string, TileData>; tiles: Map<string, Uint8Array> };
+  /** The pixels as that mask shows them, while it is enabled: what floats, and what a copy is made of. */
+  shown?: TransformRaster;
   preparation?: ReturnType<typeof prepareTransform>;
 };
 
 /** Captures the pixels of the selection, or the whole active layer, and their bounds. */
 async function begin(context: DocumentEditContext): Promise<TransformSession> {
-  const layer = editedLayer(context);
+  const selection = isSelected(context.selection) ? context.selection : undefined;
+  const linked = !selection && context.active?.mask?.linked ? context.active.mask : undefined;
+  if (context.mask && !linked) {
+    throw new Error(
+      selection
+        ? 'Selected parts of a mask cannot move yet. Tap the layer’s pixels to move those.'
+        : 'This mask is not linked to its layer and cannot move by itself yet. Link it to move both.'
+    );
+  }
+
+  const layer = linked ? context.active! : editedLayer(context);
   if (layer.adjustment) {
     throw new Error('An adjustment has no pixels to move. Choose the layer it recolors.');
   }
@@ -192,15 +221,6 @@ async function begin(context: DocumentEditContext): Promise<TransformSession> {
     throw new Error('Show the active layer before transforming it.');
   }
 
-  // A linked mask moves with its pixels, and the transform cannot move a mask yet: it refuses rather than leave the
-  // mask behind.
-  if (layer.mask?.linked) {
-    throw new Error(
-      'This layer’s mask is linked to its pixels and cannot move yet. Unlink the mask to move the pixels.'
-    );
-  }
-
-  const selection = isSelected(context.selection) ? context.selection : undefined;
   const source =
     selection && selection.tiles.size
       ? (await captureSelection(layer, selection, { read: context.readTile, write: async (pixels) => pixels })).tiles
@@ -217,6 +237,7 @@ async function begin(context: DocumentEditContext): Promise<TransformSession> {
     throw new Error(selection ? 'The selection contains no pixels on the active layer.' : 'The active layer is empty.');
   }
 
+  const mask = linked && (await capturedMask(context, linked));
   return {
     layerId: layer.id,
     copyInfo: {
@@ -234,8 +255,46 @@ async function begin(context: DocumentEditContext): Promise<TransformSession> {
     ...raster,
     matrix: identity,
     interpolation: 'smooth',
-    ...(selection ? { selection } : {})
+    ...(selection ? { selection } : {}),
+    ...(mask && { mask, ...(linked.enabled && { shown: await maskedRaster(raster, linked, mask.tiles) }) })
   };
+}
+
+/** The tiles of a linked `mask`, loaded. */
+async function capturedMask(context: DocumentEditContext, mask: LayerMask): Promise<NonNullable<TransformSession['mask']>> {
+  const tiles = new Map<string, Uint8Array>();
+  const pause = workYield();
+  for (const key of mask.tiles.keys()) {
+    tiles.set(key, packMaskTile(await context.readCoverage(mask, key)));
+    await pause();
+  }
+
+  return { id: mask.id, outside: mask.outside, original: new Map(mask.tiles), tiles };
+}
+
+/** `raster` as `mask`, of the loaded `tiles`, shows it. It takes the same room, which a warp bends. */
+async function maskedRaster(
+  raster: TransformRaster,
+  { outside, inverted }: Pick<LayerMask, 'outside' | 'inverted'>,
+  tiles: ReadonlyMap<string, Uint8Array>
+): Promise<TransformRaster> {
+  const shown = new Map<string, Uint8Array>();
+  const pause = workYield();
+  for (const [key, pixels] of raster.tiles) {
+    const coverage = tiles.get(key);
+    if (coverage) {
+      shown.set(key, packTile(maskPixels(unpackTile(pixels), maskCoverage(coverage, outside), inverted)));
+    } else if (effectiveCoverage(outside, inverted) === 255) {
+      shown.set(key, pixels);
+    } else if (effectiveCoverage(outside, inverted) > 0) {
+      shown.set(key, packTile(maskPixels(unpackTile(pixels), maskCoverage(undefined, outside), inverted)));
+    }
+
+    await pause();
+  }
+
+  const drawn = await transformRaster(shown, 4);
+  return { tiles: shown, areas: drawn?.areas ?? [], bounds: raster.bounds, channels: 4 };
 }
 
 /** Whether the pixels lie where they were lifted, or a copy where it was last stamped. */
@@ -442,11 +501,14 @@ async function materialize(
 ) {
   const offset = integerOffset(session);
   // A copy goes to an empty layer, where nothing was lifted from and nothing is selected.
-  const copy = session.stamped && { ...session, original: new Map<string, TileData>(), selection: undefined };
+  const copy = session.stamped && {
+    ...session, ...session.shown, original: new Map<string, TileData>(), selection: undefined
+  };
   const drawn = offset
     ? await (copy ? translateLayer(copy, offset, check) : translated(context, layer, session, offset, check))
     : await transformed(context, copy ?? session, check);
   const changes = copy ? drawn.filter(({ after }) => after) : drawn;
+  const moved = !copy && session.mask ? await movedMask(context, session, session.mask, offset, check) : [];
   check?.();
 
   if (session.selection) {
@@ -466,10 +528,72 @@ async function materialize(
           }
         : undefined;
     const overview = await context.floating.prepareOverview(session.layerId, changes, check, loaded);
-    return { changes, overview };
+    return { changes: [...changes, ...moved], overview };
   }
 
-  return { changes };
+  return { changes: [...changes, ...moved] };
+}
+
+/**
+ * The linked mask where its pixels went, as changes of its tiles. Its coverage is resampled as the difference from
+ * `outside`, which it has everywhere else and keeps: what hides more and what shows more, each a plane that is empty
+ * there. A warp bends the part over the layer's pixels; beyond them there was nothing to cover.
+ */
+async function movedMask(
+  context: DocumentEditContext,
+  session: TransformSession,
+  { id, outside, original, tiles }: NonNullable<TransformSession['mask']>,
+  offset: Point | undefined,
+  check?: () => void
+): Promise<TileChange[]> {
+  let after: Map<string, TileData>;
+  if (offset) {
+    const aligned = offset.x % TILE_SIZE === 0 && offset.y % TILE_SIZE === 0;
+    after = await shiftTiles(
+      aligned ? original : tiles,
+      { dx: offset.x, dy: offset.y, outside },
+      async (data) => data as Uint8Array,
+      async (coverage) => coverage
+    );
+  } else {
+    const placed = new Map<string, Float32Array>();
+    for (const sign of [1, -1]) {
+      const plane = new Map<string, Uint8Array>();
+      for (const [key, tile] of tiles) {
+        plane.set(key, maskCoverage(tile, outside).map((value) => Math.max(0, sign * (value - outside))));
+      }
+
+      const raster = await transformRaster(plane, 1, check);
+      if (!raster) {
+        continue;
+      }
+
+      if (session.warp) {
+        raster.bent = session.bounds;
+      }
+
+      await resampledCoverage(context, session, raster, check, (key, part) => {
+        const sum = placed.get(key) ?? new Float32Array(MASK_TILE_PIXELS);
+        part.forEach((value, index) => { sum[index]! += sign * value; });
+        placed.set(key, sum);
+      });
+    }
+
+    after = new Map();
+    for (const [key, difference] of placed) {
+      const tile = coverageTile(
+        Uint8Array.from(difference, (value) => Math.min(255, Math.max(0, outside + value))),
+        outside
+      );
+      if (tile) {
+        after.set(key, tile);
+      }
+    }
+  }
+
+  return [...new Set([...original.keys(), ...after.keys()])].map((key) => ({
+    layerId: id, key, before: original.get(key), after: after.get(key)
+  }));
 }
 
 /** Cut the source and resample only affected destination tiles, packing each before the next allocation. */
@@ -566,11 +690,25 @@ async function transformedSelection(
     raster.bounds = session.bounds;
   }
 
+  const tiles = new Map<string, Uint8Array>();
+  await resampledCoverage(context, session, raster, check, (key, coverage) => tiles.set(key, coverage));
+  const moved = { outside: 0 as const, tiles };
+  return selection.outside ? invertSelection(moved) : moved;
+}
+
+/** Resamples one channel of coverage where the transform puts it, tile by tile, leaving out tiles without any. */
+async function resampledCoverage(
+  context: DocumentEditContext,
+  session: TransformSession,
+  raster: TransformRaster,
+  check: (() => void) | undefined,
+  receive: (key: string, coverage: Uint8Array) => void
+) {
   const placement = await placeRaster(raster, session, check);
   const retain = resultBudget(raster.tiles);
-  const tiles = new Map<string, Uint8Array>();
   const pause = workYield(check);
-  const resample = gpuSampler(context, session, placement.targets.size);
+  // The GPU samples nothing beyond what a warp bends, which would fade the coverage at that edge.
+  const resample = raster.bent ? undefined : gpuSampler(context, session, placement.targets.size);
   const applied =
     resample &&
     (await resample(raster, placement.mapping, placement.targets, (key, pixels) => {
@@ -580,22 +718,19 @@ async function transformedSelection(
         coverage[i] = pixels[i * 4]!;
       }
       if (coverage.some((value) => value !== 0)) {
-        tiles.set(key, retain(coverage));
+        receive(key, retain(coverage));
       }
     }));
   if (!applied) {
     for (const key of placement.targets.keys()) {
       const tile = new Uint8Array(TILE_SIZE * TILE_SIZE);
       if (await placement.draw(key, tile)) {
-        tiles.set(key, retain(tile));
+        receive(key, retain(tile));
       }
 
       await pause();
     }
   }
-
-  const moved = { outside: 0 as const, tiles };
-  return selection.outside ? invertSelection(moved) : moved;
 }
 
 /** Small marks are cheaper on the CPU. Larger smooth placements amortize GPU upload and readback. */

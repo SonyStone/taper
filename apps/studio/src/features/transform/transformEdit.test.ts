@@ -1,6 +1,6 @@
 import type { DocumentEditContext } from '@taperpaint/core/composition/documentEdit';
 import type { Layer } from '@taperpaint/core/document';
-import { coverageReader, newMask } from '@taperpaint/core/layerMask';
+import { coverageReader, coverageTile, maskCoverageAt, newMask, type LayerMask } from '@taperpaint/core/layerMask';
 import {
   coverageAt,
   emptySelection,
@@ -388,16 +388,117 @@ it('builds box transforms about a pivot and inverts them', () => {
   expect(invertAffine([0, 0, 0, 1, 0, 0])).toBeUndefined();
 });
 
-it('refuses to move a mask, or pixels whose linked mask would stay behind', async () => {
-  const tiles = new Map([['0,0', new Uint8Array(TILE_BYTES).fill(255)]]);
-  const linked = setup(tiles, emptySelection, { mask: newMask('m') });
-  await expect(linked.run({ phase: 'begin' })).rejects.toThrow('linked');
-  const onMask = setup(tiles, emptySelection, { mask: { ...newMask('m'), linked: false } }, true);
-  await expect(onMask.run({ phase: 'begin' })).rejects.toThrow('cannot change a mask');
-  // Unlinked, the pixels move alone.
-  const unlinked = setup(tiles, emptySelection, { mask: { ...newMask('m'), linked: false } });
-  await expect(unlinked.run({ phase: 'begin' })).resolves.toMatchObject({ reply: { bounds: expect.anything() } });
+it('moves a linked mask with its layer, showing the pixels through it meanwhile', async () => {
+  for (const { outside, inverted } of [
+    { outside: 255, inverted: false }, { outside: 0, inverted: true }, { outside: 0, inverted: false }, { outside: 100, inverted: false }
+  ]) {
+    // Hidden left of 12, shown right of it, over the square's room and beyond: into the next tile, where no paint is.
+    const mask = maskOf((x, y) => (y < 100 && x < 300 ? (x >= 12) !== inverted : undefined), { outside, inverted });
+    const { run, floating } = setup(square(10, 20, 4, 6, [0, 0, 255, 255]), emptySelection, { mask });
+    await run({ phase: 'begin' });
+    const shown = floating.show.mock.calls[0]![0];
+    expect(shown).toMatchObject({ masked: true, bounds: { left: 10, top: 20, right: 14, bottom: 26 } });
+    const floats = unpackTile(shown.tiles!.get('0,0')!);
+    expect([11, 12].map((x) => floats[(20 * 256 + x) * 4 + 3])).toEqual([0, 255]);
+
+    await run({ phase: 'update', interpolation: 'smooth', matrix: [1, 0, 100, 0, 1, 7, 0, 0, 1] });
+    const ended = await run({ phase: 'end' });
+    // The pixels under the mask came along whole, and so did the coverage where there is no paint.
+    expect(pixel(ended, 110, 27)).toEqual([0, 0, 255, 255]);
+    expect([111, 112, 399].map((x) => coverage(ended, mask, x, 27))).toEqual([0, 255, 255].map((value) => (inverted ? 255 - value : value)));
+    expect([99, 400].map((x) => coverage(ended, mask, x, 27))).toEqual([outside, outside]);
+    expect(coverage(ended, mask, 12, 3)).toBe(outside);
+  }
 });
+
+it('turns, scales and bends a linked mask as it does the pixels', async () => {
+  const pixels = () => square(100, 100, 80, 80, [0, 0, 255, 255]);
+  const turned: TransformCommand = { phase: 'update', interpolation: 'smooth', matrix: [0, -2, 600, 2, 0, -100, 0, 0, 1] };
+  for (const outside of [0, 60, 255]) {
+    const mask = maskOf((x, y) => (x >= 90 && x < 190 && y >= 90 && y < 190 ? x >= 140 : undefined), { outside });
+    const { run } = setup(pixels(), emptySelection, { mask });
+    await run({ phase: 'begin' });
+    await run(turned);
+    const ended = await run({ phase: 'end' });
+    // (x, y) went to (600 − 2y, 2x − 100): the hidden left half lies on top.
+    expect([pixel(ended, 320, 120)[3], pixel(ended, 320, 240)[3]]).toEqual([255, 255]);
+    expect([120, 170, 190, 240].map((y) => coverage(ended, mask, 320, y))).toEqual([0, 0, 255, 255]);
+    expect(coverage(ended, mask, 320, 40)).toBe(outside);
+    expect(coverage(ended, mask, 150, 150)).toBe(outside);
+
+    const bent = setup(pixels(), emptySelection, { mask });
+    await bent.run({ phase: 'begin' });
+    const bounds = { left: 100, top: 100, right: 180, bottom: 180 };
+    const warp = warpFromMatrix(bounds, turned.phase === 'update' ? turned.matrix : fromAffine(identity));
+    await bent.run({ ...turned, matrix: fromAffine(identity), warp } as TransformCommand);
+    const warped = await bent.run({ phase: 'end' });
+    // Up to the very edge of the pixels, the mask is what it was over them.
+    expect([102, 170, 190, 257].map((y) => coverage(warped, mask, 320, y))).toEqual([0, 0, 255, 255]);
+    expect(coverage(warped, mask, 320, 40)).toBe(outside);
+  }
+});
+
+it('takes a linked mask along whichever of the two is painted on, but not with selected pixels', async () => {
+  const mask = maskOf((x) => x >= 12, { outside: 255 });
+  const onMask = setup(square(10, 20, 4, 6), emptySelection, { mask }, true);
+  await onMask.run({ phase: 'begin' });
+  await onMask.run({ phase: 'update', interpolation: 'smooth', matrix: [1, 0, 256, 0, 1, 0, 0, 0, 1] });
+  const ended = await onMask.run({ phase: 'end' });
+  // A move by whole tiles keeps the tiles the drawing already has.
+  expect(ended.changes).toContainEqual({ layerId: 'm', key: '1,0', before: undefined, after: mask.tiles.get('0,0') });
+
+  const half = polygonSelection([{ x: 10, y: 20 }, { x: 12, y: 20 }, { x: 12, y: 26 }, { x: 10, y: 26 }]);
+  const selected = setup(square(10, 20, 4, 6), half, { mask });
+  await selected.run({ phase: 'begin' });
+  expect(selected.floating.show.mock.calls[0]![0]).not.toHaveProperty('masked');
+  await selected.run({ phase: 'update', interpolation: 'smooth', matrix: [1, 0, 100, 0, 1, 0, 0, 0, 1] });
+  expect(new Set((await selected.run({ phase: 'end' })).changes.map(({ layerId }) => layerId))).toEqual(new Set(['layer']));
+  await expect(setup(square(10, 20, 4, 6), half, { mask }, true).run({ phase: 'begin' })).rejects.toThrow('Selected parts');
+
+  // One that is not linked stays, and has nothing to move with.
+  const loose = { mask: { ...mask, linked: false } };
+  await expect(setup(square(10, 20, 4, 6), emptySelection, loose, true).run({ phase: 'begin' })).rejects.toThrow('not linked');
+  const alone = setup(square(10, 20, 4, 6), emptySelection, loose);
+  await alone.run({ phase: 'begin' });
+  await alone.run({ phase: 'update', interpolation: 'smooth', matrix: [1, 0, 100, 0, 1, 0, 0, 0, 1] });
+  expect(new Set((await alone.run({ phase: 'end' })).changes.map(({ layerId }) => layerId))).toEqual(new Set(['layer']));
+
+  // One that is switched off goes along without showing.
+  const off = setup(square(10, 20, 4, 6), emptySelection, { mask: { ...mask, enabled: false } });
+  await off.run({ phase: 'begin' });
+  expect(off.floating.show.mock.calls[0]![0]).not.toHaveProperty('masked');
+  await off.run({ phase: 'update', interpolation: 'smooth', matrix: [1, 0, 100, 0, 1, 0, 0, 0, 1] });
+  expect((await off.run({ phase: 'end' })).changes.some(({ layerId }) => layerId === 'm')).toBe(true);
+});
+
+it('stamps a copy as the linked mask shows it, on a layer without one', async () => {
+  const mask = maskOf((x) => x >= 12, { outside: 255 });
+  const { run } = setup(square(10, 20, 4, 6), emptySelection, { mask });
+  await run({ phase: 'begin' });
+  await run({ phase: 'stamp' });
+  await run({ phase: 'update', interpolation: 'smooth', matrix: [1, 0, 100, 0, 1, 0, 0, 0, 1] });
+  const copy = await run({ phase: 'end' });
+  expect(copy.layer).not.toHaveProperty('mask');
+  expect(copy.changes.map(({ layerId }) => layerId)).toEqual(['copy-1']);
+  expect([110, 111, 112, 113].map((x) => pixel(copy, x, 20)[3])).toEqual([0, 0, 255, 255]);
+});
+
+/** A linked mask of id `m`: fully shown or hidden where `covers` says so, `outside` where it says nothing, in tiles 0 to 1. */
+function maskOf(covers: (x: number, y: number) => boolean | undefined, info: Partial<LayerMask>): LayerMask {
+  const mask = { ...newMask('m'), ...info };
+  for (const column of [0, 1]) {
+    const tile = Uint8Array.from({ length: 256 * 256 }, (_, index) => {
+      const value = covers(column * 256 + (index & 255), index >> 8);
+      return value === undefined ? mask.outside : value ? 255 : 0;
+    });
+    const packed = coverageTile(tile, mask.outside);
+    if (packed) {
+      mask.tiles.set(`${column},0`, packed);
+    }
+  }
+
+  return mask;
+}
 
 function setup(
   tiles: Map<string, Uint8Array>,
@@ -558,10 +659,18 @@ function square(left: number, top: number, width: number, height: number, rgba =
 type Result = Awaited<ReturnType<typeof transformEdit.run>>;
 
 function pixel(result: Result, x: number, y: number) {
-  const change = result.changes.find((candidate) => candidate.key === `${Math.floor(x / 256)},${Math.floor(y / 256)}`);
+  const change = result.changes.find((candidate) => candidate.layerId !== 'm' && candidate.key === `${Math.floor(x / 256)},${Math.floor(y / 256)}`);
   const tile = change?.after && unpackTile(change.after);
   const index = ((y & 255) * 256 + (x & 255)) * 4;
   return tile ? [...tile.subarray(index, index + 4)] : [0, 0, 0, 0];
+}
+
+/** The coverage `mask` stores at a point once `result` is applied. */
+function coverage(result: Result, mask: LayerMask, x: number, y: number) {
+  const key = `${Math.floor(x / 256)},${Math.floor(y / 256)}`;
+  const change = result.changes.find((candidate) => candidate.layerId === mask.id && candidate.key === key);
+  const data = change ? change.after : mask.tiles.get(key);
+  return maskCoverageAt(data as Uint8Array | undefined, mask.outside, (y & 255) * 256 + (x & 255));
 }
 
 /** The distinct alpha values of the changed tiles. */

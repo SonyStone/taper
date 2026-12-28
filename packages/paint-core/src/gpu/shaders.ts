@@ -249,6 +249,20 @@ export const maskApplyFragment = tgpu.fragmentFn({ in: { position: d.builtin.pos
 });
 
 /**
+ * The hidden share of the effective coverage in `mask`, inverted when `settings.z` is set, in every channel: what
+ * blending takes off the pixels a mask covers, in place.
+ */
+export const hiddenLayout = tgpu.bindGroupLayout({
+  mask: { texture: d.texture2d() },
+  settings: { uniform: d.vec4f }
+});
+export const hiddenFragment = tgpu.fragmentFn({ in: { position: d.builtin.position }, out: d.vec4f })((input) => {
+  'use gpu';
+  const texel = std.textureLoad(hiddenLayout.$.mask, d.vec2i(input.position.xy), 0);
+  return d.vec4f(1 - maskFactor(texel, hiddenLayout.$.settings.z > 0.5));
+});
+
+/**
  * The red overlay ("rubylith") of the mask being painted, drawn over presented frames only: red at `settings.y` times
  * the hidden share of the effective coverage in `mask`, inverted when `settings.z` is set, premultiplied for blending
  * over the presented image. Exports, captures and colour sampling read the composed image, which never has it.

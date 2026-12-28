@@ -292,7 +292,7 @@ function presentationFixture(virtual?: Parameters<typeof createFrameComposer>[2]
   // Empty layers exercise composition and presentation without allocating a tile or invoking the stroke rasterizer.
   const deps = {
     stroke: createStrokeData(),
-    floating: { layerId: () => undefined },
+    floating: { layerId: () => undefined, copy: () => false, masked: () => false },
     virtual,
     animateSelection: () => false,
     pixelGrid: () => false,

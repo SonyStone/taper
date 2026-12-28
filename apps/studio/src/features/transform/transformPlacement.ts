@@ -17,22 +17,24 @@ export async function placeRaster(
   check?: () => void
 ) {
   const { bounds } = source;
+  const bent = source.bent ?? bounds;
+  const within = transform.warp ? bent : bounds;
   const targets = new Map<string, Target>();
   const pause = workYield(check);
   const smooth = transform.interpolation === 'smooth';
   const sample = rasterSampler(source, smooth);
   const projection = transform.warp
-    ? warpPlacement(transform.warp, bounds, sample, pause)
+    ? warpPlacement(transform.warp, bent, sample, pause)
     : projectivePlacement(transform.matrix, sample, pause);
 
   // The 4 × 4 bicubic footprint can reach into the neighboring tile.
   const pad = smooth ? 2 : 0;
   for (const area of source.areas) {
     const region = {
-      left: Math.max(bounds.left, area.left - pad),
-      right: Math.min(bounds.right, area.right + pad),
-      top: Math.max(bounds.top, area.top - pad),
-      bottom: Math.min(bounds.bottom, area.bottom + pad)
+      left: Math.max(within.left, area.left - pad),
+      right: Math.min(within.right, area.right + pad),
+      top: Math.max(within.top, area.top - pad),
+      bottom: Math.min(within.bottom, area.bottom + pad)
     };
     if (region.left < region.right && region.top < region.bottom) {
       await projection.project(region, include);

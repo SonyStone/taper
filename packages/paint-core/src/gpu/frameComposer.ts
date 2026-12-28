@@ -245,8 +245,8 @@ export function createFrameComposer(
         : target.resize(width, height);
     const pages = target.pages();
     const cameraSignature = viewSignature(camera, size, width, height);
-    // An exact render, for an export or a capture, never shows the overlay.
-    const overlay = exact ? undefined : deps.overlay();
+    // An exact render, for an export or a capture, never shows the overlay, nor does a mask on the move.
+    const overlay = exact || deps.floating.masked() ? undefined : deps.overlay();
     const signature = `${exact}|${deps.virtual?.uploadedBytes() ?? ''}|${cameraSignature}|${compositionSignature(layers)}${overlay ? `|overlay${maskSignature(overlay.mask)}` : ''}`;
     const plan = target.damage.plan(signature, camera, size, { width, height });
     const { region } = plan;

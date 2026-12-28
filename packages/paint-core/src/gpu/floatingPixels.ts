@@ -11,6 +11,9 @@ import { transmittanceBlend } from './tileTextures';
  * first the lifted pixels are cut out where they were, then drawn through `matrix`. The document is unchanged; the
  * edit that lifted them commits the result itself. With `copy` they are not lifted: the layer keeps its pixels, and only
  * the moved ones are drawn over them.
+ *
+ * The layer's mask covers lifted pixels where they are shown, as it covers what they become. With `masked` they carry
+ * the mask with them instead. A copy becomes a layer of its own, which the mask of this one does not cover.
  */
 export type FloatingPixels = {
   layerId: string;
@@ -33,6 +36,11 @@ export type FloatingPixels = {
   interpolation: 'smooth' | 'pixels';
   /** The pixels are a copy of what the layer goes on showing, so nothing is cut out of it. */
   copy?: true;
+  /**
+   * The pixels are all of the layer's with its mask applied, for a mask that moves with them: while they are shown, the
+   * layer has neither pixels nor a mask of its own.
+   */
+  masked?: true;
 } & (
   | {
       /** Immutable raw or packed premultiplied RGBA8 tiles keyed by column,row. Missing tiles are transparent. */
@@ -87,6 +95,9 @@ export function createFloatingPixels(root: TgpuRoot, damage: (keys: readonly str
   return {
     /** Layer whose pixels float, if any. */
     layerId: () => shown?.layerId,
+    /** Whether the shown pixels are a copy, or carry their layer's mask; see `FloatingPixels`. */
+    copy: () => !!shown?.copy,
+    masked: () => !!shown?.masked,
 
     /** Shows `floating`, replacing any shown before, or hides floating pixels for `undefined`. Uploads pages on demand. */
     set(floating: FloatingPixels | undefined) {
@@ -143,7 +154,7 @@ export function createFloatingPixels(root: TgpuRoot, damage: (keys: readonly str
         draw: placed,
         slots
       } = await resources.pages.prepare(current, view, scale * camera.zoom, resources.upload);
-      const removed = current.copy ? [] : lifted;
+      const removed = current.copy || current.masked ? [] : lifted;
       if (shown !== current || (!removed.length && !placed.length)) {
         return;
       }

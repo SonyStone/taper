@@ -8,6 +8,8 @@ export type TransformRaster = {
   areas: TransformBounds[];
   bounds: TransformBounds;
   channels: 1 | 4;
+  /** The rectangle a warp bends, where that is not `bounds`: the pixels a mask covers, which reaches beyond them. */
+  bent?: TransformBounds;
 };
 
 /** Ignores transparent tiles and measures each loaded tile once. */

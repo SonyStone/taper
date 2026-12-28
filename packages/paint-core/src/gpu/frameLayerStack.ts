@@ -9,7 +9,7 @@ import type { Layer } from '../document';
 import type { EffectCoat } from '../layerEffects';
 import type { LayerMask } from '../layerMask';
 import { stackItems, walkStack } from '../layerStack';
-import { isFlatStack, shownMask, type CompositeGroup, type ShownLayer } from '../layerTree';
+import { isFlatStack, type CompositeGroup, type ShownLayer } from '../layerTree';
 import type { DirtyRegion as Region } from './dirtyRegion';
 import type { createFrameLayerDraw } from './frameLayerDraw';
 import * as shader from './shaders';
@@ -201,7 +201,7 @@ export function createFrameLayerStack(root: TgpuRoot, stats: { folderLevels: num
     read: ViewTexture,
     layers: readonly ShownLayer[]
   ): Promise<ViewTexture> {
-    const { drawLayer, drawMask } = sources;
+    const { drawLayer, drawMask, maskOf } = sources;
     /**
      * The clipping base for clipped layers that follow: none before the first unclipped layer, hidden when the
      * base is not drawn, so its clipped layers are not either, and ready once its pixels are in `view.clip`.
@@ -230,7 +230,7 @@ export function createFrameLayerStack(root: TgpuRoot, stats: { folderLevels: num
         continue;
       }
 
-      const mask = shownMask(layer);
+      const mask = maskOf(layer);
       const maskTexture = mask && (await drawMask(mask));
       if (!clipped) {
         clipBase = layer.adjustment ? 'hidden' : 'ready';
@@ -305,7 +305,7 @@ export function createFrameLayerStack(root: TgpuRoot, stats: { folderLevels: num
     image: ViewTexture,
     layers: readonly ShownLayer[]
   ): Promise<ViewTexture> {
-    const { drawLayer, drawMask } = sources;
+    const { drawLayer, drawMask, maskOf } = sources;
     /** Each level's result so far, and the folder coverage it keeps for clipped layers right above that folder. */
     const levels: { image: ViewTexture; kept?: ViewTexture }[] = [{ image }];
     /** Draws `pipeline`'s pass into a new texture. */
@@ -476,7 +476,7 @@ export function createFrameLayerStack(root: TgpuRoot, stats: { folderLevels: num
           return false;
         }
 
-        const mask = shownMask(layer);
+        const mask = maskOf(layer);
         const masked = mask && (await drawMask(mask));
         if (!clip && base) {
           // Layers clipped to a masked base see its masked shape.

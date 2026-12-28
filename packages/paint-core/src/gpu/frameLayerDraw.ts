@@ -5,6 +5,7 @@ import { screenToWorld, type Camera, type ViewSize } from '../camera';
 import type { Layer } from '../document';
 import { maskCoverage, type LayerMask } from '../layerMask';
 import type { DocumentRect } from '../layersInView';
+import { shownMask } from '../layerTree';
 import type { DirtyRegion as Region } from './dirtyRegion';
 import type { createDisplayCache } from './displayCache';
 import type { FloatingPixelsState } from './floatingPixels';
@@ -12,9 +13,9 @@ import { isMaskPlane, maskPlane } from './maskPlane';
 import * as shader from './shaders';
 import type { StrokeRaster } from './strokeRaster';
 import type { StrokeData } from './strokeState';
-import type { TargetView, ViewTextures } from './targetView';
+import type { TargetView, ViewTexture, ViewTextures } from './targetView';
 import type { TileResidency } from './tileResidency';
-import { clearAttachment, MAX_RESIDENT_TILES, tileCoordinates, tileId, type createMipmapEnsurer } from './tileTextures';
+import { clearAttachment, MAX_RESIDENT_TILES, tileCoordinates, tileId, transmittanceBlend, type createMipmapEnsurer } from './tileTextures';
 import { visibleTileKeys } from './visibleTileKeys';
 
 type Frame = ReturnType<typeof commandBatch>;
@@ -53,6 +54,8 @@ export function createFrameLayerDraw(
     targets: { format: 'rgba8unorm' }
   });
 
+  /** Takes a mask's hidden share off the pixels it covers, in place; compiled for the first use. */
+  let hiding: ReturnType<typeof createHiding> | undefined;
   /** Draws masks that are rectangles; compiled for the first one. */
   let rectPipeline: ReturnType<typeof createRectPipeline> | undefined;
   /** The uniforms of each such mask, which every pass of a frame reads alike. */
@@ -92,7 +95,16 @@ export function createFrameLayerDraw(
       maxY: Math.max(...corners.map((p) => p.y))
     };
     const area = { width, height, region, bounds };
-    return { drawLayer, drawMask, touch };
+    return { drawLayer, drawMask, maskOf, touch };
+
+    /**
+     * The mask that covers what `drawLayer` drew of `layer`, if any. Floating pixels that carry it, and a copy that it
+     * does not cover, leave none: `drawLayer` has applied it where it belongs.
+     */
+    function maskOf(layer: Layer) {
+      const { floating } = deps;
+      return floating.layerId() === layer.id && (floating.masked() || floating.copy()) ? undefined : shownMask(layer);
+    }
 
     /** Keeps the pages of a layer that this frame shows without drawing it: from an image of an earlier frame. */
     function touch(layer: Layer) {
@@ -108,6 +120,12 @@ export function createFrameLayerDraw(
     async function drawLayer(layer: Layer) {
       const active = stroke.current?.layer.id === layer.id;
       const floats = deps.floating.layerId() === layer.id;
+      if (floats && deps.floating.masked()) {
+        clearAttachment(frame.encoder(), view.layerRender);
+        await deps.floating.render(frame.encoder(), view.layerRender, region, camera, size, bounds, scale);
+        return true;
+      }
+
       let streamed = false;
       if (stream && !exact) {
         const planned = pages!.plan(layer, camera, size, scale, frame.flush);
@@ -145,6 +163,12 @@ export function createFrameLayerDraw(
       }
 
       if (floats) {
+        const mask = deps.floating.copy() ? shownMask(layer) : undefined;
+        if (mask) {
+          const { texture } = await drawMask(mask);
+          (hiding ??= createHiding(root)).draw(frame.encoder(), view.layerRender, region, texture, mask.inverted);
+        }
+
         await deps.floating.render(frame.encoder(), view.layerRender, region, camera, size, bounds, scale);
       }
 
@@ -392,4 +416,29 @@ export function createFrameLayerDraw(
 
     return true;
   }
+}
+
+/** Multiplies pixels by a mask's coverage in the texture they are in. One such pass runs per frame. */
+function createHiding(root: TgpuRoot) {
+  const pipeline = root.createRenderPipeline({
+    vertex: shader.fullscreenVertex,
+    fragment: shader.hiddenFragment,
+    targets: { format: 'rgba8unorm', blend: transmittanceBlend }
+  });
+  const settings = root.createBuffer(d.vec4f).$usage('uniform');
+  return {
+    draw(
+      encoder: GPUCommandEncoder,
+      target: GPUTextureView,
+      region: Region,
+      mask: ViewTexture['texture'],
+      inverted: boolean
+    ) {
+      settings.write(d.vec4f(0, 0, inverted ? 1 : 0, 0));
+      const pass = encoder.beginRenderPass({ colorAttachments: [{ view: target, loadOp: 'load', storeOp: 'store' }] });
+      pass.setScissorRect(region.x, region.y, region.width, region.height);
+      pipeline.with(pass).with(root.createBindGroup(shader.hiddenLayout, { mask, settings })).draw(3);
+      pass.end();
+    }
+  };
 }

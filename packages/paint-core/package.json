@@ -62,6 +62,7 @@
     "./regionHistory": "./src/regionHistory.ts",
     "./selection": "./src/selection.ts",
     "./selectionMask": "./src/selectionMask.ts",
+    "./shiftTiles": "./src/shiftTiles.ts",
     "./shapeFit": "./src/shapeFit.ts",
     "./storedDrawings": "./src/storedDrawings.ts",
     "./storage": "./src/storage.ts",

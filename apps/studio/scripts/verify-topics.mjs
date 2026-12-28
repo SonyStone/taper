@@ -67,6 +67,7 @@ export function renders(file) {
 export const topics = [
   // Studio's features
   { pattern: /^apps\/studio\/scripts\/paint-devtools/, specs: ['devtools-mcp'] },
+  { pattern: /\/features\/(?:brush-library\/(?:retouchPresets|brushKind)|properties\/brushStrength)/, specs: ['brush-panel', 'retouch-tools', 'saved-value'] },
   { pattern: /\/features\/(?:abr|brush|brush-editor|brush-library|brush-size|stroke-redraw)\//, specs: ['brush-panel', 'saved-value', 'stroke-redraw', 'there-and-back'] },
   { pattern: /\/features\/(?:color|color-wheel|coolorus-wheel|hue-triangle|mixing-palette)\//, specs: ['pen-menu', 'there-and-back'] },
   { pattern: /\/features\/(?:fill|gradient|hidden-layer|local-undo|selection)\/|\/shared\/(?:floodFill|sampleArea|paintTools)/, specs: ['session-features', 'tool-edges'] },
@@ -75,7 +76,7 @@ export const topics = [
   { pattern: /\/features\/(?:native-shell|pictures)\//, specs: ['pictures'] },
   { pattern: /\/features\/(?:palm-rejection|pen-hover|pressure-calibration|quickshape|symmetry|view-options)\//, specs: ['pen-buttons', 'session-features'] },
   { pattern: /\/features\/(?:layer-thumbnails|layers)\/|\/lego\/(?:layer|parts\/layer)/i, specs: ['lego-vertical-slice', 'psd-layers', 'there-and-back', 'tool-edges'] },
-  { pattern: /\/features\/gallery\/|\/lego\/(?:PartsTray|SessionSections)|^packages\/paint-core\/src\/(?:storedDrawings|runtime\/drawingPicture)/, specs: ['gallery'] },
+  { pattern: /\/features\/gallery\/|\/lego\/SessionSections|^packages\/paint-core\/src\/(?:storedDrawings|runtime\/drawingPicture)/, specs: ['gallery'] },
   { pattern: /\/features\/psd\//, specs: ['psd-layers'] },
   { pattern: /\/features\/(?:gpu-faces|gpu-warmup|ink-trail)\/|\/lego\/GpuFace/, specs: ['gpu-faces'] },
   { pattern: /\/features\/recording\//, specs: ['recording-replay'] },
@@ -89,7 +90,9 @@ export const topics = [
   // Studio's board
   { pattern: /\/lego\/(?:penMenu|PenMenuAnchor|SpawnMenu)/, specs: ['pen-menu', 'tool-loan'] },
   { pattern: /\/lego\/(?:Brush|brush)/, specs: ['brush-panel', 'saved-value', 'ui-language'] },
-  { pattern: /\/lego\/(?:boardView\/|board\.|createBoard|corners|fitParts|grid|layout|legacyTiles|partStorage|PartsTray|windows|workspaces|kits)/, specs: ['lego-panel-fit', 'opener-stroke', 'settings-persistence'] },
+  { pattern: /\/lego\/PartsTray/, specs: ['gallery', 'lego-panel-fit', 'ui-language'] },
+  { pattern: /\/lego\/parts\/(?:presets|values)\./, specs: ['lego-vertical-slice', 'retouch-tools', 'saved-value', 'ui-language'] },
+  { pattern: /\/lego\/(?:boardView\/|board\.|createBoard|corners|fitParts|grid|layout|legacyTiles|partStorage|windows|workspaces|kits)/, specs: ['lego-panel-fit', 'opener-stroke', 'settings-persistence'] },
   { pattern: /\/lego\/|\/shared\/ui\//, specs: ['lego-vertical-slice', 'opener-stroke', 'ui-language'] },
 
   // The engine

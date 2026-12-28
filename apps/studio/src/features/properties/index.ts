@@ -1,5 +1,6 @@
 // Property definitions, reactive handles, and the session's owner bindings.
 export * from './brushSettingProperties';
+export * from './brushStrength';
 export * from './colorChannel';
 export * from './createPaintProperties';
 export * from './defineProperty';

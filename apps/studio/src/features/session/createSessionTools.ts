@@ -54,6 +54,8 @@ export function createSessionTools(options: {
   windows: Pick<ReturnType<typeof createSessionWindows>, 'open'>;
   library: ReturnType<typeof createBrushLibrary>;
   tools: ReturnType<typeof createBrushTools>;
+  /** How much a stroke of the brush in use does; see `createBrushStrength`. */
+  strength: Parameters<typeof createBrushAdjust>[0]['strength'];
   /** Shared preview admission, including in-flight Apply and Cancel. */
   canStartEdit: () => boolean;
   edit: EditGate['edit'];
@@ -93,6 +95,7 @@ export function createSessionTools(options: {
   const brushAdjust = createBrushAdjust({
     brush,
     update: tools.updateBrush,
+    strength: options.strength,
     available: () => paintsWithBrush() && !transform.active() && canChangeBrush()
   });
 

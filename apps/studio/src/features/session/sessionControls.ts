@@ -35,7 +35,7 @@ export function toolControls(
     loaded: tools.loaded,
     uploads: sessionView(uploads, 'busy'),
     recentPresets,
-    brushAdjust: sessionView(brushAdjust, 'anchor'),
+    brushAdjust: sessionView(brushAdjust, 'anchor', 'strength'),
     mixer: sessionView(mixer, 'picking', 'available'),
     colorPicker: {
       ...sessionView(colorPicker, 'armed', 'preview', 'canvasAction', 'sampleAt'),

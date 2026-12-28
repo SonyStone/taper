@@ -139,7 +139,7 @@ export function StageOverlays(props: {
           <BrushAdjustHud
             anchor={anchor()}
             size={brush().size}
-            opacity={brush().opacity}
+            strength={session.tools.brushAdjust.strength()}
             color={brush().color}
             zoom={camera.camera().zoom}
           />

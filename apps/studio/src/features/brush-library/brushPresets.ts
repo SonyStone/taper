@@ -4,6 +4,7 @@ import { defaultBrush, type Brush } from '@taperpaint/core/brush';
 
 import { ribbonBrush, ribbonSettings } from '@taperpaint/core/composition/ribbonBrushEngine';
 import { readNativePreset } from './nativeDocument';
+import { retouchPresets } from './retouchPresets';
 
 /**
  * A named brush: its engine and the settings groups it carries, and the ids of the images its engine needs. The images
@@ -217,7 +218,8 @@ export const builtInPresets: readonly BrushPreset[] = [
     ),
     resourceIds: [],
     builtIn: true
-  })
+  }),
+  ...retouchPresets
 ];
 
 /** Builds a built-in native round preset over {@link defaultBrush} using {@link defaultPresetGroups}. */

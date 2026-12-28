@@ -9,9 +9,13 @@ import type { LookSpec } from '../looks';
 
 /**
  * The property a part edits, as data for tools such as `paint:introspect`: a concrete address, or a symbolic target
- * its binder resolves, as `{ layer: 'active', field }` names the field of the active layer or folder.
+ * its binder resolves: `{ layer: 'active', field }` names the field of the active layer or folder, and
+ * `{ brush: 'strength' }` how much a stroke of the brush in use does (`brushStrengthPath`).
  */
-export type PartProperty = ConcretePropertyAddress | { readonly layer: 'active'; readonly field: LayerPropertyField };
+export type PartProperty =
+  | ConcretePropertyAddress
+  | { readonly layer: 'active'; readonly field: LayerPropertyField }
+  | { readonly brush: 'strength' };
 
 /** Frame participation. Preview bindings are read-only; edit bindings keep their view mounted but inert. */
 export type PartMode = 'live' | 'edit' | 'preview';

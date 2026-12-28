@@ -3,15 +3,15 @@ import styles from './BrushAdjustHud.module.css';
 
 /**
  * Preview shown while dragging to adjust the brush: a disc at the drag anchor with the brush's on-screen size, color
- * and stroke opacity, and its size in document pixels and opacity as text.
+ * and strength, and its size in document pixels and strength as text.
  */
 export function BrushAdjustHud(props: {
   /** Drag anchor in canvas CSS pixels. */
   anchor: Point;
   /** Brush size in document pixels. */
   size: number;
-  /** Stroke opacity, 0–1. */
-  opacity: number;
+  /** How much a stroke does, 0–1: its opacity, or a retouching tool's strength. */
+  strength: number;
   color: string;
   /** View zoom, CSS pixels per document pixel. */
   zoom: number;
@@ -28,11 +28,11 @@ export function BrushAdjustHud(props: {
           width: `${diameter()}px`,
           height: `${diameter()}px`,
           background: props.color,
-          opacity: props.opacity
+          opacity: props.strength
         }}
       />
       <span class={styles.label}>
-        {Math.round(props.size)} px · {Math.round(props.opacity * 100)}%
+        {Math.round(props.size)} px · {Math.round(props.strength * 100)}%
       </span>
     </div>
   );

@@ -81,6 +81,7 @@ function setup() {
       windows: { open: openWindow },
       library,
       tools,
+      strength: { read: () => tools.brush().opacity, write: (opacity) => tools.updateBrush({ opacity }) },
       canStartEdit: () => true,
       edit,
       runEdit: async () => ({ status: 'committed' }),

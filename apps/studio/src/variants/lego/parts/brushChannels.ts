@@ -25,7 +25,7 @@ export function brushSettingPath(setting: BrushSetting) {
 
 /**
  * Data projections for every number setting of the brush studio, generated once from the `brush.setting[<id>]`
- * properties (Size and Opacity reuse `path.brush.size` and `path.brush.opacity`).
+ * properties (Size and Opacity have the board's own parts).
  */
 export const brushValueProjections = brushSettingDefinitions.flatMap(
   ({ setting, ui }): (NumericPartProjection & { readonly path: NumericPropertyPath })[] =>

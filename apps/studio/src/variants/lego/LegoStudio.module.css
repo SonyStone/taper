@@ -462,6 +462,14 @@
   pointer-events: none;
 }
 
+/* In a one-cell sample's place, the icon of a tool that works on the paint that is there. */
+.presetIcon {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+}
+
 /* The brush glyph on a sample shown without its name (see `BrushMark`), on a badge matching the surface. */
 .presetMark {
   position: absolute;

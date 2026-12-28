@@ -22,6 +22,7 @@ import { saveFile } from '../native-shell';
 import { createPerformanceMonitor } from '../performance';
 import { createPictures } from '../pictures';
 import { createPenPressureProbe, createPressureCalibration } from '../pressure-calibration';
+import { createBrushStrength } from '../properties';
 import { createStrokeRedraw } from '../stroke-redraw';
 import { createAutoRestore } from './createAutoRestore';
 import { createCanvasInput, createTouchHistory } from './createCanvasInput';
@@ -141,6 +142,7 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
 
   const toolset = createSessionTools({
     engine, camera, size, cursor, areaAt, framed: () => activeFrame() !== undefined, selection, transform, localUndo, windows, library, tools,
+    strength: createBrushStrength({ brush: tools.brush, update: tools.updateBrush, settings: brushSettings }),
     canStartEdit, edit: editGate.edit, runEdit: editGate.runEdit,
     selectLayer: (id) => void operators.dispatch('layer.select', { id }, { source: 'session' }),
     onError: setError

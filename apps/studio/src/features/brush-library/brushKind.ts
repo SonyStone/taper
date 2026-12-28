@@ -1,5 +1,6 @@
 import { record } from '@taperpaint/abr-brush/form';
 import type { Brush } from '@taperpaint/core/brush';
+import type { SketchIconName } from '../../shared/ui/SketchIcon';
 
 /**
  * What strokes of `brush` do to a drawing, by the Photoshop tool it was made for: most brushes paint (`brush`), a
@@ -12,6 +13,16 @@ export function brushKind(brush: Partial<Pick<Brush, 'tool' | 'engine'>>) {
 
   const tool = brush.engine?.id === 'abr' ? record(record(record(brush.engine.settings).values).tool).type : undefined;
   return typeof tool === 'string' && Object.hasOwn(kinds, tool) ? kinds[tool as keyof typeof kinds] : 'brush';
+}
+
+/** The icon of a kind of brush; none for one that paints, which its sample stroke shows. */
+export const brushKindIcons = {
+  brush: undefined, pencil: 'pencil', eraser: 'erase', smudge: 'smudge', mixer: 'mixer', sharpen: 'sharpen', blur: 'blur'
+} as const satisfies Record<ReturnType<typeof brushKind>, SketchIconName | undefined>;
+
+/** Whether `brush` works on the paint that is there, as Smudge, Blur, Sharpen and a Mixer Brush do, rather than paints or erases. */
+export function brushRetouches(brush: Parameters<typeof brushKind>[0]) {
+  return ['smudge', 'mixer', 'sharpen', 'blur'].includes(brushKind(brush));
 }
 
 const kinds = { PcTl: 'pencil', SmTl: 'smudge', MixB: 'mixer', ShTl: 'sharpen', BlTl: 'blur' } as const;

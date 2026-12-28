@@ -169,7 +169,13 @@ function section(section: string, ...rows: [key: string, label: string, unit?: s
  */
 const layouts: Record<Exclude<Group, 'smoothing'>, readonly Placement[]> = {
   tool: [
-    ...loose(['mode', 'Mode']),
+    ...loose(
+      ['mode', 'Mode'],
+      ['strength', 'Strength', '%'],
+      ['wetness', 'Wet', '%'],
+      ['load', 'Load', '%'],
+      ['mix', 'Mix', '%']
+    ),
     ...section(
       'Pen pressure',
       ['pressureOverridesOpacity', 'Always sets opacity'],
@@ -177,12 +183,8 @@ const layouts: Record<Exclude<Group, 'smoothing'>, readonly Placement[]> = {
     ),
     ...section(
       'Tool options',
-      ['strength', 'Strength'],
       ['fingerPainting', 'Finger painting'],
       ['smudgeAllLayers', 'Sample all layers'],
-      ['wetness', 'Wet'],
-      ['load', 'Load'],
-      ['mix', 'Mix'],
       ['autoFill', 'Load after each stroke'],
       ['autoClean', 'Clean after each stroke'],
       ['sampleAllLayers', 'Sample all layers'],
@@ -503,6 +505,14 @@ function applicable(group: Group, key: string, v: BrushFormValues) {
  */
 export const statuses: Record<Exclude<Group, 'smoothing'>, (v: BrushFormValues) => string> = {
   tool: (v) => {
+    if (applicable('tool', 'strength', v)) {
+      return `Strength ${v.tool.strength}%`;
+    }
+
+    if (applicable('tool', 'wetness', v)) {
+      return `Wet ${v.tool.wetness}% · mix ${v.tool.mix}%`;
+    }
+
     const mode = settingGroups.tool.mode.options?.find((o) => o.value === v.tool.mode)?.label ?? 'Normal';
     return v.tool.mode === 'Nrml'
       ? `${v.tool.opacity}% · flow ${v.tool.flow}%`

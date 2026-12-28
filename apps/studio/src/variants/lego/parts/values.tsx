@@ -4,7 +4,9 @@ import { createMemo, createRoot, createSignal, For, merge, onSettled, Show, untr
 import { luminance, type Hsv, type WheelColor } from '../../../features/color';
 import { dispatchPropertyWrite } from '../../../features/operators';
 import {
+  brushStrengthPath,
   colorChannel,
+  formatPropertyKey,
   paintPropertyDefinitions,
   path,
   type BoundPropertyPath,
@@ -36,7 +38,10 @@ export type NumericPropertyPath = PropertyPath<
  * What a numeric value part edits: a typed property path, or a symbolic target the binder resolves again whenever
  * the selection moves, such as the active layer's or folder's opacity.
  */
-export type NumericPartTarget = NumericPropertyPath | { readonly layer: 'active'; readonly field: 'opacity' };
+export type NumericPartTarget =
+  | NumericPropertyPath
+  | { readonly layer: 'active'; readonly field: 'opacity' }
+  | { readonly brush: 'strength' };
 
 /** Pure data entry for a numeric value part over a typed RNA property path. */
 export type NumericPartProjection = {
@@ -45,7 +50,10 @@ export type NumericPartProjection = {
   readonly group: Extract<PartGroup, 'brush-values' | 'layer-props' | 'interface'>;
   readonly section?: 'Layers';
   readonly studioOnly?: boolean;
-  /** Overrides the property's UI label when the part's board name differs (e.g. "Layer opacity"). */
+  /**
+   * Overrides the property's UI label when the part's board name differs (e.g. "Layer opacity"). A part of the brush's
+   * strength has it in the catalog only, and is called on the board what it is for the brush in use.
+   */
   readonly label?: string;
   readonly short?: string;
   /** True when the fill fraction measures from 0 while the slider floor is positive (e.g. brush opacity 1..100%). */
@@ -136,7 +144,7 @@ const plainNumericProjections: readonly NumericPartProjection[] = [
   },
   {
     id: 'opacity',
-    path: path.brush.opacity,
+    path: { brush: 'strength' },
     group: 'brush-values',
     label: paintPropertyDefinitions.brushOpacity.ui.label,
     short: paintPropertyDefinitions.brushOpacity.ui.short,
@@ -366,7 +374,9 @@ function bindNumericProperty(services: LegoServices, spec: NumericPartProjection
   // Another layer's handle hands out its own hints object; equal hints keep a typed number and its bounds in place.
   const hints = createMemo(() => source()?.ui(), { equals: sameHints });
   const active = createMemo(() => source()?.available() ?? false);
-  const label = createMemo(() => spec.label ?? hints()?.label ?? spec.id);
+  /** The names the part keeps whatever it edits. */
+  const named = 'brush' in spec.path ? undefined : spec;
+  const label = createMemo(() => named?.label ?? hints()?.label ?? spec.id);
   const min = () => hints()?.min ?? 0;
   const max = () => hints()?.max ?? 1;
   type Edit = {
@@ -437,7 +447,7 @@ function bindNumericProperty(services: LegoServices, spec: NumericPartProjection
   return {
     id: spec.id,
     get label() { return label(); },
-    get short() { return spec.short ?? hints()?.short ?? label(); },
+    get short() { return named?.short ?? hints()?.short ?? label(); },
     get unit() { return hints()?.unit ?? ''; },
     get active() { return active(); },
     get min() { return min(); },
@@ -479,6 +489,13 @@ function numericSource(services: LegoServices, spec: NumericPartProjection): () 
   if ('kind' in target) {
     const bound = assertWritable(services.properties.bind(target), spec.id);
     return () => bound;
+  }
+
+  if ('brush' in target) {
+    const kind = createMemo(() => brushStrengthPath(services.tools.brush()), {
+      equals: (a, b) => formatPropertyKey(a) === formatPropertyKey(b)
+    });
+    return createMemo(() => assertWritable(services.properties.bind(kind()), spec.id));
   }
 
   // Any document change re-reads the active id; only a new id binds a new handle.

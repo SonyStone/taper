@@ -12,7 +12,7 @@ import { createPaintRenderer } from '../gpu/renderer';
 import { pressureMapping } from '../pressureCurve';
 import { polygonSelection } from '../selectionMask';
 import { unpackTile } from '../tilePixels';
-import { barsFixture, retouchFixture } from './fixture';
+import { barsFixture, retouchFixture, softBarsFixture } from './fixture';
 import { abrTool, preparePreview, rubsPaint } from './prepare';
 import type { PreviewConfiguration, PreviewJob, PreviewReply } from './protocol';
 import { createPreviewResourceCache } from './resourceCache';
@@ -163,16 +163,25 @@ export function createPreviewRuntime(rendererFactory = createPaintRenderer) {
         if (job.action === 'finish' || job.action === 'sample' || job.end) {
           applyChanges(layers, await session.finish());
           session = undefined;
-          // As a painter does with a weak smudge: there and back until it shows.
+          // As a painter does with a weak smudge: there and back until it shows, or until twice as long a rub changes less
+          // than the one before, as sharpening does once an edge is as sharp as it gets.
+          let changed = 0;
           for (let passes = 4; job.action === 'sample' && rub && passes <= rub.most; passes *= 2) {
             if (tileChange(untouched!, rub.layer.tiles, configuration) >= shows) {
               break;
             }
 
+            const before = new Map(rub.layer.tiles);
             session = rub.stroke(12345 + passes);
             await session.add(toSamples(rubbed(points, passes), configuration));
             applyChanges(layers, await session.finish());
             session = undefined;
+            const change = tileChange(before, rub.layer.tiles, configuration);
+            if (change < changed) {
+              break;
+            }
+
+            changed = change;
           }
 
           idle = false;
@@ -376,7 +385,7 @@ function previewLayers(
       layers.push(layerFrom(fixture.below, 'below'));
       layer = layerFrom(fixture.layer, 'paint');
     } else {
-      layer = layerFrom(barsFixture(width, height, rgb), 'paint');
+      layer = layerFrom((tool.type === 'ShTl' ? softBarsFixture : barsFixture)(width, height, rgb), 'paint');
     }
   } else {
     layer = { id: `${prefix}-paint`, name: 'Stroke', opacity: 1, visible: true, blend: 'normal', tiles: new Map() };

@@ -15,6 +15,9 @@ import {
 } from './photoshopGroups';
 import { maxSmoothing, smoothingLevel, steadySmoothing, withSmoothing } from './smoothing';
 
+/** The tool's rows that stand with Size, Opacity and Flow, as its options bar in Photoshop has them. */
+const toolLevels: readonly string[] = ['mode', 'strength', 'wetness', 'load', 'mix'];
+
 /**
  * The brush studio's one registry of settings, for every brush: Paint's own settings and the Photoshop groups, each
  * row reading the brush's document (`BrushView`) and writing by returning the document's next text. A setting both
@@ -42,7 +45,7 @@ export const brushCategories: readonly BrushCategory[] = categoriesForEngines([
         read: (view) => view.brush.size,
         write: (view, size) => writeHost(view.text, 'size', size)
       }),
-      ...photoshopRows('tool', ['mode']),
+      ...photoshopRows('tool', toolLevels),
       { ...transfer('opacity', 'Opacity'), applies: (view) => toolApplies('opacity', view) },
       { ...transfer('flow', 'Flow'), applies: (view) => toolApplies('flow', view) },
       choice(
@@ -57,7 +60,7 @@ export const brushCategories: readonly BrushCategory[] = categoriesForEngines([
       ),
       ...photoshopRows(
         'tool',
-        photoshopKeys('tool').filter((key) => key !== 'mode')
+        photoshopKeys('tool').filter((key) => !toolLevels.includes(key))
       )
     ]
   },

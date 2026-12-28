@@ -57,6 +57,10 @@ function setup(initial: Partial<Brush>) {
     const adjust = createBrushAdjust({
       brush,
       update: (patch) => setBrush((value) => ({ ...value, ...patch })),
+      strength: {
+        read: () => brush().opacity,
+        write: (opacity) => setBrush((value) => ({ ...value, opacity }))
+      },
       available
     });
     return { adjust, brush, setAvailable };

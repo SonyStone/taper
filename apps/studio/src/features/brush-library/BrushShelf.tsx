@@ -2,7 +2,7 @@ import type { BrushResource } from '@taperpaint/abr-paint/resources';
 import type { Result } from 'neverthrow';
 import { createEffect, createMemo, createSignal, For, onSettled, Show, untrack } from 'solid-js';
 import { SketchIcon, type SketchIconName } from '../../shared/ui/SketchIcon';
-import { brushKind } from './brushKind';
+import { brushKind, brushKindIcons } from './brushKind';
 import { brushOwnName } from './brushOwnName';
 import type { BrushPreset } from './brushPresets';
 import styles from './BrushShelf.module.css';
@@ -141,7 +141,7 @@ export function BrushShelf(props: {
           <Show when={props.modified(actual().id)}>
             <span class={styles.modified} title="Changed, not saved" />
           </Show>
-          <Show when={kindIcons[kind()]}>
+          <Show when={brushKindIcons[kind()]}>
             {(icon) => (
               <span class={styles.kind} data-kind={kind()}>
                 <SketchIcon name={icon()} size={14} />
@@ -317,9 +317,6 @@ const foundLimit = 120;
 const sampleHeight = 44;
 const sampleWidth = 180;
 
-const kindIcons = {
-  brush: undefined, pencil: 'pencil', eraser: 'erase', smudge: 'smudge', mixer: 'mixer', sharpen: 'sharpen', blur: 'blur'
-} as const satisfies Record<ReturnType<typeof brushKind>, SketchIconName | undefined>;
 const kindNames = {
   brush: 'Brush', pencil: 'Pencil', eraser: 'Eraser', smudge: 'Smudge', mixer: 'Mixer brush', sharpen: 'Sharpen',
   blur: 'Blur'

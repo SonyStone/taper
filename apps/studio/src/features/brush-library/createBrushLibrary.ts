@@ -13,7 +13,7 @@ import { linearCoveragePrefix, paintSampledCoverage } from './sampledCoverage';
 /**
  * The brush library: built-in presets followed by the user's presets in creation order. Stored presets load lazily:
  * `load` reads one preset, `loadAll` the list, and only legacy conversions read images. `resources` reads a preset's images when it
- * is used, keeping recently used images in memory within `imageBudget`. Changes apply at once and are written to
+ * is used, or makes those of a built-in one, keeping recently used images in memory within `imageBudget`. Changes apply at once and are written to
  * `storage` in the background; images not yet written stay in memory regardless of the budget.
  *
  * Loading a legacy preset converts it once before publishing it. Sampled and prepared ABR presets read their coverage during conversion.
@@ -289,6 +289,11 @@ export function createBrushLibrary(options: {
       images.put(image, true);
       found.set(image.id, image);
     };
+    if (preset.builtIn && preset.abrDocument && ids.some((id) => !found.has(id))) {
+      // Nothing of a brush that ships with Paint is stored: its tip is made from its document.
+      const { prepareDocument } = await import('./abrPresetDocument');
+      (await prepareDocument(preset.abrDocument, new Map())).resources.forEach(hold);
+    }
     const missing = ids.filter((id) => !found.has(id));
     const stored = missing.length > 0 ? await options.storage?.readResources(missing) : [];
     stored?.forEach(hold);

@@ -1,6 +1,6 @@
 // Brush presets: the library of built-in and user presets, their IndexedDB storage and resource uploads to the engine.
 export * from './brushPresets';
-export { brushErases, brushKind } from './brushKind';
+export { brushErases, brushKind, brushKindIcons, brushRetouches } from './brushKind';
 export { brushAfter, rootGroupOf } from './brushSets';
 export * from './createBrushLibrary';
 export * from './createBrushStorage';

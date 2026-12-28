@@ -271,7 +271,7 @@ export type WorkspaceControls = Pick<
 
 /**
  * Photoshop's layout at the reference cells: in the corner the menu, under it the tools in a column docked to the left edge (move, lasso, the brush,
- * the eraser, the fill and the gradient, the local undo where Photoshop has its History Brush, the pipette and symmetry); along the top the options strip, starting with the file commands, then the brush's own options as
+ * the eraser, the fill and the gradient, Smudge, the local undo where Photoshop has its History Brush, the pipette and symmetry); along the top the options strip, starting with the file commands, then the brush's own options as
  * Photoshop's options bar has them (the brush library, Brush settings, then size and opacity as numbers that a drag
  * scrubs, as Photoshop's fields are) with undo and redo; the view's
  * zoom, rotation, full screen, Zen mode and the frames at the bottom left, where Photoshop shows the zoom; and on the right edge, docked, the
@@ -294,9 +294,10 @@ export const photoshopBoard: Board = {
         part('ps-eraser', 'action:eraser', 0, 4),
         part('ps-fill', 'action:fill', 0, 5),
         part('ps-gradient', 'action:gradient', 0, 6),
-        part('ps-history', 'action:local-undo', 0, 7),
-        part('ps-pipette', 'color:here', 0, 8),
-        part('ps-symmetry', 'action:symmetry', 0, 9)
+        part('ps-smudge', 'preset:builtin:smudge', 0, 7),
+        part('ps-history', 'action:local-undo', 0, 8),
+        part('ps-pipette', 'color:here', 0, 9),
+        part('ps-symmetry', 'action:symmetry', 0, 10)
       ]
     },
     {
@@ -362,7 +363,7 @@ const moreToolsParts = [
 
 /**
  * Procreate's layout: a slim bar across the top, at its left the menu, the file commands, the selection and transform tools, undo and
- * redo and a drawer with the other tools, at its right the brush library, the eraser, the layers button and the color swatch, as Procreate orders them;
+ * redo and a drawer with the other tools, at its right the brush library, Smudge, the eraser, the layers button and the color swatch, as Procreate orders them;
  * and on the left edge the size slider over the opacity slider, as Procreate's sidebar, with the clear color between
  * them, where Procreate has the button the free hand holds while the pen draws. Nothing else lies on the canvas: the layers button opens the layers in their wide tree look, and the swatch the pickers, each dropping down
  * under the bar with its right edge under the button, as Procreate's popovers do.
@@ -387,9 +388,10 @@ export const procreateBoard: Board = {
       at: { x: 1, y: 0 },
       parts: [
         part('pc-brushes', 'action:brushes', 0, 0),
-        part('pc-eraser', 'action:eraser', 1, 0),
-        part('pc-layers', 'layers:opener', 2, 0),
-        part('pc-color', 'color:swatch', 3, 0)
+        part('pc-smudge', 'preset:builtin:smudge', 1, 0),
+        part('pc-eraser', 'action:eraser', 2, 0),
+        part('pc-layers', 'layers:opener', 3, 0),
+        part('pc-color', 'color:swatch', 4, 0)
       ]
     },
     {

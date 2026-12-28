@@ -16,6 +16,16 @@ afterEach(() => {
   disposers.splice(0).forEach((dispose) => dispose());
 });
 
+it('makes the tip of a built-in tool from its document, as storage has none of it', async () => {
+  const { library } = open(crypto.randomUUID());
+  for (const id of ['builtin:smudge', 'builtin:blur', 'builtin:sharpen', 'builtin:mixer']) {
+    const tool = library.find(id)!;
+    const images = (await library.resources(tool))._unsafeUnwrap();
+    expect(images.map((resource) => resource.id)).toEqual(tool.resourceIds);
+    expect(images[0]!.pixels.some((coverage) => coverage > 0)).toBe(true);
+  }
+});
+
 it('stores user presets and loads them lazily, one at a time or as a list, without their images', async () => {
   const name = crypto.randomUUID();
   const first = open(name);

@@ -41,6 +41,23 @@ export function barsFixture(width: number, height: number, rgb: readonly number[
   return pixels;
 }
 
+/**
+ * The same bars run into the ground, which the layer holds too, for a sample of a brush that sharpens: a hard edge is as
+ * sharp as it gets, and sharpening leaves the paint's coverage alone.
+ */
+export function softBarsFixture(width: number, height: number, rgb: readonly number[]) {
+  const pixels = new Uint8Array(width * height * 4);
+  const light = rgb.reduce((sum, channel) => sum + channel, 0) / 3 < 128;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const bar = barStrength * (0.5 + 0.5 * Math.cos(((x - barWidth / 2) / barPitch) * 2 * Math.PI));
+      pixels.set([...rgb.map((channel) => Math.round(channel + ((light ? 255 : 0) - channel) * bar)), 255], (y * width + x) * 4);
+    }
+  }
+
+  return pixels;
+}
+
 const barPitch = 12;
 const barWidth = 5;
 /** How far a bar stands out from the ground towards white or black. */

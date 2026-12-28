@@ -101,6 +101,10 @@ test('is drawn to size by its edges, takes more columns, and keeps its size', as
   const settled = () => expect.poll(() => panel.locator('canvas:not([data-preview-state="ready"])').count()).toBe(0);
 
   await page.getByRole('button', { name: 'Brushes', exact: true }).click();
+  // Samples are drawn as they come into view, the last brushes' only once the list is scrolled to them.
+  await expect(panel.locator('canvas').first()).toHaveAttribute('data-preview-state', 'ready');
+  await expect(panel.locator('canvas[data-preview-state="pending"]')).toHaveCount(0);
+  await panel.getByRole('option').last().scrollIntoViewIfNeeded();
   await settled();
   const before = (await panel.boundingBox())!;
   expect(await columns()).toBe(2);

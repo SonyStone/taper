@@ -1,6 +1,6 @@
 import type { PreviewVariant } from '@taperpaint/core/preview/protocol';
 import { createEffect, createSignal, onSettled, Show } from 'solid-js';
-import { brushKind, brushOwnName, PresetStroke } from '../../../features/brush-library';
+import { brushKind, brushKindIcons, brushOwnName, brushRetouches, PresetStroke } from '../../../features/brush-library';
 import { path } from '../../../features/properties';
 import { SketchIcon } from '../../../shared/ui/SketchIcon';
 import { useGrid } from '../grid';
@@ -66,7 +66,8 @@ export function presetSampleVariant(width: number, height: number): PreviewVaria
 /**
  * Controlled library sample. Its renderer owns only cacheable preview resources and releases them on disposal. From
  * `largePreset` pixels high the sample fills the part over the brush's name; lower, a one-cell sample stands beside
- * it. The name shows as `presetCaption` shortens it for the room; a tile too small for any of it has a brush glyph in the
+ * it, or in its place the icon of a tool that works on the paint that is there, as one cell holds too little to show
+ * that. The name shows as `presetCaption` shortens it for the room; a tile too small for any of it has a brush glyph in the
  * sample's corner instead. The sample draws the
  * brush as it draws now, edits not yet saved included; a dot in the top right corner marks a brush so changed.
  */
@@ -93,11 +94,12 @@ export function PresetPart(
         ));
   const height = () => length(props.span.rows) - (large() && caption() ? 22 : 0);
   const sampleWidth = () => (large() || !caption() ? length(props.span.columns) : length(1));
-  const variant = () => {
-    const fitting = presetSampleVariant(sampleWidth(), height());
-    // One touch of a brush that only moves or softens paint shows nothing.
-    return fitting === 'dab' && props.preset && movesPaint.has(brushKind(props.preset.settings)) ? 'short' : fitting;
-  };
+  const variant = () => presetSampleVariant(sampleWidth(), height());
+  /** One touch of a brush that only moves or softens paint shows nothing. */
+  const icon = () =>
+    variant() === 'dab' && props.preset && brushRetouches(props.preset.settings)
+      ? brushKindIcons[brushKind(props.preset.settings)]
+      : undefined;
 
   // The preview engine accepts hex colors only; read the CSS palette after mount and whenever theme options change.
   const readPalette = () => {
@@ -148,18 +150,29 @@ export function PresetPart(
               class={styles.sample}
               style={{ width: large() || !caption() ? '100%' : `${length(1)}px`, height: `${height()}px` }}
             >
-              <PresetStroke
-                preset={preset()}
-                resources={props.resources}
-                variant={variant()}
-                color={sampleColor()}
-                height={height()}
-                background={sampleBackground()}
-                overrideColor
-                passing={!props.catalog}
-              />
+              <Show
+                when={icon()}
+                fallback={
+                  <PresetStroke
+                    preset={preset()}
+                    resources={props.resources}
+                    variant={variant()}
+                    color={sampleColor()}
+                    height={height()}
+                    background={sampleBackground()}
+                    overrideColor
+                    passing={!props.catalog}
+                  />
+                }
+              >
+                {(name) => (
+                  <span class={styles.presetIcon}>
+                    <SketchIcon name={name()} size={20} />
+                  </span>
+                )}
+              </Show>
             </span>
-            <Show when={caption()} fallback={<BrushMark />}>
+            <Show when={caption()} fallback={<Show when={!icon()}><BrushMark /></Show>}>
               {(shown) => <span class={styles.name}>{shown()}</span>}
             </Show>
             <Show when={props.onOpen && caption()}>
@@ -239,8 +252,6 @@ function hexRelativeLuminance(hex: string) {
   return 0.2126 * channels[0]! + 0.7152 * channels[1]! + 0.0722 * channels[2]!;
 }
 
-const movesPaint: ReadonlySet<ReturnType<typeof brushKind>> = new Set(['smudge', 'mixer', 'sharpen', 'blur']);
-
 /** The height in CSS pixels from which a preset stacks its sample over its name. */
 const largePreset = 60;
 /** How `.preset.large` sets a name under its sample: its type and its inset from the tile's sides. */
@@ -256,7 +267,11 @@ function rowNameGap(cell: number) {
   return (cell - 20) / 2 + 20 + 6 - cell;
 }
 
-/** The binding of a part that shows the preset `presetId` names, its kind's suffix by default, and paints with it. */
+/**
+ * The binding of a part that shows the preset `presetId` names, its kind's suffix by default, and paints with it. A tool
+ * that works on the paint that is there is taken up for a moment: a press on it while it is in hand goes back to the
+ * brush painted with before.
+ */
 export function presetNeeds(
   services: LegoServices,
   frame: PartBinding,
@@ -264,6 +279,15 @@ export function presetNeeds(
 ) {
   const id = () => (presetId ? presetId() ?? '' : frame.kind.slice('preset:'.length));
   const foreground = services.properties.bind(path.color.value);
+  const inHand = () => {
+    const tool = services.tools.current();
+    return services.tools.preset() === id() && (tool === 'brush' || tool === 'eraser');
+  };
+  const retouches = (preset: string) => {
+    const found = services.presets.all().find((candidate) => candidate.id === preset);
+    return found !== undefined && brushRetouches(found.settings);
+  };
+
   return {
     /** The part stands for one preset for good, and says so once that is gone. */
     pinned: presetId === undefined,
@@ -287,16 +311,15 @@ export function presetNeeds(
     },
     /** The tool in use paints or erases with this preset. */
     get active() {
-      const tool = services.tools.current();
-      return (
-        services.tools.preset() === id() &&
-        (tool === 'brush' || tool === 'eraser')
-      );
+      return inHand();
     },
     get themeKey() {
       return `${services.workspace.luminance()}:${services.workspace.accent()}`;
     },
     resources: services.presets.resources,
-    choose: frame.command(() => services.operators.dispatch('brush.choosePreset', { id: id() }, { source: 'part' }))
+    choose: frame.command(() => {
+      const chosen = inHand() && retouches(id()) ? services.presets.recentBrushes().find((before) => !retouches(before)) : undefined;
+      return services.operators.dispatch('brush.choosePreset', { id: chosen ?? id() }, { source: 'part' });
+    })
   };
 }

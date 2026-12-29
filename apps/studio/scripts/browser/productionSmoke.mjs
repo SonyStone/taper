@@ -1,21 +1,14 @@
 import { chromium, expect } from '@playwright/test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
+import { productionChromeArgs } from './productionChrome.mjs';
 import { startBrowserServer } from './server.mjs';
 
-/**
- * GitHub's runners have no GPU. Chrome then offers a software WebGPU device, but unless the page is composited by the
- * same software Vulkan it cannot create the canvas image and drops the device moments after Paint starts.
- */
-const softwareGraphics = ['--enable-features=Vulkan', '--use-vulkan=swiftshader', '--use-angle=swiftshader'];
 const sampleAbr = fileURLToPath(new URL('../../../../tests/fixtures/Basic_3.abr', import.meta.url));
 const server = await startBrowserServer({ preview: true });
 let browser;
 try {
-  browser = await chromium.launch({
-    channel: 'chrome',
-    args: ['--enable-unsafe-webgpu', ...(process.platform === 'darwin' ? ['--use-angle=metal'] : softwareGraphics)]
-  });
+  browser = await chromium.launch({ channel: 'chrome', args: productionChromeArgs });
   const page = await browser.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));

@@ -141,6 +141,35 @@ it('hands the undo history and tools over to the next engine of the drawing, and
   });
 });
 
+it('opens the drawing with its undo history when another Taper stored tools this one cannot read', async () => {
+  const storage = createMemoryStorage();
+  const pixels = new Uint8Array(256 * 256 * 4).fill(9);
+  const first = startStudioRuntime({
+    renderer: createRendererDouble({
+      finish: vi.fn(async (): Promise<TileChange[]> => [{ layerId: 'layer-1', key: '0,0', before: undefined, after: pixels }])
+    }),
+    storage: await storage('paint-studio')
+  });
+  await first.init();
+  first.send({ type: 'begin', brush: defaultBrush(), samples: [{ x: 10, y: 10, pressure: 1, time: 0 }] });
+  first.send({ type: 'end' });
+  await first.next((event) => event.type === 'state' && event.document.canUndo);
+  first.send({ type: 'dispose', handoff: true });
+  await first.next((event) => event.type === 'disposed');
+
+  const second = startStudioRuntime({
+    renderer: createRendererDouble({
+      restoreTools: vi.fn(() => {
+        throw new Error('Unknown tool state.');
+      })
+    }),
+    storage: await storage('paint-studio')
+  });
+  await second.init();
+  expect(second.events.filter((event) => event.type === 'error')).toEqual([]);
+  expect(lastState(second.events).document).toMatchObject({ canUndo: true, tileCount: 1 });
+});
+
 /** The latest `state` event among `events`. */
 function lastState(events: readonly PaintEvent[]) {
   return events.filter((event): event is StateEvent => event.type === 'state').at(-1)!;

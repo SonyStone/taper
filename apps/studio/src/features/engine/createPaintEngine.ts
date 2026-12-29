@@ -156,7 +156,8 @@ export function createPaintEngine(options: {
     restored: events.restored,
     /**
      * `busy` while the drawing is open in another tab, so this engine cannot open it; `lost` once another tab took it
-     * over, after which this engine no longer saves; `moved` once `moveOut` started handing it to another tab.
+     * over, after which this engine no longer saves; `moved` once `moveOut` started handing it to another tab, and
+     * `updating` once it did so for the reload into a new version.
      * `takeOver` takes it back.
      */
     storageLock,
@@ -170,6 +171,8 @@ export function createPaintEngine(options: {
     commandBusy: () => rpc.busy('command'),
     /** Like `commandBusy`, including a command started earlier in the current event. */
     isCommandBusy: () => rpc.isBusy('command'),
+    /** Whether any request, such as an export or the drawing's picture, is waiting for the engine. */
+    awaitsReply: rpc.awaitsReply,
     connect,
     send,
     switchMode,

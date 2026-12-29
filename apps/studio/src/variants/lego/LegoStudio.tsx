@@ -31,6 +31,7 @@ import {
   PaintEditor,
   PaintStage,
   SessionNotices,
+  type ReloadGuard,
   StageDiagnostics,
   StageGuides,
   StageOverlays
@@ -122,6 +123,10 @@ export function LegoStudio(
     gallery?: OpenedGallery;
     /** Host-owned installation, offline status and build identity in the File menu. */
     applicationControls?: JSX.Element;
+    /** A notice of the host, shown with the session's own. */
+    notice?: JSX.Element;
+    /** Gives the host the open drawing's say in reloading the page, and nothing once the editor is gone. */
+    onDrawing?: (drawing: ReloadGuard | undefined) => void;
   }
 ) {
   /**
@@ -165,6 +170,10 @@ export function LegoStudio(
       const page = ui().brushPanel?.page;
       return open?.kind === 'part' ? open.partKind : open?.kind ?? (page && brushPanelKinds[page]);
     }
+  });
+  onSettled(() => {
+    props.onDrawing?.(session.host.reload);
+    return () => props.onDrawing?.(undefined);
   });
   const faceBoard = createFaceBoard(session);
   /** The board's commands, which the studio's rows lift new parts with; set by the board as it is made. */
@@ -1094,6 +1103,7 @@ export function LegoStudio(
                 </div>
                 <RegionBoundary name="The notices">
                   <SessionNotices session={session} area={canvasArea()} ref={setNoticeStack}>
+                    {props.notice}
                     <Show when={note()}>
                       {(text) => (
                         <NoticeBar ref={setPopupElement} label="Note" role="dialog">

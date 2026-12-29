@@ -556,7 +556,7 @@ export function assemblePaintKernel(
       });
     }
 
-    const tools = command.tools ?? previous?.handoff?.tools;
+    const { tools } = command;
     if (initialState) {
       const { camera, controls } = initialState;
       viewport.restoreView(runtime, camera, controls?.viewport);
@@ -576,7 +576,10 @@ export function assemblePaintKernel(
 
     if (tools !== undefined) {
       frame.renderer!.restoreTools(tools);
+    } else {
+      continueTools(previous?.handoff);
     }
+
     const revisions = initialState?.revisions;
     if (revisions) {
       document.restoreRevisions(revisions);
@@ -743,6 +746,19 @@ export function assemblePaintKernel(
       return true;
     } catch {
       // A different drawing opens with its own empty history.
+    }
+  }
+
+  /** Continues the previous runtime's tool paint, unless a Taper with another format of it wrote the handoff. */
+  function continueTools(handoff: EngineHandoff | undefined) {
+    if (!handoff?.tools) {
+      return;
+    }
+
+    try {
+      frame.renderer!.restoreTools(handoff.tools);
+    } catch {
+      // The tools validate their own format before they change; they start clean, as in a drawing just opened.
     }
   }
 

@@ -418,6 +418,10 @@ export function restoreView(value: unknown): Camera | undefined {
  * referring to stored tile versions, and the renderer's tool state. Stored beside the checkpoint under the `handoff`
  * key, written in the same transaction; every other checkpoint removes it, so a stored handoff always continues the
  * stored drawing.
+ *
+ * The next engine may be of a newer Taper: an update hands the drawing over too. Raise `version`, here and in
+ * `handoffSchema`, with a change of `DocumentHistory` that cannot read the steps an earlier Taper stored; those are then
+ * left out and the drawing opens with an empty history. `handoffFormat.test.ts` keeps steps of the current version.
  */
 export type EngineHandoff = { version: 1; history: DocumentHistory; tools?: RendererToolState };
 

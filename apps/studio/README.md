@@ -129,7 +129,7 @@ For deployment, serve `dist` at the root of an HTTPS origin. Plain HTTP on a LAN
 
 The File menu shows **Ready to work offline** after the editor has been cached. The precache includes the lazy editor modules, the drawing worker, icons and color-management WASM; ABR parser runtimes are cached after their first use. Drawings persist in IndexedDB.
 
-New versions use the [Vite PWA waiting-worker strategy](https://vite-pwa-org.netlify.app/guide/prompt-for-update). Taper never calls `skipWaiting` or reloads the page for an update. After the menu reports an update, or after redeploying, finish saving and close every Taper window before reopening. Installation and offline caching apply only to the standalone app. Vite development mode does not install a service worker.
+Taper updates itself (`features/pwa/createAppUpdate.ts`). A new version is downloaded in the background and replaces the running one once that disturbs nobody: right after opening, or when the page is hidden, and only while no tab holds something a reload would lose (`features/session/createReloadGuard.ts`): unsaved changes, an open edit, a selection, copied pixels, a file on its way or live viewers. All tabs change together. The drawing goes to the reloaded page with its undo history, through the same handoff as a move to a new tab; raise the version of `EngineHandoff` when a change cannot read the steps stored before it. `pnpm build:smoke` replays an update in Chrome. Installation and offline caching apply only to the standalone app. Vite development mode does not install a service worker.
 
 ## Documentation
 

@@ -14,25 +14,24 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('reports offline readiness and waits for windows to close instead of activating an update', () => {
-  const { options, update, state } = mount();
+it('reports offline readiness and a downloaded update, and hands the drawing over before the reload', async () => {
+  const { options, update, state, handOver, reload } = mount();
   options().onOfflineReady?.();
   flush();
   expect(state().status()).toBe('Ready to work offline.');
   options().onNeedRefresh?.();
   flush();
-  expect(state().status()).toContain('close all Taper windows');
+  expect(state().status()).toContain('A new version is downloaded');
   expect(update).not.toHaveBeenCalled();
+  options().onNeedReload?.();
+  expect(handOver).toHaveBeenCalledOnce();
+  expect(reload).not.toHaveBeenCalled();
+  await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
 });
 
 it('recognizes an already active offline worker when reopening the app', () => {
   const { options, state } = mount();
-  options().onRegisteredSW?.('/sw.js', {
-    active: {},
-    waiting: null,
-    installing: null,
-    update: vi.fn(async () => undefined)
-  } as unknown as ServiceWorkerRegistration);
+  options().onRegisteredSW?.('/sw.js', registration());
   flush();
   expect(state().status()).toBe('Ready to work offline.');
 });
@@ -43,8 +42,9 @@ it('checks for a new version when registered, when the page becomes visible agai
     let visibility: DocumentVisibilityState = 'visible';
     vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility);
     const { options } = mount();
-    const update = vi.fn(async () => undefined);
-    options().onRegisteredSW?.('/sw.js', { update } as unknown as ServiceWorkerRegistration);
+    const registered = registration();
+    const { update } = registered;
+    options().onRegisteredSW?.('/sw.js', registered);
     flush();
     expect(update).toHaveBeenCalledOnce();
 
@@ -116,10 +116,12 @@ function mount() {
   vi.stubEnv('PROD', true);
   vi.stubGlobal('isSecureContext', true);
   const previous = Object.getOwnPropertyDescriptor(navigator, 'serviceWorker');
-  Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: {} });
+  Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: new EventTarget() });
   let callbacks!: NonNullable<Parameters<typeof registerSW>[0]>;
   let controller!: ReturnType<typeof createPwa>;
   const update = vi.fn(async () => undefined);
+  const handOver = vi.fn(async () => undefined);
+  const reload = vi.fn();
   const register: typeof registerSW = (options) => {
     callbacks = options!;
     return update;
@@ -127,7 +129,7 @@ function mount() {
   const host = document.createElement('div');
   document.body.append(host);
   const unmount = render(() => {
-    controller = createPwa(register);
+    controller = createPwa(register, { holding: () => false, handOver, reload });
     return <div />;
   }, host);
   dispose = () => {
@@ -139,5 +141,12 @@ function mount() {
     }
   };
   flush();
-  return { options: () => callbacks, update, state: () => controller };
+  return { options: () => callbacks, update, state: () => controller, handOver, reload };
+}
+
+/** A registration whose worker is active, with nothing newer. */
+function registration() {
+  return Object.assign(new EventTarget(), {
+    active: {}, waiting: null, installing: null, update: vi.fn(async () => undefined)
+  }) as unknown as ServiceWorkerRegistration;
 }

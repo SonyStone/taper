@@ -135,8 +135,11 @@ export function createOperatorDispatcher<Context>(
   } = {}
 ) {
   const listeners = new Set<(event: OperatorDispatchEvent) => void>();
+  const [running, setRunning] = createSignal(0, { ownedWrite: true });
 
   return {
+    /** Whether an async operator has not settled yet. */
+    isRunning: () => running() > 0,
     /**
      * Returns serializable descriptors with live preconditions evaluated against default arguments, where available.
      * Use `canRun` with explicit arguments to check availability for a particular target.
@@ -258,7 +261,12 @@ export function createOperatorDispatcher<Context>(
           }
 
           const result = operator.run(ctx, parsed as never, requestId);
-          return result instanceof Promise ? result.then(settle, fail) : settle(result);
+          if (!(result instanceof Promise)) {
+            return settle(result);
+          }
+
+          setRunning((count) => count + 1);
+          return result.then(settle, fail).finally(() => setRunning((count) => count - 1));
         });
       } catch (cause) {
         return fail(cause);

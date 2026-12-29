@@ -2,3 +2,4 @@
 export { paintBuild, type PaintBuild } from './buildInfo';
 export { createPwa } from './createPwa';
 export { PwaControls } from './PwaControls';
+export { UpdatedNotice } from './UpdatedNotice';

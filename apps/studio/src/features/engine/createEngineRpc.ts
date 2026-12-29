@@ -31,6 +31,8 @@ export function createEngineRpc<Replies extends Record<string, unknown>>(options
     busy: (kind: Kind) => (waiting.read((counts) => counts[kind]) ?? 0) > 0,
     /** Like `busy`, including requests of `kind` started earlier in the current event; for synchronous guards. */
     isBusy: (kind: Kind) => (waiting.peek((counts) => counts[kind]) ?? 0) > 0,
+    /** Whether a caller of any kind is waiting for a reply. */
+    awaitsReply: () => waiting.read((counts) => Object.values(counts).some((count) => (count ?? 0) > 0)),
     pendingCount,
     request,
     receive,

@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite --port 3030",
     "build": "node scripts/build.mjs",
-    "build:smoke": "pnpm run build && node scripts/browser/productionSmoke.mjs",
+    "build:smoke": "pnpm run build && node scripts/browser/productionSmoke.mjs && node scripts/browser/updateSmoke.mjs",
     "preview": "vite preview --port 4030",
     "test": "vitest run && node --test scripts/paint-devtools/*.test.mjs scripts/verify-paint.test.mjs",
     "verify": "node scripts/verify-paint.mjs",

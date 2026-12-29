@@ -8,10 +8,10 @@ import styles from './StorageLockNotice.module.css';
  * when another tab took it over and this one stopped saving, `moved` when this tab handed it to a new one, where the
  * pen hovers again. One drawing is kept by one tab at a time, so that neither saves over the other or removes the
  * other's tiles. "Draw here" takes the drawing for this tab; the other one stops. The gallery, where the host has one,
- * leads to another drawing instead.
+ * leads to another drawing instead. While Taper is `updating`, the notice only says so: the page is about to reload.
  */
 export function StorageLockNotice(props: {
-  state: 'busy' | 'lost' | 'moved';
+  state: 'busy' | 'lost' | 'moved' | 'updating';
   onTakeOver: () => void;
   onGallery?: () => void;
 }) {
@@ -22,10 +22,12 @@ export function StorageLockNotice(props: {
           <strong>{texts[props.state].title}</strong>
           <p>{texts[props.state].text}</p>
         </div>
-        <Show when={props.onGallery}>{(open) => <button onClick={() => open()()}>Gallery</button>}</Show>
-        <button class={floatingBarPrimary} onClick={() => props.onTakeOver()}>
-          Draw here
-        </button>
+        <Show when={props.state !== 'updating'}>
+          <Show when={props.onGallery}>{(open) => <button onClick={() => open()()}>Gallery</button>}</Show>
+          <button class={floatingBarPrimary} onClick={() => props.onTakeOver()}>
+            Draw here
+          </button>
+        </Show>
       </NoticeBar>
     </div>
   );
@@ -44,6 +46,10 @@ const texts = {
   moved: {
     title: 'This drawing moved to a new tab',
     text: 'Chrome stopped seeing the pen above the screen in this tab, so Taper continues in a new one, with the undo history. This tab no longer saves; you can close it. Draw here to take the drawing back.'
+  },
+  updating: {
+    title: 'Updating Taper',
+    text: 'The drawing comes back in a moment, with its undo history.'
   }
 };
 

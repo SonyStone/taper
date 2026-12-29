@@ -33,6 +33,7 @@ import { createCanvasInput, createTouchHistory } from './createCanvasInput';
 import { createDeviceGuards } from './createDeviceGuards';
 import { boundsCorners, createDocumentFeatures, visibleAreaOf } from './createDocumentFeatures';
 import { createEditGate, type EditGate } from './createEditGate';
+import { createReloadGuard } from './createReloadGuard';
 import { createSessionCommands } from './createSessionCommands';
 import { createSessionOverlays } from './createSessionOverlays';
 import { createSessionTools } from './createSessionTools';
@@ -199,7 +200,7 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
         canSwitchWorker: () => !toolset.uploads.isBusy() && !engine.isCommandBusy(),
         setWorkerEnabled,
         retry: () => engine.restart(),
-        canTakeOver: () => engine.storageLock() !== undefined,
+        canTakeOver: () => ![undefined, 'updating'].includes(engine.storageLock()),
         takeOver: engine.takeOver
       },
       pressureCalibration, developer, library
@@ -209,6 +210,10 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
     setError
   });
   const { operators, properties } = commands;
+  const reload = createReloadGuard({
+    engine, transform, localUndo, selection, operators, gallery,
+    text: toolset.text, uploads: toolset.uploads, live: documentFeatures.live
+  });
   const { touchHistory, canTouchHistory } = createTouchHistory(engine, editGate, operators);
   const strokeRedraw = createStrokeRedraw({
     brush: tools.brush,
@@ -313,7 +318,9 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
       pressureCalibration,
       /** The pen's raw pressure on the canvases where the curve is edited, such as the brush studio's drawing pad. */
       penPressure,
-      restoreRenderer
+      restoreRenderer,
+      /** When the page may reload by itself, and how the drawing goes on after it; see `ReloadGuard`. */
+      reload
     },
     /** The saved drawing, its engine connection, and the tools that inspect document state. */
     document: {

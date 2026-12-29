@@ -40,7 +40,7 @@ export function createEngineConnection(
     session: { mode: ExecutionMode };
     switchTarget: ExecutionMode | undefined;
     ready: boolean;
-    storageLock: 'busy' | 'lost' | 'moved' | undefined;
+    storageLock: 'busy' | 'lost' | 'moved' | 'updating' | undefined;
   }>({ session: { mode: initialMode() }, switchTarget: undefined, ready: false, storageLock: undefined }, { shallow: true });
   const mode = () => status.read((s) => s.session.mode);
   /** The next engine takes the drawing's storage from the one holding it; see `takeOver`. */
@@ -426,12 +426,13 @@ export function createEngineConnection(
   }
 
   /**
-   * Hands the drawing to Paint in another tab, such as a new one opened because Chrome stopped reporting pen hover
-   * here: the engine commits a stroke in progress, saves the drawing with its undo history and renderer tools, and
-   * stops, so that the next engine to open the drawing continues them. `storageLock` becomes `moved` at once; `takeOver`
-   * takes the drawing back. Resolves with whether the engine saved and stopped; false when no engine was connected.
+   * Hands the drawing to the next engine that opens it: Paint in another tab (`moved`), such as a new one opened because
+   * Chrome stopped reporting pen hover here, or this page once it reloaded into a new version (`updating`). The engine
+   * commits a stroke in progress, saves the drawing with its undo history and renderer tools, and stops, so that the
+   * next one continues them. `storageLock` becomes `reason` at once; `takeOver` takes the drawing back. Resolves with
+   * whether the engine saved and stopped; false when no engine was connected.
    */
-  function moveOut(): Promise<boolean> {
+  function moveOut(reason: 'moved' | 'updating' = 'moved'): Promise<boolean> {
     const move = handOver;
     handOver = undefined;
     if (!move) {
@@ -441,7 +442,7 @@ export function createEngineConnection(
     endSwitchWait();
     status.transact((s) => {
       s.switchTarget = undefined;
-      s.storageLock = 'moved';
+      s.storageLock = reason;
     });
     events.resetSelection();
     return move();

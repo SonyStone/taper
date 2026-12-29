@@ -6,15 +6,17 @@ import { ResultAsync } from 'neverthrow';
 import { createEffect, createSignal, getOwner, isDisposed, onSettled } from 'solid-js';
 import type { registerSW } from 'virtual:pwa-register';
 import type { InstallError } from '../../shared/errors';
+import { createAppUpdate } from './createAppUpdate';
 
 /**
  * Tracks the browser's one-shot install prompt and the service worker's offline readiness for the standalone app.
- * Never calls skipWaiting or reloads: an update activates after every Taper window has closed. An installed app may
- * stay open for days without navigating, so a visible page also asks the server for a new version when it becomes
+ * A new version is downloaded in the background and brought by `createAppUpdate`, without a question. An installed app
+ * may stay open for days without navigating, so a visible page also asks the server for a new version when it becomes
  * visible and every `updateCheckMs`.
  * Must be created within a Solid owner; registration starts after mount, in production builds only.
  */
-export function createPwa(register: typeof registerSW) {
+export function createPwa(register: typeof registerSW, page: Parameters<typeof createAppUpdate>[0]) {
+  const update = createAppUpdate(page);
   const owner = getOwner()!;
   const [prompt, setPrompt] = createSignal<InstallPromptEvent | undefined>(undefined);
   const [installing, setInstalling] = createSignal(false);
@@ -74,12 +76,15 @@ export function createPwa(register: typeof registerSW) {
         }
 
         setRegistration(registered);
+        update.follow(registered);
         if (registered.active && !registered.waiting && !registered.installing) {
           report('Ready to work offline.');
         }
       },
       onOfflineReady: () => report('Ready to work offline.'),
-      onNeedRefresh: () => report('Update ready. After saving, close all Taper windows and reopen to update.'),
+      onNeedRefresh: () => report('A new version is downloaded. Taper changes to it once you leave it for a moment.'),
+      // Without this the plugin reloads the page before the drawing is handed over.
+      onNeedReload: () => void update.restart(),
       onRegisterError: () => report('Offline setup failed. Reopen Taper online to retry.')
     });
   });
@@ -93,6 +98,8 @@ export function createPwa(register: typeof registerSW) {
      */
     homeScreenHint: isIosBrowserTab(),
     installing,
+    /** Whether Taper has just updated itself, until the page is touched. */
+    updated: update.updated,
     /** Offline readiness and update status for the drawing menu. */
     status,
     /** The latest refused install prompt; cleared by the next attempt. */

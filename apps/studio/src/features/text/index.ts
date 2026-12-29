@@ -4,3 +4,4 @@ export * from './createText';
 export * from './TextControls';
 export * from './TextOverlay';
 export { isText } from './writtenText';
+export { photoshopTexts } from './photoshopText';

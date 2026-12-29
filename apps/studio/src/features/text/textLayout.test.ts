@@ -60,11 +60,13 @@ describe('layout', () => {
 describe('stretches', () => {
   const mixed = (text: string, spans: TextSpan[], patch: Partial<TextSource> = {}) => lay(text, { spans, ...patch });
 
-  it('sets each in its own font, size and weight, on one baseline, and makes a line as high as its largest letters', () => {
+  it('sets each in its own font, size and weight, on one baseline, as far under the line above as its largest letters need', () => {
     const { geometry, lines, missing } = mixed('аБв\nг', [{ start: 1, end: 2, size: 60, weight: 700 }, { start: 2, end: 3, font: 'mono' }]);
     const [small, large, mono] = [lay('а'), lay('Б', { size: 60, bold: true }), lay('в', { font: 'mono' })];
     expect(lines[0]!.width).toBeCloseTo(small.geometry.width + large.geometry.width + mono.geometry.width);
-    expect(lines.map(({ height }) => Math.round(height))).toEqual([90, 30]);
+    // The large letters are on the first line, and the second one follows as closely as its own ask for.
+    const baselines = [...new Set(geometry.letters.map(([, , y]) => y * 20))];
+    expect(baselines[1]! - baselines[0]!).toBeCloseTo(30, 3);
     expect(lines[1]!.y).toBeCloseTo(lines[0]!.height);
     expect(new Set(geometry.letters.slice(0, 3).map(([, , y]) => y)).size).toBe(1);
     const bounds = shapeBounds(shape(geometry));
@@ -77,8 +79,8 @@ describe('stretches', () => {
     const { lines } = mixed('один два три', [{ start: 5, end: 8, size: 40 }], { wraps: true, width: measureText('один два') });
     expect(lines.map(({ text }) => text)).toEqual(['один ', 'два ', 'три']);
     expect(lines[1]!.stops.map(({ offset }) => offset)).toEqual([5, 6, 7, 8, 9]);
-    // A line without letters is as high as what would be typed there.
-    expect(mixed('а\n\nб', [{ start: 2, end: 3, size: 40 }]).lines.map(({ height }) => Math.round(height))).toEqual([30, 60, 30]);
+    // A line without letters is as high as what would be typed there: 30 more than one of the usual size.
+    expect(mixed('а\n\nб', [{ start: 2, end: 3, size: 40 }]).geometry.height).toBeCloseTo(lay('а\n\nб').geometry.height + 30);
   });
 
   it('draws lines under single words, and tells which letters have a color of their own', () => {

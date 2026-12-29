@@ -35,7 +35,7 @@ test('changed files run their topic in the browser, and the GPU only where they 
   assert.deepEqual(e2eOf(planned('apps/studio/src/unnamed.ts')), smokeSpecs.map(name => `${name}.spec.ts`));
   // Two topics together, each spec once.
   assert.deepEqual(e2eOf(planned('apps/studio/src/features/frames/createFrames.ts', 'packages/psd/src/index.ts')), [
-    'pictures.spec.ts', 'psd-layers.spec.ts', 'session-features.spec.ts'
+    'pictures.spec.ts', 'psd-layers.spec.ts', 'psd-text.spec.ts', 'session-features.spec.ts'
   ]);
   for (const file of ['apps/studio/playwright.config.ts', 'apps/studio/tests/e2e/support/fixtures.ts', 'apps/studio/scripts/browser/server.mjs']) {
     assert.deepEqual(e2eOf(planned(file, 'apps/studio/src/features/frames/createFrames.ts')), ['--project=core'], file);

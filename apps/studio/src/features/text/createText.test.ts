@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createFonts, type Fonts } from '../fonts';
 import { circleFont, serveFonts, stretchFont } from '../../shared/testing/testFonts';
 import { createShapes, type VectorCommand, type VectorLayerView } from '../shapes';
-import { createText, type Text } from './createText';
+import { createText, type PhotoshopText, type Text } from './createText';
 
 let dispose: (() => void) | undefined;
 beforeEach(() => localStorage.clear());
@@ -407,8 +407,49 @@ it('changes all words of selected text at once', async () => {
   expect(layers()[0]!.shapes[0]!.geometry).not.toHaveProperty('spans');
 });
 
+it('writes in text of a Photoshop document, which becomes a shape with the first change', async () => {
+  const run = { font: 'Inter-Bold', size: 48, leading: 60, tracking: 0.05, fauxBold: false, fauxItalic: false, underline: false, strikethrough: false };
+  const text: PhotoshopText['text'] = {
+    text: 'Мост', runs: [{ ...run, length: 1, color: [255, 0, 0] }, { ...run, length: 3, color: [0, 0, 255] }], align: 'left',
+    transform: [1, 0, 0, 1, 200, 300], bounds: [0, -40, 130, 12], ink: [2, -36, 128, 0]
+  };
+  const { text: tool, tap, type, commands, errors } = await mount(undefined, [{ layerId: 'vector', text }]);
+  tap(330, 290);
+  await settledOn(() => tool.view()?.shape.geometry.text, 'Мост');
+  const { shape, selection } = tool.view()!;
+  expect(shape).toMatchObject({
+    fill: '#0000ff', geometry: { font: 'sans', bold: true, size: 48, lineHeight: 1.25, tracking: 0.05, spans: [{ start: 0, end: 1, fill: '#ff0000' }] }
+  });
+  // Its first baseline is where Photoshop has it.
+  const { baseline } = shape.geometry.typeset!;
+  expect(applyMatrix(shape.matrix, { x: 0, y: baseline * 48 })).toEqual({ x: 200, y: expect.closeTo(300, 6) });
+  expect(selection.focus).toBe(4);
+  // Looking at it changes nothing.
+  await tool.finish();
+  expect(commands).toEqual([]);
+
+  tap(330, 290);
+  await settledOn(() => tool.isWriting(), true);
+  type('ы');
+  await tool.finish();
+  expect(commands).toMatchObject([{ action: 'put', layerId: 'vector', shapes: [{ geometry: { text: 'Мосты' } }] }]);
+  expect(errors).toEqual([]);
+});
+
+it('says which fonts a text of a Photoshop document needs, and leaves it alone without them', async () => {
+  const run = { length: 1, font: 'Nowhere-Bold', size: 48, leading: 60, tracking: 0, fauxBold: false, fauxItalic: false, underline: false, strikethrough: false };
+  const { text, tap, errors, commands } = await mount((url) => (url.endsWith('/fonts') ? [] : undefined), [{ layerId: 'vector', text: {
+    text: 'A', runs: [{ ...run, color: [0, 0, 0] }], align: 'left', transform: [1, 0, 0, 1, 200, 300], bounds: [0, -40, 30, 12], ink: [0, -40, 30, 12]
+  } }]);
+  tap(210, 290);
+  await vi.waitFor(() => expect(errors).toHaveLength(1));
+  expect(errors[0]).toContain('Nowhere-Bold');
+  expect(text.isWriting()).toBe(false);
+  expect(commands).toEqual([]);
+});
+
 /** Both tools over a drawing that keeps every change at once, and the textarea they write with. */
-async function mount(answer?: Parameters<typeof serveFonts>[0]) {
+async function mount(answer?: Parameters<typeof serveFonts>[0], originals: PhotoshopText[] = []) {
   const [layers, setLayers] = createSignal<readonly VectorLayerView[]>([]);
   const [tool, setTool] = createSignal('text');
   const commands: VectorCommand[] = [];
@@ -446,6 +487,7 @@ async function mount(answer?: Parameters<typeof serveFonts>[0]) {
     fonts = createFonts({ storage: `fonts-${crypto.randomUUID()}`, fetch: serveFonts(answer), onError: ({ message }) => errors.push(message) });
     text = createText({
       ...common, active: () => tool() === 'text', tool, shapes, color: () => '#112233',
+      originals: () => originals.filter(({ layerId }) => !layers().some(({ id }) => id === layerId)),
       fonts, onError: ({ message }) => errors.push(message)
     });
     return shapes;

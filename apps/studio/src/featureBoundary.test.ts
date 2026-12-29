@@ -85,7 +85,7 @@ describe('feature boundaries', () => {
 
   it('keeps raw session factories out of hosts', () => {
     expect(rawHostCapabilities()).toEqual([]);
-  }, 20_000);
+  });
 
   it('treats an empty re-export as a value reference and a type-only one as a type reference', () => {
     const kinds = (text: string) =>

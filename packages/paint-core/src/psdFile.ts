@@ -8,7 +8,8 @@ import {
   type PsdLayerDecoration,
   type PsdLayerNode,
   type PsdNewDocumentContext,
-  type PsdNodeMask
+  type PsdNodeMask,
+  type PsdText
 } from '@taperpaint/psd';
 import { openPsd, type PsdBudgetOptions, type PsdViewerDocument } from '@taperpaint/psd/viewer';
 import { TILE_SIZE } from './brush';
@@ -30,6 +31,7 @@ import { coverageTile, effectiveCoverage, MASK_TILE_PIXELS, maskCoverage, type L
 import type { DocumentRect } from './layersInView';
 import { composeStack, quantized, tileSources } from './layerStack';
 import { paintBlend, psdBlend } from './psdBlend';
+import { movePsdText } from './psdText';
 import { layerTree, MAX_FOLDERS, parentKey, shownLayers, type ShownLayer } from './layerTree';
 import { packTile, TILE_BYTES, unpackTile, type TileData } from './tilePixels';
 import { writeLargePsd } from './writeLargePsd';
@@ -41,7 +43,8 @@ import { writeLargePsd } from './writeLargePsd';
  * goes back into the file: layer effects, adjustments and the document's own settings, and text, smart objects, shapes
  * and mask settings where the pixels or the mask are still the ones opened. Its layers keep pixels outside the canvas,
  * as they do with `options.keepsOutside`; they are cropped otherwise. What a frame clips to is written as its folder's
- * mask. A canvas over 30,000 pixels on a side is written as PSB.
+ * mask. `options.texts` become type layers, whose pixels are those of the layer. A canvas over 30,000 pixels on a side
+ * is written as PSB.
  *
  * The flattened image in the file shows the drawing. For a stack of ordinary layers it is what Photoshop composites
  * from them, with its byte opacity and `linearBlending`; Photoshop's application preference must match that setting
@@ -67,11 +70,13 @@ export async function writePsdFile(
     /** Where the canvas of `source` has its top-left corner; by default at the drawing's origin. */
     corner?: { left: number; top: number };
     keepsOutside?: boolean;
+    /** The text of layers that are to be type layers, by layer; see `separateTexts`. */
+    texts?: ReadonlyMap<string, PsdText>;
     /** Premultiplied RGBA of the drawing in `rect`, at most {@link composeSide} pixels on a side, as the canvas shows it. */
     compose?: (rect: DocumentRect) => Promise<Uint8Array>;
   } = {}
 ): Promise<Blob> {
-  const { source, corner = { left: 0, top: 0 } } = options;
+  const { source, corner = { left: 0, top: 0 }, texts = new Map<string, PsdText>() } = options;
   const records = psdRecords(nodes);
   const psdLayers: PsdLayer[] = [];
   let canvas = region ?? (source && { ...corner, width: source.width, height: source.height });
@@ -97,7 +102,7 @@ export async function writePsdFile(
     const drawn = alphaBounds(tiles);
     const bounds = crop ? intersect(drawn, crop) : drawn;
     if (!canvas) {
-      drawing = unionBounds(drawing, drawn);
+      drawing = unionBounds(drawing, texts.has(node.id) ? withLine(node, drawn) : drawn);
     }
 
     const pixels = bounds ? straightPixels(tiles, bounds) : new Uint8Array();
@@ -130,11 +135,21 @@ export async function writePsdFile(
     }
   }
 
-  const ordinary = records.every(({ node }) => isOrdinary(node));
+  const ordinary = !texts.size && records.every(({ node }) => isOrdinary(node));
   const decorations: PsdLayerDecoration[] = [];
   if (!ordinary) {
     for (const { node, end } of records) {
-      decorations.push(end ? { section: 'folderEnd' } : await decoration(node, canvas, read));
+      if (end) {
+        decorations.push({ section: 'folderEnd' });
+        continue;
+      }
+
+      // Text of the opened document that did not move comes back as Photoshop saved it.
+      const text = texts.get(node.id) ?? (node.psd?.placed && node.psd.text);
+      decorations.push({
+        ...(await decoration(node, canvas, read)),
+        ...(text ? { text: movePsdText(text, [1, 0, 0, 1, -canvas.left, -canvas.top]) } : {})
+      });
     }
   }
 
@@ -168,6 +183,12 @@ export async function writePsdFile(
   const flat = await writePsd(document, composite, context);
   const final = decorate ? await decorate(flat) : flat;
   return new Blob([final as Uint8Array<ArrayBuffer>], { type: 'image/vnd.adobe.photoshop' });
+}
+
+/** `drawn` with the line around the letters of a text layer, which is an effect in the file and no pixels. */
+function withLine({ effects = [] }: Layer, drawn: DocumentRect | undefined): DocumentRect | undefined {
+  const reach = Math.max(0, ...effects.map((effect) => (effect.kind === 'stroke' && !effect.hidden ? Math.ceil(effect.position === 'center' ? effect.size / 2 : effect.size) : 0)));
+  return drawn && { left: drawn.left - reach, top: drawn.top - reach, width: drawn.width + 2 * reach, height: drawn.height + 2 * reach };
 }
 
 /** The longest side of an area `writePsdFile` asks its `compose` for. */
@@ -565,6 +586,7 @@ function psdOrigin(node: PsdLayerNode, unknownAdjustment: boolean): PsdOrigin | 
   return {
     record: node.record,
     ...(node.content === 'pixels' ? {} : { content: kebab(node.content) as PsdOrigin['content'] }),
+    ...(node.text ? { text: node.text } : {}),
     ...(node.label ? { label: node.label } : {}),
     ...(node.undrawnEffects.length ? { effects: node.undrawnEffects } : {}),
     ...(hidden.length ? { hidden } : {})

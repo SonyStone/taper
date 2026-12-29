@@ -134,7 +134,8 @@ describe('vector layers', () => {
     ['text', written, 10],
     ['another font', { ...written, font: 'Roboto' }, 11],
     ['another weight', { ...written, weight: 900 }, 11],
-    ['a word of its own', { ...written, spans: [{ start: 1, end: 2, fill: '#0000ff' }], tints: [{ from: 1, to: 2, fill: '#0000ff' }] }, 12]
+    ['a word of its own', { ...written, spans: [{ start: 1, end: 2, fill: '#0000ff' }], tints: [{ from: 1, to: 2, fill: '#0000ff' }] }, 12],
+    ['spaced letters', { ...written, tracking: 0.1 }, 13]
   ])('are saved in a format of their own once there is %s, which builds without it refuse', async (_what, geometry, version) => {
     const document = createDocument();
     document.commit([change('vector', 1)], layer('vector', [rect({}), text({ geometry })]));

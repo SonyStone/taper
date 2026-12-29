@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { defaultCamera } from './camera';
 import { createDocument, type DocumentNode, type Layer } from './document';
-import { frameContents } from './frame';
+import { frameContents, type LayerFrame } from './frame';
 import { composeStack, quantized, tileSources } from './layerStack';
 import { shownLayers } from './layerTree';
 import { readPaintFile, writePaintFile } from './paintFile';
@@ -111,7 +111,7 @@ describe('Photoshop documents as drawings', () => {
     const text = doc.nodes.find((node) => node.psd?.content === 'text') as Layer;
     const [key, before] = [...text.tiles][0]!;
     doc.commit([{ layerId: text.id, key, before, after: new Uint8Array(TILE_BYTES).fill(255) }]);
-    expect(doc.node(text.id)!.psd).toEqual({ ...text.psd, content: undefined });
+    expect(doc.node(text.id)!.psd).toEqual({ ...text.psd, content: undefined, text: undefined });
 
     const contents = async () => {
       const file = await writePsdFile(inCanvas(doc.nodes), read, undefined, false, undefined, { source: doc.psdSource });
@@ -122,6 +122,29 @@ describe('Photoshop documents as drawings', () => {
     expect(await contents()).toEqual(origin.map((entry, at) => (at === index ? [undefined, entry[1]] : entry)));
     doc.undo();
     expect(await contents()).toEqual(origin);
+  });
+
+  it('keeps text that went elsewhere with its pixels, and in a frame that moved, as text', async () => {
+    const drawing = await open('type-with-layer-styles.psd');
+    const doc = createDocument();
+    doc.replace(drawing.nodes, drawing.activeId, false, undefined, false, undefined, drawing.psdSource);
+    const layer = doc.nodes.find((node) => node.psd?.content === 'text') as Layer;
+    const { text } = layer.psd!;
+    expect(text).toMatchObject({ text: 'STYLED', transform: [1, 0, 0, 1, 16, 72] });
+    const moved = { ...text!, transform: [1, 0, 0, 1, 116, 52] as [number, number, number, number, number, number] };
+    const [key, before] = [...layer.tiles][0]!;
+    // What the transform tool commits: the pixels where they went, and the text with them.
+    doc.commit([{ layerId: layer.id, key, before, after: new Uint8Array(TILE_BYTES).fill(255) }], undefined, { layerId: layer.id, text: moved });
+    const frame = doc.nodes.find((node) => node.kind === 'group' && node.frame)!;
+    doc.moveFrame(frame.id, { dx: 500, dy: 0 }, new Map());
+    expect(doc.node(layer.id)!.psd).toMatchObject({ content: 'text', placed: true, text: { transform: [1, 0, 0, 1, 616, 52] } });
+
+    const { left, top, width, height } = (doc.node(frame.id) as { frame: LayerFrame }).frame;
+    const file = await writePsdFile(frameContents(doc.nodes, frame.id), read, { left, top, width, height }, false, undefined, {
+      source: doc.psdSource, corner: { left, top }
+    });
+    const saved = (await readPsdFile(file, view)).nodes.flatMap(({ psd }) => (psd?.text ? [psd.text] : []));
+    expect(saved).toEqual([moved]);
   });
 
   it('does not paint on an adjustment, but on its mask', async () => {

@@ -53,6 +53,7 @@ const paths = {
   alignLeft: 'M4 6h16M4 10h10M4 14h16M4 18h10',
   alignCenter: 'M4 6h16M7 10h10M4 14h16M7 18h10',
   alignRight: 'M4 6h16M10 10h10M4 14h16M10 18h10',
+  letterSpacing: 'M7 14 10 5l3 9M8 11h4M3 5v14M21 5v14M6.5 18.5 4.5 17l2-1.5M17.5 18.5l2-1.5-2-1.5M5 17h14',
   lineSpacing: 'M11 6h9M11 12h9M11 18h9M5 5v14M2.5 7.5 5 5l2.5 2.5M2.5 16.5 5 19l2.5-2.5',
   pressure: 'M4 3v17h17M4 20C15 20 9 4 21 4',
   symmetry:

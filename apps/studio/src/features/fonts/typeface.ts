@@ -7,6 +7,8 @@ export type Typeface = {
   faces: readonly Face[];
   /** Fonts that stand in for the letters it lacks. */
   spares: readonly Face[];
+  /** The name documents of other programs know it by. */
+  postScript: string;
   /** It has no italics of its own, and gets them by leaning. */
   leans: boolean;
   /** Whether it has a letter for this code point that was not downloaded yet. */

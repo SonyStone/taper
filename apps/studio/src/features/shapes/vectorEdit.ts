@@ -9,6 +9,9 @@ import { z } from 'zod';
  * undo step. `add` puts a shape on top of the active vector layer, or into a new one above where another layer is active.
  * `preview` shows shapes changed without changing the drawing, until `put` keeps them or `cancel` drops them. Runs in the
  * drawing engine's realm.
+ *
+ * A type layer of an opened Photoshop document is a vector layer whose one shape it does not have yet: `put` gives it
+ * that, in place of the pixels Photoshop drew.
  */
 export const vectorEdit = defineDocumentEdit({
   id: 'vector',
@@ -28,11 +31,11 @@ export const vectorEdit = defineDocumentEdit({
         return { changes, layer, reply: { layerId: layer.id } };
       }
       case 'preview': {
-        const layer = vectorLayer(context, command.layerId);
+        const layer = shapedLayer(context, command.layerId);
         const next = replaced(layer, command.shapes);
         // What an earlier preview changed shows as it is in the drawing again.
         const { keys = [] } = (context.state.get() ?? {}) as { keys?: string[] };
-        const drawn = redrawnTiles(layer.shapes, next);
+        const drawn = redrawn(layer, next);
         const tiles = new Map(keys.map((key) => [key, layer.tiles.get(key)] as const));
         drawn.forEach((draw, key) => tiles.set(key, draw()));
         context.state.set({ keys: [...drawn.keys()] });
@@ -46,13 +49,13 @@ export const vectorEdit = defineDocumentEdit({
         context.preview.clear();
         return { changes: [] };
       case 'put': {
-        const layer = vectorLayer(context, command.layerId);
+        const layer = shapedLayer(context, command.layerId);
         context.state.set(undefined);
         context.preview.clear();
         return changed(layer, replaced(layer, command.shapes));
       }
       case 'remove': {
-        const layer = vectorLayer(context, command.layerId);
+        const layer = shapedLayer(context, command.layerId);
         const gone = new Set(command.ids);
         return changed(layer, layer.shapes.filter(({ id }) => !gone.has(id)));
       }
@@ -72,10 +75,15 @@ export const vectorCommandSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('remove'), layerId: z.string(), ids: z.array(z.string()) })
 ]);
 
-type VectorLayer = Layer & { shapes: readonly VectorShape[] };
+/** A layer that shapes paint; one without any yet has pixels that go with the first. */
+type VectorLayer = Layer & { shapes: readonly VectorShape[]; original?: true };
 
-function vectorLayer(context: DocumentEditContext, id: string): VectorLayer {
+function shapedLayer(context: DocumentEditContext, id: string): VectorLayer {
   const layer = context.layers.find((candidate) => candidate.id === id);
+  if (layer?.psd?.content === 'text' && layer.psd.text) {
+    return editable({ ...layer, shapes: [], original: true } as VectorLayer);
+  }
+
   if (!layer?.shapes) {
     throw new Error('This layer has no shapes any more.');
   }
@@ -93,13 +101,23 @@ function editable(layer: Layer): VectorLayer {
 
 /** The shapes of `layer` with `shapes` in place of those of the same id. */
 function replaced(layer: VectorLayer, shapes: readonly VectorShape[]) {
+  if (layer.original) {
+    return [...shapes];
+  }
+
   const byId = new Map(shapes.map((shape) => [shape.id, shape]));
   return layer.shapes.map((shape) => byId.get(shape.id) ?? shape);
 }
 
+/** The tiles that showing `next` on `layer` changes, each with what draws it. */
+function redrawn(layer: VectorLayer, next: readonly VectorShape[]): Map<string, () => Uint8Array | undefined> {
+  const tiles = redrawnTiles(layer.shapes, next);
+  return layer.original ? new Map([...[...layer.tiles.keys()].map((key) => [key, () => undefined] as const), ...tiles]) : tiles;
+}
+
 /** The step that gives `layer` the shapes `next`. */
 function changed(layer: VectorLayer, next: readonly VectorShape[]): DocumentEditResult {
-  const changes: TileChange[] = [...redrawnTiles(layer.shapes, next)].map(([key, draw]) => ({
+  const changes: TileChange[] = [...redrawn(layer, next)].map(([key, draw]) => ({
     layerId: layer.id, key, before: layer.tiles.get(key), after: draw()
   }));
   return { changes: changes.filter(({ before, after }) => before || after), content: { layerId: layer.id, shapes: next } };

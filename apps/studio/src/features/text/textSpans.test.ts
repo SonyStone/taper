@@ -2,7 +2,7 @@ import type { TextSpan } from '@taperpaint/core/vectorShapes';
 import { describe, expect, it } from 'vitest';
 import { clearSpans, editBetween, editRange, editSpans, stretches, styleAt, styleSpans, type TextRange } from './textSpans';
 
-const whole = { font: 'sans', size: 20, weight: 400, italic: false, underline: false, strike: false, fill: '#000000' };
+const whole = { font: 'sans', size: 20, weight: 400, italic: false, underline: false, strike: false, tracking: 0, fill: '#000000' };
 const bold = (start: number, end: number): TextSpan => ({ start, end, weight: 700 });
 const style = (spans: TextSpan[], start: number, end: number, patch: Parameters<typeof styleSpans>[2]) =>
   styleSpans(spans, { start, end }, patch, whole);

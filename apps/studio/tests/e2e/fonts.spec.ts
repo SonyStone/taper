@@ -70,6 +70,8 @@ test('a font file dropped on the canvas is written in at any of its weights, and
   await expect(list.getByRole('button', { name: 'Stretch', exact: true })).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(list).toBeHidden();
+  // The keys go back to the text, which the next one ends.
+  await expect(page.getByRole('textbox', { name: 'Text' })).toBeFocused();
   await page.keyboard.press('Escape');
   await page.mouse.click(440, 200);
   await expect(page.getByText(/The font Stretch is not on this device/)).toBeVisible();

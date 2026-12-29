@@ -1,6 +1,6 @@
 import type { LayerAction, LayerPlace } from './operations/layerAction';
 import type { BlendMode } from '@taperpaint/gpu/blendModes';
-import type { PsdNewDocumentContext } from '@taperpaint/psd';
+import type { PsdNewDocumentContext, PsdText } from '@taperpaint/psd';
 import type { AdjustmentSettings } from './adjustments';
 import type { ColorTable } from './colorTable';
 import { checkFrames, enclosingFrame, layerFrameSchema, nextFrameName, type LayerFrame } from './frame';
@@ -29,6 +29,7 @@ import {
 } from './layerTree';
 import { orderEffects, type LayerEffect } from './layerEffects';
 import { packTile, type TileData } from './tilePixels';
+import { movePsdText } from './psdText';
 import { moveShapeBy, type VectorShape } from './vectorShapes';
 import { canonicalJson, snapshotFeatures } from './documentFeatures';
 export type { BlendMode } from '@taperpaint/gpu/blendModes';
@@ -158,6 +159,13 @@ export type PsdOrigin = {
    * with it the text, smart object, shape or fill in a saved PSD; undo brings it back.
    */
   content?: 'text' | 'smart-object' | 'shape' | 'fill' | 'adjustment';
+  /**
+   * What text says and how it looks, unless it has settings of Photoshop's own. Its `transform` leads to the drawing.
+   * With the text tool it becomes a shape, and what the pixels show stays until it is changed.
+   */
+  text?: PsdText;
+  /** The pixels and the text were moved, turned or scaled together since the source has them. */
+  placed?: true;
   /** An adjustment's name, such as Curves. */
   label?: string;
   /** Layer effects the canvas does not show; a saved PSD keeps them. */
@@ -200,8 +208,11 @@ export type TileChange = {
   before: TileData | undefined;
   after: TileData | undefined;
 };
-/** The next shapes of vector layer `layerId`; see `commit` of {@link createDocument}. */
-export type LayerContent = { layerId: string; shapes: readonly VectorShape[] };
+/**
+ * What makes the pixels of layer `layerId` from now on: the shapes of a vector layer, or the text of a Photoshop
+ * document that went where its pixels did. See `commit` of {@link createDocument}.
+ */
+export type LayerContent = { layerId: string } & ({ shapes: readonly VectorShape[] } | { text: PsdText });
 /** One undoable step as edits read it; see `undoSteps` of {@link createDocument}. */
 export type HistoryStep = { readonly id: number; readonly changes: readonly Readonly<TileChange>[] };
 type HistoryEntry = {
@@ -552,8 +563,8 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
     },
     /**
      * Commits pixels and an optional new raster layer, which goes right above the active node in the same folder, or
-     * into the active frame, as one atomic history entry. `content` gives a vector layer its next shapes, whose pixels
-     * `tiles` has; pixels without them make it an ordinary layer.
+     * into the active frame, as one atomic history entry. `content` gives a layer its next shapes, whose pixels `tiles`
+     * has, or says where the text of a Photoshop document went with them; pixels without it make it an ordinary layer.
      */
     commit(tiles: TileChange[], addedLayer?: RasterInfo, content?: LayerContent) {
       if (!tiles.length && !content) return;
@@ -596,7 +607,13 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
       const painted = new Set(tiles.map(({ layerId }) => layerId));
       entry.after = entry.after.map((info) => {
         const next = painted.has(info.id) ? withoutContent(info) : info;
-        return info.id === content?.layerId ? ({ ...next, shapes: content.shapes } as LayerInfo) : next;
+        if (info.id !== content?.layerId) {
+          return next;
+        }
+
+        return ('shapes' in content
+          ? { ...withoutOriginal(next), shapes: content.shapes }
+          : { ...next, psd: { ...info.psd, content: 'text', text: content.text, placed: true } }) as LayerInfo;
       });
       if (addedLayer) {
         const anchor = node(active)!;
@@ -1024,6 +1041,10 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
 
         // Text and the like keep their place in the Photoshop document only in the frame that has its canvas.
         const moved = frame.psdCorner ? node : withoutOriginal(node);
+        if (moved.psd?.text) {
+          return { ...moved, psd: { ...moved.psd, text: movePsdText(moved.psd.text, [1, 0, 0, 1, dx, dy]) } };
+        }
+
         return moved.kind !== 'group' && moved.shapes
           ? { ...moved, shapes: moved.shapes.map((shape) => moveShapeBy(shape, dx, dy)) }
           : moved;
@@ -1419,7 +1440,7 @@ function withoutOriginal<T extends LayerInfo | DocumentNode>(node: T): T {
     return node;
   }
 
-  const { content: _content, ...psd } = node.psd;
+  const { content: _content, text: _text, placed: _placed, ...psd } = node.psd;
   return { ...node, psd };
 }
 

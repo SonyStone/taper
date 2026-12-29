@@ -22,7 +22,8 @@ import {
 import { coverageTile, unpackMaskTile, type LayerMask } from './layerMask';
 import { blendsWithClipped, clipBases, MAX_FOLDERS, orderLayerTree } from './layerTree';
 import { packTile, unpackTile, type TileData, type TileReference } from './tilePixels';
-import { hasOwnFont, isMixedText, vectorShapesSchema } from './vectorShapes';
+import { psdTextSchema } from './psdText';
+import { hasOwnFont, isMixedText, isSpacedText, vectorShapesSchema } from './vectorShapes';
 
 /**
  * Versioned on-disk format. Tile pixels remain premultiplied; no lossy image conversion occurs. Versions 1 and 2 are
@@ -61,6 +62,9 @@ import { hasOwnFont, isMixedText, vectorShapesSchema } from './vectorShapes';
  *
  * Version 12 has the shape of version 11 with text that looks different in places (see `isMixedText`), written only for
  * a drawing with some.
+ *
+ * Version 13 has the shape of version 12 with text whose letters are spaced (see `isSpacedText`), written only for a
+ * drawing with some.
  */
 export type SavedDocument = ReturnType<typeof snapshotDocument>;
 
@@ -98,10 +102,11 @@ export function snapshotDocument(
   const framed = nodes.some((node) => node.kind === 'group' && node.frame);
   const drawn = nodes.some((node) => node.kind !== 'group' && node.shapes);
   const written = nodes.some((node) => node.kind !== 'group' && node.shapes?.some(({ geometry }) => geometry.kind === 'text'));
+  const spaced = nodes.some((node) => node.kind !== 'group' && node.shapes?.some(isSpacedText));
   const mixed = nodes.some((node) => node.kind !== 'group' && node.shapes?.some(isMixedText));
   const lettered = nodes.some((node) => node.kind !== 'group' && node.shapes?.some(hasOwnFont));
   return {
-    version: (mixed ? 12 : lettered ? 11 : written ? 10 : drawn ? 9 : framed ? 8 : blendsAnew ? 7 : masked ? 6 : clipsToFolder ? 5 : 4) as 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12,
+    version: (spaced ? 13 : mixed ? 12 : lettered ? 11 : written ? 10 : drawn ? 9 : framed ? 8 : blendsAnew ? 7 : masked ? 6 : clipsToFolder ? 5 : 4) as 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13,
     ...(psdIdentity ? { psdIdentity: structuredClone(psdIdentity) } : {}),
     tileSize: TILE_SIZE,
     activeId,
@@ -521,7 +526,9 @@ const psdOriginSchema = z.object({
   hidden: z
     .array(z.enum(['blend-if', 'knockout', 'channels', 'artboard', 'clipped-folder', 'blend-mode', 'adjustment']))
     .optional()
-    .catch(undefined)
+    .catch(undefined),
+  text: psdTextSchema.optional().catch(undefined),
+  placed: z.literal(true).optional().catch(undefined)
 });
 /** Unreadable effects are left out; a saved PSD still puts back the ones of its source. */
 const effectsSchema = z.array(layerEffectSchema).max(100).optional().catch(undefined);
@@ -614,7 +621,7 @@ const savedSchema = z.union([
   }),
   z.object({
     ...savedFields,
-    version: z.union([z.literal(6), z.literal(7), z.literal(8), z.literal(9), z.literal(10), z.literal(11), z.literal(12)]),
+    version: z.union([z.literal(6), z.literal(7), z.literal(8), z.literal(9), z.literal(10), z.literal(11), z.literal(12), z.literal(13)]),
     activeMask: z.boolean().optional(),
     psdSource: z
       .object({

@@ -1,3 +1,4 @@
+import type { PsdOrigin } from '@taperpaint/core/document';
 import type { LayerFrame } from '@taperpaint/core/frame';
 import type { Camera, ViewSize } from '@taperpaint/core/camera';
 import type {
@@ -139,6 +140,8 @@ export type PaintDebugState = {
     frame?: LayerFrame;
     /** Of a vector layer. */
     shapes?: readonly VectorShape[];
+    /** Of a node of an opened Photoshop document. */
+    psd?: PsdOrigin;
   }[];
   activeId: string;
   activeTarget: 'layer' | 'mask';
@@ -458,12 +461,12 @@ export function installPaintDebug(
       return {
         revision: document.revision,
         layers: document.nodes.map((node) => {
-          const { id, name, kind, visible, opacity, blend, mask } = node;
+          const { id, name, kind, visible, opacity, blend, mask, psd } = node;
           const frame = node.kind === 'group' ? node.frame : undefined;
           const shapes = node.kind === 'raster' ? node.shapes : undefined;
           return {
             id, name, kind, visible, opacity, blend, hasMask: !!mask, maskId: mask?.id,
-            ...(frame ? { frame } : {}), ...(shapes ? { shapes: structuredClone(shapes) } : {})
+            ...(frame ? { frame } : {}), ...(shapes ? { shapes: structuredClone(shapes) } : {}), ...(psd ? { psd: structuredClone(psd) } : {})
           };
         }),
         activeId: document.activeId,

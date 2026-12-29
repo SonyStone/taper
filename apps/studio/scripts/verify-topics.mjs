@@ -71,7 +71,7 @@ export const topics = [
   { pattern: /\/features\/(?:abr|brush|brush-editor|brush-library|brush-size|stroke-redraw)\//, specs: ['brush-panel', 'saved-value', 'stroke-redraw', 'there-and-back'] },
   { pattern: /\/features\/(?:color|color-wheel|coolorus-wheel|hue-triangle|mixing-palette)\//, specs: ['pen-menu', 'there-and-back'] },
   { pattern: /\/features\/(?:fill|gradient|hidden-layer|local-undo|selection)\/|\/shared\/(?:floodFill|sampleArea|paintTools)/, specs: ['session-features', 'tool-edges'] },
-  { pattern: /\/features\/(?:fonts|text)\//, specs: ['fonts', 'text'] },
+  { pattern: /\/features\/(?:fonts|text)\/|\/paint-core\/src\/psdText/, specs: ['fonts', 'text', 'psd-text'] },
   { pattern: /\/features\/shapes\/|^packages\/paint-core\/src\/vector/, specs: ['shapes', 'text'] },
   { pattern: /\/features\/perspective\//, specs: ['pen-buttons', 'perspective', 'session-features'] },
   { pattern: /\/features\/transform\//, specs: ['large-transform', 'pen-buttons', 'there-and-back', 'shapes', 'transform-mask', 'transform-stamp'] },
@@ -101,7 +101,7 @@ export const topics = [
   { pattern: /\/lego\/|\/shared\/ui\//, specs: ['lego-vertical-slice', 'opener-stroke', 'ui-language'] },
 
   // The engine
-  { pattern: /^packages\/psd\/|^packages\/paint-core\/src\/(?:psd|writeLargePsd|adjustments|colorTable|layerEffects|effectCoverage)/, specs: ['psd-layers'] },
+  { pattern: /^packages\/psd\/|^packages\/paint-core\/src\/(?:psd|writeLargePsd|adjustments|colorTable|layerEffects|effectCoverage)/, specs: ['psd-layers', 'psd-text'] },
   { pattern: /^packages\/paint-core\/(?:src|tests\/fixtures)\/(?:intentLog\/|maskUndo)/, specs: ['recording-replay'] },
   { pattern: /^packages\/paint-core\/src\/fuzz\//, specs: ['gremlin-fuzzer'] },
   { pattern: /^packages\/paint-core\/src\/(?:debug|pixelProvenance|presentedReadback|tileHash)/, specs: ['pixel-provenance', 'recording-replay'] },

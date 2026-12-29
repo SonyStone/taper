@@ -3,7 +3,7 @@ import { FloatingBarSeparator } from '../../shared/ui/FloatingBar';
 import { ScrubNumber } from '../../shared/ui/ScrubNumber';
 import { SketchIcon, type SketchIconName } from '../../shared/ui/SketchIcon';
 import { FontPicker, weightOf, type Fonts } from '../fonts';
-import { lineHeights, textAligns, textSizes } from './createText';
+import { lineHeights, textAligns, textSizes, trackings } from './createText';
 import type { TextStyle } from './writtenText';
 import styles from './Text.module.css';
 
@@ -82,6 +82,16 @@ export function TextControls(props: {
         onPreview={(lineHeight) => props.onPreview(lineHeight === undefined ? undefined : { lineHeight })}
         onChange={(lineHeight) => props.onStyle({ lineHeight })}
       />
+      <Value
+        label="Letter spacing"
+        icon="letterSpacing"
+        unit="%"
+        even
+        value={Math.round(props.look.tracking * 1000) / 10}
+        range={{ min: trackings.min * 100, max: trackings.max * 100 }}
+        onPreview={(tracking) => props.onPreview(tracking === undefined ? undefined : { tracking: tracking / 100 })}
+        onChange={(tracking) => props.onStyle({ tracking: tracking / 100 })}
+      />
       <For each={['bold', 'italic', 'underline', 'strike'] as const}>
         {(style) => (
           <button
@@ -123,6 +133,8 @@ function Value(props: {
   value: number;
   step?: number;
   range: { min: number; max: number };
+  /** Its steps are as large everywhere, rather than in proportion. */
+  even?: boolean;
   onPreview: (value: number | undefined) => void;
   onChange: (value: number) => void;
 }) {
@@ -134,7 +146,7 @@ function Value(props: {
         min={props.range.min}
         max={props.range.max}
         step={props.step}
-        scale="log"
+        scale={props.even ? undefined : 'log'}
         unit={props.unit}
         value={props.value}
         onInput={(value) => props.onPreview(value)}

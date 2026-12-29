@@ -5,7 +5,7 @@ import { setText, type Typeface } from './typeface';
 
 const shaper = await loadShaper();
 const inter = shaper.open(fontFile('Inter-Regular.ttf'));
-const plain: Typeface = { faces: [inter], spares: [], leans: false, awaits: () => false };
+const plain: Typeface = { faces: [inter], spares: [], leans: false, postScript: 'Inter-Regular', awaits: () => false };
 
 it.each(['Inter', 'BoardSerif', 'BoardMono'])('%s has the Russian and Latin letters, their contours closed', (name) => {
   for (const weight of ['Regular', 'Bold']) {
@@ -83,7 +83,7 @@ it('sets what a font lacks in another one, and asks for what the font still wait
   const serif = shaper.open(fontFile('BoardSerif-Regular.ttf'));
   // Only the letters a and b of the serif font are here.
   const partial = { ...serif, has: (code: number) => code === 97 || code === 98 };
-  const { clusters, missing } = setText('abcd', { faces: [partial], spares: [inter], leans: false, awaits: (code) => code === 99 });
+  const { clusters, missing } = setText('abcd', { faces: [partial], spares: [inter], leans: false, postScript: 'Partial', awaits: (code) => code === 99 });
   expect(clusters[0]!.advance).toBe(serif.shape('a', 'Latn')[0]!.advance);
   expect(clusters[2]!.advance).toBe(inter.shape('c', 'Latn')[0]!.advance);
   expect(missing).toEqual(['c']);

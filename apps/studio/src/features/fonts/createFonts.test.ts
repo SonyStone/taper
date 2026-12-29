@@ -90,20 +90,37 @@ it('tells a font that is nowhere from a catalogue that cannot be reached', async
 it('takes fonts of the computer, the file of a collection once', async () => {
   const blob = vi.fn(async () => new Blob([stretchFont]));
   vi.stubGlobal('queryLocalFonts', async () => [
-    { family: 'Stretch', postscriptName: 'Stretch-Regular', blob }, { family: 'Stretch', postscriptName: 'Stretch-Black', blob },
-    { family: '.Hidden', postscriptName: 'Hidden', blob }
+    { family: 'Stretch', style: 'Regular', postscriptName: 'Stretch-Regular', blob },
+    { family: 'Stretch', style: 'Black', postscriptName: 'Stretch-Black', blob },
+    { family: '.Hidden', style: 'Regular', postscriptName: 'Hidden', blob }
   ]);
   try {
     const { fonts, asked } = open();
     expect(fonts.seesComputer).toBe(true);
     await fonts.askComputer();
     expect(fonts.computer()).toEqual(['Stretch']);
+    expect(await fonts.named('Stretch-Black')).toEqual({ font: 'Stretch', weight: 900, italic: false });
     expect(await fonts.load({ font: 'Stretch' })).toBe(true);
     expect(fonts.device().at(-1)).toMatchObject({ name: 'Stretch', source: 'computer' });
     expect(asked).toEqual([]);
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+it('knows fonts by the names other programs give them', async () => {
+  const { fonts, asked } = open();
+  await fonts.add([file('stretch.ttf', stretchFont)]);
+  expect(await fonts.named('Stretch-Regular')).toEqual({ font: 'Stretch', weight: 400, italic: false });
+  expect(await fonts.named('Lora-Bold')).toEqual({ font: 'serif', weight: 700, italic: false });
+  expect(asked).toEqual([]);
+  expect(await fonts.named('NotoSansJP-ExtraLightItalic')).toEqual({ font: 'Noto Sans JP', weight: 200, italic: true });
+  expect(await fonts.named('ArialMT')).toBeUndefined();
+  // And it gives them the same names.
+  await fonts.load({ font: 'serif', bold: true });
+  expect(fonts.typeface({ font: 'serif', bold: true })!.postScript).toBe('Lora-Bold');
+  await fonts.load({ font: 'Stretch' });
+  expect(fonts.typeface({ font: 'Stretch' })!.postScript).toBe('Stretch-Regular');
 });
 
 it.each([

@@ -22,6 +22,7 @@ const spanSchema = z.object({
   italic: z.boolean().optional(),
   underline: z.boolean().optional(),
   strike: z.boolean().optional(),
+  tracking: finite.min(-1).max(10).optional(),
   /** Its color, or null for hollow letters. */
   fill: color.nullable().optional()
 });
@@ -47,6 +48,8 @@ const textSchema = z.object({
   italic: z.boolean().optional(),
   underline: z.boolean().optional(),
   strike: z.boolean().optional(),
+  /** Space added after each letter, as a share of the size. */
+  tracking: finite.min(-1).max(10).optional(),
   /** Where the text looks different, from its start to its end. */
   spans: z.array(spanSchema).max(20_000).optional(),
   /** Lines break to fit `width`. Without it they end only where the text says so, and `width` is that of the longest. */
@@ -63,7 +66,19 @@ const textSchema = z.object({
   /** The letters `from` up to `to` that have a color of their own, or with null none, in place of the shape's fill. */
   tints: z.array(z.object({
     from: z.number().int().nonnegative(), to: z.number().int().positive(), fill: color.nullable()
-  })).max(20_000).optional()
+  })).max(20_000).optional(),
+  /** What other programs need to set the text themselves; absent for text that was last changed before this was kept. */
+  typeset: z.object({
+    /** How far the baseline of the first line lies under the top of the box, and how far its letter d rises over it, in ems. */
+    baseline: finite,
+    rise: finite,
+    /** The fonts the letters came from, by PostScript name, each up to the offset `end` of the text; the last ends it. */
+    faces: z.array(z.object({
+      end: z.number().int().nonnegative(), postScript: z.string().min(1).max(200),
+      /** Its letters were made to lean. */
+      slanted: z.boolean().optional()
+    })).min(1).max(20_000)
+  }).optional()
 });
 
 /**
@@ -118,6 +133,11 @@ function ordered(ranges: readonly [number, number][], length: number): boolean {
 /** Whether `shape` is text that a build which knows three families in two weights would refuse. */
 export function hasOwnFont({ geometry }: VectorShape): boolean {
   return geometry.kind === 'text' && (!['sans', 'serif', 'mono'].includes(geometry.font) || geometry.weight !== undefined);
+}
+
+/** Whether `shape` is text with space between its letters. */
+export function isSpacedText({ geometry }: VectorShape): boolean {
+  return geometry.kind === 'text' && (geometry.tracking !== undefined || !!geometry.spans?.some(({ tracking }) => tracking !== undefined));
 }
 
 /** Whether `shape` is text that looks different in places. */

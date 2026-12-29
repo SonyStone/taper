@@ -26,6 +26,8 @@ export type TextStyle = {
   italic: boolean;
   underline: boolean;
   strike: boolean;
+  /** Space added after each letter, as a share of the size. */
+  tracking: number;
 };
 
 /** A change of the look; `fill` is a color, or null for hollow letters. Lines and alignment are those of the whole text. */
@@ -75,21 +77,21 @@ export function lookOf(shape: TextShape, { start, end }: TextRange): TextStyle &
   const { weight } = parts.find((part) => part.weight < 600) ?? first!;
   const { lineHeight, align } = shape.geometry;
   return {
-    font: first!.font, size: first!.size, lineHeight, align, ...weighing(weight), fill: first!.fill,
+    font: first!.font, size: first!.size, tracking: first!.tracking, lineHeight, align, ...weighing(weight), fill: first!.fill,
     italic: parts.every((part) => part.italic), underline: parts.every((part) => part.underline), strike: parts.every((part) => part.strike)
   };
 }
 
 /** What stretches of `shape` differ from. */
-export function wholeStyle({ geometry, fill }: TextShape): Required<SpanStyle> & { weight: number; italic: boolean; underline: boolean; strike: boolean; font: string; size: number; fill: string | null } {
-  const { font, size, italic, underline, strike } = geometry;
-  return { font, size, weight: weightOf(geometry), italic: !!italic, underline: !!underline, strike: !!strike, fill: fill ?? null };
+export function wholeStyle({ geometry, fill }: TextShape): Required<SpanStyle> & { weight: number; italic: boolean; underline: boolean; strike: boolean; font: string; size: number; tracking: number; fill: string | null } {
+  const { font, size, italic, underline, strike, tracking = 0 } = geometry;
+  return { font, size, weight: weightOf(geometry), italic: !!italic, underline: !!underline, strike: !!strike, tracking, fill: fill ?? null };
 }
 
 /** What `patch` means for a stretch of text. */
-export function spanStyle({ font, size, bold, weight, italic, underline, strike, fill }: TextPatch): SpanStyle {
+export function spanStyle({ font, size, bold, weight, italic, underline, strike, tracking, fill }: TextPatch): SpanStyle {
   const style: SpanStyle = {
-    font, size, weight: weight ?? (bold === undefined ? undefined : weightOf({ bold })), italic, underline, strike, fill
+    font, size, weight: weight ?? (bold === undefined ? undefined : weightOf({ bold })), italic, underline, strike, tracking, fill
   };
   return Object.fromEntries(Object.entries(style).filter(([, value]) => value !== undefined));
 }
@@ -115,8 +117,8 @@ export function resizeLines(shape: TextShape, side: -1 | 1, start: Point, end: P
   return { ...shape, geometry: next, matrix: side < 0 ? shifted(shape, geometry.width - width) : shape.matrix };
 }
 
-function styleOf({ font, size, lineHeight, align, bold, weight, italic, underline, strike }: TextSource): TextStyle {
-  return { font, size, lineHeight, align, bold: !!bold, weight, italic: !!italic, underline: !!underline, strike: !!strike };
+function styleOf({ font, size, lineHeight, align, bold, weight, italic, underline, strike, tracking = 0 }: TextSource): TextStyle {
+  return { font, size, lineHeight, align, bold: !!bold, weight, italic: !!italic, underline: !!underline, strike: !!strike, tracking };
 }
 
 /** A weight as {@link TextStyle} has it. */

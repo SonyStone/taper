@@ -19,8 +19,11 @@ export type Face = {
   /** How far lines of it reach over and under the baseline. */
   ascent: number;
   descent: number;
-  /** Height of a letter such as x. */
+  /** Height of a letter such as x, and of the letter d. */
   xHeight: number;
+  rise: number;
+  /** The name documents of other programs know it by. */
+  postScript: string;
   /** How far the middle of an underline lies under the baseline, and how thick it is. */
   underline: number;
   thickness: number;
@@ -113,8 +116,11 @@ function createShaper(hb: typeof HarfBuzz): Shaper {
         return outline;
       };
       const known = new Map<number, boolean>();
+      const d = font.nominalGlyph(100);
 
       return {
+        postScript: face.getName(postScriptName, 'en'),
+        rise: d === undefined ? ascender / em : -Math.min(0, ...outlineOf(d).flatMap((contour) => contour.filter((_, index) => index % 2))),
         ascent: ascender / em,
         descent: -descender / em,
         xHeight: metric(hb.MetricsTag.X_HEIGHT),

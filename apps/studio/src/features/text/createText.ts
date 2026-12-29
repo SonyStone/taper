@@ -1,4 +1,5 @@
 import type { Point } from '@taperpaint/core/camera';
+import type { PsdOrigin } from '@taperpaint/core/document';
 import { operationFailed, type OperationSettlement } from '@taperpaint/core/operations/document';
 import { applyMatrix, invertMatrix, shapeAt, type VectorShape } from '@taperpaint/core/vectorShapes';
 import { errorMessage } from '@taperpaint/solid-gpu/errors';
@@ -10,6 +11,7 @@ import { jsonSetting, settingsKeys } from '../../shared/settings/settingsStore';
 import { fontLabel, type FontChoice, type Fonts } from '../fonts';
 import { styledShape, type PlacedShape, type ShapeHandle, type Shapes, type ShapeStyle } from '../shapes';
 import { createTextEditor, type TextSelection } from './createTextEditor';
+import { originalAt, shapeOf } from './photoshopText';
 import { fontsOf, layoutText, sourceOf, type TextLayout, type TextSource } from './textLayout';
 import { differences, editRange, editSpans, styleAt, type SpanStyle, type TextEdit, type TextRange } from './textSpans';
 import {
@@ -28,6 +30,9 @@ import {
  * While text is written, a look is that of the selected letters, or of those typed next where none is selected; otherwise
  * it is that of the whole text, and of the next one.
  *
+ * A type layer of an opened Photoshop document is written in as well. It becomes a shape with the first change, and keeps
+ * its own pixels until then.
+ *
  * Text shows without its font, which is brought from `fonts` as soon as the text is written in or restyled. Must be
  * created within a Solid owner.
  */
@@ -40,13 +45,15 @@ export function createText(options: {
     Shapes,
     'selected' | 'held' | 'find' | 'under' | 'select' | 'deselect' | 'canvasAction' | 'show' | 'put' | 'revert' | 'draw' | 'add' | 'remove'
   >;
+  /** The layers that show, bottom to top, with the text of those that Photoshop made; see `PsdOrigin`. */
+  originals: () => readonly PhotoshopText[];
   /** The current color, `#rrggbb`, which new text gets. */
   color: () => string;
   /** CSS pixels a document pixel takes on the screen. */
   scale: () => number;
   /** Whether the drawing can be changed now. */
   canEdit: () => boolean;
-  fonts: Pick<Fonts, 'device' | 'known' | 'typeface' | 'load' | 'letters'>;
+  fonts: Pick<Fonts, 'device' | 'known' | 'typeface' | 'load' | 'letters' | 'named'>;
   onError: (error: PaintError) => void;
 }) {
   const { shapes, fonts } = options;
@@ -247,7 +254,12 @@ export function createText(options: {
           } else if (under) {
             void shapes.select(under);
           } else {
-            create(ended.start, ended.end);
+            const original = ended.end ? undefined : originalAt(options.originals(), ended.start, pressReach / options.scale());
+            if (original) {
+              void beginOriginal(original, ended.start);
+            } else {
+              create(ended.start, ended.end);
+            }
           }
         }
       }
@@ -480,17 +492,62 @@ export function createText(options: {
       return false;
     }
 
-    const { layout } = rewrite(shape, {}, fonts.typeface);
+    open(at, shape, rewrite(shape, {}, fonts.typeface).layout);
+    return true;
+  }
+
+  /** Writes in `shape` of layer `layerId`, whose lines are `layout`. */
+  function open({ layerId }: Pick<PlacedShape, 'layerId'>, shape: TextShape, layout: TextLayout) {
     const own: Writing = {
       shape, layout, layerId, before: shape, selection: { anchor: 0, focus: 0 }, opening: true, asked: new Set()
     };
     writing = own;
-    void Promise.resolve(shapes.select(at)).finally(() => {
+    void Promise.resolve(shapes.select({ layerId, shape })).finally(() => {
       own.opening = false;
     });
     editor.begin();
     askLetters();
-    return true;
+  }
+
+  /** Starts writing at `point` in the text of a Photoshop document, once its fonts are here. */
+  async function beginOriginal({ layerId, text }: PhotoshopText, point: Point) {
+    if (!options.canEdit()) {
+      return;
+    }
+
+    const own = ++changes;
+    const names = [...new Set(text.runs.map(({ font }) => font))];
+    const choices = new Map<string, FontChoice>();
+    try {
+      for (const name of names) {
+        setAwaited(name);
+        const choice = await fonts.named(name);
+        if (choice) {
+          choices.set(name, choice);
+        }
+      }
+    } catch (cause) {
+      options.onError(engineError('failed', `The fonts of this text could not be looked up: ${errorMessage(cause)}`, cause));
+      return;
+    } finally {
+      setAwaited((font) => (font !== undefined && names.includes(font) ? undefined : font));
+    }
+
+    const missing = names.filter((name) => !choices.has(name));
+    if (missing.length) {
+      options.onError(engineError('failed',
+        `This text needs ${missing.join(' and ')}, which ${missing.length > 1 ? 'are' : 'is'} not on this device. Add ${missing.length > 1 ? 'their files' : 'its file'} in the list of fonts, or show the fonts of this computer there.`));
+      return;
+    }
+
+    const { source } = shapeOf(text, (name) => choices.get(name)!);
+    if (!(await bring(fontsOf(source))) || own !== changes || writing || !options.canEdit()) {
+      return;
+    }
+
+    const { shape, layout } = shapeOf(text, (name) => choices.get(name)!, fonts.typeface);
+    open({ layerId }, shape, layout!);
+    editor.press(inBox(writing!.shape, point), false);
   }
 
   /** Starts new text at `start`, or in the box from there to `end`. */
@@ -647,7 +704,13 @@ export function createText(options: {
       return shapes.remove({ layerId, shape });
     }
 
-    return shape === before ? undefined : shapes.put({ layerId, shape });
+    if (shape === before) {
+      // What was changed and changed back may still show in place of the drawing.
+      await shapes.revert();
+      return undefined;
+    }
+
+    return shapes.put({ layerId, shape });
   }
 
   /** How many presses in a row landed at `point`. */
@@ -662,6 +725,9 @@ export function createText(options: {
 
 /** The text tool's state and canvas action. */
 export type Text = ReturnType<typeof createText>;
+
+/** A layer of an opened Photoshop document that shows text. */
+export type PhotoshopText = { layerId: string; text: NonNullable<PsdOrigin['text']> };
 
 /** The text being written as it shows. */
 export type TextView = {
@@ -723,15 +789,17 @@ export const textAligns = ['left', 'center', 'right'] as const satisfies readonl
 export const textSizes = { min: 1, max: 5000 };
 /** What the bar offers, as multiples of the size. */
 export const lineHeights = { min: 0.5, max: 4 };
+/** What the bar offers, as shares of the size. */
+export const trackings = { min: -0.5, max: 2 };
 
 const defaultSettings: TextSettings = {
-  font: 'sans', size: 48, lineHeight: 1.2, align: 'left', bold: false, italic: false, underline: false, strike: false
+  font: 'sans', size: 48, lineHeight: 1.2, align: 'left', bold: false, italic: false, underline: false, strike: false, tracking: 0
 };
 
 /** Stored settings, with defaults for missing or invalid values. */
 function readSettings(parsed: unknown): TextSettings {
   const stored = parsed as Partial<Record<keyof TextSettings, unknown>>;
-  const number = (key: 'size' | 'lineHeight', { min, max }: { min: number; max: number }) => {
+  const number = (key: 'size' | 'lineHeight' | 'tracking', { min, max }: { min: number; max: number }) => {
     const value = stored[key];
     return typeof value === 'number' && value >= min && value <= max ? value : defaultSettings[key];
   };
@@ -743,7 +811,7 @@ function readSettings(parsed: unknown): TextSettings {
     bold: stored.bold === true,
     ...(typeof stored.weight === 'number' && stored.weight >= 1 && stored.weight <= 1000 ? { weight: Math.round(stored.weight) } : {}),
     italic: stored.italic === true,
-    underline: stored.underline === true, strike: stored.strike === true
+    underline: stored.underline === true, strike: stored.strike === true, tracking: number('tracking', trackings)
   };
 }
 

@@ -61,6 +61,7 @@ export function createFonts(options: {
   /** Work under way, which another request for the same thing waits for. */
   const pending = new Map<string, Promise<unknown>>();
   let shaper: Shaper | undefined;
+  const seesComputer = typeof window !== 'undefined' && 'queryLocalFonts' in window;
   let knowing: Promise<void> | undefined;
   /** Reads which families are here, the first time it is asked for. */
   const known = () => (knowing ??= refresh());
@@ -76,7 +77,7 @@ export function createFonts(options: {
       return all && [...all.keys()];
     },
     /** Whether this browser can show the fonts of the computer. */
-    seesComputer: typeof window !== 'undefined' && 'queryLocalFonts' in window,
+    seesComputer,
     typeface,
     load,
     letters,
@@ -99,18 +100,10 @@ export function createFonts(options: {
         }
       }
     }),
+    named,
     /** Asks the browser for the fonts of the computer, which it does the user the first time. Rejects when it is refused. */
-    async askComputer() {
-      const found = new Map<string, LocalFont[]>();
-      for (const font of await (window as unknown as { queryLocalFonts: () => Promise<LocalFont[]> }).queryLocalFonts()) {
-        // Fonts the system keeps to itself start with a dot.
-        if (!font.family.startsWith('.')) {
-          found.set(font.family, [...(found.get(font.family) ?? []), font]);
-        }
-      }
-
-      setComputer(found);
-    },
+    askComputer,
+    seeGranted,
     /** Keeps the fonts in `files` and returns the names of their families. Rejects for one that is no font. */
     async add(files: readonly File[]): Promise<string[]> {
       await known();
@@ -200,6 +193,7 @@ export function createFonts(options: {
       const face = faces.get(heavy ? own.bold : own.regular);
       return face && {
         faces: [face, ...(more ? openParts(more, plain(heavy)) : [])], spares: standIns, leans: cut.italic,
+        postScript: `${own.postScript}-${heavy ? 'Bold' : 'Regular'}`,
         awaits: (code) => !!more && awaited(more, plain(heavy), code)
       };
     }
@@ -212,13 +206,16 @@ export function createFonts(options: {
     if (family.source !== 'catalogue') {
       const from = pick(family.faces, cut);
       const face = faces.get(faceKey(from, cut.weight));
-      return face && { faces: [face], spares: standIns, leans: cut.italic && !from.italic, awaits: () => false };
+      return face && {
+        faces: [face], spares: standIns, leans: cut.italic && !from.italic, postScript: face.postScript, awaits: () => false
+      };
     }
 
     const near = nearest(family.font, cut);
+    const parts = openParts(family.font, near);
     return complete.has(cutKey(family.font, near))
       ? {
-          faces: openParts(family.font, near), spares: standIns, leans: cut.italic && !near.italic,
+          faces: parts, spares: standIns, leans: cut.italic && !near.italic, postScript: parts[0]!.postScript,
           awaits: (code) => awaited(family.font, near, code)
         }
       : undefined;
@@ -298,6 +295,64 @@ export function createFonts(options: {
     }
 
     return found;
+  }
+
+  async function askComputer() {
+    const found = new Map<string, LocalFont[]>();
+    for (const font of await (window as unknown as { queryLocalFonts: () => Promise<LocalFont[]> }).queryLocalFonts()) {
+      // Fonts the system keeps to itself start with a dot.
+      if (!font.family.startsWith('.')) {
+        found.set(font.family, [...(found.get(font.family) ?? []), font]);
+      }
+    }
+
+    setComputer(found);
+  }
+
+  /** Reads the fonts of the computer without a question, where the user let the browser show them before. */
+  async function seeGranted() {
+    if (seesComputer && !computer() && (await navigator.permissions.query({ name: 'local-fonts' as PermissionName })).state === 'granted') {
+      await askComputer();
+    }
+  }
+
+  /**
+   * The font that another program calls `postScript`, such as `PlayfairDisplay-BoldItalic`: one of this device, of the
+   * computer once its fonts were shown, or of the catalogue. Undefined where none of them has it; rejects when it would
+   * take a catalogue that cannot be reached.
+   */
+  async function named(postScript: string): Promise<FontChoice | undefined> {
+    await known();
+    for (const [name, family] of families) {
+      const face = family.source === 'catalogue' ? undefined : family.faces.find((face) => face.postScript === postScript);
+      if (face) {
+        return { font: name, weight: within(face.weight, 400), italic: face.italic };
+      }
+    }
+
+    const { family, weight, italic } = partsOfName(postScript);
+    const builtIn = Object.entries(builtInFonts).find(([, own]) => own.postScript === family)?.[0];
+    if (builtIn && !families.has(builtIn)) {
+      return { font: builtIn, weight, italic };
+    }
+
+    const here = [...families.keys()].find((name) => name.replaceAll(' ', '') === family);
+    if (here !== undefined) {
+      return { font: here, weight, italic };
+    }
+
+    await seeGranted();
+    for (const [name, fonts] of computer() ?? []) {
+      const local = fonts.find((font) => font.postscriptName === postScript);
+      if (local) {
+        const style = styleOf(local.style.replaceAll(' ', ''));
+        return { font: name, weight: style.weight, italic: style.italic };
+      }
+    }
+
+    const list = catalogue() ?? (await storage.readList()) ?? (await readCatalogue(get));
+    const entry = list.find(({ name }) => name.replaceAll(' ', '') === family);
+    return entry && { font: entry.name, weight, italic };
   }
 
   /** Opens the part of `font` that has `code`, if any does; undefined where it turns out to lack the letter. */
@@ -488,10 +543,14 @@ export type Fonts = ReturnType<typeof createFonts>;
 type BuiltInFont = 'sans' | 'serif' | 'mono';
 
 /** What comes with the editor: Latin and Cyrillic letters, and under `more` the ID of the family that has the others. */
-export const builtInFonts: Record<BuiltInFont, { label: string; kind: FontKind; regular: string; bold: string; more: string }> = {
-  sans: { label: 'Sans', kind: 'sans-serif', regular: sans, bold: sansBold, more: 'inter' },
-  serif: { label: 'Serif', kind: 'serif', regular: serif, bold: serifBold, more: 'lora' },
-  mono: { label: 'Mono', kind: 'monospace', regular: mono, bold: monoBold, more: 'jetbrains-mono' }
+export const builtInFonts: Record<BuiltInFont, {
+  label: string; kind: FontKind; regular: string; bold: string; more: string;
+  /** What other programs call the family it was made from. */
+  postScript: string;
+}> = {
+  sans: { label: 'Sans', kind: 'sans-serif', regular: sans, bold: sansBold, more: 'inter', postScript: 'Inter' },
+  serif: { label: 'Serif', kind: 'serif', regular: serif, bold: serifBold, more: 'lora', postScript: 'Lora' },
+  mono: { label: 'Mono', kind: 'monospace', regular: mono, bold: monoBold, more: 'jetbrains-mono', postScript: 'JetBrainsMono' }
 };
 
 /** What a font is called in the editor. */
@@ -507,7 +566,25 @@ export function weightOf({ bold, weight }: Pick<FontChoice, 'bold' | 'weight'>):
 const builtInFamilies: readonly DeviceFont[] = Object.keys(builtInFonts).map((name) => ({ name, source: 'built-in', weights: [400, 700] }));
 
 /** What the browser tells of a font of the computer. */
-type LocalFont = { family: string; postscriptName: string; blob: () => Promise<Blob> };
+type LocalFont = { family: string; style: string; postscriptName: string; blob: () => Promise<Blob> };
+
+/** The family and the style that a PostScript name is made of, by the conventions fonts follow. */
+function partsOfName(postScript: string): { family: string } & Cut {
+  const [family, style = ''] = postScript.split('-');
+  return { family: family!, ...styleOf(style) };
+}
+
+/** What a style without spaces, such as `SemiBoldItalic`, says. */
+function styleOf(style: string): Cut {
+  const weight = styleWeights.find(([names]) => names.test(style))?.[1] ?? 400;
+  return { weight, italic: /italic|oblique/i.test(style) };
+}
+
+/** Longer names first, for the shorter ones are part of them. */
+const styleWeights: readonly (readonly [RegExp, number])[] = [
+  [/(?:extra|ultra)light/i, 200], [/(?:semi|demi)bold/i, 600], [/(?:extra|ultra)bold/i, 800], [/thin|hairline/i, 100], [/light/i, 300],
+  [/medium/i, 500], [/bold/i, 700], [/black|heavy/i, 900]
+];
 
 /** One of the styles of a family. */
 type Cut = { weight: number; italic: boolean };

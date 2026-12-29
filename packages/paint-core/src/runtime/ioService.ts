@@ -8,7 +8,9 @@ import { shownLayers } from '../layerTree';
 import { readPaintFile, writePaintFile } from '../paintFile';
 import { isPsdFile, psdRecords, readPsdFile, writePsdFile, type PsdOpened } from '../psdFile';
 import { emptySelection } from '../selectionMask';
+import { separateTexts } from '../psdTextLayers';
 import { decodeDocument, type restoreDocument } from '../storage';
+import { createVectorPainter } from '../vectorTiles';
 import type { Command } from './context';
 import type { EditTransaction } from './transactions';
 import { publishCommit, replaceDocument, reportedFeatures, snapshot } from './drawingState';
@@ -118,10 +120,13 @@ export async function psd(
 
   const profile = new Uint8Array(await profileResponse.arrayBuffer());
   const identity = document.psdIdentity();
-  const { nodes, layers, region, corner } = exportedPart(document, command);
+  const { nodes: exported, layers, region, corner } = exportedPart(document, command);
+  // Most drawings have no text, and need no canvas for it.
+  const { nodes, texts } = separateTexts(exported, (shapes, key) => (painter ??= createVectorPainter()).tile(shapes, key));
   const records = psdRecords(nodes);
   const layerTimes = records.map(({ node }) => identity.layers[node.id]?.time ?? Date.parse(identity.creation.when) / 1000);
-  // Folders have no identity of their own: their two records take IDs after the layers'.
+  // Folders, and the layers a layer of shapes becomes for its texts, have no identity of their own: their records take
+  // IDs after the layers'.
   let folderId = identity.nextLayerId;
   const saveTime = new Date().toISOString().replace(/\.\d{3}Z$/, '+00:00');
   const context: PsdNewDocumentContext = {
@@ -171,6 +176,7 @@ export async function psd(
       blob: await writePsdFile(nodes, requireStore(runtime).read, region, document.linearBlending(), context, {
         source: document.psdSource,
         corner,
+        texts,
         keepsOutside: command.frame !== undefined,
         compose: composer?.compose
       }),
@@ -181,6 +187,9 @@ export async function psd(
     composer?.release();
   }
 }
+
+/** Draws the texts of an export apart from each other. */
+let painter: ReturnType<typeof createVectorPainter> | undefined;
 
 /** Composites rectangles of the drawing on the GPU at 100%, premultiplied, in a target of its own until released. */
 function regionComposer(renderer: PaintRenderer, layers: Layer[]) {

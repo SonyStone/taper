@@ -25,7 +25,7 @@ test('a Photoshop document opens as it looks, says what is missing, and saves wi
   const text = original.nodes.find(({ content }) => content === 'text')!;
   await page.locator('[data-layer-tile]').filter({ hasText: text.name }).first().click({ button: 'right' });
   await page.getByRole('button', { name: 'Open Photoshop' }).click();
-  await expect(page.getByRole('dialog').getByText('It stays editable in a saved PSD')).toBeVisible();
+  await expect(page.getByRole('dialog').getByText('Press it with the Text tool to change it')).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('details.png') });
   await page.getByRole('button', { name: 'Layer properties', exact: true }).click();
   await page.getByRole('button', { name: 'Open blend modes' }).click();

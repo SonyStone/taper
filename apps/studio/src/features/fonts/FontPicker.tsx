@@ -152,7 +152,7 @@ export function FontPicker(props: {
           setOpen(true);
           placePopover(button, panel);
           void browse();
-          void showGranted();
+          void attempt(fonts.seeGranted);
           // A finger or a pen would get a keyboard over half of the list.
           if (matchMedia('(pointer: fine)').matches) {
             search.focus();
@@ -266,18 +266,6 @@ export function FontPicker(props: {
       </div>
     </>
   );
-
-  /** Shows the fonts of the computer without a press where the browser was allowed to before. */
-  async function showGranted() {
-    if (!fonts.seesComputer || fonts.computer()) {
-      return;
-    }
-
-    const { state } = await navigator.permissions.query({ name: 'local-fonts' as PermissionName });
-    if (state === 'granted') {
-      await attempt(fonts.askComputer);
-    }
-  }
 }
 
 function FontRow(props: {

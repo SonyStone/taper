@@ -5,7 +5,7 @@ import {
 import { stretches, styleAt, type SpanStyle } from './textSpans';
 
 /** What was typed and how it is to look; the rest of a {@link TextGeometry} follows from it. */
-export type TextSource = Omit<TextGeometry, 'kind' | 'height' | 'outlines' | 'letters' | 'tints'>;
+export type TextSource = Omit<TextGeometry, 'kind' | 'height' | 'outlines' | 'letters' | 'tints' | 'typeset'>;
 
 /** A line as it shows, in the space of the text's box. Offsets count into the text as a textarea counts them. */
 export type TextLine = {
@@ -41,7 +41,7 @@ export function fontsOf(source: TextSource): FontChoice[] {
  * comes from its longest line. A line is as high as its largest letters need.
  */
 export function layoutText(source: TextSource, typefaceOf: (choice: FontChoice) => Typeface | undefined): TextLayout {
-  const { weight, spans, ...rest } = source;
+  const { weight, tracking, spans, ...rest } = source;
   const { text, size, align, wraps } = rest;
   const looks = new Map<string, Look>();
   const resized: ResizedOutlines = new Map();
@@ -74,7 +74,9 @@ export function layoutText(source: TextSource, typefaceOf: (choice: FontChoice) 
       const heights = line.length ? new Set(line.map(({ look }) => look)) : [lookOf(styleAt(spans, from))];
       return {
         clusters: line, text: letters, start: from + first, end: from + end, ...measure(letters, line, from),
-        above: Math.max(...Array.from(heights, ({ above }) => above)), below: Math.max(...Array.from(heights, ({ below }) => below))
+        above: Math.max(...Array.from(heights, ({ above }) => above)), below: Math.max(...Array.from(heights, ({ below }) => below)),
+        step: Math.max(...Array.from(heights, ({ above, below }) => above + below)),
+        rise: Math.max(...Array.from(heights, ({ rise }) => rise))
       };
     });
   });
@@ -84,16 +86,22 @@ export function layoutText(source: TextSource, typefaceOf: (choice: FontChoice) 
   const letters: TextGeometry['letters'] = [];
   const tints: NonNullable<TextGeometry['tints']> = [];
   const places = new Map<LetterOutline, number>();
-  let top = 0;
-  const lines = rows.map(({ clusters, inked, above, below, ...row }): TextLine => {
+  // Baselines are as far apart as the largest letters of the lower line need, whatever fonts they are in.
+  const baselines: number[] = [];
+  for (const { above, step } of rows) {
+    baselines.push(baselines.length ? baselines.at(-1)! + step : above);
+  }
+
+  const tops = rows.map(({ above }, index) => baselines[index]! - above);
+  const total = baselines.at(-1)! + rows.at(-1)!.below;
+  const lines = rows.map(({ clusters, inked, above: _above, below: _below, step: _step, rise: _rise, ...row }, at): TextLine => {
     const line = {
       ...row,
       x: (width - (wraps ? inked : row.width) * size) * { left: 0, center: 0.5, right: 1 }[align],
-      y: top * size, width: row.width * size, height: (above + below) * size,
+      y: tops[at]! * size, width: row.width * size, height: ((tops[at + 1] ?? total) - tops[at]!) * size,
       stops: row.stops.map(({ offset, x }) => ({ offset, x: x * size }))
     };
-    const y = top + above;
-    top += above + below;
+    const y = baselines[at]!;
     let x = 0;
     for (let index = 0; index < clusters.length;) {
       const { look } = clusters[index]!;
@@ -135,8 +143,9 @@ export function layoutText(source: TextSource, typefaceOf: (choice: FontChoice) 
 
   return {
     geometry: {
-      ...rest, ...(weight === undefined ? {} : { weight }), ...(spans?.length ? { spans } : {}),
-      kind: 'text', width, height: top * size, outlines, letters, ...(tints.length ? { tints } : {})
+      ...rest, ...(weight === undefined ? {} : { weight }), ...(tracking ? { tracking } : {}), ...(spans?.length ? { spans } : {}),
+      kind: 'text', width, height: total * size, outlines, letters, ...(tints.length ? { tints } : {}),
+      typeset: { baseline: inEms(baselines[0]!), rise: inEms(rows[0]!.rise), faces: facesOf(source, lookOf) }
     },
     lines, space: widthOfSpace(whole.typeface) * size,
     missing: [...looks.values()].flatMap(({ choice, missing }) => (missing.size ? [{ choice, letters: [...missing] }] : []))
@@ -144,12 +153,29 @@ export function layoutText(source: TextSource, typefaceOf: (choice: FontChoice) 
 }
 
 /** The {@link TextSource} of laid out text. */
-export function sourceOf({ kind: _, height: __, outlines: ___, letters: ____, tints: _____, ...source }: TextGeometry): TextSource {
+export function sourceOf({ kind: _, height: __, outlines: ___, letters: ____, tints: _____, typeset: ______, ...source }: TextGeometry): TextSource {
   return source;
 }
 
 function choiceOf({ font, bold, weight, italic }: TextSource, style: SpanStyle): FontChoice {
   return { font: style.font ?? font, weight: style.weight ?? weightOf({ bold, weight }), italic: style.italic ?? italic };
+}
+
+/** Which fonts the stretches of `source` are in, for other programs. */
+function facesOf(source: TextSource, lookOf: (style: SpanStyle) => Look): NonNullable<TextGeometry['typeset']>['faces'] {
+  const faces: NonNullable<TextGeometry['typeset']>['faces'] = [];
+  const parts = stretches(source.spans, { start: 0, end: source.text.length });
+  for (const { end, style } of parts.length ? parts : [{ end: 0, style: {} }]) {
+    const { postScript, leans } = lookOf(style).typeface;
+    const last = faces.at(-1);
+    if (last?.postScript === postScript && !!last.slanted === leans) {
+      last.end = end;
+    } else {
+      faces.push({ end, postScript, ...(leans ? { slanted: true } : {}) });
+    }
+  }
+
+  return faces;
 }
 
 /** How a stretch of the text is set. Lengths are in ems of the whole text. */
@@ -171,13 +197,14 @@ function createLook(
   const rules = [
     ...(style.underline ?? source.underline ? [face!.underline] : []), ...(style.strike ?? source.strike ? [-face!.xHeight / 2] : [])
   ].map((middle) => [(middle - face!.thickness / 2) * scale, (middle + face!.thickness / 2) * scale] as const);
+  const tracking = (style.tracking ?? source.tracking ?? 0) * scale;
   const look = {
     choice, typeface, fill: style.fill, rules,
-    above: baseline * scale, below: (source.lineHeight - baseline) * scale,
+    above: baseline * scale, below: (source.lineHeight - baseline) * scale, rise: face!.rise * scale,
     missing: new Set<string>(),
     /** `cluster` as part of a paragraph where the stretch starts at `offset`. */
     place: ({ start, end, advance, letters }: ShapedCluster, offset: number): PlacedCluster => ({
-      start: start + offset, end: end + offset, advance: advance * scale, look,
+      start: start + offset, end: end + offset, advance: advance * scale + tracking, look,
       letters: letters.map(({ outline, x, y }) => ({ outline: scaled(outline, scale, resized), x: x * scale, y: y * scale }))
     })
   };

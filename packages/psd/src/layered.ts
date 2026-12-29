@@ -10,7 +10,9 @@ export type {
   PsdLayeredDocument,
   PsdLayerEffect,
   PsdLayerNode,
-  PsdNodeMask
+  PsdNodeMask,
+  PsdText,
+  PsdTextRun
 } from '../wasm/psd_codec_wasm.js';
 
 /**
@@ -28,7 +30,8 @@ export async function readPsdLayers(bytes: ArrayBuffer | Uint8Array): Promise<Ps
  * empty record above its contents, with another empty record below them as its end marker. With `source`, from
  * {@link readPsdLayers}, everything the caller does not edit comes back: effects, Blend If, patterns, linked files,
  * guides and the color profile, and text, smart objects, shapes, fills and mask settings where the pixels or the
- * coverage are still the ones read. `sameCanvas` tells whether the canvas has the source's origin and size.
+ * coverage are still the ones read. A decoration with `text` makes a type layer that other programs can edit, whose
+ * pixels show until they do. `sameCanvas` tells whether the canvas has the source's origin and size.
  */
 export async function decoratePsdLayers(
   file: Uint8Array,

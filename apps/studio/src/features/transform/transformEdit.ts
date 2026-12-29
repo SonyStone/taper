@@ -7,7 +7,7 @@ import {
   type DocumentEditContext,
   type DocumentEditResult
 } from '@taperpaint/core/composition/documentEdit';
-import { MAX_DOCUMENT_BYTES, type RasterInfo, type TileChange } from '@taperpaint/core/document';
+import { MAX_DOCUMENT_BYTES, type PsdOrigin, type RasterInfo, type TileChange } from '@taperpaint/core/document';
 import {
   coverageTile,
   effectiveCoverage,
@@ -17,6 +17,7 @@ import {
   packMaskTile,
   type LayerMask
 } from '@taperpaint/core/layerMask';
+import { movePsdText } from '@taperpaint/core/psdText';
 import { captureSelection, editSelection } from '@taperpaint/core/selection';
 import {
   invertSelection,
@@ -35,7 +36,7 @@ import {
   unpackTile,
   type TileData
 } from '@taperpaint/core/tilePixels';
-import { transformShape, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { transformShape, type ShapeMatrix, type VectorShape } from '@taperpaint/core/vectorShapes';
 import { redrawnTiles } from '@taperpaint/core/vectorTiles';
 import { z } from 'zod';
 import { invertProjective, type Projective } from './projective';
@@ -198,6 +199,8 @@ type TransformSession = TransformRaster & {
   original: ReadonlyMap<string, TileData>;
   /** The shapes the pixels are drawn from, for a vector layer. */
   shapes?: readonly VectorShape[];
+  /** What the pixels say, for a type layer of a Photoshop document, which goes along with them. */
+  text?: PsdOrigin['text'];
   /** The latest transform and resampling, which `end` draws into the layer; a warp replaces the matrix. */
   matrix: Projective;
   warp?: Warp;
@@ -265,6 +268,7 @@ async function begin(context: DocumentEditContext): Promise<TransformSession> {
     },
     original: new Map(layer.tiles),
     ...(layer.shapes && { shapes: layer.shapes }),
+    ...(!selection && layer.psd?.content === 'text' && layer.psd.text && { text: layer.psd.text }),
     ...raster,
     matrix: identity,
     interpolation: 'smooth',
@@ -332,7 +336,7 @@ async function place(context: DocumentEditContext, session: TransformSession): P
   return {
     ...pixels,
     changes: placed.changes.map((change) => ({ ...change, layerId: id })),
-    layer: { id, ...session.copyInfo, ...(content && { shapes: content.shapes }) }
+    layer: { id, ...session.copyInfo, ...(content && 'shapes' in content && { shapes: content.shapes }) }
   };
 }
 
@@ -541,6 +545,10 @@ async function materialize(
     return { changes, selection };
   }
 
+  // Text that was bent is a picture from then on.
+  const content = session.text && !copy && !session.warp && isAffine(session.matrix)
+    ? { content: { layerId: session.layerId, text: movePsdText(session.text, shapeMatrix(session.matrix)) } }
+    : {};
   if (context.floating.prepareOverview && !copy && changes.length >= 16) {
     // A tile-aligned move reuses storage references. Their pixels are still in the lifted raster.
     const loaded =
@@ -551,10 +559,15 @@ async function materialize(
           }
         : undefined;
     const overview = await context.floating.prepareOverview(session.layerId, changes, check, loaded);
-    return { changes: [...changes, ...moved], overview };
+    return { changes: [...changes, ...moved], overview, ...content };
   }
 
-  return { changes: [...changes, ...moved] };
+  return { changes: [...changes, ...moved], ...content };
+}
+
+/** An affine `matrix` as shapes have it. */
+function shapeMatrix([a, c, e, b, d, f, , , w]: Projective): ShapeMatrix {
+  return [a / w, b / w, c / w, d / w, e / w, f / w];
 }
 
 /** The shapes of a vector layer where the transform puts them, or for a copy those of a new layer, drawn there. */
@@ -562,8 +575,8 @@ async function placedShapes(
   context: DocumentEditContext, session: TransformSession, shapes: readonly VectorShape[], check?: () => void
 ): Promise<DocumentEditResult> {
   const { layerId, matrix, original, stamped } = session;
-  const [a, c, e, b, d, f, , , w] = matrix;
-  const next = shapes.map((shape) => transformShape(shape, [a / w, b / w, c / w, d / w, e / w, f / w]));
+  const placement = shapeMatrix(matrix);
+  const next = shapes.map((shape) => transformShape(shape, placement));
   const retain = resultBudget(original);
   const changes: TileChange[] = [];
   const before = stamped ? [] : shapes;

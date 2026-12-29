@@ -110,7 +110,9 @@ export function createDocumentExtension(
           return (
             <div class={styles.originPage}>
               <Show when={effectList(node())}>{(names) => <p>Effects: {names()}. They follow what you paint.</p>}</Show>
-              <Show when={contents[origin()?.content ?? 'none']}>{(text) => <p>{text()}</p>}</Show>
+              <Show when={contents[origin()?.content === 'text' && origin()?.text ? 'editable-text' : (origin()?.content ?? 'none')]}>
+                {(text) => <p>{text()}</p>}
+              </Show>
               <Show when={notShown(origin()).length}>
                 <p>The canvas does not show these yet. A saved PSD keeps them:</p>
                 <ul>
@@ -181,7 +183,8 @@ const settings = {
 } as const;
 
 const contents: Partial<Record<string, string>> = {
-  text: 'Text, as Photoshop last drew it. It stays editable in a saved PSD until you paint on it here.',
+  'editable-text': 'Text, as Photoshop drew it. Press it with the Text tool to change it. It stays text in a saved PSD until you paint on it.',
+  text: 'Text with settings that cannot be changed here, such as a warp. It stays text in a saved PSD until you paint on it.',
   'smart-object': 'A smart object, as Photoshop last drew it. It stays one in a saved PSD until you paint on it here.',
   shape: 'A vector shape, as Photoshop last drew it. It stays one in a saved PSD until you paint on it here.',
   fill: 'A fill layer. It stays one in a saved PSD until you paint on it here.',

@@ -26,7 +26,7 @@ import { createQuickShape } from '../quickshape';
 import type { Selection } from '../selection';
 import { createShapes, vectorEdit, vectorLayersOf, type VectorCommand } from '../shapes';
 import { createFonts } from '../fonts';
-import { createText } from '../text';
+import { createText, photoshopTexts } from '../text';
 import type { Transform } from '../transform';
 import type { EditGate } from './createEditGate';
 import type { createSessionWindows } from './createSessionWindows';
@@ -162,6 +162,7 @@ export function createSessionTools(options: {
     fonts,
     active: () => tool() === 'text',
     tool,
+    originals: () => photoshopTexts(latest(engine.state).nodes),
     shapes,
     color: () => brush().color,
     scale: () => camera.current().zoom,

@@ -1,5 +1,7 @@
 import type { Point, ViewSize } from '@taperpaint/core/camera';
+import type { CanvasMark } from '@taperpaint/core/canvasMarks';
 import { createSignal, For, onCleanup, Show } from 'solid-js';
+import { flat, handles as handleMarks, heldOutline, markAccent, markEdge, outward, type DrawMarks } from '../canvas-marks';
 import { placeBeside } from '../../shared/ui/placeBeside';
 import styles from './Transform.module.css';
 import { barHeight, optionsGap, TransformActions } from './TransformActions';
@@ -30,7 +32,8 @@ import { locateOnWarp, warpCells, warpOutline, warpSide } from './warp';
  * middle of the box moves the pixels, as the rest of it does. Pen, mouse and touch all drag; two
  * fingers, and touches elsewhere, navigate the canvas. A drag follows the pointer over the whole window until it is released. While
  * Alt with a drag inside leaves the pixels where they are and moves a copy of them. While
- * the box is moved, only the pixels show; while any part is dragged, the actions are hidden.
+ * the box is moved, only the pixels show; while any part is dragged, the actions are hidden. The canvas shows the box;
+ * what is here can be pressed.
  */
 export function TransformOverlay(props: {
   bounds: TransformBounds;
@@ -64,6 +67,7 @@ export function TransformOverlay(props: {
    * presses the drawing has not had, the first finger's from where it is by now.
    */
   onFingers?: (presses: readonly PointerEvent[]) => void;
+  draw: DrawMarks;
 }) {
   let svg!: SVGSVGElement;
   /** Removes the window listeners of the drag in progress. */
@@ -73,6 +77,14 @@ export function TransformOverlay(props: {
   const [numbers, setNumbers] = createSignal(false);
   onCleanup(() => release?.());
   const points = () => boxPoints(props.bounds, props.box, props.settings);
+  const showsPivot = () => !props.box.corners && (numbers() || props.box.pivot !== undefined);
+  props.draw('transform', () => {
+    if (hidesBox(dragging())) {
+      return [];
+    }
+
+    return props.box.warp ? warpMarks(props.box.warp) : boxMarks(points(), showsPivot());
+  });
   const screen = () => {
     const current = points();
     const corners = current.corners.map(props.toScreen);
@@ -83,7 +95,6 @@ export function TransformOverlay(props: {
     const rotation = { x: top.x + ((top.x - center.x) / length) * 32, y: top.y + ((top.y - center.y) / length) * 32 };
     return {
       corners,
-      top,
       rotation,
       pivot: props.toScreen(current.pivot),
       handles: current.handles.map(({ point }) => props.toScreen(point))
@@ -96,36 +107,15 @@ export function TransformOverlay(props: {
       return undefined;
     }
 
-    const { outline, lines } = warpOutline(warp);
+    const { outline } = warpOutline(warp);
     const path = (points: Point[]) =>
       points
         .map((point, index) => `${index ? 'L' : 'M'} ${props.toScreen(point).x} ${props.toScreen(point).y}`)
         .join(' ');
-    const points = warp.map(props.toScreen);
-    // Stems from each anchor, where patches meet, to the handle points beside it.
-    const side = warpSide(warp);
-    const stems = warp.flatMap((anchor, index) => {
-      const column = index % side,
-        row = Math.floor(index / side);
-      if (column % 3 || row % 3) {
-        return [];
-      }
-
-      return [
-        [column - 1, row],
-        [column + 1, row],
-        [column, row - 1],
-        [column, row + 1]
-      ]
-        .filter(([x, y]) => x! >= 0 && x! < side && y! >= 0 && y! < side)
-        .map(([x, y]) => [anchor, warp[y! * side + x!]!]);
-    });
     return {
       outline: `${path(outline)} Z`,
-      lines: lines.map(path).join(' '),
-      net: stems.map(path).join(' '),
-      side,
-      points,
+      side: warpSide(warp),
+      points: warp.map(props.toScreen),
       bounds: outline.map(props.toScreen)
     };
   };
@@ -246,16 +236,14 @@ export function TransformOverlay(props: {
           {(warped) => (
             <>
               <path class={styles.body} d={warped().outline} onPointerDown={beginBend} />
-              <path class={styles.warpLines} d={warped().lines} />
-              <path class={styles.warpNet} d={warped().net} />
-              {/* Rows by position keep each point's element while the warp changes; anchors are larger. */}
+              {/* Rows by position keep each point's element while the warp changes. */}
               <For each={warpIndices(warped().side)}>
                 {(index) => (
                   <circle
                     class={styles.handle}
                     cx={warped().points[index]!.x}
                     cy={warped().points[index]!.y}
-                    r={isAnchor(index, warped().side) ? 7 : 5}
+                    r={10}
                     aria-label="Warp point"
                     onPointerDown={begin({ warp: index })}
                   />
@@ -272,40 +260,36 @@ export function TransformOverlay(props: {
               .join(' ')}
             onPointerDown={begin('move')}
           />
-          <line
-            class={styles.stem}
-            x1={screen().top.x}
-            y1={screen().top.y}
-            x2={screen().rotation.x}
-            y2={screen().rotation.y}
-          />
           {/* A fixed list keeps each handle's element while the box changes. */}
           <For each={handles}>
             {(handle, index) => (
               <rect
                 class={styles.handle}
-                x={screen().handles[index()]!.x - 7}
-                y={screen().handles[index()]!.y - 7}
-                width={14}
-                height={14}
+                x={screen().handles[index()]!.x - 10}
+                y={screen().handles[index()]!.y - 10}
+                width={20}
+                height={20}
                 aria-label="Scale handle"
                 onPointerDown={begin(handle)}
               />
             )}
           </For>
-          <Show when={!props.box.corners && (numbers() || props.box.pivot)}>
-            <g class={styles.pivot} aria-label="Pivot" role="slider" onPointerDown={begin('pivot')}>
-              <circle cx={screen().pivot.x} cy={screen().pivot.y} r={9} />
-              <path
-                d={`M ${screen().pivot.x - 5} ${screen().pivot.y} h 10 M ${screen().pivot.x} ${screen().pivot.y - 5} v 10`}
-              />
-            </g>
+          <Show when={showsPivot()}>
+            <circle
+              class={styles.pivot}
+              cx={screen().pivot.x}
+              cy={screen().pivot.y}
+              r={10}
+              aria-label="Pivot"
+              role="slider"
+              onPointerDown={begin('pivot')}
+            />
           </Show>
           <circle
             class={styles.rotate}
             cx={screen().rotation.x}
             cy={screen().rotation.y}
-            r={9}
+            r={12}
             aria-label="Rotate handle"
             onPointerDown={begin('rotate')}
           />
@@ -358,6 +342,53 @@ type DragKind = 'move' | 'rotate' | 'pivot' | BoxHandle | { warp: number } | { b
  */
 function hidesBox(kind: DragKind | undefined) {
   return kind !== undefined && kind !== 'pivot' && !(typeof kind === 'object' && ('warp' in kind || 'bend' in kind));
+}
+
+/** The box with its handles, the round one that turns it and, as long as it `pivots`, the point it turns about. */
+function boxMarks({ corners, center, handles, pivot }: ReturnType<typeof boxPoints>, pivots: boolean): CanvasMark[] {
+  const top = handles[1]!.point;
+  const turn = outward(center, top, 32);
+  return [
+    ...heldOutline(corners),
+    { kind: 'stem', at: [top.x, top.y], offset: turn, color: markEdge, width: 3.5 },
+    { kind: 'stem', at: [top.x, top.y], offset: turn, color: markAccent, width: 1.5 },
+    handleMarks(handles.map(({ point }) => point), { size: 15 }),
+    ...(pivots
+      ? [{ kind: 'points', points: flat([pivot]), shape: 'target', size: 19, fill: '#ffffff88', color: markAccent, width: 1.5 } as const]
+      : []),
+    handleMarks([top], { shape: 'circle', size: 19, offset: turn })
+  ];
+}
+
+/** The bent surface with its grid, and its control points on the stems that join them to the anchors. */
+function warpMarks(warp: readonly Point[]): CanvasMark[] {
+  const { outline, lines } = warpOutline(warp);
+  const side = warpSide(warp);
+  // Stems from each anchor, where patches meet, to the handle points beside it.
+  const stems = warp.flatMap((anchor, index) => {
+    const column = index % side,
+      row = Math.floor(index / side);
+    if (!isAnchor(index, side)) {
+      return [];
+    }
+
+    return [
+      [column - 1, row],
+      [column + 1, row],
+      [column, row - 1],
+      [column, row + 1]
+    ]
+      .filter(([x, y]) => x! >= 0 && x! < side && y! >= 0 && y! < side)
+      .flatMap(([x, y]) => [anchor, warp[y! * side + x!]!]);
+  });
+  return [
+    ...heldOutline(outline),
+    ...lines.map((line): CanvasMark => ({ kind: 'line', points: flat(line), color: `${markAccent}b3`, width: 1 })),
+    { kind: 'segments', points: flat(stems), color: `${markAccent}99`, width: 1, dash: [3, 3] },
+    // Anchors are larger.
+    handleMarks(warp.filter((_, index) => !isAnchor(index, side)), { shape: 'circle', size: 11 }),
+    handleMarks(warp.filter((_, index) => isAnchor(index, side)), { shape: 'circle', size: 15 })
+  ];
 }
 
 /** Indices of the control points of a warp with `side` points per side. */

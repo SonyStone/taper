@@ -578,6 +578,7 @@ export function LegoStudio(
                     }
                     size={session.host.size()}
                     onDone={() => setAdjustingFrame(undefined)}
+                    draw={session.canvas.marks}
                   />
                 )}
               </Show>
@@ -595,6 +596,7 @@ export function LegoStudio(
                   onChange={(perspective) =>
                     void services.operators.dispatch('perspective.configure', perspective, { source: 'session' })
                   }
+                  draw={session.canvas.marks}
                   onCount={(count) => void services.operators.dispatch('perspective.setCount', { count }, { source: 'session' })}
                   onOff={() => void services.operators.dispatch('perspective.toggle', undefined, { source: 'session' })}
                   onDone={() => setAdjustingPerspective(false)}

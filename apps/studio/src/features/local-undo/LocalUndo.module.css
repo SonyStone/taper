@@ -76,14 +76,6 @@
   overflow: hidden;
   pointer-events: none;
 
-  canvas {
-    position: absolute;
-    left: 0;
-    top: 0;
-    transform-origin: 0 0;
-    image-rendering: pixelated;
-  }
-
   svg {
     position: absolute;
     inset: 0;

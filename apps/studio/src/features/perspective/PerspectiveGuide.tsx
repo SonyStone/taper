@@ -1,58 +1,57 @@
-import { screenToWorld, type Camera, type Point, type ViewSize } from '@taperpaint/core/camera';
-import { For, Show } from 'solid-js';
+import type { Camera, Point, ViewSize } from '@taperpaint/core/camera';
+import type { CanvasMark, MarkColor } from '@taperpaint/core/canvasMarks';
+import { flat, type DrawMarks } from '../canvas-marks';
 import { guideAngles, horizonDirection, type Perspective } from './perspective';
-import styles from './Perspective.module.css';
 
 /**
- * The perspective guide over the canvas: the horizon and, in a color for each point, lines that run to it. It is no part
- * of the drawing, its exports or its history.
+ * Draws the perspective guide over the canvas: the horizon and, in a color for each point, lines that run to it. It is
+ * no part of the drawing, its exports or its history.
  */
 export function PerspectiveGuide(props: {
   perspective: Perspective;
   camera: Camera;
   size: ViewSize;
-  /** Document point to CSS pixels of the canvas. */
-  toScreen: (point: Point) => Point;
   /** The tool in hand draws lines that follow the guide; it is dimmed for the others. */
   active: boolean;
+  draw: DrawMarks;
 }) {
-  const corners = () => {
-    const { width, height } = props.size;
-    return [
-      { x: 0, y: 0 }, { x: width, y: 0 }, { x: width, y: height }, { x: 0, y: height }
-    ].map((corner) => screenToWorld(corner, props.camera, props.size));
+  /** Turning the view shows no more of the drawing than this circle, so the lines stay the same while it turns. */
+  const view = () => {
+    const { camera, size } = props;
+    return { x: camera.x, y: camera.y, radius: Math.hypot(size.width, size.height) / 2 / camera.zoom };
   };
-  /** A length in document pixels that reaches across the view from `point`. */
-  const reach = (point: Point) => Math.max(...corners().map((corner) => Math.hypot(corner.x - point.x, corner.y - point.y)));
-  const line = (from: Point, to: Point) => {
-    const [a, b] = [props.toScreen(from), props.toScreen(to)];
-    return `M${a.x},${a.y}L${b.x},${b.y}`;
-  };
-  const rays = (from: Point) => {
-    const [clear, far] = [clearing / props.camera.zoom, reach(from)];
-    const at = (angle: number, distance: number) => ({
+  /** A line through `from`, along `angle`, over the view and no further, so that a far point costs no precision. */
+  const across = (from: Point, angle: number, clear = -Infinity): Point[] => {
+    const { x, y, radius } = view();
+    const middle = (x - from.x) * Math.cos(angle) + (y - from.y) * Math.sin(angle);
+    return [Math.max(clear, middle - radius), Math.max(clear, middle + radius)].map((distance) => ({
       x: from.x + Math.cos(angle) * distance, y: from.y + Math.sin(angle) * distance
-    });
-    return guideAngles(from, corners()).map((angle) => line(at(angle, clear), at(angle, far))).join('');
+    }));
   };
-  const horizon = () => {
-    const [first] = props.perspective.points as [Point, ...Point[]];
-    const { x, y } = horizonDirection(props.perspective.points);
-    const far = reach(first);
-    return line({ x: first.x - x * far, y: first.y - y * far }, { x: first.x + x * far, y: first.y + y * far });
-  };
+  props.draw('perspective', () => {
+    const { points, on } = props.perspective;
+    const [first] = points;
+    if (!on || !first) {
+      return [];
+    }
 
-  return (
-    <Show when={props.perspective.on && props.perspective.points.length}>
-      <svg class={styles.guide} aria-label="Perspective guide" data-active={props.active ? 'true' : 'false'}>
-        <path class={styles.horizon} d={horizon()} />
-        <For each={props.perspective.points} keyed={false}>
-          {(point, index) => <path data-point={index} d={rays(point())} />}
-        </For>
-      </svg>
-    </Show>
-  );
+    const { x, y, radius } = view();
+    const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([dx, dy]) => ({ x: x + dx! * radius, y: y + dy! * radius }));
+    const level = horizonDirection(points);
+    const alpha = props.active ? '8c' : '40';
+    return [
+      { kind: 'segments', points: flat(across(first, Math.atan2(level.y, level.x))), color: `#6b7280${alpha}`, width: 1.5 },
+      ...points.map((point, index): CanvasMark => ({
+        kind: 'segments', color: `${pointColors[index]!}${alpha}`, width: 1,
+        points: guideAngles(point, corners).flatMap((angle) => flat(across(point, angle, clearing / props.camera.zoom)))
+      }))
+    ];
+  });
+  return undefined;
 }
+
+/** The colors of the points, on paper as on paint: blue, orange and green. */
+export const pointColors: readonly MarkColor[] = ['#2b8fd0', '#d9722b', '#3f9d58'];
 
 /** The room left free around a point, in CSS pixels, where its lines would run together. */
 const clearing = 22;

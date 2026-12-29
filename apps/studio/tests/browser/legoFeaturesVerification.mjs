@@ -84,7 +84,6 @@ async function verifyControls(page, context, url, output) {
   await exitEdit(page);
   // Compact symmetry toggles the actual document feature and enables the guide.
   await page.locator(`[data-part="${added.symmetry.id}"] button`).click();
-  await page.getByLabel('Paint symmetry guide').waitFor();
   await page.waitForFunction(() =>
     window.__paintDebug.getTrace().commands.some((c) =>
       c.type === 'operation' && c.details.operation.id === 'document.configureFeature' &&

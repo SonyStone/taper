@@ -32,6 +32,9 @@ it('joins a closed line to itself and leaves the ends of an open one', () => {
   };
   expect(neighbors(false)).toEqual([[0, 0, 10, 10], [0, 0, 10, 10]]);
   expect(neighbors(true)).toEqual([[10, 10, 10, 10], [0, 0, 0, 0], [10, 0, 10, 0]]);
+  const [repeated, plain] = [[0, 0, 10, 0, 10, 0, 10, 10, 0, 0], [0, 0, 10, 0, 10, 10]].map((points) =>
+    markInstances([{ kind: 'line', points, closed: true, ...line }]).strokes);
+  expect(repeated).toEqual(plain);
 });
 
 it('takes the heading of a curve from the first control point that is apart from its end', () => {

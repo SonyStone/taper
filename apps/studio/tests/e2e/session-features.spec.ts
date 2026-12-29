@@ -140,9 +140,10 @@ test('symmetry opens its settings as it turns on, and keeps the segments chosen 
   await expect(page.getByLabel('Symmetry segments')).toHaveValue('6');
   await page.keyboard.press('Escape');
   await expect(mode).toHaveCount(0);
-  await expect(page.getByLabel('Paint symmetry guide')).toBeVisible();
+  const guide = page.locator('[data-part-kind="action:symmetry"] button').first();
+  await expect(guide).toHaveAttribute('aria-pressed', 'true');
   await openPart(paint, 'action:symmetry');
-  await expect(page.getByLabel('Paint symmetry guide')).toHaveCount(0);
+  await expect(guide).toHaveAttribute('aria-pressed', 'false');
 });
 
 test('the Menu sets the hand that holds the pen, remembered on the device', async ({ paint }) => {

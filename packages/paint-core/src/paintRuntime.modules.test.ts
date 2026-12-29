@@ -283,7 +283,8 @@ it('defers replacing the primary canvas until an in-flight render finishes', asy
       { width: 100, height: 100 },
       1,
       false,
-      first
+      first,
+      true
     )
   );
   vi.mocked(setup.renderer.releaseTarget).mockClear();
@@ -313,7 +314,8 @@ it('defers replacing the primary canvas until an in-flight render finishes', asy
       { width: 100, height: 100 },
       1,
       false,
-      replacement
+      replacement,
+      true
     )
   );
   expect(setup.createRenderer).toHaveBeenCalledOnce();

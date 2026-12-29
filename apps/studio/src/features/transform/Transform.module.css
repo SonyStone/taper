@@ -13,50 +13,19 @@
 }
 
 .body {
-  fill: transparent;
-  stroke: #419bcf;
-  stroke-width: 1.5;
+  fill: none;
   pointer-events: all;
   cursor: move;
 }
 
-/* The dragged shapes stay in place, transparent, so the pointer keeps its capture. */
-.overlay[data-moving='true'] > * {
-  opacity: 0;
-}
-
-.warpLines {
-  fill: none;
-  stroke: #419bcf;
-  stroke-width: 1;
-  opacity: 0.7;
-}
-
-.warpNet {
-  fill: none;
-  stroke: #419bcf;
-  stroke-width: 1;
-  stroke-dasharray: 3 3;
-  opacity: 0.6;
-}
-
-.stem {
-  stroke: #419bcf;
-  stroke-width: 1.5;
-}
-
 .handle {
-  fill: #fff;
-  stroke: #419bcf;
-  stroke-width: 1.5;
+  fill: none;
   pointer-events: all;
   cursor: crosshair;
 }
 
 .rotate {
-  fill: #fff;
-  stroke: #419bcf;
-  stroke-width: 1.5;
+  fill: none;
   pointer-events: all;
   cursor: grab;
 }
@@ -93,19 +62,9 @@
 }
 
 .pivot {
+  fill: none;
   pointer-events: all;
   cursor: move;
-
-  circle {
-    fill: #fff8;
-    stroke: #419bcf;
-    stroke-width: 1.5;
-  }
-
-  path {
-    stroke: #419bcf;
-    stroke-width: 1.5;
-  }
 }
 
 /* Text options in the second row; outranks the floating bar's square icon buttons. */

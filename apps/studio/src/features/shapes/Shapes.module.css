@@ -8,16 +8,8 @@
   touch-action: none;
 }
 
-.outline {
-  fill: none;
-  stroke: #419bcf;
-  stroke-width: 1.5;
-}
-
 .handle {
-  fill: #fff;
-  stroke: #419bcf;
-  stroke-width: 1.5;
+  fill: none;
   pointer-events: all;
   cursor: crosshair;
 }

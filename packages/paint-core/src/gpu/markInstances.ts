@@ -26,7 +26,12 @@ export function markInstances(marks: readonly CanvasMark[]) {
   for (const mark of marks) {
     switch (mark.kind) {
       case 'line': {
-        const at = pairs(mark.points);
+        // A point given twice in a row would have no direction to join its lines in.
+        const at = pairs(mark.points).filter((point, index, all) => !index || apart(point, all[index - 1]!));
+        while (mark.closed && at.length > 1 && !apart(at[0]!, at.at(-1)!)) {
+          at.pop();
+        }
+
         const joined = mark.closed ? [...at, at[0]!] : at;
         let along = 0;
         for (let index = 0; index < joined.length - 1; index++) {

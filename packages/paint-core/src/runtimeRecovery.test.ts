@@ -3,6 +3,7 @@ import { createRendererDouble, createStorageDouble } from '../tests/fixtures/ren
 import { startStudioRuntime } from '../tests/fixtures/studioRuntime';
 import { defaultBrush } from './brush';
 import { defaultCamera } from './camera';
+import type { CanvasMark } from './canvasMarks';
 import type { RendererFactory } from './composition/contracts';
 import type { TileChange } from './document';
 import type { SavedDocument } from './storage';
@@ -200,6 +201,11 @@ it('reports device loss as a recoverable session error and Recover restarts the 
   expect(lost).toMatchObject({ recoverable: true, code: 'lost' });
   expect(lost.type === 'error' && lost.message).toContain('Restore the renderer');
 
+  const marks: CanvasMark[] = [{ kind: 'points', points: [1, 2], shape: 'circle', size: 9 }];
+  send({ type: 'marks', part: 'gone', order: 0, marks });
+  send({ type: 'marks', part: 'kept', order: 1, marks });
+  send({ type: 'marks', part: 'gone', order: 0, marks: [] });
+
   // Pen input is ignored while the renderer is lost. Commands run in order, so the debug reply proves begin was handled.
   send({ type: 'begin', brush: defaultBrush(), samples: [{ x: 20, y: 20, pressure: 1, time: 1 }] });
   send({ type: 'telemetry', enabled: true });
@@ -211,6 +217,7 @@ it('reports device loss as a recoverable session error and Recover restarts the 
   await next((event) => event.type === 'ready');
   expect(sessions).toHaveLength(2);
   expect(sessions[0]!.renderer.destroy).toHaveBeenCalledOnce();
+  expect(sessions[1]!.renderer.setMarks).toHaveBeenCalledExactlyOnceWith({ part: 'kept', order: 1, marks });
 
   send({ type: 'debug', enabled: false });
   const state = await next((event) => event.type === 'state');

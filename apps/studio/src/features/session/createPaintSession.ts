@@ -8,6 +8,7 @@ import { clearAbrBrush } from '../abr';
 import { clearRoundBrush, createBrushSettingsEditor, createBrushTools } from '../brush';
 import { createBrushLibrary, createBrushStorage } from '../brush-library';
 import { createPaintCamera, createViewSize } from '../camera';
+import { createCanvasMarks } from '../canvas-marks';
 import { createColorWheelSettings } from '../color-wheel';
 import { createRecentColors } from '../color';
 import { createCoolorusSettings } from '../coolorus-wheel';
@@ -92,6 +93,7 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
   const camera = createPaintCamera({
     restored: () => engine.restored()?.camera, size, ready: engine.canEdit, send: engine.send
   });
+  const marks = createCanvasMarks({ ready: engine.canEdit, send: engine.send });
   const visibleArea = () => visibleAreaOf(camera.current(), size());
   const activeFrame = () => activeFrameOf(latest(engine.state));
   const areaAt = (point?: Point) => workArea(activeFrame(), visibleArea(), point);
@@ -325,6 +327,8 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
     /** Camera, modal previews, cursor and canvas gestures for the stage. */
     canvas: {
       ...canvasControls(camera, overlays, operators),
+      /** Draws outlines, handles and guides over the drawing in the frames of the canvas; see `createCanvasMarks`. */
+      marks,
       /** Position of the hovering or drawing pointer in canvas CSS pixels while it is over the canvas. */
       cursor,
       blockCursor: toolset.blockCursor,

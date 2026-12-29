@@ -1050,7 +1050,9 @@ it('applies a centered Mandala through the LEGO selector and debug with one feat
   expect(viaPart).toMatchObject({ mode: 'mandala', segments: 10, x: 25, y: -40 });
   expect(sent()).toBe(before + 1);
   replyFeature();
-  expect(document.querySelector('[aria-label="Paint symmetry guide"]')).not.toBeNull();
+  flush();
+  const guide = wiring.posted.findLast((command) => command.type === 'marks' && command.part === 'symmetry');
+  expect(guide).toMatchObject({ marks: [{ kind: 'segments' }] });
 
   await setupSymmetry();
   const outcome = edit();

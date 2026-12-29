@@ -75,6 +75,7 @@ export const topics = [
   { pattern: /\/features\/shapes\/|^packages\/paint-core\/src\/vector/, specs: ['shapes', 'text'] },
   { pattern: /\/features\/perspective\//, specs: ['pen-buttons', 'perspective', 'session-features'] },
   { pattern: /\/features\/transform\//, specs: ['large-transform', 'pen-buttons', 'there-and-back', 'shapes', 'transform-mask', 'transform-stamp'] },
+  { pattern: /\/features\/canvas-marks\/|^packages\/paint-core\/src\/(?:canvasMarks|gpu\/mark)/, specs: ['canvas-marks', 'perspective', 'session-features', 'shapes', 'text', 'there-and-back', 'transform-stamp'] },
   { pattern: /\/features\/frames\/|\/parts\/frames\./, specs: ['pictures', 'psd-layers', 'session-features'] },
   { pattern: /\/features\/(?:native-shell|pictures)\//, specs: ['pictures'] },
   { pattern: /\/features\/(?:palm-rejection|pen-hover|pressure-calibration|quickshape|symmetry|view-options)\//, specs: ['pen-buttons', 'session-features'] },
@@ -117,7 +118,7 @@ export const topics = [
 const rendering = [
   /^packages\/(?:abr-brush|abr-paint|paint-gpu|solid-gpu)\//,
   /^packages\/paint-core\/src\/(?:gpu|composition|assets)\//,
-  /^packages\/paint-core\/src\/(?:adjustments|blend|brush|camera|colorTable|document|effectCoverage|frame|layer|mask|pageWork|pixelProvenance|selectionMask|stroke|symmetry|tile|virtualPages)/,
+  /^packages\/paint-core\/src\/(?:adjustments|blend|brush|camera|canvasMarks|colorTable|document|effectCoverage|frame|layer|mask|pageWork|pixelProvenance|selectionMask|stroke|symmetry|tile|virtualPages)/,
   /^packages\/paint-core\/src\/(?:runtime\/(?:editService|effectService|strokeService|viewportService|paintKernel)|\w*Stroke)/,
   // Edits whose engine half paints.
   /^apps\/studio\/src\/features\/(?:fill|gradient|selection|transform|local-undo)\/\w*Edit/,

@@ -2,6 +2,7 @@ import type { Point, ViewSize } from '@taperpaint/core/camera';
 import type { DocumentRect } from '@taperpaint/core/layersInView';
 import { createSignal, For, onCleanup } from 'solid-js';
 import { FloatingBar, floatingBarPrimary } from '../../shared/ui/FloatingBar';
+import { flat, handles as handleMarks, heldOutline, type DrawMarks } from '../canvas-marks';
 import { placeBeside } from '../../shared/ui/placeBeside';
 import { SketchIcon } from '../../shared/ui/SketchIcon';
 import styles from './Frames.module.css';
@@ -11,7 +12,7 @@ import type { Frame } from './createFrames';
  * Handles for changing a frame on the canvas: drag a corner or an edge to resize its rectangle over its layers, or
  * inside to move it together with them. The outline follows the drag and the frame changes once, on release, so a drag is one change of the document.
  * Pen, mouse and touch all drag, and a drag follows the pointer over the whole window. Done, next to the frame, ends
- * adjusting.
+ * adjusting. The canvas shows the handles; what is here can be pressed.
  */
 export function FrameEditor(props: {
   frame: Frame;
@@ -26,6 +27,7 @@ export function FrameEditor(props: {
   /** Canvas size in CSS pixels, for placing Done. */
   size: ViewSize;
   onDone: () => void;
+  draw: DrawMarks;
 }) {
   let svg!: SVGSVGElement;
   const [draft, setDraft] = createSignal<DocumentRect>();
@@ -34,10 +36,16 @@ export function FrameEditor(props: {
   let release: (() => void) | undefined;
   onCleanup(() => release?.());
 
-  const at = (handle: RectHandle) => {
+  const placed = (handle: RectHandle) => {
     const { left, top, width, height } = rect();
-    return props.toScreen({ x: left + ((handle.x + 1) / 2) * width, y: top + ((handle.y + 1) / 2) * height });
+    return { x: left + ((handle.x + 1) / 2) * width, y: top + ((handle.y + 1) / 2) * height };
   };
+  const at = (handle: RectHandle) => props.toScreen(placed(handle));
+  props.draw('frame-handles', () => [
+    { kind: 'area', points: flat(corners.map(placed)), color: '#419bcf14' },
+    ...heldOutline(corners.map(placed)),
+    handleMarks(handles.map(placed), { shape: 'circle', size: 17 })
+  ]);
   const local = (event: PointerEvent) => {
     const box = svg.getBoundingClientRect();
     return props.toDocument({ x: event.clientX - box.left, y: event.clientY - box.top });
@@ -96,7 +104,7 @@ export function FrameEditor(props: {
               class={styles.editorHandle}
               cx={at(handle).x}
               cy={at(handle).y}
-              r={8}
+              r={12}
               aria-label="Resize frame"
               onPointerDown={begin(handle)}
             />

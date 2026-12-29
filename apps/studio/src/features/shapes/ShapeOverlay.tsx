@@ -1,14 +1,17 @@
 import type { Point } from '@taperpaint/core/camera';
 import { filledParts, placedOutline, type VectorShape } from '@taperpaint/core/vectorShapes';
-import { createSignal, For, onCleanup, Show } from 'solid-js';
+import type { CanvasMark } from '@taperpaint/core/canvasMarks';
+import { createMemo, createSignal, For, onCleanup, Show } from 'solid-js';
 import { boxPoint, isLine, lineEnds, type ShapeHandle } from './shapeDrag';
+import { handles as handleMarks, heldOutline, markAccent, markEdge, outward, type DrawMarks } from '../canvas-marks';
 import type { Shapes } from './createShapes';
 import styles from './Shapes.module.css';
 
 /**
  * The selected shape's handles over the canvas, and the shape being drawn. A box is dragged by its corners and sides,
  * from what is opposite of them, and turned by the round handle above it; Shift keeps its proportions and turns by steps.
- * A line is dragged by its ends. Pen, mouse and touch all drag, over the whole window until they are released.
+ * A line is dragged by its ends. Pen, mouse and touch all drag, over the whole window until they are released. The
+ * canvas shows the handles; what is here can be pressed.
  */
 export function ShapeOverlay(props: {
   /** The selected shape, if any. */
@@ -22,12 +25,15 @@ export function ShapeOverlay(props: {
   scale: number;
   /** Takes hold of a handle; see `dragHandle` of `createShapes`. */
   onDrag: Shapes['dragHandle'];
+  draw: DrawMarks;
 }) {
   let svg!: SVGSVGElement;
   /** Removes the window listeners of the drag in progress. */
   let release: (() => void) | undefined;
   const [dragging, setDragging] = createSignal(false);
   onCleanup(() => release?.());
+
+  props.draw('shape', () => (props.drawing || !props.shape ? [] : shapeMarks(props.shape, props.scale)));
 
   const local = (event: PointerEvent) => {
     const box = svg.getBoundingClientRect();
@@ -90,8 +96,8 @@ export function ShapeOverlay(props: {
       </Show>
       <Show when={!props.drawing && props.shape}>
         {(shape) => (
-          <Show when={!isLine(shape())} fallback={<LineHandles shape={shape()} toScreen={props.toScreen} begin={begin} />}>
-            <BoxHandles shape={shape()} toScreen={props.toScreen} begin={begin} />
+          <Show when={!isLine(shape())} fallback={<LineHandles shape={shape()} scale={props.scale} toScreen={props.toScreen} begin={begin} />}>
+            <BoxHandles shape={shape()} scale={props.scale} toScreen={props.toScreen} begin={begin} />
           </Show>
         )}
       </Show>
@@ -99,8 +105,43 @@ export function ShapeOverlay(props: {
   );
 }
 
+/** The outline and handles of `shape`, at `scale` CSS pixels per document pixel. */
+function shapeMarks(shape: VectorShape, scale: number): CanvasMark[] {
+  if (isLine(shape)) {
+    return [...heldOutline(lineEnds(shape), false), handleMarks(lineEnds(shape), { shape: 'circle', size: 17 })];
+  }
+
+  const at = (point: Point) => boxPoint(shape, point);
+  const top = at({ x: 0, y: -1 });
+  const turn = outward(at({ x: 0, y: 0 }), top, turnDistance);
+  return [
+    ...heldOutline(corners.map(at)),
+    { kind: 'stem', at: [top.x, top.y], offset: turn, color: markEdge, width: 3.5 },
+    { kind: 'stem', at: [top.x, top.y], offset: turn, color: markAccent, width: 1.5 },
+    handleMarks([top], { shape: 'circle', size: 17, offset: turn }),
+    handleMarks(boxHandles(shape, scale).map(at), { size: 15 })
+  ];
+}
+
+/**
+ * The handles of a box. Sides too short for one between those of the corners have none, nor do the upper and lower one
+ * of text: it is as high as its lines.
+ */
+function boxHandles(shape: VectorShape, scale: number) {
+  const side = (a: Point, b: Point) => {
+    const [from, to] = [boxPoint(shape, a), boxPoint(shape, b)];
+    return Math.hypot(to.x - from.x, to.y - from.y) * scale;
+  };
+  return handles.filter(({ x, y }) =>
+    (x !== 0 && y !== 0) ||
+    (!(y && shape.geometry.kind === 'text') &&
+      (x === 0 ? side({ x: -1, y: -1 }, { x: 1, y: -1 }) : side({ x: -1, y: -1 }, { x: -1, y: 1 })) >= roomySide));
+}
+
 type HandleProps = {
   shape: VectorShape;
+  /** CSS pixels a document pixel takes. */
+  scale: number;
   toScreen: (point: Point) => Point;
   begin: (handle: ShapeHandle) => (event: PointerEvent) => void;
 };
@@ -109,14 +150,13 @@ function LineHandles(props: HandleProps) {
   const ends = () => lineEnds(props.shape).map(props.toScreen);
   return (
     <>
-      <path class={styles.outline} d={`M${ends().map(({ x, y }) => `${x} ${y}`).join('L')}`} />
       <For each={[0, 1] as const}>
         {(end) => (
           <circle
             class={styles.handle}
             cx={ends()[end]!.x}
             cy={ends()[end]!.y}
-            r={8}
+            r={12}
             aria-label={end ? 'End of the line' : 'Start of the line'}
             onPointerDown={props.begin({ end })}
           />
@@ -128,24 +168,12 @@ function LineHandles(props: HandleProps) {
 
 function BoxHandles(props: HandleProps) {
   const at = (point: Point) => props.toScreen(boxPoint(props.shape, point));
-  const side = (a: Point, b: Point) => {
-    const [from, to] = [at(a), at(b)];
-    return Math.hypot(to.x - from.x, to.y - from.y);
-  };
-  /**
-   * Sides too short for a handle between those of the corners have none, nor do the upper and lower one of text: it is
-   * as high as its lines.
-   */
-  const fits = ({ x, y }: { x: number; y: number }) =>
-    (x !== 0 && y !== 0) ||
-    (!(y && props.shape.geometry.kind === 'text') &&
-      (x === 0 ? side({ x: -1, y: -1 }, { x: 1, y: -1 }) : side({ x: -1, y: -1 }, { x: -1, y: 1 })) >= roomySide);
+  const shown = createMemo(() => boxHandles(props.shape, props.scale));
   /** The handle that turns the box, away from its middle over its top side. */
   const turn = () => {
     const [center, top] = [at({ x: 0, y: 0 }), at({ x: 0, y: -1 })];
     const length = Math.hypot(top.x - center.x, top.y - center.y);
     return {
-      top,
       x: top.x + ((top.x - center.x) / length) * turnDistance,
       y: top.y + ((top.y - center.y) / length) * turnDistance
     };
@@ -153,25 +181,23 @@ function BoxHandles(props: HandleProps) {
 
   return (
     <>
-      <polygon class={styles.outline} points={corners.map((corner) => `${at(corner).x},${at(corner).y}`).join(' ')} />
-      <path class={styles.outline} d={`M${turn().top.x} ${turn().top.y}L${turn().x} ${turn().y}`} />
       <circle
         class={[styles.handle, styles.turn]}
         cx={turn().x}
         cy={turn().y}
-        r={8}
+        r={12}
         aria-label="Turn the shape"
         onPointerDown={props.begin('turn')}
       />
       <For each={handles}>
         {(handle) => (
-          <Show when={fits(handle)}>
+          <Show when={shown().includes(handle)}>
             <rect
               class={styles.handle}
-              x={at(handle).x - 7}
-              y={at(handle).y - 7}
-              width={14}
-              height={14}
+              x={at(handle).x - 10}
+              y={at(handle).y - 10}
+              width={20}
+              height={20}
               data-handle={`${handle.x},${handle.y}`}
               aria-label="Resize the shape"
               onPointerDown={props.begin(handle)}

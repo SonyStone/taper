@@ -8,7 +8,6 @@ test('strokes follow the perspective guide, which is set up on the canvas and ke
   const bar = page.getByRole('toolbar', { name: 'Perspective guide' });
   await tile.click();
   await expect(tile).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByLabel('Perspective guide', { exact: true }).first()).toBeVisible();
   const first = page.getByRole('button', { name: 'Vanishing point 1' });
   const center = await middle(first);
 
@@ -39,18 +38,19 @@ test('strokes follow the perspective guide, which is set up on the canvas and ke
   await expect(page.getByRole('button', { name: /^Vanishing point/ })).toHaveCount(2);
   await bar.getByRole('button', { name: 'Done setting up the guide' }).click();
   await expect(bar).toHaveCount(0);
-  const guide = page.locator('svg[aria-label="Perspective guide"] path');
-  await expect(guide).toHaveCount(3);
+  // The horizon is level through both points.
+  const horizon = () => showsMark(paint, center.x + 100, center.y - 150);
+  await expect.poll(horizon).toBe(true);
   await paint.waitSettled();
 
   await page.reload();
   await paint.waitSettled();
-  await expect(guide).toHaveCount(3);
+  await expect.poll(horizon).toBe(true);
   // A press on the button brings the handles back, and the bar puts the guide away.
   await tile.click();
   expect((await middle(first)).y).toBeCloseTo(center.y - 150, 0);
   await bar.getByRole('button', { name: 'Turn off the guide' }).click();
-  await expect(guide).toHaveCount(0);
+  await expect.poll(horizon).toBe(false);
   await expect(tile).toHaveAttribute('aria-pressed', 'false');
 });
 
@@ -78,6 +78,15 @@ async function inkAt({ page }: PaintPage, x: number, y: number) {
     return (await window.__paintDebug!.readComposedPixels(rect)).data;
   }, [x, y]);
   return Buffer.from(data, 'base64')[3]!;
+}
+
+/** Whether the canvas shows something else than its paper where nothing is painted. */
+async function showsMark({ page }: PaintPage, x: number, y: number) {
+  const data = await page.evaluate(async ([x, y]) => {
+    const rect = { x: Math.round(x! * devicePixelRatio), y: Math.round(y! * devicePixelRatio), width: 1, height: 1 };
+    return (await window.__paintDebug!.readPresentedPixels(rect)).data;
+  }, [x, y]);
+  return [...Buffer.from(data, 'base64')].slice(0, 3).some((value) => value < 235);
 }
 
 function dispatch({ page }: PaintPage, id: string, params?: unknown) {

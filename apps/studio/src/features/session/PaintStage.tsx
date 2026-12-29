@@ -96,30 +96,30 @@ export function PaintStage(props: {
   );
 }
 
-/** Frame outlines, the perspective guide and the symmetry axes, drawn on the canvas under every other overlay. */
+/** Frame outlines, the perspective guide and the symmetry axes, which the canvas draws under every other overlay. */
 export function StageGuides(props: { session: PaintSession }) {
-  const toScreen = (point: { x: number; y: number }) =>
-    worldToScreen(point, props.session.canvas.camera.camera(), props.session.host.size());
+  const { marks } = untrack(() => props.session).canvas;
 
   return (
     <>
       <FrameGuides
         frames={props.session.document.frames.frames()}
         activeId={props.session.document.frames.activeFrame()?.id}
-        toScreen={toScreen}
+        draw={marks}
       />
       <PerspectiveGuide
         perspective={props.session.document.perspective.perspective()}
         camera={props.session.canvas.camera.camera()}
         size={props.session.host.size()}
-        toScreen={toScreen}
         active={props.session.tools.paintsWithBrush()}
+        draw={marks}
       />
       <SymmetryGuide
         symmetry={props.session.document.symmetry.symmetry()}
         camera={props.session.canvas.camera.camera()}
         size={props.session.host.size()}
         active={props.session.tools.supportsSymmetry()}
+        draw={marks}
       />
     </>
   );
@@ -141,7 +141,7 @@ export function StageOverlays(props: {
   cursor?: boolean;
 }) {
   const session = untrack(() => props.session);
-  const { camera, transform, selection, localUndo } = session.canvas;
+  const { camera, transform, selection, localUndo, marks } = session.canvas;
   const { size } = session.host;
   const { current: brush, colorPicker, gradient, mixer, quickShape, shapes, text } = session.tools;
   const toScreen = (point: { x: number; y: number }) => worldToScreen(point, camera.camera(), size());
@@ -188,6 +188,7 @@ export function StageOverlays(props: {
             onCancel={() => dispatch('transform.cancel')}
             onDone={() => dispatch('transform.confirm')}
             onFingers={(presses) => presses.forEach((press) => pressDrawing(session.host.canvas(), press))}
+            draw={marks}
           />
         )}
       </Show>
@@ -219,6 +220,7 @@ export function StageOverlays(props: {
           toScreen={toScreen}
           zoom={camera.camera().zoom}
           size={size()}
+          draw={marks}
         />
       </Show>
       <Show when={colorPicker.preview()}>{(preview) => <ColorPickerLoupe preview={preview()} />}</Show>
@@ -240,6 +242,7 @@ export function StageOverlays(props: {
           toDocument={toDocument}
           scale={camera.camera().zoom}
           onDrag={shapes.dragHandle}
+          draw={marks}
         />
         <TextOverlay
           view={text.view()}
@@ -248,6 +251,7 @@ export function StageOverlays(props: {
           toScreen={toScreen}
           area={writingArea()}
           onReveal={(delta) => camera.navigate(panCamera(camera.current(), size(), delta))}
+          draw={marks}
         />
       </Show>
       <Show when={mixer.picking()}>

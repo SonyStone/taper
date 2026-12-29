@@ -111,16 +111,16 @@ test('fingers, handles and bent boxes do not apply a transform by accident', asy
 
   // A corner dragged far out is let go beside where the box was, and so is a bent box.
   const corner = (await page.getByLabel('Scale handle').first().boundingBox())!;
-  await drag(page, { x: corner.x + 7, y: corner.y + 7 }, { x: corner.x - 90, y: corner.y - 60 });
+  await drag(page, { x: corner.x + corner.width / 2, y: corner.y + corner.height / 2 }, { x: corner.x - 90, y: corner.y - 60 });
   await expect(done).toBeVisible();
   for (const name of ['Distort', 'Warp']) {
     await bar.getByRole('button', { name, exact: true }).click();
     const handles = page.getByLabel(name === 'Warp' ? 'Warp point' : 'Scale handle');
     const point = (await handles.last().boundingBox())!;
-    await drag(page, { x: point.x + point.width / 2, y: point.y + point.height / 2 }, { x: point.x + 50, y: point.y + 40 });
+    await drag(page, { x: point.x + point.width / 2, y: point.y + point.height / 2 }, { x: point.x + point.width / 2 + 43, y: point.y + point.height / 2 + 33 });
     // Beside a handle, where a press has just missed it.
     const moved = (await handles.last().boundingBox())!;
-    await page.mouse.click(moved.x + moved.width + 12, moved.y + moved.height + 12);
+    await page.mouse.click(moved.x + moved.width / 2 + 19, moved.y + moved.height / 2 + 19);
     await expect(done).toBeVisible();
   }
 

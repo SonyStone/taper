@@ -1,16 +1,19 @@
 import type { Point, ViewSize } from '@taperpaint/core/camera';
-import { For } from 'solid-js';
+import type { CanvasMark } from '@taperpaint/core/canvasMarks';
+import { createMemo, For } from 'solid-js';
 import { FloatingBar, floatingBarPrimary, FloatingBarSeparator } from '../../shared/ui/FloatingBar';
 import { followPointer } from '../../shared/ui/followPointer';
 import { placeAtBottom } from '../../shared/ui/placeBeside';
 import { SketchIcon } from '../../shared/ui/SketchIcon';
+import type { DrawMarks } from '../canvas-marks';
 import type { Perspective } from './perspective';
+import { pointColors } from './PerspectiveGuide';
 import styles from './Perspective.module.css';
 
 /**
  * Sets up the perspective guide over the canvas: a handle on each of its points, and a bar with their number, whether
  * lines keep to the guide, and a way to put it away. A point outside the view has its handle at the edge nearest to it,
- * from where it is dragged all the same. The canvas between the handles goes on drawing, to try the guide.
+ * from where it is dragged all the same. The canvas shows the handles and between them goes on drawing, to try the guide.
  */
 export function PerspectiveEditor(props: {
   perspective: Perspective;
@@ -23,6 +26,7 @@ export function PerspectiveEditor(props: {
   onCount: (count: number) => void;
   onOff: () => void;
   onDone: () => void;
+  draw: DrawMarks;
 }) {
   /** Where the handle of a point lies: on it, or at the edge of the area. */
   const handle = (point: Point) => {
@@ -33,6 +37,19 @@ export function PerspectiveEditor(props: {
       y: Math.max(margin, Math.min(height - margin, y))
     };
   };
+  /** The points whose handles are at the edge, one bit each, so that marks change only as one leaves the view or enters. */
+  const away = createMemo(() =>
+    props.perspective.points.reduce((bits, point, index) => bits | (isAway(props.toScreen(point), handle(point)) ? 1 << index : 0), 0));
+  props.draw('perspective-points', () => {
+    const { left, width, height } = props.area;
+    const within = { left: left + margin, top: margin, width: Math.max(0, width - 2 * margin), height: Math.max(0, height - 2 * margin) };
+    return props.perspective.points.flatMap(({ x, y }, index): CanvasMark[] => {
+      const point = { kind: 'points', points: [x, y], shape: 'circle', within } as const;
+      // At the edge, for a point beyond it, the colors change places.
+      const [fill, color] = away() & (1 << index) ? [pointColors[index]!, '#ffffff' as const] : ['#ffffff' as const, pointColors[index]!];
+      return [{ ...point, size: 22, fill: '#0000002e' }, { ...point, size: 18, fill, color, width: 3 }];
+    });
+  });
   const place = (index: number, point: Point) => props.onChange({
     ...props.perspective, points: props.perspective.points.map((other, at) => (at === index ? point : other))
   });
@@ -48,9 +65,8 @@ export function PerspectiveEditor(props: {
               class={styles.handle}
               data-pen-buttons
               data-point={index}
-              data-away={isAway(props.toScreen(point()), at()) ? '' : undefined}
               aria-label={`Vanishing point ${index + 1}`}
-              style={{ left: `${at().x}px`, top: `${at().y}px` }}
+              style={{ left: `${at().x}px`, top: `${at().y}px`, '--point': pointColors[index]! }}
               onPointerDown={(event) => {
                 event.stopPropagation();
                 const from = props.toScreen(point());

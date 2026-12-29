@@ -166,6 +166,18 @@ export function setPixelView(runtime: Pick<RuntimeState, 'emit' | 'frame' | 'vie
   runtime.emit({ frameDirty: true });
 }
 
+/** Replaces the marks of one part of the editor, also while an edit runs: like the view, they are no part of it. */
+export function setMarks(runtime: Pick<RuntimeState, 'emit' | 'frame' | 'view'>, { part, order, marks }: Command<'marks'>) {
+  if (marks.length) {
+    runtime.view.marks.set(part, { part, order, marks });
+  } else {
+    runtime.view.marks.delete(part);
+  }
+
+  runtime.frame.renderer?.setMarks({ part, order, marks });
+  runtime.emit({ frameDirty: true });
+}
+
 /** Serializes reactive attachment with input/GPU work. Removing a target releases only its view resources. */
 export function setTarget(runtime: Pick<RuntimeState, 'enqueue'>, id: string, value: CanvasTargetValue | undefined) {
   const target = value ? { ...value, camera: { ...value.camera }, size: { ...value.size } } : undefined;
@@ -277,7 +289,7 @@ export async function draw(runtime: DrawRuntime, exact = false) {
   if (viewState.primaryAttached) {
     frameState.primarySubmission = primary;
     try {
-      await frameRenderer.render(layers, viewState.camera, viewState.size, viewState.dpr, exact, viewState.canvas);
+      await frameRenderer.render(layers, viewState.camera, viewState.size, viewState.dpr, exact, viewState.canvas, true);
     } catch (error) {
       lifecycle?.noPresentation(frameState.lost ? 'device-lost' : 'failed', revision);
       if (!exact && lossReported()) {
@@ -513,6 +525,9 @@ export async function startRenderer(runtime: RendererRuntime, boundaries: {
     // A new renderer starts smooth and without a grid.
     if (!viewState.pixelView.smooth || viewState.pixelView.grid) {
       frameState.renderer.setPixelView(viewState.pixelView);
+    }
+    for (const marks of viewState.marks.values()) {
+      frameState.renderer.setMarks(marks);
     }
     await frameState.renderer.prepareOverview(document.layers);
     if (!epochFailed) {

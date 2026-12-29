@@ -3,6 +3,7 @@ import type { createStrokeFrameBudget } from './strokeFrameBudget';
 import type { Result } from '../asyncResult';
 import type { Brush, Sample } from '../brush';
 import { defaultCamera, type Camera } from '../camera';
+import type { CanvasMarks } from '../canvasMarks';
 import type { BrushSession, CanvasTargetValue, DocumentObserver, PaintDocument, PaintModules, PaintRenderer, PaintStorage } from '../composition/contracts';
 import type { PreviewTile } from '../composition/documentEdit';
 import type { DocumentNode, Layer } from '../document';
@@ -60,6 +61,8 @@ export type ViewState = {
   debugAt: number;
   rendererLinear: boolean;
   pixelView: { smooth: boolean; grid: boolean };
+  /** What each part of the editor draws over the primary canvas, by its name. */
+  marks: Map<string, CanvasMarks>;
   maskOverlay: boolean;
   maskPaint: 'reveal' | 'hide';
   diagnostics: boolean;
@@ -248,7 +251,7 @@ export function createRuntimeTables(generation: number, document: PaintDocument,
     view: {
       camera: defaultCamera(), size: { width: 1, height: 1 }, dpr: 1,
       targets: new Map(), failedTargets: new WeakSet(), primaryAttached: true,
-      debug: false, debugAt: 0, rendererLinear: false, pixelView: { smooth: true, grid: false },
+      debug: false, debugAt: 0, rendererLinear: false, pixelView: { smooth: true, grid: false }, marks: new Map(),
       maskOverlay: false, maskPaint: 'reveal', diagnostics: false, telemetry: false, telemetryPending: false,
       documentState, inView: { signature: '', ids: [] }, watched: { regions: {}, revision: -1, layers: {} }
     } satisfies ViewState,

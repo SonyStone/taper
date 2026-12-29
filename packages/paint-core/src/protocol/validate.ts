@@ -3,6 +3,7 @@ import { layerActionSchema } from '../operations/layerAction';
 import { rendererToolState } from '@taperpaint/abr-paint/gpu/toolState';
 import { blendModes } from '../blendModes';
 import type { Sample } from '../brush';
+import { validCanvasMarks } from '../canvasMarks';
 import type { LegacyMutationCommand, ObserverCommand, PaintConnectionCommand, PaintRuntimeCommand } from '../protocol';
 import type { PaintConnectionEvent } from './event';
 import {
@@ -43,6 +44,7 @@ export function validInput(
     case 'pixel-view': return bool(value.smooth) && bool(value.grid);
     case 'mask-paint': return value.paint === 'reveal' || value.paint === 'hide';
     case 'view': return validCamera(value.camera) && validSize(value.size) && positive(value.dpr);
+    case 'marks': return validCanvasMarks(value);
     case 'watch-regions': return record(value.regions) && Object.values(value.regions).every(rect);
     case 'selection-view': return bool(value.animate) && optional(value.preview, selectionPreview);
     case 'begin':

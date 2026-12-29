@@ -1,5 +1,8 @@
 import { tgpu } from 'typegpu';
 import { describe, expect, it } from 'vitest';
+import {
+  areaFragment, areaVertex, pointFragment, pointVertex, strokeFragment, strokeVertex, textureFragment, textureVertex
+} from './marksOverlay';
 import { selectionEdge, shapeVertex, tileFragment, tileVertex } from './selectionOverlay';
 import * as shaders from './shaders';
 import { clipFragment } from './strokeClip';
@@ -11,6 +14,10 @@ describe('GPU shader compilation', () => {
     for (const shader of [tileVertex, tileFragment, shapeVertex, selectionEdge])
       expect(tgpu.resolve([shader])).toMatch(/@(vertex|fragment)/);
     expect(tgpu.resolve([tileFragment])).toContain('texture_2d_array');
+  });
+  it('resolves the shaders of the marks over the canvas', () => {
+    for (const shader of [strokeVertex, strokeFragment, pointVertex, pointFragment, areaVertex, areaFragment, textureVertex, textureFragment])
+      expect(tgpu.resolve([shader])).toMatch(/@(vertex|fragment)/);
   });
   it('resolves the soft selection clip of strokes', () => {
     expect(tgpu.resolve([clipFragment])).toContain('mix');

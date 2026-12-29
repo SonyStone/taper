@@ -6,6 +6,7 @@ import type { GpuError } from '@taperpaint/solid-gpu/errors';
 import type { Result } from './asyncResult';
 import type { Brush, Sample } from './brush';
 import type { Camera, Point, ViewSize } from './camera';
+import type { CanvasMarks } from './canvasMarks';
 import type { ColorSample, PickedColor } from './colorSample';
 import type { BrushEngine } from './composition/contracts';
 import type { RenderGraphSnapshot } from './gpu/renderGraph';
@@ -125,6 +126,8 @@ export type PaintCommand =
    * before it applies; see `SelectionPreview`.
    */
   | { type: 'selection-view'; animate: boolean; preview?: SelectionPreview }
+  /** Replaces what one part of the editor draws over the primary canvas, in the frames of the drawing itself; see `CanvasMark`. */
+  | ({ type: 'marks' } & CanvasMarks)
   /**
    * Names document regions whose layers with paint each state reports in `layersInRegions`, such as the active frame
    * of a frames module; replaces the regions named before.

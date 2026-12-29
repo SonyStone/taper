@@ -10,6 +10,7 @@ import { tgpu } from 'typegpu';
 import { TILE_SIZE, type Brush } from '../brush';
 import type { Camera, Point, ViewSize } from '../camera';
 import { maxPresentedReadbackBytes, presentedReadbackBytes, presentedReadbackFits, type PixelRect } from '../debugProtocol';
+import type { CanvasMarks } from '../canvasMarks';
 import type { Layer, LayerMask, TileChange } from '../document';
 import type { HalfRounding } from '../layerStack';
 import type { ShownLayer } from '../layerTree';
@@ -22,6 +23,7 @@ import { createFrameComposer, renderScale } from './frameComposer';
 import { timingFeatures } from './gpuTiming';
 import { detectHalfRounding } from './halfRounding';
 import type { SelectionMask, SelectionPreview } from '../selectionMask';
+import { createMarksOverlay } from './marksOverlay';
 import { createSelectionOverlay } from './selectionOverlay';
 import { capturePaintBounds, clipPaintBounds } from './paintBounds';
 import { paperColor } from './shaders';
@@ -200,6 +202,7 @@ async function assemblePaintRenderer(
   resources.keep({ destroy: () => primaryContext.unconfigure() });
 
   const selection = resources.keep(createSelectionOverlay(root, format));
+  const marks = resources.keep(createMarksOverlay(root, format));
   let animateSelection = true;
   /** Magnified pixels blend smoothly; off, they are flat squares, as `setPixelView` says. */
   let smoothPixels = true;
@@ -298,6 +301,7 @@ async function assemblePaintRenderer(
       ensureMipmaps,
       virtual,
       floating,
+      marks,
       animateSelection: () => animateSelection,
       smoothPixels: () => smoothPixels,
       pixelGrid: () => pixelGrid,
@@ -409,6 +413,10 @@ async function assemblePaintRenderer(
     previewSelection(preview: SelectionPreview | undefined) {
       selection.preview(preview);
     },
+    /** Replaces what one part of the editor draws over the views rendered with `marks`; see `CanvasMark`. */
+    setMarks(next: CanvasMarks) {
+      marks.set(next);
+    },
     /** Whether a selection or a shape being drawn is outlined, so that the outline animates. */
     showsSelection: () => selection.visible(),
     /**
@@ -458,6 +466,7 @@ async function assemblePaintRenderer(
         tiles: tiles.bytes,
         selection: selection.bytes(),
         floating: floating.bytes(),
+        marks: marks.bytes(),
         virtual: virtualStats?.gpuBytes ?? 0,
         targets: targets.bytes(),
         display: display.bytes
@@ -657,16 +666,17 @@ async function assemblePaintRenderer(
         : viewLod(camera.zoom, scale);
     },
     /** Rebuilds changed screen regions of `target` (the construction canvas by default), attaching it on first
-     * use; camera/layer changes rebuild the full view. Cached output survives tile eviction.
+     * use; camera/layer changes rebuild the full view. Cached output survives tile eviction. `withMarks` shows the
+     * editor's marks over it, unless it is `exact`.
      */
-    async render(layers: ShownLayer[], camera: Camera, size: ViewSize, dpr: number, exact = false, target = canvas) {
+    async render(layers: ShownLayer[], camera: Camera, size: ViewSize, dpr: number, exact = false, target = canvas, withMarks = false) {
       if (disposed) {
         throw new Error('The renderer is disposed.');
       }
 
       await stroke.current?.solver.flush?.(false);
       const view = targets.attach(target);
-      await composer.render(view, layers, camera, size, dpr, exact);
+      await composer.render(view, layers, camera, size, dpr, exact, { marks: withMarks });
     },
     /**
      * Renders `target`, a small picture of the drawing that is read once, at one backing pixel per pixel of `size`: as
@@ -697,7 +707,7 @@ async function assemblePaintRenderer(
 
         let readback: ReturnType<typeof encodeReadback> | undefined;
         try {
-          await composer.render(target, layers, camera, size, dpr, false, (texture, encoder) => {
+          await composer.render(target, layers, camera, size, dpr, false, { marks: true, capture: (texture, encoder) => {
             const width = rect?.width ?? texture.width;
             const height = rect?.height ?? texture.height;
 
@@ -710,7 +720,7 @@ async function assemblePaintRenderer(
             }
 
             readback = encodeReadback(texture, encoder, rect);
-          });
+          } });
           if (!readback) {
             throw new Error('The renderer is still holding the previous frame while its overview loads.');
           }
@@ -743,11 +753,11 @@ async function assemblePaintRenderer(
         let readback: ReturnType<typeof encodeReadback> | undefined;
         let frame: { width: number; height: number } | undefined;
         try {
-          await composer.render(target, layers, camera, size, dpr, false, (_swapchain, encoder) => {
+          await composer.render(target, layers, camera, size, dpr, false, { capture: (_swapchain, encoder) => {
             const composed = root.unwrap(target.view!.composed);
             frame = { width: composed.width, height: composed.height };
             readback = encodeReadback(composed, encoder, rect);
-          });
+          } });
           if (!readback || !frame) {
             throw new Error('The renderer is still holding the previous frame while its overview loads.');
           }

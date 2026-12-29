@@ -96,6 +96,7 @@ const commandModalIntents = {
   redo: documentOperations.redo.modal,
   view: 'view',
   'selection-view': 'view',
+  marks: 'view',
   debug: 'view',
   'live-tail': 'view',
   selection: documentOperations.selectionPixels.modal,

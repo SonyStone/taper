@@ -381,6 +381,7 @@ export function assemblePaintKernel(
         case 'selection-view': return selection.setView(runtime, command);
         case 'warm': return viewport.warmGpu(runtime);
         case 'mask-overlay': return viewport.setMaskOverlay(runtime, command);
+        case 'marks': return viewport.setMarks(runtime, command);
         case 'watch-regions': return viewport.watchRegions(runtime, command);
         case 'diagnostics': return viewport.setDiagnostics(runtime, command);
         case 'telemetry': return viewport.setTelemetry(runtime, command);
@@ -854,7 +855,7 @@ export function assemblePaintKernel(
 
 let nextRuntimeGeneration = 0;
 
-type ImmediateType = 'selection-view' | 'warm' | 'mask-overlay' | 'watch-regions' | 'diagnostics' | 'telemetry';
+type ImmediateType = 'selection-view' | 'marks' | 'warm' | 'mask-overlay' | 'watch-regions' | 'diagnostics' | 'telemetry';
 type QueuedType = Exclude<PaintRuntimeCommand, ObserverCommand>['type'];
 type QueuedHandlers = {
   [Type in Exclude<QueuedType, ImmediateType | 'debug-probe' | 'receipts'>]: (runtime: RuntimeState, command: Command<Type>, policy?: MutationPolicy) => void | Promise<void>;

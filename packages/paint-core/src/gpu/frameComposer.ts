@@ -10,6 +10,7 @@ import { frameComposerPasses, type FrameResource } from './frameComposerPasses';
 import { createFrameLayerDraw } from './frameLayerDraw';
 import { createFrameLayerStack, type PixelPlacement } from './frameLayerStack';
 import { createGpuTimer, type PassTiming } from './gpuTiming';
+import type { createMarksOverlay } from './marksOverlay';
 import { createPixelGrid } from './pixelGrid';
 import {
   createRenderGraph, createRenderGraphDiagnostics, type GraphPass, type RenderClip, type RenderGraphPass,
@@ -49,6 +50,8 @@ type FrameState = {
   exact: boolean;
   cameraSignature: string;
   overlay: { mask: LayerMask; strength: number } | undefined;
+  /** The editor's marks show over this view. */
+  marks: boolean;
   capture?: (texture: GPUTexture, encoder: GPUCommandEncoder) => void;
   /** A plain layer can resolve directly. Only an actual blend needs floating-point scratch images. */
   composition?:
@@ -74,6 +77,8 @@ export function createFrameComposer(
   format: GPUTextureFormat,
   deps: LayerDrawDependencies & {
     virtual: ReturnType<typeof createVirtualTexture> | undefined;
+    /** What the editor draws over the views that show it. */
+    marks: Pick<ReturnType<typeof createMarksOverlay>, 'render'>;
     /** Whether the selection outline animates; read at presentation. */
     animateSelection: () => boolean;
     /** Whether the pixel grid shows over presented frames, from `pixelGridZoom`. */
@@ -233,7 +238,7 @@ export function createFrameComposer(
     size: ViewSize,
     dpr: number,
     exact: boolean,
-    capture?: FrameState['capture']
+    { marks = false, capture }: { marks?: boolean; capture?: FrameState['capture'] } = {}
   ) {
     const start = performance.now();
     const scale = renderScale(size, dpr, device.limits.maxTextureDimension2D);
@@ -279,6 +284,7 @@ export function createFrameComposer(
       exact,
       cameraSignature,
       overlay,
+      marks,
       capture,
       started: start,
       refinementUploads: 0,
@@ -458,6 +464,10 @@ export function createFrameComposer(
           deps.animateSelection() ? performance.now() / 1000 : 0,
           encoder
         );
+
+      if (state.marks) {
+        deps.marks.render(encoder, swapchain, camera, size, width, height);
+      }
     }
   }
 }

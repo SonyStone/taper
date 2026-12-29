@@ -17,6 +17,7 @@ import { verifyStackReuse } from '../gpu/stackReuseVerification';
 import { verifyLayerMasks } from '../gpu/layerMaskVerification';
 import { verifyLayerMerge } from '../gpu/layerMergeVerification';
 import { verifyLiveTail } from '../gpu/liveTailVerification';
+import { verifyMarks } from '../gpu/marksVerification';
 import { verifyMaskPainting } from '../gpu/maskPaintVerification';
 import { verifyColdNavigation } from '../gpu/navigationStreamingVerification';
 import { verifyOverviewQuality } from '../gpu/overviewQualityVerification';
@@ -101,6 +102,7 @@ export const verifications = {
   'sampled-brush': (report: Report) => verifySampledBrush(report, loadFixtureTip),
   'canvas-targets': verifyCanvasTargets,
   lasso: verifySelection,
+  marks: verifyMarks,
   transform: verifyTransform,
   symmetry: verifyPaintSymmetry,
   'tip-uploads': verifyTipUploads,

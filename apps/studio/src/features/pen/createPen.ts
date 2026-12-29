@@ -1,8 +1,10 @@
 import type { Point } from '@taperpaint/core/camera';
 import type { CornerKind } from '@taperpaint/core/vectorCorners';
 import type { VectorNode, VectorShape } from '@taperpaint/core/vectorShapes';
+import { loadGeometry, type Geometry } from '@taperpaint/geometry';
 import { createEffect, createMemo, createSignal } from 'solid-js';
 import type { Shapes } from '../shapes';
+import { cleanLine, stretchOf, toleranceOf, type Stretch } from './cleanPath';
 import {
   bendCurve, canRound, canSlide, cornerGrip, distanceBetween, insertNode, kindOf, moveNodes, openPath, opposite, pullHandle, removeNodes, reversed, setCorner, setKind,
   slideNode, throughPoint, type NodeKind, type PathLine, type Side
@@ -17,7 +19,8 @@ import { cornerGrips, endAt, gripDistance, hitAt, shownHandles, tailNode, type H
  * handles out. A press on the first point closes the line, one on the last point ends it, and one on the end of an
  * open line goes on from there. Of a selected shape, points and handles are dragged, and so is the line itself, which
  * bends; a tap on the line puts a point there. The grip inside of a picked bend rounds it. A drag beside the shape picks the points in its box, or handles where
- * there are no points in it. Each of these is one undo step. Touch keeps navigating.
+ * there are no points in it. Each of these is one undo step. Touch keeps navigating. `clean` leaves points out that the
+ * line does without, which shows until it is kept or dropped; nothing else is changed meanwhile.
  * Must be created within a Solid owner.
  */
 export function createPen(options: {
@@ -39,19 +42,35 @@ export function createPen(options: {
   const [work, showWork] = createSignal<Work>(idle);
   const [gesture, setGesture] = createSignal<Gesture>();
   const [slides, setSlides] = createSignal(false);
+  /** How strongly points were cleaned last, from 0 to 100. */
+  let strength = 20;
+  const [cleaning, showCleaning] = createSignal<Cleaning>();
   /** A new path on its way to its layer, as it is by now. */
   const [arriving, showArriving] = createSignal<VectorShape>();
   /** The same values between an event and Solid's next flush. */
   let now: Work = idle;
   let coming: VectorShape | undefined;
+  let cleaned: Cleaning | undefined;
   let contact: Contact | undefined;
 
   createEffect(options.active, (active) => {
     if (!active) {
+      dropCleaning();
       contact = undefined;
       setGesture(undefined);
       setWork(idle);
       setSlides(false);
+    }
+  });
+
+  // Another change of the shape, such as an undo, leaves nothing to clean.
+  createEffect(() => {
+    const held = cleaning();
+    return held && { held, shape: shapes.find(held.at.shape.id)?.shape };
+  }, (found) => {
+    // The engine may send the same shape again.
+    if (found && found.shape !== found.held.at.shape && JSON.stringify(found.shape) !== JSON.stringify(found.held.at.shape)) {
+      dropCleaning();
     }
   });
 
@@ -61,7 +80,7 @@ export function createPen(options: {
       return undefined;
     }
 
-    const held = gesture();
+    const held = gesture() ?? cleaning();
     if (held) {
       return held;
     }
@@ -73,14 +92,16 @@ export function createPen(options: {
 
   const view = createMemo((): PenView | undefined => {
     const shown = path();
-    const pointer = options.active() && !gesture() ? options.hovered() : undefined;
+    const { at: before } = cleaning() ?? {};
+    const pointer = options.active() && !gesture() && !before ? options.hovered() : undefined;
     if (!shown) {
       return undefined;
     }
 
     const hover = pointer && hitAt(shown, pointer, reach(), options.scale());
     return {
-      ...shown, note: gesture()?.note, box: gesture()?.box, busy: !!gesture(),
+      lines: shown.lines, picks: shown.picks, tail: shown.tail, note: gesture()?.note, box: gesture()?.box, busy: !!gesture(),
+      ...(before && { before: before.lines }),
       ...(hover && { hover }),
       ...(pointer && !hover && shown.tail && { next: pointer })
     };
@@ -96,7 +117,7 @@ export function createPen(options: {
     /** The picked points as the bar next to them shows them; undefined while there are none or they are being changed. */
     picked: createMemo((): PickedNodes | undefined => {
       const shown = path();
-      const nodes = shown && !gesture() && !shown.tail ? nodesOf(shown.picks) : [];
+      const nodes = shown && !gesture() && !cleaning() && !shown.tail ? nodesOf(shown.picks) : [];
       if (!shown || !nodes.length) {
         return undefined;
       }
@@ -142,6 +163,42 @@ export function createPen(options: {
         }
       }
     },
+    /**
+     * Leaves out points that the line does without: between the picked ones, or of the whole line of a single one. It
+     * shows on the canvas until `finish` keeps it or `release` drops it. What computes it is loaded with the first call.
+     */
+    async clean(): Promise<void> {
+      const picks = nodesOf(current()?.picks ?? []);
+      const geometry = picks.length ? await loadGeometry() : undefined;
+      const at = current();
+      // The drawing may have gone on while it was loaded.
+      if (!geometry || !at || at.fresh || coming || at.tail || contact || !options.active() || !options.canEdit() || !samePicks(picks, nodesOf(at.picks))) {
+        return;
+      }
+
+      const stretches = at.lines.map((line, index) => {
+        const own = picks.filter((pick) => pick.line === index).map(({ node }) => node);
+        return own.length ? { stretch: stretchOf(line, own) } : undefined;
+      });
+      const [left, top, right, bottom] = at.lines.flatMap((line, index) => (stretches[index] ? line.nodes : [])).reduce(
+        ([left, top, right, bottom], { x, y }) => [Math.min(left, x), Math.min(top, y), Math.max(right, x), Math.max(bottom, y)] as const,
+        [Infinity, Infinity, -Infinity, -Infinity] as const
+      );
+      const around = [{ x: left, y: top }, { x: right, y: top }, { x: right, y: bottom }, { x: left, y: bottom }];
+      cleanBy(strength, { at, geometry, stretches, size: Math.max(right - left, bottom - top), around });
+    },
+    /** What is being cleaned, for the bar beside it: how strongly, and how many points the shape had and has. */
+    cleaning: createMemo((): PenCleaning | undefined => {
+      const held = cleaning();
+      const count = (lines: readonly PathLine[]) => lines.reduce((sum, { nodes }) => sum + nodes.length, 0);
+      return held && { strength: held.strength, points: held.around, before: count(held.at.lines), after: count(held.lines) };
+    }),
+    /** Cleans more or less strongly, from 0, where nothing of the shape seems to change, to 100. */
+    setCleaning(value: number) {
+      if (cleaned) {
+        cleanBy(value, cleaned);
+      }
+    },
     /** Drops what `corner` shows without keeping it. */
     revert: () => shapes.revert(),
     /** Takes the picked points away, the line keeping its course as far as it can, or the picked handles. */
@@ -172,18 +229,35 @@ export function createPen(options: {
         void shapes.remove(shapes.find(shape.id));
       }
     },
-    /** Ends the line being drawn where it is. */
-    finish,
-    /** Lets go of one thing: the line being drawn, or else what is picked. */
+    /** Keeps what is cleaned, or ends the line being drawn where it is. */
+    finish() {
+      const held = cleaned;
+      if (!held) {
+        finish();
+      } else if (held.lines.every((line, index) => line === held.at.lines[index])) {
+        dropCleaning();
+      } else {
+        setCleaned(undefined);
+        keepChange(held.at, { lines: held.lines, picks: [] });
+      }
+    },
+    /** Lets go of one thing: what is cleaned, which goes back as it was, the line being drawn, or else what is picked. */
     release() {
-      if (now.start || current()?.tail) {
+      if (cleaned) {
+        dropCleaning();
+      } else if (now.start || current()?.tail) {
         finish();
       } else {
         setWork({ ...now, picks: [] });
       }
     },
-    /** Undo of a first point that is not in the drawing yet; false when the drawing's own history is next. */
+    /** Undo of cleaning or of a first point that is not in the drawing yet; false when the drawing's own history is next. */
     step(direction: 'undo' | 'redo'): boolean {
+      if (cleaned) {
+        dropCleaning();
+        return direction === 'undo';
+      }
+
       if (direction === 'redo' || !now.start) {
         return false;
       }
@@ -195,7 +269,7 @@ export function createPen(options: {
       enabled: (event: Pick<PointerEvent, 'altKey' | 'pointerType'>) => options.active() && shapes.canvasAction.enabled(event),
       run(point: Point, { shiftKey }: { shiftKey: boolean }) {
         contact = undefined;
-        if (!options.canEdit()) {
+        if (!options.canEdit() || cleaned) {
           return;
         }
 
@@ -240,6 +314,30 @@ export function createPen(options: {
       }
     }
   };
+
+  function cleanBy(value: number, held: Omit<Cleaning, 'lines' | 'picks' | 'strength'>) {
+    const { at, geometry, stretches, size } = held;
+    strength = value;
+    const tolerance = toleranceOf(value, size);
+    const lines = at.lines.map((line, index) => (stretches[index] ? cleanLine(geometry, line, tolerance, stretches[index].stretch) : line));
+    setCleaned({ ...held, lines, picks: [], strength: value });
+    const kept = shapes.find(at.shape.id);
+    if (kept) {
+      shapes.show({ layerId: kept.layerId, shape: at.close(lines) });
+    }
+  }
+
+  function dropCleaning() {
+    if (cleaned) {
+      setCleaned(undefined);
+      void shapes.revert();
+    }
+  }
+
+  function setCleaned(next: Cleaning | undefined) {
+    cleaned = next;
+    showCleaning(next);
+  }
 
   /** The path that a change starts from, whatever is shown of it. */
   function current(): Current | undefined {
@@ -537,7 +635,12 @@ export type PenView = PickedPath & {
   note: Note | undefined;
   /** The corners of the box that picks points. */
   box: readonly Point[] | undefined;
+  /** The lines as they were, while they are being cleaned. */
+  before?: readonly PathLine[];
 };
+
+/** Cleaning for the bar next to it; see `clean`. */
+export type PenCleaning = { strength: number; points: readonly Point[]; before: number; after: number };
 
 /** The picked points for the bar next to them. */
 export type PickedNodes = {
@@ -552,6 +655,10 @@ export type PickedNodes = {
 };
 
 type Note = { at: Point; text: string };
+/** Lines being cleaned: those that are have the stretch of it, if it is not all of them, and `around` are the corners of a box around them. */
+type Cleaning = PickedPath & {
+  at: Current; geometry: Geometry; stretches: readonly ({ stretch: Stretch | undefined } | undefined)[]; size: number; strength: number; around: readonly Point[];
+};
 type Gesture = PickedPath & { note?: Note; box?: readonly Point[] };
 
 /**
@@ -654,6 +761,10 @@ function asPoint({ line, node }: NodeRef): Handhold {
 
 function samePoint(a: NodeRef, b: NodeRef) {
   return a.line === b.line && a.node === b.node;
+}
+
+function samePicks(a: readonly NodeRef[], b: readonly NodeRef[]) {
+  return a.length === b.length && a.every((pick, index) => samePoint(pick, b[index]!));
 }
 
 function samePick(a: Handhold, b: Handhold) {

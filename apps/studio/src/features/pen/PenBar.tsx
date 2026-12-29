@@ -1,11 +1,11 @@
 import type { Point, ViewSize } from '@taperpaint/core/camera';
 import { cornerKinds, type CornerKind } from '@taperpaint/core/vectorCorners';
 import { For, Show } from 'solid-js';
-import { FloatingBar, FloatingBarSeparator } from '../../shared/ui/FloatingBar';
+import { FloatingBar, floatingBarPrimary, FloatingBarSeparator } from '../../shared/ui/FloatingBar';
 import { placeBeside } from '../../shared/ui/placeBeside';
 import { SketchIcon, type SketchIconName } from '../../shared/ui/SketchIcon';
 import { ScrubNumber } from '../../shared/ui/ScrubNumber';
-import type { PickedNodes } from './createPen';
+import type { PenCleaning, PickedNodes } from './createPen';
 import type { NodeKind } from './pathEdit';
 import styles from './PenBar.module.css';
 
@@ -20,10 +20,12 @@ export function PenBar(props: {
   onSlides: (on: boolean) => void;
   /** Rounds or cuts the picked bends; undefined drops what was only shown. */
   onCorner: (patch: { radius?: number; kind?: CornerKind } | undefined, keep: boolean) => void;
+  /** Shows the line without the points it can do without; see {@link CleanBar}. */
+  onClean: () => void;
   onRemove: () => void;
 }) {
   return (
-    <FloatingBar label="Points" placement={placeBeside(props.picked.points.map(props.toScreen), props.area, { width: props.picked.corner ? 350 : 222, height: 48 }, 28)}>
+    <FloatingBar label="Points" placement={placeBeside(props.picked.points.map(props.toScreen), props.area, { width: props.picked.corner ? 392 : 264, height: 48 }, 28)}>
       <For each={['sharp', 'corner', 'smooth'] as const}>
         {(kind) => (
           <button
@@ -77,8 +79,39 @@ export function PenBar(props: {
           </>
         )}
       </Show>
+      <button type="button" aria-label="Clean up points" title="Clean up: leave out the points that the line can do without" onClick={() => props.onClean()}>
+        <SketchIcon name="nodesClean" size={20} />
+      </button>
       <button type="button" aria-label="Delete the points" title="Delete, keeping the line's shape · Del" onClick={() => props.onRemove()}>
         <SketchIcon name="trash" size={20} />
+      </button>
+    </FloatingBar>
+  );
+}
+
+/** While points are cleaned, in place of the bar beside them: how strongly, what that leaves, and whether to keep it. */
+export function CleanBar(props: {
+  cleaning: PenCleaning;
+  toScreen: (point: Point) => Point;
+  /** The part of the canvas free of the board, in CSS pixels. */
+  area: ViewSize & { left: number };
+  onStrength: (strength: number) => void;
+  onKeep: () => void;
+  onDrop: () => void;
+}) {
+  return (
+    <FloatingBar label="Clean up points" placement={placeBeside(props.cleaning.points.map(props.toScreen), props.area, { width: 430, height: 48 }, 28)}>
+      <span class={styles.strength} title="How far the line may go from where it went">
+        Strength
+        <ScrubNumber label="Strength" min={0} max={100} unit="%" value={props.cleaning.strength} onInput={props.onStrength} onChange={props.onStrength} />
+      </span>
+      <span class={styles.counts} role="status">{props.cleaning.before} → {props.cleaning.after} points</span>
+      <FloatingBarSeparator />
+      <button type="button" aria-label="Bring the points back" title="Bring the points back · Esc" onClick={() => props.onDrop()}>
+        <SketchIcon name="close" size={20} />
+      </button>
+      <button type="button" class={floatingBarPrimary} aria-label="Keep it so" title="Keep it so · Enter" onClick={() => props.onKeep()}>
+        <SketchIcon name="check" size={20} />
       </button>
     </FloatingBar>
   );

@@ -108,6 +108,47 @@ test('a corner is rounded by its grip and cut with the bar, and is still one aft
   expect(await lines(paint)).toMatchObject([{ nodes: [{}, { corner: { radius: 60, kind: 'cut' } }, {}, {}] }]);
 });
 
+test('points that a line can do without are cleaned away, as much as the slider says, and come back', async ({ paint }) => {
+  const { page } = paint;
+  await paint.goto();
+  await dispatch(paint, 'shape.configure', { kind: 'ellipse', filled: true, stroked: false });
+  await page.keyboard.press('u');
+  await drag(paint, [420, 180], [680, 440]);
+  await page.keyboard.press('p');
+  // Points on the round between its four, which it goes on as before with.
+  for (const angle of [20, 45, 70, 200, 250]) {
+    await tap(paint, 550 + 130 * Math.cos((angle * Math.PI) / 180), 310 + 130 * Math.sin((angle * Math.PI) / 180));
+  }
+
+  expect(await lines(paint)).toMatchObject([{ nodes: { length: 9 } }]);
+  await page.getByRole('toolbar', { name: 'Points' }).getByRole('button', { name: 'Clean up points' }).click();
+  const bar = page.getByRole('toolbar', { name: 'Clean up points' });
+  await expect(bar.getByRole('status')).toHaveText('9 → 4 points');
+  await expect(page.getByRole('toolbar', { name: 'Points', exact: true })).toHaveCount(0);
+  expect(await lines(paint)).toMatchObject([{ nodes: { length: 9 } }]);
+
+  const slider = (await bar.getByRole('spinbutton', { name: 'Strength' }).boundingBox())!;
+  const [x, y] = [slider.x + slider.width / 2, slider.y + slider.height / 2];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 240, y, { steps: 8 });
+  await expect(bar.getByRole('status')).toHaveText('9 → 2 points');
+  await page.mouse.move(x, y, { steps: 8 });
+  await page.mouse.up();
+  await expect(bar.getByRole('status')).toHaveText('9 → 4 points');
+
+  await page.keyboard.press('Escape');
+  await expect(bar).toHaveCount(0);
+  await page.getByRole('toolbar', { name: 'Points' }).getByRole('button', { name: 'Clean up points' }).click();
+  await bar.getByRole('button', { name: 'Keep it so' }).click();
+  await paint.waitSettled();
+  expect(await lines(paint)).toMatchObject([{ closed: true, nodes: { length: 4 } }]);
+  expect([await inkAt(paint, 550 + 90, 310 + 90), await inkAt(paint, 550 + 95, 310 + 95)]).toEqual([255, 0]);
+  await dispatch(paint, 'history.undo');
+  await paint.waitSettled();
+  expect(await lines(paint)).toMatchObject([{ nodes: { length: 9 } }]);
+});
+
 test('a second tap on a selected shape opens its points', async ({ paint }) => {
   const { page } = paint;
   await paint.goto();

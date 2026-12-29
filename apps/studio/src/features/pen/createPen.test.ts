@@ -165,6 +165,60 @@ it('rounds the picked bends with the grip inside of one of them, as far as there
   expect(commands()).toEqual(['put', 'put', 'put', 'put']);
 });
 
+it('shows a line without the points it can do without, and keeps that as one step or brings them back', async () => {
+  const { pen, tap, commands, nodes, undo } = mount([hedged], false, true);
+  const clean = async () => {
+    await tap([100, 0]);
+    await pen.clean();
+    flush();
+  };
+  await clean();
+  expect(pen.cleaning()).toMatchObject({ before: 10, after: 4 });
+  expect(pen.picked()).toBeUndefined();
+  expect(pen.view()).toMatchObject({ lines: [{ nodes: { length: 4 } }], before: [{ nodes: { length: 10 } }] });
+  // A press on the canvas changes nothing meanwhile.
+  await tap([50, 0]);
+  expect([pen.view()?.lines[0]!.nodes.length, commands()]).toEqual([4, []]);
+  pen.release();
+  flush();
+  expect([pen.cleaning(), pen.view()?.lines[0]!.nodes.length, pen.picked() !== undefined]).toEqual([undefined, 10, true]);
+
+  await clean();
+  expect(pen.step('undo')).toBe(true);
+  flush();
+  expect([pen.cleaning(), commands()]).toEqual([undefined, []]);
+
+  await clean();
+  pen.finish();
+  await settled();
+  expect([pen.cleaning(), commands()]).toEqual([undefined, ['put']]);
+  expect(nodes()).toEqual([{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }]);
+  undo();
+  flush();
+  expect(nodes()).toHaveLength(10);
+  // With nothing to leave out there is nothing to keep.
+  await tap([0, 100]);
+  await tap([100, 100], shift);
+  await pen.clean();
+  flush();
+  pen.setCleaning(0);
+  flush();
+  expect(pen.cleaning()).toMatchObject({ strength: 0, before: 10, after: 8 });
+});
+
+it('stops cleaning when the drawing changes by itself', async () => {
+  const { pen, tap, undo, drag } = mount([hedged], false, true);
+  await drag([100, 0], [110, -10]);
+  await pen.clean();
+  flush();
+  expect(pen.cleaning()).toBeDefined();
+  undo();
+  flush();
+  expect(pen.cleaning()).toBeUndefined();
+  await tap([100, 0]);
+  expect(pen.picked()).toBeDefined();
+});
+
 it('forgets what was picked when the drawing changes the points by itself', async () => {
   const { pen, tap, undo, nodes } = mount([square], false, true);
   await tap([50, 0]);
@@ -196,6 +250,13 @@ it('drops a cancelled drag, and takes the outline of another shape only', async 
   expect(pen.drawing()).toBe(true);
 });
 
+/** The square with more points on its sides, three of them on the lower one. */
+const hedged: VectorShape = {
+  id: 'hedged', matrix: [1, 0, 0, 1, 0, 0], fill: '#ff0000',
+  geometry: { kind: 'path', subpaths: [{ closed: true, nodes: [
+    { x: 0, y: 0 }, { x: 40, y: 0 }, { x: 70, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 50 }, { x: 100, y: 100 }, { x: 80, y: 100 }, { x: 40, y: 100 }, { x: 0, y: 100 }, { x: 0, y: 50 }
+  ] }] }
+};
 const square: VectorShape = { id: 'square', geometry: { kind: 'rect', width: 100, height: 100 }, matrix: [1, 0, 0, 1, 0, 0], fill: '#ff0000' };
 
 /** The pen over a drawing with `shapes` on one layer, the first of them selected on demand. `held` keeps changes until `settle`. */

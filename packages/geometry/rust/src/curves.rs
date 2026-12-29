@@ -97,6 +97,11 @@ impl Frame {
         Some(Frame { scale: (9.0 - extent.log2().floor()).exp2(), center })
     }
 
+    /// How much larger things are in the frame.
+    pub fn scale(&self) -> f64 {
+        self.scale
+    }
+
     pub fn place(&self, point: Point) -> Point {
         ((point.to_vec2() - self.center) * self.scale).to_point()
     }

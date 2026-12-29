@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Works with the outlines of shapes: combines their areas and finds where curves cross. Rust, compiled to WebAssembly.",
+  "description": "Works with the outlines of shapes: combines their areas, finds where curves cross and leaves out points they can do without. Rust, compiled to WebAssembly.",
   "exports": {
     ".": "./src/index.ts"
   },

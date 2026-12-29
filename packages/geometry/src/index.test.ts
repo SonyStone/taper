@@ -132,6 +132,23 @@ it('fills by the even-odd rule, where any number of areas may lie over each othe
   expect(combine([], 'unite')).toEqual([]);
 });
 
+it('leaves points out of a line that shakes, and none that has to stay', async () => {
+  const { thin } = await loadGeometry();
+  const random = numbers(11);
+  // A wave drawn with 2000 points, each a little off.
+  const points = Array.from({ length: 2000 }, (_, index) => ({ x: index / 2, y: 200 * Math.sin(index / 200) + (random() - 0.5) * 0.3 }));
+  const wave: Contour = { start: points[0]!, curves: points.slice(1).map((to, index) => [points[index]!, to, to]) };
+  const free = points.map(() => false);
+  const stays = thin(wave, false, free, 0.5);
+  expect(stays.length).toBeLessThan(20);
+  expect([stays[0]!.index, stays.at(-1)]).toEqual([0, { index: 1999, soft: false, leads: 'same' }]);
+  expect(thin(wave, false, free.map((_, index) => index === 700), 0.5).map(({ index }) => index)).toContain(700);
+  // Without a corner to begin at, a ring keeps two points at least.
+  const { start, curves } = circle(0, 0, 50);
+  expect(thin({ start, curves }, true, [false, false, false, false], 1000)).toHaveLength(2);
+  expect(thin({ start, curves }, true, [false, false, false, false], 0.001)).toHaveLength(4);
+});
+
 it('refuses points that are no numbers, and works on after that', async () => {
   const { combine, crossings } = await loadGeometry();
   expect(() => combine([[box(0, 0, NaN)]], 'unite')).toThrow('not a finite number');

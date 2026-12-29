@@ -15,7 +15,7 @@ import { PerformancePanel } from '../performance';
 import { QuickShapeHint } from '../quickshape';
 import { selectionClipPath } from '../selection';
 import { LineWidthOverlay } from '../line-width';
-import { PenBar, PenOverlay } from '../pen';
+import { CleanBar, PenBar, PenOverlay } from '../pen';
 import { PencilOverlay } from '../pencil';
 import { ReshapeOverlay } from '../reshape';
 import { ShapeOverlay } from '../shapes';
@@ -272,7 +272,20 @@ export function StageOverlays(props: {
                   void pen.revert();
                 }
               }}
+              onClean={() => dispatch('pen.clean')}
               onRemove={() => dispatch('pen.delete')}
+            />
+          )}
+        </Show>
+        <Show when={pen.cleaning()}>
+          {(cleaning) => (
+            <CleanBar
+              cleaning={cleaning()}
+              toScreen={toScreen}
+              area={writingArea()}
+              onStrength={(strength) => pen.setCleaning(strength)}
+              onKeep={() => dispatch('pen.finish')}
+              onDrop={() => dispatch('pen.release')}
             />
           )}
         </Show>

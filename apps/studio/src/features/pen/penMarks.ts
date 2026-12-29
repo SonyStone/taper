@@ -9,10 +9,10 @@ import { cornerGrips, ghostHandles, shownHandles, tailNode, type Hit, type Handh
 /**
  * What the pen shows over the drawing: the line, its points, round where the line goes through unbent, the handles of
  * the picked ones, what a press would take hold of and where the next curve would go. While something is dragged only
- * that shows, so that the line can be seen. `scale` is the CSS pixels a document pixel takes.
+ * that shows, so that the line can be seen. While points are cleaned the line as it was shows faintly. `scale` is the CSS pixels a document pixel takes.
  */
 export function penMarks(view: PenView, scale: number): CanvasMark[] {
-  const { lines, picks, tail, hover, next, note, box, busy } = view;
+  const { lines, picks, tail, hover, next, note, box, busy, before } = view;
   const isPicked = (line: number, node: number, part: Handhold['part']) =>
     picks.some((pick) => pick.line === line && pick.node === node && pick.part === part);
   const points = lines.flatMap((own, line) => own.nodes.map((point, node) => ({
@@ -27,6 +27,10 @@ export function penMarks(view: PenView, scale: number): CanvasMark[] {
 
   return [
     ...lines.flatMap((line) => lineMarks(line)),
+    ...(before ?? []).filter((line) => curveCount(line) && !lines.includes(line)).map((line) => {
+      const { start, curves } = lineCurves(line);
+      return { kind: 'curve', points: flat([start, ...curves.flat()]), closed: line.closed, color: `${markSnap}c0`, width: 1 } as const;
+    }),
     ...(next && tail ? nextCurve(lines, tail, next) : []),
     ...(stems.length ? [
       { kind: 'segments', points: stems, color: markEdge, width: 3 },

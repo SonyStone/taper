@@ -75,7 +75,7 @@ export const topics = [
   { pattern: /\/features\/(?:fonts|text)\/|\/paint-core\/src\/psdText/, specs: ['fonts', 'text', 'psd-text'] },
   { pattern: /^packages\/paint-core\/src\/gpu\/shape/, specs: ['line-width', 'shapes', 'svg-files', 'vector-display'] },
   { pattern: /\/features\/shapes\/|^packages\/paint-core\/src\/vector/, specs: ['line-width', 'pen-paths', 'pencil-lines', 'reshape', 'shape-combine', 'shapes', 'svg-files', 'text', 'vector-display'] },
-  { pattern: /^packages\/geometry\//, specs: ['line-width', 'pencil-lines', 'shape-combine', 'svg-files'] },
+  { pattern: /^packages\/geometry\//, specs: ['line-width', 'pen-paths', 'pencil-lines', 'shape-combine', 'svg-files'] },
   { pattern: /\/features\/pencil\/|^packages\/paint-core\/src\/pathFit/, specs: ['pencil-lines', 'reshape'] },
   { pattern: /\/features\/reshape\//, specs: ['reshape'] },
   { pattern: /\/features\/line-width\//, specs: ['line-width'] },

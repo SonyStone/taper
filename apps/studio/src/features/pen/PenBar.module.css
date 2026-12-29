@@ -3,3 +3,18 @@
   align-items: center;
   width: 76px;
 }
+
+/* The number is dragged like a slider, and as wide as one. */
+.strength {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  --scrub-width: 150px;
+}
+
+.counts {
+  min-width: 116px;
+  text-align: center;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}

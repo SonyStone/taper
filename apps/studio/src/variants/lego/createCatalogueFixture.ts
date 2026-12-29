@@ -144,8 +144,8 @@ export function createCatalogueFixture() {
       works: off, picked: () => undefined, setOneSided: () => {}, setWidth: () => {}, remove: () => {}, release: () => {}, shape: () => {}
     },
     pen: {
-      view: () => undefined, picked: () => undefined, drawing: off,
-      setKind: () => {}, setSlides: () => {}, corner: () => {}, remove: () => {}, finish: () => {}, release: () => {}
+      view: () => undefined, picked: () => undefined, drawing: off, cleaning: () => undefined,
+      setKind: () => {}, setSlides: () => {}, corner: () => {}, remove: () => {}, clean: async () => {}, finish: () => {}, release: () => {}
     },
     text: { style: () => {} },
     runEdit: unchanged,

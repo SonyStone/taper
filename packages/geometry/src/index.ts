@@ -6,6 +6,9 @@ export type Contour = { readonly start: Point; readonly curves: readonly (readon
 /** Where two curves meet: their indices, and how far along each, from 0 to 1. A curve that crosses itself is both. */
 export type Crossing = { one: number; at: number; other: number; there: number };
 
+/** A point of a line that stays, by its index, and what leads on from it: what did, a straight line, or a curve with these control points. */
+export type Stay = { index: number; /** The line has no corner here. */ soft: boolean; leads: 'same' | 'straight' | [out: Point, into: Point] };
+
 /** All of the areas, the first without the others, what all share, or what an odd number of them covers. */
 export type Combination = (typeof combinations)[number];
 const combinations = ['unite', 'subtract', 'intersect', 'exclude'] as const;
@@ -41,14 +44,7 @@ function createGeometry(wasm: Exports) {
       const numbers = [combinations.indexOf(how), rule === 'evenodd' ? 1 : 0, areas.length];
       for (const contours of areas) {
         numbers.push(contours.length);
-        for (const { start, curves } of contours) {
-          numbers.push(curves.length, start.x, start.y);
-          for (const points of curves) {
-            for (const { x, y } of points) {
-              numbers.push(x, y);
-            }
-          }
-        }
+        contours.forEach((contour) => pushLine(numbers, contour));
       }
 
       const found = call(numbers, wasm.combined);
@@ -72,8 +68,31 @@ function createGeometry(wasm: Exports) {
     crossings: (curves: readonly Curve[]): Crossing[] => crossed(curves, false),
     /** Where `curve` crosses each of `others`, `one` being 0 for it and `other` an index of them. */
     crossingsWith: (curve: Curve, others: readonly Curve[]): Crossing[] =>
-      crossed([curve, ...others], true).map((crossing) => ({ ...crossing, other: crossing.other - 1 }))
+      crossed([curve, ...others], true).map((crossing) => ({ ...crossing, other: crossing.other - 1 })),
+    /**
+     * The points of `line` that stay, two at least, when it may go up to `tolerance` beside where it went: as few as are
+     * found, each in its place. `fixed` says of every point whether it has to stay. So do the ends of an open line and
+     * every bend of more than 30°. The line of a `closed` one ends where it starts, and that point counts once.
+     */
+    thin(line: Contour, closed: boolean, fixed: readonly boolean[], tolerance: number): Stay[] {
+      const numbers = [closed ? 1 : 0, tolerance, fixed.length, ...fixed.map(Number)];
+      pushLine(numbers, line);
+      const found = call(numbers, wasm.thinned);
+      return Array.from({ length: (found.length - 1) / 7 }, (_, place) => {
+        const [index, soft, kind, ax, ay, bx, by] = found.subarray(1 + place * 7) as unknown as [number, number, number, number, number, number, number];
+        return { index, soft: soft === 1, leads: kind === 2 ? [{ x: ax, y: ay }, { x: bx, y: by }] : kind === 1 ? 'straight' : 'same' };
+      });
+    }
   };
+
+  function pushLine(numbers: number[], { start, curves }: Contour) {
+    numbers.push(curves.length, start.x, start.y);
+    for (const points of curves) {
+      for (const { x, y } of points) {
+        numbers.push(x, y);
+      }
+    }
+  }
 
   function crossed(curves: readonly Curve[], first: boolean): Crossing[] {
     const found = call(curves.flatMap((points) => points.flatMap(({ x, y }) => [x, y])), (at, count) => wasm.crossed(at, count, first));
@@ -116,6 +135,7 @@ type Exports = {
   release(at: number, count: number): void;
   combined(at: number, count: number): number;
   crossed(at: number, count: number, first: boolean): number;
+  thinned(at: number, count: number): number;
 };
 
 async function load(): Promise<Geometry> {

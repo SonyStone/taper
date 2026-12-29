@@ -28,8 +28,8 @@ export type ToolOperatorContext = {
   fill: Pick<ReturnType<typeof createFill>, 'update'>;
   gradient: Pick<ReturnType<typeof createGradient>, 'fillSelection' | 'update'>;
   shapes: Pick<Shapes, 'update' | 'chosen' | 'remove' | 'duplicate' | 'deselect' | 'combine' | 'setSeveral'>;
-  pen: Pick<Pen, 'drawing' | 'setKind' | 'setSlides' | 'corner' | 'remove' | 'finish' | 'release'> & {
-    view: () => ReturnType<Pen['view']>; picked: () => ReturnType<Pen['picked']>;
+  pen: Pick<Pen, 'drawing' | 'setKind' | 'setSlides' | 'corner' | 'remove' | 'clean' | 'finish' | 'release'> & {
+    view: () => ReturnType<Pen['view']>; picked: () => ReturnType<Pen['picked']>; cleaning: () => ReturnType<Pen['cleaning']>;
   };
   pencil: Pick<Pencil, 'setCuts'>;
   lineWidth: Pick<LineWidth, 'works' | 'picked' | 'setOneSided' | 'setWidth' | 'remove' | 'release' | 'shape'>;
@@ -302,17 +302,24 @@ export function createToolOperators(): readonly AnyOperator<ToolOperatorContext>
       run: (s) => s.pen.remove()
     }),
     localOperator({
+      id: 'pen.clean',
+      label: 'Clean up points',
+      description: 'Shows the line without points it can do without, between the picked ones or all along it, until pen.finish keeps that or pen.release drops it.',
+      when: (s) => s.pen.picked() !== undefined,
+      run: (s) => s.pen.clean()
+    }),
+    localOperator({
       id: 'pen.finish',
       label: 'End the line',
-      description: 'Ends the line the pen draws where it is.',
-      when: (s) => s.pen.drawing(),
+      description: 'Ends the line the pen draws where it is, or keeps the cleaned points.',
+      when: (s) => s.pen.drawing() || s.pen.cleaning() !== undefined,
       run: (s) => s.pen.finish()
     }),
     localOperator({
       id: 'pen.release',
       label: 'Let go of points',
-      description: 'Ends the line the pen draws, or lets go of the picked points.',
-      when: (s) => s.pen.drawing() || !!s.pen.view()?.picks.length,
+      description: 'Ends the line the pen draws, brings cleaned points back, or lets go of the picked points.',
+      when: (s) => s.pen.drawing() || s.pen.cleaning() !== undefined || !!s.pen.view()?.picks.length,
       run: (s) => s.pen.release()
     }),
 

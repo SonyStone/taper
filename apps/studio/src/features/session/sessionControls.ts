@@ -49,7 +49,7 @@ export function toolControls(
       'settings', 'look', 'selected', 'chosen', 'framed', 'box', 'several', 'drawing', 'dragHandle', 'style', 'revert'
     ),
     /** The pen of the shape tool; its commands go through the session's. */
-    pen: sessionView(pen, 'view', 'works', 'drawing', 'picked', 'slides', 'corner', 'revert'),
+    pen: sessionView(pen, 'view', 'works', 'drawing', 'picked', 'slides', 'cleaning', 'setCleaning', 'corner', 'revert'),
     /** The pencil of the shape tool. */
     pencil: sessionView(pencil, 'view', 'cuts'),
     /** The line widths of the shape tool. */

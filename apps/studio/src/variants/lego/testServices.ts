@@ -263,8 +263,8 @@ export function createTestServices() {
       works: () => false, picked: () => undefined, setOneSided: vi.fn(), setWidth: vi.fn(), remove: vi.fn(), release: vi.fn(), shape: vi.fn()
     },
     pen: {
-      view: () => undefined, picked: () => undefined, drawing: () => false,
-      setKind: vi.fn(), setSlides: vi.fn(), corner: vi.fn(), remove: vi.fn(), finish: vi.fn(), release: vi.fn()
+      view: () => undefined, picked: () => undefined, drawing: () => false, cleaning: () => undefined,
+      setKind: vi.fn(), setSlides: vi.fn(), corner: vi.fn(), remove: vi.fn(), clean: vi.fn(), finish: vi.fn(), release: vi.fn()
     },
     text: { style: vi.fn() },
     runEdit: vi.fn(async () => ({ status: 'committed' as const })),

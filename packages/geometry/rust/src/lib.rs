@@ -5,10 +5,12 @@ mod combine;
 mod crossings;
 mod curves;
 mod sides;
+mod thin;
 
 use combine::{Contour, Fill, How, combine};
 use curves::Side;
 use kurbo::{CubicBez, Point};
+use thin::{Leads, Stay, thin};
 
 /// Room for `count` numbers, which [`release`] gives back.
 #[unsafe(no_mangle)]
@@ -80,6 +82,33 @@ pub unsafe extern "C" fn crossed(at: *const f64, count: usize, first: bool) -> *
     answer(out)
 }
 
+/// The points that stay of the line of `count` numbers at `at`: 1 for a closed one, the tolerance, for each of its points
+/// 1 if it has to stay, after their number, and its curves as a contour. The result starts with its own length, then come
+/// for each point its index, 1 if it is soft, what leads on from it (0 the same, 1 a straight line, 2 a curve) and the two
+/// control points of that.
+///
+/// # Safety
+/// `at` is the start of `count` numbers from [`reserve`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn thinned(at: *const f64, count: usize) -> *mut f64 {
+    // SAFETY: the caller promises that the numbers are there.
+    let mut numbers = Numbers(unsafe { std::slice::from_raw_parts(at, count) });
+    let closed = numbers.next() != 0.0;
+    let tolerance = numbers.next();
+    let fixed: Vec<bool> = (0..numbers.count()).map(|_| numbers.next() != 0.0).collect();
+    let mut out = vec![0.0];
+    for Stay { index, soft, leads } in thin(&numbers.sides(), closed, &fixed, tolerance) {
+        let (kind, a, b) = match leads {
+            Leads::Same => (0.0, Point::ZERO, Point::ZERO),
+            Leads::Straight => (1.0, Point::ZERO, Point::ZERO),
+            Leads::Curve(a, b) => (2.0, a, b),
+        };
+        out.extend([index as f64, f64::from(u8::from(soft)), kind, a.x, a.y, b.x, b.y]);
+    }
+
+    answer(out)
+}
+
 struct Numbers<'a>(&'a [f64]);
 
 impl Numbers<'_> {
@@ -97,20 +126,26 @@ impl Numbers<'_> {
         Point::new(self.next(), self.next())
     }
 
-    /// A line of curves, led back to its start.
-    fn contour(&mut self) -> Contour {
+    /// A line of curves.
+    fn sides(&mut self) -> Contour {
         let count = self.count();
-        let start = self.point();
-        let mut from = start;
-        let mut sides: Contour = (0..count)
+        let mut from = self.point();
+        (0..count)
             .map(|_| {
                 let curve = CubicBez::new(from, self.point(), self.point(), self.point());
                 from = curve.p3;
                 Side::new(curve)
             })
-            .collect();
-        if from != start {
-            sides.push(Side::line(from, start));
+            .collect()
+    }
+
+    /// A line of curves, led back to its start.
+    fn contour(&mut self) -> Contour {
+        let mut sides = self.sides();
+        if let (Some(first), Some(last)) = (sides.first(), sides.last())
+            && first.curve.p0 != last.curve.p3
+        {
+            sides.push(Side::line(last.curve.p3, first.curve.p0));
         }
 
         sides

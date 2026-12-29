@@ -194,7 +194,7 @@ export function removeNodes(line: PathLine, removed: ReadonlySet<number>): PathL
 }
 
 /** The widths of `line` once only the points `left` are there: every one stays at its share of the way between two of them. */
-function leftWidths(line: PathLine, left: readonly number[]): WidthStop[] {
+export function leftWidths(line: PathLine, left: readonly number[]): WidthStop[] {
   const count = curveCount(line);
   const widths = createLineWidths(Array.from({ length: count }, (_, index) => ({ curve: evenCurve(line, index), from: index, to: index + 1 })), line.widths!, line.closed);
   const kept = line.closed ? left : left.slice(0, -1);
@@ -437,7 +437,7 @@ function withNode(line: PathLine, index: number, next: VectorNode | ((node: Vect
 }
 
 /** `node` with its handle on `side` at `to`, or without one there where it would lie on the point. */
-function withHandle(node: VectorNode, side: Side, to: Point | undefined): VectorNode {
+export function withHandle(node: VectorNode, side: Side, to: Point | undefined): VectorNode {
   const { [side]: _, ...rest } = node;
   return to && distanceBetween(node, to) > 1e-9 ? { ...rest, [side]: to } : rest;
 }

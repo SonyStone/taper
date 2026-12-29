@@ -46,6 +46,19 @@ export async function verifyShapes(report: (message: string) => void) {
         assert(!hard.far, `${name}, ${what}: ${hard.far} pixels with hard edges are not as they should be`);
       }
     }
+
+    // Every one of the sides to its left adds to a pixel, and nothing of that may stay where they are over.
+    for (const [what, shape] of Object.entries(streaky)) {
+      const wide = 2048;
+      const shown = await drawn(root, [shape], false, { x: wide / 2, y: 64, zoom: 1, angle: 0, mirrored: false }, 1, { width: wide, height: 128 });
+      let beside = 0;
+      for (let index = 0; index < 120 * wide; index++) {
+        beside += Number(index % wide > 104 && shown[index * 4 + 3] !== 0);
+      }
+
+      report(`Beside ${what} ${beside} pixels are not empty`);
+      assert(!beside, `${beside} pixels to the right of ${what} are not empty`);
+    }
   } finally {
     device.destroy();
   }
@@ -144,10 +157,28 @@ const scenes: Record<string, readonly VectorShape[]> = {
   }))
 };
 
+/** Shapes on the left of the view with a hair far to the right, so that their bounds go there. */
+const streaky: Record<string, VectorShape> = {
+  'many leaning teeth': {
+    id: 'teeth', matrix: at(0, 0), fill: '#000000', geometry: { kind: 'path', subpaths: [
+      { closed: true, nodes: Array.from({ length: 1200 }, (_, index) => ({ x: 4 + index * 0.08, y: index % 2 ? 122.3 + Math.sin(index) * 3 : 5.7 + Math.cos(index) * 3 })) },
+      { closed: true, nodes: [{ x: 100, y: 126 }, { x: 2048, y: 126.5 }, { x: 2048, y: 127 }] }
+    ] }
+  },
+  'sides that are almost upright': {
+    id: 'upright', matrix: at(0, 0), fill: '#000000', geometry: { kind: 'path', subpaths: [
+      { closed: true, nodes: Array.from({ length: 200 }, (_, index) => ({ x: 4 + (index >> 1) + (index % 2) * 0.2, y: index % 2 === (index >> 1) % 2 ? 122.3 : 5.7 })) },
+      { closed: true, nodes: [{ x: 100, y: 126 }, { x: 2048, y: 126.5 }, { x: 2048, y: 127 }] }
+    ] }
+  }
+};
+
 /** What the view shows of `shapes`, premultiplied. */
-async function drawn(root: ReturnType<typeof tgpu.initFromDevice>, shapes: readonly VectorShape[], hard: boolean, camera: Camera, density: number) {
+async function drawn(
+  root: ReturnType<typeof tgpu.initFromDevice>, shapes: readonly VectorShape[], hard: boolean, camera: Camera, density: number, view = size
+) {
   const { device } = root;
-  const [width, height] = [size.width * density, size.height * density];
+  const [width, height] = [view.width * density, view.height * density];
   const texture = device.createTexture({
     size: [width, height], format: 'rgba8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC
   });
@@ -155,9 +186,9 @@ async function drawn(root: ReturnType<typeof tgpu.initFromDevice>, shapes: reado
   const kept = createShapesTarget(root, width, height);
   try {
     const encoder = device.createCommandEncoder();
-    const view = texture.createView();
+    const target = texture.createView();
     assert(
-      createShapesDraw(root).draw(encoder, view, kept, 'layer', shapes, hard, camera, size, { x: 0, y: 0, width, height }), 'No shape is in view'
+      createShapesDraw(root).draw(encoder, target, kept, 'layer', shapes, hard, camera, view, { x: 0, y: 0, width, height }), 'No shape is in view'
     );
     encoder.copyTextureToBuffer({ texture }, { buffer, bytesPerRow: width * 4 }, [width, height]);
     device.queue.submit([encoder.finish()]);
@@ -265,8 +296,8 @@ function compared(actual: ArrayLike<number>, expected: ArrayLike<number>, skip: 
   return { largest, far, mean: sum / (actual.length / 4) };
 }
 
-/** Levels by which an edge may differ: straight sides stand for curves, a tenth of a pixel off at most. */
-const edgeTolerance = 25.5;
+/** Levels by which an edge may differ: straight sides stand for curves, a tenth of a pixel off at most, and coverage is counted in 256ths. */
+const edgeTolerance = 26.5;
 
 /** The pixels of a tile that some pixel around them differs from, and those along its sides. */
 function edgesOf(tile: Uint8Array): Set<number> {

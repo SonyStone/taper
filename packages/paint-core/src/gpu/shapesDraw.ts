@@ -9,8 +9,11 @@ import { layerSides, sideFloats, type LayerSides, type ShapeItem } from './shape
  * place of the pixels a layer has of them.
  *
  * How much of each pixel a shape covers is added up from its sides: a side adds what lies to its right within its
- * height, up or down as it goes, so that inside of the shape they come to one and outside to nothing. That is exact, and
- * one pass does it for as many shapes as find room in a texture as large as the view; another one paints them.
+ * height, up or down as it goes, so that inside of the shape they come to one and outside to nothing. One pass does it for
+ * as many shapes as find room in a texture as large as the view; another one paints them.
+ *
+ * Every height is a multiple of {@link grain}, of which the half floats of that texture hold sums without rounding.
+ * Otherwise what is left over of many sides would show as streaks beside them.
  */
 export function createShapesDraw(root: TgpuRoot) {
   let pipelines: ReturnType<typeof createPipelines> | undefined;
@@ -267,6 +270,9 @@ const coverageLayout = tgpu.bindGroupLayout({ coverage: { texture: d.texture2d(d
 const SideData = d.unstruct({ ends: d.float32x4, item: d.float32 });
 const sideLayout = tgpu.vertexLayout(d.disarrayOf(SideData), 'instance');
 
+/** The step of what sides add: a half float holds every multiple of it up to eight times all of a pixel. */
+const grain = 1 / 256;
+
 /** The rectangle a side adds to: all to the right of it, within its height. */
 export const sideVertex = tgpu.vertexFn({
   in: { index: d.builtin.vertexIndex, ends: d.vec4f, item: d.f32 },
@@ -286,14 +292,17 @@ export const sideVertex = tgpu.vertexFn({
   const least = item.place.zw;
   const most = std.add(least, item.rect.zw);
   const left = std.clamp(std.floor(std.min(from.x, to.x)), least.x, most.x);
-  const top = std.clamp(std.floor(std.min(from.y, to.y)), least.y, most.y);
-  const bottom = std.clamp(std.ceil(std.max(from.y, to.y)), least.y, most.y);
+  // Sides that meet do so at the same height of the grid.
+  const y0 = std.floor(from.y / grain + 0.5) * grain;
+  const y1 = std.floor(to.y / grain + 0.5) * grain;
+  const top = std.clamp(std.floor(std.min(y0, y1)), least.y, most.y);
+  const bottom = std.clamp(std.ceil(std.max(y0, y1)), least.y, most.y);
   const x = std.select(left, most.x, (input.index & 1) === 1);
   const y = std.select(top, bottom, (input.index >> 1) === 1);
   const size = itemsLayout.$.size;
   return {
     position: d.vec4f((x / size.x) * 2 - 1, 1 - (y / size.y) * 2, 0, 1),
-    ends: d.vec4f(from.x, from.y, to.x, to.y),
+    ends: d.vec4f(from.x, y0, to.x, y1),
     isLine: d.f32(owner & 1)
   };
 });
@@ -321,8 +330,10 @@ export const sideFragment = tgpu.fragmentFn({
   const b = pixel.x + 1 - (input.ends.x + (y1 - input.ends.y) * slope);
   const run = b - a;
   const level = std.abs(run) < 0.001;
-  const mean = std.select((kept(b) - kept(a)) / std.select(run, d.f32(1), level), std.clamp((a + b) * 0.5, 0, 1), level);
-  const area = (y1 - y0) * mean;
+  const crossed = std.select((kept(b) - kept(a)) / std.select(run, d.f32(1), level), std.clamp((a + b) * 0.5, 0, 1), level);
+  // A side that is all to the left leaves nothing out. Far from it the difference above is lost to rounding.
+  const mean = std.select(std.clamp(crossed, 0, 1), d.f32(1), std.min(a, b) >= 1);
+  const area = std.floor(((y1 - y0) * mean) / grain + 0.5) * grain;
   return d.vec4f(area * (1 - input.isLine), area * input.isLine, 0, 0);
 });
 

@@ -8,7 +8,8 @@ import { z } from 'zod';
  * The engine half of the shape tool: changes the shapes of a vector layer and draws the tiles they reach anew, as one
  * undo step. `add` puts a shape on top of the active vector layer, or into a new one above where another layer is active;
  * `add-layer` puts shapes into a new layer above the active one, whatever that is;
- * `replace` puts shapes where the topmost of some others was, which go, or on top where there are none to go.
+ * `replace` puts shapes where the topmost of some others was, which go, or on top where there are none to go; one
+ * that keeps its id keeps its place.
  * `preview` shows shapes changed without changing the drawing, until `put` keeps them or `cancel` drops them. Runs in the
  * drawing engine's realm.
  *
@@ -63,11 +64,14 @@ export const vectorEdit = defineDocumentEdit({
       }
       case 'replace': {
         const layer = shapedLayer(context, command.layerId);
-        const gone = new Set(command.ids);
-        const top = layer.shapes.findLastIndex(({ id }) => gone.has(id));
+        const staying = new Map(command.shapes.map((shape) => [shape.id, shape]));
+        const gone = new Set(command.ids.filter((id) => !staying.has(id)));
+        const known = new Set(layer.shapes.map(({ id }) => id));
+        const added = command.shapes.filter(({ id }) => !known.has(id));
+        const top = layer.shapes.findLastIndex(({ id }) => command.ids.includes(id));
         const place = top < 0 ? layer.shapes.length : top + 1;
-        const left = (shapes: readonly VectorShape[]) => shapes.filter(({ id }) => !gone.has(id));
-        return changed(layer, [...left(layer.shapes.slice(0, place)), ...command.shapes, ...left(layer.shapes.slice(place))]);
+        const left = (shapes: readonly VectorShape[]) => shapes.filter(({ id }) => !gone.has(id)).map((shape) => staying.get(shape.id) ?? shape);
+        return changed(layer, [...left(layer.shapes.slice(0, place)), ...added, ...left(layer.shapes.slice(place))]);
       }
       case 'remove': {
         const layer = shapedLayer(context, command.layerId);

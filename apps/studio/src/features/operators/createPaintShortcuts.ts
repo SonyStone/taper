@@ -157,6 +157,7 @@ export const paintKeymap: readonly ShortcutBinding[] = [
   { match: ({ plain, key }) => plain && key === 'u', operator: 'tool.choose', params: { tool: 'shape' }, lends: true },
   // Nor lent: a path is more than one stroke.
   { match: ({ plain, key }) => plain && key === 'p', operator: 'tool.choosePen' },
+  { match: ({ plain, key }) => plain && key === 'n', operator: 'tool.choosePencil' },
   // Not lent for as long as it is held: writing takes the keys.
   { match: ({ plain, key }) => plain && key === 't', operator: 'tool.choose', params: { tool: 'text' } },
   // Y is Photoshop's History Brush, the nearest relative of the local undo.

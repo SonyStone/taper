@@ -2,6 +2,7 @@ import type { Point } from '@taperpaint/core/camera';
 import { nodeShows } from '@taperpaint/core/document';
 import type { OperationSettlement } from '@taperpaint/core/operations/document';
 import { moveShapeBy, multiplyMatrix, placeShape, shapeAt, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { maxStabilizerLevel } from '@taperpaint/core/strokeSettings';
 import { createMemo, createSignal } from 'solid-js';
 import { createStoredSettings } from '../../shared/createStoredSettings';
 import { jsonSetting, settingsKeys } from '../../shared/settings/settingsStore';
@@ -15,7 +16,7 @@ import type { VectorCommand } from './vectorEdit';
  * vector layer or on a new one, and selects it; a tap selects the shape under it, on any vector layer. A drag that
  * starts on a selected shape moves what is selected, and with `select` chosen a drag takes hold of any shape, or beside
  * them picks those that its box touches. Several shapes are of one layer; Shift or `several` puts more to them.
- * With `pen` chosen the contacts are the pen's, see `createPen`. Touch keeps
+ * With `pen` or `pencil` chosen the contacts are theirs, see `createPen` and `createPencil`. Touch keeps
  * navigating. Text among the shapes is changed as they are, but written by the text tool. Changes show at once and are kept, as one undo step, when the drag ends; a cancelled drag changes nothing.
  * Must be created within a Solid owner.
  */
@@ -104,7 +105,7 @@ export function createShapes(options: {
       }
 
       const { kind, width, radius } = settings();
-      const { fill, stroke } = paint(kind === 'select' ? 'rect' : kind);
+      const { fill, stroke } = paint(kind === 'select' ? 'rect' : kind === 'pencil' ? 'pen' : kind);
       return { kind, fill, stroke: stroke?.color, width, radius, opacity: 1 };
     },
     deselect: () => setSelection(undefined),
@@ -112,7 +113,7 @@ export function createShapes(options: {
     style(patch: ShapeStyle, keep = true): Promise<OperationSettlement> | undefined {
       const at = heldAll();
       if (keep && !at?.shapes.some(({ geometry }) => geometry.kind === 'text')) {
-        const pen = currentSettings().kind === 'pen';
+        const pen = ['pen', 'pencil'].includes(currentSettings().kind);
         update({
           ...(patch.fill !== undefined && { [pen ? 'penFilled' : 'filled']: patch.fill !== null }),
           ...(patch.stroke !== undefined && { [pen ? 'penStroked' : 'stroked']: patch.stroke !== null }),
@@ -162,6 +163,8 @@ export function createShapes(options: {
     draw: (shape: VectorShape | undefined) => setDrawing(shape),
     /** Puts a new shape on the active vector layer, or on a new one called `name`, and selects it. */
     add,
+    /** Puts shapes in place of others of a layer; see `replace` of `vectorEdit`. */
+    replace,
     /** Removes the selected shapes, or the one given. */
     remove(one?: PlacedShape): Promise<OperationSettlement> | undefined {
       const at = one ? { layerId: one.layerId, shapes: [one.shape] } : heldAll();
@@ -259,7 +262,7 @@ export function createShapes(options: {
         } else if (kind === 'select') {
           contact.box = boxOf(start, point);
           setBox(contact.box);
-        } else if (kind !== 'pen') {
+        } else if (kind !== 'pen' && kind !== 'pencil') {
           contact.drawn = newShape(contact.drawn?.id ?? crypto.randomUUID(), kind, start, point, shiftKey);
           setDrawing(contact.drawn);
         }
@@ -417,10 +420,10 @@ export function createShapes(options: {
     return added;
   }
 
-  /** Puts `shapes` in place of those called `ids` and selects them. */
-  async function replace(layerId: string, ids: readonly string[], shapes: readonly VectorShape[]) {
+  /** Puts `shapes` in place of those called `ids` and selects them, unless told not to. */
+  async function replace(layerId: string, ids: readonly string[], shapes: readonly VectorShape[], { select = true } = {}) {
     const settled = await options.commit({ action: 'replace', layerId, ids: [...ids], shapes: [...shapes] });
-    if (settled.status === 'committed') {
+    if (settled.status === 'committed' && select) {
       setSelection({ layerId, ids: shapes.map(({ id }) => id) });
     }
 
@@ -489,17 +492,22 @@ export function vectorLayersOf({ nodes }: {
 
 /** What the shape tool does and how the next shape looks. */
 export type ShapeSettings = {
-  /** What a drag draws; `select` draws nothing and takes hold of the shapes there are, `pen` works on their points. */
-  kind: ShapeKind | 'select' | 'pen';
+  /**
+   * What a drag draws; `select` draws nothing and takes hold of the shapes there are, `pen` works on their points and
+   * `pencil` draws lines by hand.
+   */
+  kind: ShapeKind | 'select' | 'pen' | 'pencil';
   filled: boolean;
   stroked: boolean;
-  /** The same for what the pen draws, which is lines more often than areas. */
+  /** The same for what the pen and the pencil draw, which is lines more often than areas. */
   penFilled: boolean;
   penStroked: boolean;
   /** Width of the line, in pixels of the drawing. */
   width: number;
   /** Radius of the corners of a rectangle, in pixels of the drawing. */
   radius: number;
+  /** How calm the pencil makes a line: a level of the stabilizer, see `StrokeSettings`. */
+  smoothing: number;
 };
 
 /** What the tool's bar shows; see `look` of {@link createShapes}. */
@@ -517,7 +525,7 @@ export type ShapeLook = {
 export type ShapeStyle = { fill?: string | null; stroke?: string | null; width?: number; radius?: number; opacity?: number };
 
 /** What the tool can do, in the order the bar lists it. */
-export const shapeKinds = ['select', 'pen', 'rect', 'ellipse', 'line'] as const satisfies readonly ShapeSettings['kind'][];
+export const shapeKinds = ['select', 'pen', 'pencil', 'rect', 'ellipse', 'line'] as const satisfies readonly ShapeSettings['kind'][];
 
 /** A shape and the layer it is on. */
 export type PlacedShape = { layerId: string; shape: VectorShape };
@@ -564,7 +572,7 @@ const tapSlop = 4;
 const duplicateOffset = 16;
 
 const defaultSettings: ShapeSettings = {
-  kind: 'rect', filled: true, stroked: false, penFilled: false, penStroked: true, width: 8, radius: 0
+  kind: 'rect', filled: true, stroked: false, penFilled: false, penStroked: true, width: 8, radius: 0, smoothing: 10
 };
 
 /** Stored settings, with defaults for missing or invalid values. */
@@ -583,7 +591,9 @@ function readSettings(parsed: unknown): ShapeSettings {
     penFilled: flag('penFilled'),
     penStroked: flag('penStroked'),
     width: length(stored.width, 1, defaultSettings.width),
-    radius: length(stored.radius, 0, defaultSettings.radius)
+    radius: length(stored.radius, 0, defaultSettings.radius),
+    smoothing: typeof stored.smoothing === 'number' && Number.isInteger(stored.smoothing) && stored.smoothing >= 0 && stored.smoothing <= maxStabilizerLevel
+      ? stored.smoothing : defaultSettings.smoothing
   };
 }
 

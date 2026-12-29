@@ -37,7 +37,7 @@ describe('input to worker contract', () => {
     pointer('pointerdown', 420, 330, { altKey: true, pointerType: 'pen' });
     expect(run).toHaveBeenCalledExactlyOnceWith(
       screenToWorld({ x: 420, y: 330 }, camera(), { width: 800, height: 600 }),
-      { pressure: 1, altKey: true, shiftKey: false }
+      expect.objectContaining({ pressure: 1, altKey: true, shiftKey: false })
     );
     pointer('pointermove', 470, 350, { pointerType: 'pen' });
     pointer('pointerup', 480, 350, { pointerType: 'pen' });
@@ -59,13 +59,24 @@ describe('input to worker contract', () => {
     expect(action.move).toHaveBeenCalledExactlyOnceWith(world(420, 310), {
       pressure: 0.25,
       altKey: false,
-      shiftKey: true
+      shiftKey: true,
+      samples: [expect.objectContaining({ ...world(420, 310), pressure: 0.25, pointerType: 'pen' })]
     });
     expect(action.end).toHaveBeenLastCalledWith(false);
     pointer('pointerdown', 400, 300, { pointerType: 'pen' });
     pointer('pointercancel', 400, 300, { pointerType: 'pen' });
     expect(action.end).toHaveBeenLastCalledWith(true);
     expect(commands).toEqual([]);
+  });
+  it('gives a canvas action every sample of a movement once, also where Safari repeats earlier ones', () => {
+    const action = { enabled: () => true, run: vi.fn(), move: vi.fn(), end: vi.fn() };
+    const { pointer } = setup(undefined, defaultBrush, action);
+    const sample = (x: number) => ({ clientX: x, clientY: 300, timeStamp: 1e6 + x, pointerType: 'pen', pressure: 0.5 });
+    const xs = (call: number) => action.move.mock.calls[call]![1].samples.map(({ time }: { time: number }) => time - 1e6);
+    pointer('pointerdown', 400, 300, { pointerType: 'pen', timeStamp: 1e6 + 400 });
+    pointer('pointermove', 404, 300, { pointerType: 'pen', timeStamp: 1e6 + 404, getCoalescedEvents: () => [401, 402, 404].map(sample) });
+    pointer('pointermove', 406, 300, { pointerType: 'pen', timeStamp: 1e6 + 406, getCoalescedEvents: () => [401, 402, 404, 405, 406].map(sample) });
+    expect([xs(0), xs(1)]).toEqual([[401, 402, 404], [405, 406]]);
   });
   it('lets a touch hold continue as a drag of the held finger until it lifts', () => {
     vi.useFakeTimers();

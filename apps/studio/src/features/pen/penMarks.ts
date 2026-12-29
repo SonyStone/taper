@@ -1,7 +1,7 @@
 import type { Point } from '@taperpaint/core/camera';
 import type { CanvasMark, PointShape } from '@taperpaint/core/canvasMarks';
 import { lineCurves } from '@taperpaint/core/vectorCorners';
-import { boxMarks, flat, markAccent, markEdge } from '../canvas-marks';
+import { boxMarks, flat, markAccent, markEdge, markSnap } from '../canvas-marks';
 import type { PenView } from './createPen';
 import { curveCount, curveOf, kindOf, type PathLine } from './pathEdit';
 import { cornerGrips, ghostHandles, shownHandles, tailNode, type Hit, type Handhold } from './pathHit';
@@ -117,6 +117,3 @@ function label({ x, y }: Point, text: string): CanvasMark {
 }
 
 const kinds = { sharp: 'Corner', corner: 'Corner with handles', smooth: 'Smooth point' };
-
-/** What a press or a drag snaps to, unlike anything that is there. */
-const markSnap = '#d6344a';

@@ -225,6 +225,7 @@ const combined: Record<Combination, { label: string; title: string; icon: Sketch
 const kinds: Record<ShapeSettings['kind'], { label: string; title: string; icon: SketchIconName }> = {
   select: { label: 'Select shapes', title: 'Select: press a shape to move it, drag beside shapes to select those in a box', icon: 'select' },
   pen: { label: 'Pen', title: 'Pen: draw point by point, or change the points of the selected shape · P', icon: 'penCurve' },
+  pencil: { label: 'Pencil', title: 'Pencil: draw a line by hand, which becomes a clean one · N', icon: 'pencil' },
   rect: { label: 'Rectangle', title: 'Rectangle: drag to draw, Shift for a square', icon: 'shapeRect' },
   ellipse: { label: 'Ellipse', title: 'Ellipse: drag to draw, Shift for a circle', icon: 'shapeEllipse' },
   line: { label: 'Line', title: 'Line: drag to draw, Shift for straight ones', icon: 'shapeLine' }

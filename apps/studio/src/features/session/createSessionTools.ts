@@ -25,6 +25,7 @@ import type { LocalUndo } from '../local-undo';
 import { createQuickShape } from '../quickshape';
 import type { Selection } from '../selection';
 import { createPen } from '../pen';
+import { createPencil } from '../pencil';
 import { createShapes, vectorEdit, vectorLayersOf, type VectorCommand } from '../shapes';
 import { createFonts } from '../fonts';
 import { createText, photoshopTexts } from '../text';
@@ -171,15 +172,27 @@ export function createSessionTools(options: {
     reflow: (shape, handle, start, end) => text.reflow(shape, handle, start, end)
   });
 
+  /** Where the pointer is over the drawing while it does not draw. */
+  const hovered = () => {
+    const cursor = options.cursor();
+    return cursor && !engine.isDrawing() ? screenToWorld(cursor, camera.camera(), options.size()) : undefined;
+  };
   const pen = createPen({
     active: () => tool() === 'shape' && shapes.settings().kind === 'pen',
     shapes,
-    hovered: () => {
-      const cursor = options.cursor();
-      return cursor && !engine.isDrawing() ? screenToWorld(cursor, camera.camera(), options.size()) : undefined;
-    },
+    hovered,
     toScreen: (point) => worldToScreen(point, camera.current(), options.size()),
     toDocument: (point) => screenToWorld(point, camera.current(), options.size()),
+    scale: () => camera.camera().zoom,
+    canEdit: options.canStartEdit
+  });
+
+  const pencil = createPencil({
+    active: () => tool() === 'shape' && shapes.settings().kind === 'pencil',
+    shapes,
+    layers: () => vectorLayersOf(latest(engine.state)),
+    activeLayer: () => latest(engine.state).activeId,
+    hovered,
     scale: () => camera.camera().zoom,
     canEdit: options.canStartEdit
   });
@@ -236,6 +249,7 @@ export function createSessionTools(options: {
     gradient,
     shapes,
     pen,
+    pencil,
     fonts,
     text,
     hiddenLayer,

@@ -142,7 +142,7 @@ export function attachInput(
     | { kind: 'pan'; id: number; previous: Point }
     /** A press that closed something, held back with its movement until it turns out to be a stroke; see `tapCloses`. */
     | { kind: 'closing'; id: number; press: PointerEvent; moves: PointerEvent[] }
-    | { kind: 'action'; id: number }
+    | { kind: 'action'; id: number; /** Time of the newest sample passed on. */ inputTime: number }
     | { kind: 'adjust'; id: number }
     | undefined;
   let touchStart: { camera: Camera; center: Point; distance: number; angle: number } | undefined;
@@ -248,6 +248,11 @@ export function attachInput(
       setTimeout
     );
   };
+  /** `event` as a sample of a canvas action, at the document point the camera shows there now. */
+  const actionSample = (event: PointerEvent, rect?: DOMRect): Sample => ({
+    ...screenToWorld(local(event, rect), options.camera(), options.size()),
+    ...tabletAxes(event), pressure: pressureOf(event.pointerType, event.pressure), time: event.timeStamp
+  });
   /**
    * Sends a stroke's samples from `event`; with `samples` false, only the points predicted after it. Once a stroke
    * hold took the stroke over, its drag receives the newest point instead.
@@ -396,8 +401,8 @@ export function attachInput(
     }
     if (!gesture && !touches.size && event.button === 0 && options.canvasAction?.enabled(event)) {
       capture(event);
-      gesture = { kind: 'action', id: event.pointerId };
-      options.canvasAction.run(screenToWorld(point, options.camera(), options.size()), canvasContact(event));
+      gesture = { kind: 'action', id: event.pointerId, inputTime: event.timeStamp };
+      options.canvasAction.run(screenToWorld(point, options.camera(), options.size()), { ...canvasContact(event), samples: [actionSample(event)] });
       event.preventDefault();
       return;
     }
@@ -559,7 +564,12 @@ export function attachInput(
       return;
     }
     if (gesture.kind === 'action') {
-      options.canvasAction?.move?.(screenToWorld(point, options.camera(), options.size()), canvasContact(event));
+      const sent = gesture.inputTime;
+      gesture.inputTime = Math.max(sent, event.timeStamp);
+      const coalesced = event.getCoalescedEvents?.() ?? [];
+      // As for strokes, Safari's repeated samples are left out.
+      const samples = (coalesced.length ? coalesced : [event]).filter(({ timeStamp }) => timeStamp > sent).map((input) => actionSample(input, rect));
+      options.canvasAction?.move?.(screenToWorld(point, options.camera(), options.size()), { ...canvasContact(event), samples });
       return;
     }
     if (gesture.kind === 'adjust') {
@@ -725,10 +735,14 @@ export type StrokeHoldDrag = {
 /** Distance in CSS pixels a drawing pen may move and still count as resting, for a stroke hold. */
 export const strokeHoldSlop = 4;
 
-/** A canvas action's contact as pressed or dragged: pen pressure from 0 to 1, 1 for a mouse, and modifier keys. */
-export type CanvasContact = { pressure: number; altKey: boolean; shiftKey: boolean };
+/**
+ * A canvas action's contact as pressed or dragged: pen pressure from 0 to 1, 1 for a mouse, and modifier keys. `samples`
+ * is all the pointer went through since the last call, oldest first, which is more than one point where a pen reports
+ * faster than the page draws.
+ */
+export type CanvasContact = { pressure: number; altKey: boolean; shiftKey: boolean; samples: readonly Sample[] };
 
-function canvasContact(event: PointerEvent): CanvasContact {
+function canvasContact(event: PointerEvent): Omit<CanvasContact, 'samples'> {
   return {
     pressure: event.pointerType === 'pen' ? event.pressure : 1,
     altKey: event.altKey,

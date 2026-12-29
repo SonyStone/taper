@@ -249,7 +249,7 @@ describe('createEditGate', () => {
         void overlay.transform.start('begin');
       } else {
         overlay.localUndo.update({ mode: 'tap' });
-        overlay.localUndo.canvasAction.run({ x: 0, y: 0 }, { pressure: 1, altKey: false, shiftKey: false });
+        overlay.localUndo.canvasAction.run({ x: 0, y: 0 }, { pressure: 1, altKey: false, shiftKey: false, samples: [] });
       }
 
       const undo = gate.operate({ id: 'history.undo' }, 'undo');
@@ -275,7 +275,7 @@ describe('createEditGate', () => {
     const { dispose, overlay, gate, operate } = setupOverlays(run);
     try {
       overlay.localUndo.update({ mode: 'tap' });
-      overlay.localUndo.canvasAction.run({ x: 0, y: 0 }, { pressure: 1, altKey: false, shiftKey: false });
+      overlay.localUndo.canvasAction.run({ x: 0, y: 0 }, { pressure: 1, altKey: false, shiftKey: false, samples: [] });
       const undo = gate.operate({ id: 'history.undo' }, 'undo');
       opening.resolve(openPreview(3));
       await expect(undo).resolves.toMatchObject({ status: 'rolled-back', canceledModal: true });

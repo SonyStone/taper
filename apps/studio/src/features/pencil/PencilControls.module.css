@@ -1,0 +1,10 @@
+.level {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 80px;
+
+  > svg {
+    flex: none;
+  }
+}

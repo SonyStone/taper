@@ -5,7 +5,7 @@ import { createSessionCanvasRouter } from './createCanvasInput';
 
 const pen = { altKey: false, pointerType: 'pen' };
 const altPen = { altKey: true, pointerType: 'pen' };
-const contact = { pressure: 1, altKey: false, shiftKey: false };
+const contact = { pressure: 1, altKey: false, shiftKey: false, samples: [] };
 
 function action(enabled = false) {
   return {
@@ -29,6 +29,7 @@ describe('createSessionCanvasRouter', () => {
       gradient: action(),
       text: action(),
       pen: action(),
+      pencil: action(),
       shape: action()
     }, () => new Set());
 
@@ -43,6 +44,7 @@ describe('createSessionCanvasRouter', () => {
       'gradient',
       'text',
       'pen',
+      'pencil',
       'shape'
     ]);
     expect(router.routes.every((route) => typeof route.priority === 'string' && route.priority.length > 0)).toBe(true);
@@ -64,6 +66,7 @@ describe('createSessionCanvasRouter', () => {
       gradient: action(true),
       text: action(true),
       pen: action(),
+      pencil: action(),
       shape: action(true)
     }, () => active);
 
@@ -103,6 +106,7 @@ describe('createSessionCanvasRouter', () => {
       gradient: action(true),
       text: action(true),
       pen: action(),
+      pencil: action(),
       shape: action(true)
     }, () => new Set());
 

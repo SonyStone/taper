@@ -19,6 +19,7 @@ import { isPicture, PictureBar } from '../../features/pictures';
 import { path } from '../../features/properties';
 import { RecordingControls } from '../../features/recording';
 import { SelectionActions } from '../../features/selection';
+import { PencilControls } from '../../features/pencil';
 import { ShapeBar } from '../../features/shapes';
 import { createKeyboardInset, isText, TextControls } from '../../features/text';
 import {
@@ -656,6 +657,14 @@ export function LegoStudio(
                   onDuplicate={() => void services.operators.dispatch('shape.duplicate', undefined, { source: 'session' })}
                   onRemove={() => void services.operators.dispatch('shape.delete', undefined, { source: 'session' })}
                 >
+                  <Show when={session.tools.pencil.view()}>
+                    <PencilControls
+                      cuts={session.tools.pencil.cuts()}
+                      smoothing={session.tools.shapes.settings().smoothing}
+                      onCuts={(on) => void services.operators.dispatch('pencil.setCuts', { on }, { source: 'session' })}
+                      onSmoothing={(smoothing) => void services.operators.dispatch('shape.configure', { smoothing }, { source: 'session' })}
+                    />
+                  </Show>
                   <Show when={session.tools.pen.drawing()}>
                     <button
                       type="button"

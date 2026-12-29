@@ -3,7 +3,7 @@ import { createCanvasInteractionRouter, type CanvasAction } from './canvasIntera
 
 const pen = { altKey: false, pointerType: 'pen' };
 const altPen = { altKey: true, pointerType: 'pen' };
-const contact = { pressure: 0.5, altKey: false, shiftKey: false };
+const contact = { pressure: 0.5, altKey: false, shiftKey: false, samples: [] };
 
 function stubAction(enabled = false) {
   return {

@@ -22,7 +22,7 @@ afterEach(() => {
   localStorage.clear();
 });
 
-const contact = { pressure: 1, altKey: false, shiftKey: false };
+const contact = { pressure: 1, altKey: false, shiftKey: false, samples: [] };
 
 it('marks a lasso region, shows the reply, and applies the session when another tool is chosen', async () => {
   const { localUndo, sent, setActive } = mount();

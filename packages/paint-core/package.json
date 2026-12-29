@@ -66,6 +66,7 @@
     "./selection": "./src/selection.ts",
     "./selectionMask": "./src/selectionMask.ts",
     "./shiftTiles": "./src/shiftTiles.ts",
+    "./pathFit": "./src/pathFit.ts",
     "./shapeFit": "./src/shapeFit.ts",
     "./storedDrawings": "./src/storedDrawings.ts",
     "./storage": "./src/storage.ts",

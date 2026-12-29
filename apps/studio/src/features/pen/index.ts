@@ -2,4 +2,4 @@
 export * from './createPen';
 export * from './PenBar';
 export * from './PenOverlay';
-export type { NodeKind } from './pathEdit';
+export { openPath, reversed, type NodeKind, type PathLine } from './pathEdit';

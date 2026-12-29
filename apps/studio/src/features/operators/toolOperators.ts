@@ -8,8 +8,10 @@ import type { PaintEngine } from '../engine';
 import type { createFill } from '../fill';
 import type { createGradient } from '../gradient';
 import type { createSelection } from '../selection';
+import { maxStabilizerLevel } from '@taperpaint/core/strokeSettings';
 import { cornerKinds } from '@taperpaint/core/vectorCorners';
 import type { Pen } from '../pen';
+import type { Pencil } from '../pencil';
 import { combinations, shapeKinds, vectorCommandSchema, vectorEdit, type Shapes } from '../shapes';
 import { lineHeights, textAligns, textSizes, trackings, type Text } from '../text';
 import { settleEdit } from './operatorSettlement';
@@ -28,6 +30,7 @@ export type ToolOperatorContext = {
   pen: Pick<Pen, 'drawing' | 'setKind' | 'setSlides' | 'corner' | 'remove' | 'finish' | 'release'> & {
     view: () => ReturnType<Pen['view']>; picked: () => ReturnType<Pen['picked']>;
   };
+  pencil: Pick<Pencil, 'setCuts'>;
   text: Pick<Text, 'style'>;
   runEdit: (command: Extract<PaintCommand, { type: 'edit' }>, requestId: string) => Promise<OperationSettlement>;
   chooseTool: (next: PaintTool) => void;
@@ -92,6 +95,24 @@ export function createToolOperators(): readonly AnyOperator<ToolOperatorContext>
       }
     }),
 
+    localOperator({
+      id: 'tool.choosePencil',
+      label: 'Pencil',
+      category: 'tool',
+      description: 'Switches to the shape tool with its pencil, which makes clean paths of lines drawn by hand and cuts lines where they cross.',
+      run: (s) => {
+        s.shapes.update({ kind: 'pencil' });
+        s.chooseTool('shape');
+      }
+    }),
+    localOperator({
+      id: 'pencil.setCuts',
+      label: 'Cut lines',
+      description: 'Has a sweep of the pencil take away the pieces of lines it goes over, each as far as the next crossing.',
+      params: z.object({ on: z.boolean() }),
+      run: (s, { on }) => s.pencil.setCuts(on)
+    }),
+
     // Selection
     localOperator({
       id: 'selection.setMode',
@@ -139,7 +160,7 @@ export function createToolOperators(): readonly AnyOperator<ToolOperatorContext>
       description: 'Chooses what the shape tool draws and how the next shape looks.',
       params: z.object({
         kind: z.enum(shapeKinds), filled: z.boolean(), stroked: z.boolean(), penFilled: z.boolean(), penStroked: z.boolean(),
-        width: z.number(), radius: z.number()
+        width: z.number(), radius: z.number(), smoothing: z.number().int().min(0).max(maxStabilizerLevel)
       }).partial(),
       run: (s, patch) => s.shapes.update(patch)
     }),

@@ -15,6 +15,7 @@ import { PerformancePanel } from '../performance';
 import { QuickShapeHint } from '../quickshape';
 import { selectionClipPath } from '../selection';
 import { PenBar, PenOverlay } from '../pen';
+import { PencilOverlay } from '../pencil';
 import { ShapeOverlay } from '../shapes';
 import { SymmetryGuide } from '../symmetry';
 import { TextOverlay } from '../text';
@@ -144,7 +145,7 @@ export function StageOverlays(props: {
   const session = untrack(() => props.session);
   const { camera, transform, selection, localUndo, marks } = session.canvas;
   const { size } = session.host;
-  const { current: brush, colorPicker, gradient, mixer, pen, quickShape, shapes, text } = session.tools;
+  const { current: brush, colorPicker, gradient, mixer, pen, pencil, quickShape, shapes, text } = session.tools;
   const toScreen = (point: { x: number; y: number }) => worldToScreen(point, camera.camera(), size());
   const toDocument = (point: { x: number; y: number }) => screenToWorld(point, camera.current(), size());
   /** What the bar of the text tool leaves free. */
@@ -237,7 +238,7 @@ export function StageOverlays(props: {
       </Show>
       <Show when={placesShapes(session.tools.tool()) && !transform.active()}>
         <ShapeOverlay
-          shape={text.view() || pen.works() ? undefined : shapes.framed()}
+          shape={text.view() || pen.works() || pencil.view() ? undefined : shapes.framed()}
           members={shapes.chosen()}
           box={shapes.box()}
           drawing={shapes.drawing()}
@@ -247,6 +248,7 @@ export function StageOverlays(props: {
           onDrag={shapes.dragHandle}
           draw={marks}
         />
+        <PencilOverlay view={pencil.view()} draw={marks} />
         <PenOverlay view={pen.view()} scale={camera.camera().zoom} draw={marks} />
         <Show when={pen.picked()}>
           {(picked) => (

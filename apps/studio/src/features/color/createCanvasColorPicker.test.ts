@@ -119,7 +119,7 @@ it('runs the first canvas action enabled at contact, and gives it the drag and r
     { id: 'color-picker', action: picker }
   ]);
   expect(action.enabled({ altKey: true, pointerType: 'pen' })).toBe(true);
-  const contact = { pressure: 0.5, altKey: true, shiftKey: false };
+  const contact = { pressure: 0.5, altKey: true, shiftKey: false, samples: [] };
   action.run({ x: 1, y: 2 }, contact);
   action.move!({ x: 2, y: 2 }, contact);
   action.end!(false);

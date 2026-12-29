@@ -34,4 +34,7 @@ export function outward(center: Point, edge: Point, length: number): readonly [x
   return [(x / distance) * length, (y / distance) * length];
 }
 
+/** What a press or a drag snaps to or takes away, unlike anything that is there. */
+export const markSnap = '#d6344a';
+
 export const markEdge: MarkColor = '#ffffffa6';

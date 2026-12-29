@@ -139,6 +139,7 @@ export function createCatalogueFixture() {
       update: () => {}, chosen: () => [], remove: () => undefined, duplicate: () => undefined, deselect: () => undefined,
       combine: async () => undefined, setSeveral: () => {}
     },
+    pencil: { setCuts: () => {} },
     pen: {
       view: () => undefined, picked: () => undefined, drawing: off,
       setKind: () => {}, setSlides: () => {}, corner: () => {}, remove: () => {}, finish: () => {}, release: () => {}

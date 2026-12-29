@@ -296,10 +296,12 @@ function createViewTextures(root: TgpuRoot, width: number, height: number) {
       return overlay;
     },
     /** What drawing the shapes of vector layers keeps for this view; made on first use. */
-    shapes: () => (shapes ??= createShapesTarget(root, width, height)),
+    shapes: () => (shapes ??= createShapesTarget(root, width, height, shapesBudgetMs)),
     /** Forgets what is kept for the shapes of layers other than `ids`. Commands that read it must be submitted. */
     keepShapes: (ids: ReadonlySet<string>) => shapes?.keep(ids),
     shapeBytes: () => shapes?.bytes() ?? 0,
+    /** Whether the next frames show some shapes better; see `unfinished` of `createShapesTarget`. */
+    refinesShapes: () => shapes?.unfinished() ?? false,
     /** Whether `overlay` has made its texture. */
     hasOverlay: () => !!overlay,
     /**
@@ -448,3 +450,6 @@ export const compositionFormat = 'rgba16float';
 
 /** Up to three 4-byte canvas buffers in flight, allocated by the browser rather than by the renderer. */
 const swapChainBytesPerPixel = 4 * 3;
+
+/** Milliseconds of a frame that go to making shapes anew for another zoom. */
+const shapesBudgetMs = 4;

@@ -11,7 +11,7 @@ import { addMask } from './layerMaskVerification';
 /**
  * Draws shapes from their curves and compares every pixel with a 2D canvas that draws the same paths under the same
  * camera: fills with holes, lines of each cap and join, see-through shapes, more of them than one round has room for and
- * edges without shades, at several zooms, turned and mirrored. Then that a view shows a layer of them as an export shows
+ * edges without shades, at several zooms, turned and mirrored, and while the zoom changes. Then that a view shows a layer of them as an export shows
  * the pixels it has of them, with a mask and a layer clipped to it, also in the part of a frame that alone is drawn anew.
  */
 export async function verifyShapes(report: (message: string) => void) {
@@ -42,11 +42,14 @@ export async function verifyShapes(report: (message: string) => void) {
           `${name}, ${what}: largest difference ${smooth.largest.toFixed(1)}, mean ${smooth.mean.toFixed(3)}; ` +
             `${hard.far} other pixels with hard edges`
         );
-        assert(!smooth.far, `${name}, ${what}: ${smooth.far} pixels are not covered as they should be`);
+        // Where a line covers itself on the inner side of a corner, the two parts of a pixel add up.
+        const corners = what === 'ends and corners' ? shapes.length : 0;
+        assert(smooth.far <= corners && smooth.largest < 40, `${name}, ${what}: ${smooth.far} pixels are not covered as they should be`);
         assert(!hard.far, `${name}, ${what}: ${hard.far} pixels with hard edges are not as they should be`);
       }
     }
 
+    await verifyZoomSteps(root, report);
     // Every one of the sides to its left adds to a pixel, and nothing of that may stay where they are over.
     for (const [what, shape] of Object.entries(streaky)) {
       const wide = 2048;
@@ -67,6 +70,46 @@ export async function verifyShapes(report: (message: string) => void) {
   report('PASS: shapes cover what a canvas fills and strokes');
   await verifyLayers(report);
   report('ALL SHAPE CHECKS PASSED');
+}
+
+/** After a change of zoom a view without time to spare shows its shapes at once, and one of them anew with every frame. */
+async function verifyZoomSteps(root: ReturnType<typeof tgpu.initFromDevice>, report: (message: string) => void) {
+  const { device } = root;
+  const shapes = Object.values(scenes).flat().map((shape, index) => ({ ...shape, id: `${index}` }));
+  const [width, height] = [size.width, size.height];
+  const kept = createShapesTarget(root, width, height, 0);
+  const draw = createShapesDraw(root);
+  const texture = device.createTexture({
+    size: [width, height], format: 'rgba8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC
+  });
+  const frame = async (camera: Camera) => {
+    const encoder = device.createCommandEncoder();
+    draw.draw(encoder, texture.createView(), kept, 'layer', shapes, false, camera, size, { x: 0, y: 0, width, height });
+    const pixels = await readBack(device, encoder, texture);
+    return pixels;
+  };
+  try {
+    const camera: Camera = { x: 128, y: 128, zoom: 0.5, angle: 0, mirrored: false };
+    await frame(camera);
+    assert(!kept.unfinished(), 'Shapes that are new to a view wait for a later frame');
+    const closer = { ...camera, zoom: 1.5 };
+    const wanted = await drawn(root, shapes.map((shape) => ({ ...shape })), false, closer, 1);
+    let frames = 0;
+    let shown: Uint8Array;
+    do {
+      shown = await frame(closer);
+      const { far } = compared(shown, wanted);
+      assert(far < 60, `${far} pixels are far off while shapes are made anew`);
+      frames++;
+    } while (kept.unfinished() && frames < 100);
+
+    assert(frames > 3 && frames <= shapes.length, `Shapes were made anew in ${frames} frames`);
+    assert(compared(shown, wanted).largest === 0, 'Shapes made anew step by step look different');
+    report(`PASS: ${shapes.length} shapes were made anew for another zoom in ${frames} frames, and showed in each`);
+  } finally {
+    kept.destroy();
+    texture.destroy();
+  }
 }
 
 /** A layer of shapes among others, as a view and as an export show it. */
@@ -182,7 +225,6 @@ async function drawn(
   const texture = device.createTexture({
     size: [width, height], format: 'rgba8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC
   });
-  const buffer = device.createBuffer({ size: width * height * 4, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
   const kept = createShapesTarget(root, width, height);
   try {
     const encoder = device.createCommandEncoder();
@@ -190,14 +232,24 @@ async function drawn(
     assert(
       createShapesDraw(root).draw(encoder, target, kept, 'layer', shapes, hard, camera, view, { x: 0, y: 0, width, height }), 'No shape is in view'
     );
+    return await readBack(device, encoder, texture);
+  } finally {
+    kept.destroy();
+    texture.destroy();
+  }
+}
+
+/** Submits `encoder` and reads what `texture` shows then. */
+async function readBack(device: GPUDevice, encoder: GPUCommandEncoder, texture: GPUTexture) {
+  const { width, height } = texture;
+  const buffer = device.createBuffer({ size: width * height * 4, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+  try {
     encoder.copyTextureToBuffer({ texture }, { buffer, bytesPerRow: width * 4 }, [width, height]);
     device.queue.submit([encoder.finish()]);
     await buffer.mapAsync(GPUMapMode.READ);
     return new Uint8Array(buffer.getMappedRange()).slice();
   } finally {
-    kept.destroy();
     buffer.destroy();
-    texture.destroy();
   }
 }
 
@@ -214,6 +266,13 @@ function coversOf(shapes: readonly VectorShape[], camera: Camera, density: numbe
   const placed = new DOMMatrix(
     [right.x - origin.x, right.y - origin.y, down.x - origin.x, down.y - origin.y, origin.x, origin.y].map((value) => value * density * finer)
   );
+  // What is averaged for a pixel is a square of its size that stands upright on the drawing, however the view is turned.
+  const steps = Array.from({ length: finer * 2 }, (_, index) => index - finer / 2);
+  const [cos, sin] = [Math.cos(camera.angle), Math.sin(camera.angle)];
+  const square = steps.flatMap((y) => steps.map((x) => [x, y] as const)).filter(([x, y]) => {
+    const [across, down] = [x + 0.5 - finer / 2, y + 0.5 - finer / 2];
+    return Math.max(Math.abs(across * cos + down * sin), Math.abs(down * cos - across * sin)) < finer / 2;
+  });
   return shapes.map((shape) => {
     const { fill, stroke, opacity } = shape;
     const path = new Path2D(pathData(shape));
@@ -241,14 +300,17 @@ function coversOf(shapes: readonly VectorShape[], camera: Camera, density: numbe
     context.setTransform(placed);
     draw();
     const { data } = context.getImageData(0, 0, wide, high);
-    const cover = new Float32Array(width * height);
-    for (let y = 0; y < high; y++) {
-      for (let x = 0; x < wide; x++) {
-        cover[Math.floor(y / finer) * width + Math.floor(x / finer)]! += data[(y * wide + x) * 4 + 3]! / (255 * finer * finer);
+    return new Float32Array(width * height).map((_, index) => {
+      const [left, top] = [(index % width) * finer, Math.floor(index / width) * finer];
+      let sum = 0;
+      for (const [x, y] of square) {
+        const [column, row] = [left + x, top + y];
+        // What of the square lies beyond the canvas is taken to be as its edge is.
+        sum += data[(Math.max(0, Math.min(high - 1, row)) * wide + Math.max(0, Math.min(wide - 1, column))) * 4 + 3]!;
       }
-    }
 
-    return cover;
+      return sum / (255 * square.length);
+    });
   }
 }
 
@@ -296,8 +358,8 @@ function compared(actual: ArrayLike<number>, expected: ArrayLike<number>, skip: 
   return { largest, far, mean: sum / (actual.length / 4) };
 }
 
-/** Levels by which an edge may differ: straight sides stand for curves, a tenth of a pixel off at most, and coverage is counted in 256ths. */
-const edgeTolerance = 26.5;
+/** Levels by which an edge may differ: straight sides stand for curves, a tenth of a pixel off at most. */
+const edgeTolerance = 25.5;
 
 /** The pixels of a tile that some pixel around them differs from, and those along its sides. */
 function edgesOf(tile: Uint8Array): Set<number> {

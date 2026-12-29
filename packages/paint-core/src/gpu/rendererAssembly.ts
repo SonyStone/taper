@@ -683,6 +683,10 @@ async function assemblePaintRenderer(
       await stroke.current?.solver.flush?.(false);
       const view = targets.attach(target);
       await composer.render(view, layers, camera, size, dpr, exact, { marks: withMarks });
+      if (view.view?.refinesShapes()) {
+        view.damage.invalidate();
+        options.onRefine?.();
+      }
     },
     /**
      * Renders `target`, a small picture of the drawing that is read once, at one backing pixel per pixel of `size`: as

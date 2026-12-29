@@ -245,15 +245,14 @@ function placesOn(
     return [{ t: 0, steep: false }, { t: 1, steep: false }];
   }
 
-  const steps = stepsOf(curve, half, precision);
   const widthAt = (t: number) => {
     const { left, right } = sides(t);
     return ((left + right) / 2) * half;
   };
   const places = [{ t: 0, steep: false }];
   let [point, width] = [curve[0], widthAt(0)];
-  for (let step = 1; step <= steps; step++) {
-    const [from, to] = [(step - 1) / steps, step / steps];
+  let from = 0;
+  for (const to of stepsOf(curve, half, precision)) {
     const [next, nextWidth] = [curvePoint(curve, to), widthAt(to)];
     const change = Math.abs(nextWidth - width);
     const steep = change > steepness * Math.hypot(next.x - point.x, next.y - point.y);
@@ -263,7 +262,7 @@ function placesOn(
       places.push({ t: from + ((to - from) * part) / parts, steep });
     }
 
-    [point, width] = [next, nextWidth];
+    [from, point, width] = [to, next, nextWidth];
   }
 
   return places;
@@ -272,15 +271,33 @@ function placesOn(
 /** The change of half the width along the length over which circles stand out beyond the sides. */
 const steepness = 0.4;
 
-/** The steps of a curve that is `half` wide on its sides: by how far it bends off its chord, how much it turns, and how long it is. */
-export function stepsOf(curve: Curve, half: number, precision: number): number {
-  const [from, out, into, to] = curve;
-  const legs = [[from, out], [out, into], [into, to]].map(([a, b]) => ({ x: b!.x - a!.x, y: b!.y - a!.y })).filter(({ x, y }) => x || y);
-  const length = legs.reduce((sum, { x, y }) => sum + Math.hypot(x, y), 0);
-  const turn = legs.slice(1).reduce((sum, leg, index) => sum + Math.abs(Math.atan2(legs[index]!.x * leg.y - legs[index]!.y * leg.x, legs[index]!.x * leg.x + legs[index]!.y * leg.y)), 0);
-  // A step of an arc of radius r that turns by a strays r a² / 8 from it. The turn is not even along the curve.
-  const outer = turn ? length / turn + half : 0;
-  return Math.min(512, Math.max(1, Math.ceil((turn * 1.5) / Math.sqrt((8 * precision) / Math.max(outer, precision * 10))), half ? Math.ceil(length / (120 * precision)) : 1));
+/** Where to cut a curve that is `half` wide on its sides, up to its end, for straight pieces that stay within `precision` of those. */
+function stepsOf(curve: Curve, half: number, precision: number): number[] {
+  const steps: number[] = [];
+  // Half of a curve that bends one way and back looks straight at its ends, a quarter does not.
+  const first = 4;
+  const split = (from: number, to: number, start: Point, end: Point, before: Point, after: Point, depth: number) => {
+    const turn = Math.abs(Math.atan2(before.x * after.y - before.y * after.x, before.x * after.x + before.y * after.y));
+    const length = Math.hypot(end.x - start.x, end.y - start.y);
+    // An arc strays an eighth of its length times its turn from its chord; the outer side is the longer one.
+    if (depth < 8 && (((length + turn * half) * turn) / 8 > precision || length > 120 * precision)) {
+      const middle = (from + to) / 2;
+      const [point, along] = [curvePoint(curve, middle), alongCurve(curve, middle)];
+      split(from, middle, start, point, before, along, depth + 1);
+      split(middle, to, point, end, along, after, depth + 1);
+    } else {
+      steps.push(to);
+    }
+  };
+  let [point, along] = [curve[0], alongCurve(curve, 0)];
+  for (let part = 1; part <= first; part++) {
+    const to = part / first;
+    const [next, nextAlong] = [curvePoint(curve, to), alongCurve(curve, to)];
+    split((part - 1) / first, to, point, next, along, nextAlong, 0);
+    [point, along] = [next, nextAlong];
+  }
+
+  return steps;
 }
 
 /** The unit vector along `curve` at `t`, also at an end whose handle lies on it. */

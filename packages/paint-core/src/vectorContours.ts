@@ -1,7 +1,7 @@
 import { curvePoint, type Curve } from './bezier';
 import type { Point } from './camera';
 import { filledParts, placedLines, placedOutline, type VectorShape } from './vectorShapes';
-import { createLineWidths, lineBand, stepsOf } from './vectorWidths';
+import { createLineWidths, lineBand } from './vectorWidths';
 
 /**
  * What a shape paints, as contours of straight sides to fill by the nonzero rule, no farther than `precision` document
@@ -32,6 +32,8 @@ function sides(curve: Curve, precision: number): Point[] {
     return [to];
   }
 
-  const steps = stepsOf(curve, 0, precision);
+  // Between two points of a cubic curve a step apart it strays from the line through them by its second difference at most.
+  const [a, b] = [Math.hypot(from.x - 2 * out.x + into.x, from.y - 2 * out.y + into.y), Math.hypot(out.x - 2 * into.x + to.x, out.y - 2 * into.y + to.y)];
+  const steps = Math.max(1, Math.ceil(Math.sqrt((0.75 * Math.max(a, b)) / precision)));
   return Array.from({ length: steps }, (_, step) => (step === steps - 1 ? to : curvePoint(curve, (step + 1) / steps)));
 }

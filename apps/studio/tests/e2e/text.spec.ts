@@ -99,6 +99,35 @@ test('what is typed is kept by the next tool, a new layer and a new drawing, and
   expect(await texts(paint)).toMatchObject([{ text: 'four' }]);
 });
 
+test('a word gets a look and a color of its own, and looks the same after a reload', async ({ paint }) => {
+  await start(paint);
+  const { page } = paint;
+  await page.mouse.click(420, 200);
+  await page.keyboard.type('one two');
+  // The second press on a word selects it.
+  await page.mouse.dblclick(530, 200);
+  await page.keyboard.press('ControlOrMeta+b');
+  await dispatch(paint, 'text.configure', { size: 96 });
+  await dispatch(paint, 'color.set', { color: '#ff0000' });
+  await page.getByRole('toolbar', { name: 'Text' }).getByRole('button', { name: 'Fill' }).click();
+  // Over the canvas new letters show in their colors before a layer has them.
+  await expect(page.locator('path[fill="#ff0000"]')).toHaveCount(1);
+  await page.mouse.click(800, 500);
+  await paint.waitSettled();
+  expect(await texts(paint)).toMatchObject([
+    { text: 'one two', size: 48, bold: false, spans: [{ start: 4, end: 7, weight: 700, size: 96, fill: '#ff0000' }] }
+  ]);
+  const pixels = await picture(paint);
+  const red = redness(pixels);
+  expect(red).toBeGreaterThan(500);
+  expect(await ink(paint)).toBeGreaterThan(red + 300);
+
+  await page.reload();
+  await paint.waitSettled();
+  expect((await picture(paint)).equals(pixels)).toBe(true);
+  expect(await texts(paint)).toMatchObject([{ spans: [{ start: 4, end: 7 }] }]);
+});
+
 async function start(paint: PaintPage) {
   await paint.goto();
   await paint.page.keyboard.press('t');
@@ -134,6 +163,16 @@ function shownText({ page }: PaintPage) {
 
 async function picture({ page }: PaintPage) {
   return Buffer.from(await page.evaluate(async () => (await window.__paintDebug!.readComposedPixels()).data), 'base64');
+}
+
+/** How many pixels are red through and through. */
+function redness(pixels: Buffer) {
+  let count = 0;
+  for (let index = 0; index < pixels.length; index += 4) {
+    count += Number(pixels[index]! > 250 && pixels[index + 1]! < 5 && pixels[index + 2]! < 5 && pixels[index + 3]! > 250);
+  }
+
+  return count;
 }
 
 /** How many pixels of the view have paint. */

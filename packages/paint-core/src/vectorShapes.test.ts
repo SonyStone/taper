@@ -6,8 +6,8 @@ import { decodeDocument, encodeDocument, snapshotDocument } from './storage';
 import { TILE_BYTES } from './tilePixels';
 import { documentHash } from './tileHash';
 import {
-  geometryBox, invertMatrix, moveShapeBy, multiplyMatrix, placedOutline, shapeAt, shapeBounds, transformShape,
-  vectorShapesSchema, type ShapeMatrix, type TextGeometry, type VectorShape
+  filledParts, geometryBox, invertMatrix, moveShapeBy, multiplyMatrix, placedOutline, placeShape, shapeAt, shapeBounds,
+  transformShape, vectorShapeSchema, vectorShapesSchema, type ShapeMatrix, type TextGeometry, type VectorShape
 } from './vectorShapes';
 import { pathData, shapeTiles } from './vectorTiles';
 
@@ -133,7 +133,8 @@ describe('vector layers', () => {
   it.each([
     ['text', written, 10],
     ['another font', { ...written, font: 'Roboto' }, 11],
-    ['another weight', { ...written, weight: 900 }, 11]
+    ['another weight', { ...written, weight: 900 }, 11],
+    ['a word of its own', { ...written, spans: [{ start: 1, end: 2, fill: '#0000ff' }], tints: [{ from: 1, to: 2, fill: '#0000ff' }] }, 12]
   ])('are saved in a format of their own once there is %s, which builds without it refuse', async (_what, geometry, version) => {
     const document = createDocument();
     document.commit([change('vector', 1)], layer('vector', [rect({}), text({ geometry })]));
@@ -141,6 +142,24 @@ describe('vector layers', () => {
     expect(saved.version).toBe(version);
     const file = await writePaintFile(saved, async (data) => data as Uint8Array);
     expect((await readPaintFile(file)).nodes.find(({ id }) => id === 'vector')).toMatchObject({ shapes: [{}, { geometry }] });
+  });
+
+  it('fill the letters of a text in their own colors, and scale their sizes along', () => {
+    const geometry: TextGeometry = {
+      ...written, text: 'AAA', letters: [[0, 0, 1], [0, 2, 1], [0, 4, 1]],
+      spans: [{ start: 1, end: 2, size: 30, fill: '#0000ff' }, { start: 2, end: 3, fill: null }],
+      tints: [{ from: 1, to: 2, fill: '#0000ff' }, { from: 2, to: 3, fill: null }]
+    };
+    const parts = (shape: VectorShape) => filledParts(shape).map(({ fill, part }) =>
+      [fill, part.geometry.kind === 'text' && part.geometry.letters.map(([, x]) => x)]);
+    expect(parts(text({ geometry }))).toEqual([['#ff0000', [0]], ['#0000ff', [2]]]);
+    const { fill: _, ...hollow } = text({ geometry });
+    expect(parts(hollow)).toEqual([['#0000ff', [2]]]);
+    expect(placeShape(text({ geometry }), [2, 0, 0, 2, 0, 0]).geometry).toMatchObject({ size: 20, spans: [{ size: 60 }, {}] });
+    expect(vectorShapeSchema.safeParse(text({ geometry })).success).toBe(true);
+    for (const spans of [[{ start: 0, end: 4 }], [{ start: 1, end: 1 }], [{ start: 1, end: 3 }, { start: 2, end: 3 }]]) {
+      expect(vectorShapeSchema.safeParse(text({ geometry: { ...geometry, spans } })).success).toBe(false);
+    }
   });
 
   it('go along with the frame they are in', () => {

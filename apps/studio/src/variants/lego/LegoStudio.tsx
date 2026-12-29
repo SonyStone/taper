@@ -465,6 +465,11 @@ export function LegoStudio(
   const shapeBarSize = createElementSize(shapeBar);
   /** The text being written, which the bar of shapes then is about. */
   const writing = () => session.tools.text.view();
+  /** It has the color of the selected letters, or of those typed next. */
+  const writtenShape = () => {
+    const text = writing();
+    return text && { ...text.shape, fill: text.look.fill ?? undefined };
+  };
   const nextIsText = () => session.tools.tool() === 'text' && !session.tools.shapes.selected();
   const rightInset = () => Math.max(0, session.host.size().width - canvasArea().left - canvasArea().width);
 
@@ -623,7 +628,7 @@ export function LegoStudio(
                   ref={setShapeBar}
                   label={session.tools.tool() === 'text' ? 'Text' : 'Shapes'}
                   kind={session.tools.tool() === 'shape' && !writing() ? session.tools.shapes.settings().kind : undefined}
-                  look={session.tools.shapes.look(writing()?.shape)}
+                  look={session.tools.shapes.look(writtenShape())}
                   color={session.tools.current().color}
                   paints={session.tools.tool() === 'shape' || !!writing() || !!session.tools.shapes.selected()}
                   selected={!writing() && !!session.tools.shapes.selected()}
@@ -648,6 +653,7 @@ export function LegoStudio(
                       awaited={session.tools.text.awaited()}
                       onStyle={(style) => void services.operators.dispatch('text.configure', style, { source: 'session' })}
                       onPreview={(style) => session.tools.text.style(style, false)}
+                      onSelectAll={writing()?.shape.geometry.text ? session.tools.text.editor.selectAll : undefined}
                       onFontsClosed={() => session.tools.text.editor.focus()}
                     />
                   </Show>

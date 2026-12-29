@@ -1,6 +1,7 @@
 import type { Point } from '@taperpaint/core/camera';
 import { caretPlace, adjacentOffset, cursorAt, lineBoundary, verticalCursor, wordAt, type Cursor } from './textCursor';
 import type { TextLayout } from './textLayout';
+import { editBetween, type TextEdit } from './textSpans';
 
 /** The caret at `focus`, and the selected text between it and `anchor`. */
 export type TextSelection = Cursor & {
@@ -12,20 +13,25 @@ export type TextSelection = Cursor & {
 /**
  * Typing into text that is drawn elsewhere. Keys, the clipboard, dictation and input methods go to an unseen textarea,
  * which `bind` receives; moving through the lines, selecting and undo go by the text as it is laid out. Undo steps back
- * word by word, and only through what was typed since `begin`.
+ * word by word, and only through what was typed and restyled since `begin`. `Content` is the text with its look.
  */
-export function createTextEditor(options: {
+export function createTextEditor<Content>(options: {
   /** The text as it is laid out now. */
   layout: () => TextLayout;
-  /** Takes changed text; `layout` has it once this returns. */
-  write: (text: string) => void;
+  /** Takes changed text, and what was done to it; `layout` has it once this returns. */
+  write: (text: string, edit: TextEdit) => void;
+  /** The text as it is now, for `restore` to bring back. */
+  content: () => Content;
+  restore: (content: Content) => void;
+  /** Ctrl or Cmd with B, I or U. */
+  onToggle: (style: 'bold' | 'italic' | 'underline') => void;
   /** Receives every change of the selection, after that of the text. */
   onSelection: (selection: TextSelection) => void;
   /** Escape, or Enter with Ctrl or Cmd: the text is done. */
   onDone: () => void;
 }) {
   let sink: HTMLTextAreaElement | undefined;
-  let session: Session | undefined;
+  let session: Session<Content> | undefined;
 
   return {
     /** Takes the textarea. */
@@ -45,6 +51,15 @@ export function createTextEditor(options: {
       sink?.blur();
     },
     focus,
+    selectAll,
+    /** Makes what is about to change in the look of the text a step of its own. */
+    mark() {
+      if (session) {
+        session.undo.push(snapshot(session));
+        session.redo.length = 0;
+        session.typedTo = undefined;
+      }
+    },
     /**
      * A press at `point`, in the space of the text's box: it puts the caret there, `extend` selects up to it, a second
      * press selects the word and a third one the paragraph.
@@ -125,7 +140,9 @@ export function createTextEditor(options: {
     }
 
     session[direction === 'undo' ? 'redo' : 'undo'].push(snapshot(session));
-    change(session, taken.text, taken.selection);
+    session.text = taken.text;
+    options.restore(taken.content);
+    select(taken.selection);
     return true;
   }
 
@@ -133,6 +150,17 @@ export function createTextEditor(options: {
     if (session) {
       sink?.focus({ preventScroll: true });
     }
+  }
+
+  function selectAll() {
+    if (session) {
+      select({ anchor: 0, focus: session.text.length });
+      focus();
+    }
+  }
+
+  function snapshot({ text, selection }: Session<Content>): Snapshot<Content> {
+    return { text, selection, content: options.content() };
   }
 
   /** Moves the selection, and the textarea's with it unless an input method is at work there. */
@@ -155,10 +183,12 @@ export function createTextEditor(options: {
     options.onSelection(selection);
   }
 
-  function change(current: Session, text: string, selection: TextSelection) {
+  function change(current: Session<Content>, text: string, selection: TextSelection) {
     if (text !== current.text) {
+      const { anchor, focus } = current.selection;
+      const edit = editBetween(current.text, text, Math.min(anchor, focus), Math.max(selection.anchor, selection.focus));
       current.text = text;
-      options.write(text);
+      options.write(text, edit);
     }
 
     select(selection);
@@ -221,9 +251,16 @@ export function createTextEditor(options: {
       return;
     }
 
+    const style = command && !event.altKey && !shiftKey ? styleKeys[code] : undefined;
+    if (style) {
+      event.preventDefault();
+      options.onToggle(style);
+      return;
+    }
+
     if (command && !event.altKey && code === 'KeyA') {
       event.preventDefault();
-      select({ anchor: 0, focus: text.length });
+      selectAll();
       return;
     }
 
@@ -284,19 +321,17 @@ export function createTextEditor(options: {
 
 export type TextEditor = ReturnType<typeof createTextEditor>;
 
-type Snapshot = { text: string; selection: TextSelection };
-type Session = Snapshot & {
-  undo: Snapshot[];
-  redo: Snapshot[];
+const styleKeys: Partial<Record<string, 'bold' | 'italic' | 'underline'>> = { KeyB: 'bold', KeyI: 'italic', KeyU: 'underline' };
+
+type Snapshot<Content> = { text: string; selection: TextSelection; content: Content };
+type Session<Content> = Omit<Snapshot<Content>, 'content'> & {
+  undo: Snapshot<Content>[];
+  redo: Snapshot<Content>[];
   /** Where the last typed letter ended, while nothing but typing went on since. */
   typedTo?: number | undefined;
   /** The text before what an input method is composing. */
-  composing?: Snapshot | undefined;
+  composing?: Snapshot<Content> | undefined;
 };
-
-function snapshot({ text, selection }: Session): Snapshot {
-  return { text, selection };
-}
 
 function sinkSelection(sink: HTMLTextAreaElement): { anchor: number; focus: number } {
   const { selectionStart, selectionEnd, selectionDirection } = sink;

@@ -1,5 +1,5 @@
 import type { Point } from '@taperpaint/core/camera';
-import { placedOutline, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { filledParts, placedOutline, type VectorShape } from '@taperpaint/core/vectorShapes';
 import { createSignal, For, onCleanup, Show } from 'solid-js';
 import { boxPoint, isLine, lineEnds, type ShapeHandle } from './shapeDrag';
 import type { Shapes } from './createShapes';
@@ -74,15 +74,18 @@ export function ShapeOverlay(props: {
     <svg ref={svg} class={styles.overlay} aria-label="Shape handles" data-dragging={dragging() ? '' : undefined}>
       <Show when={props.drawing}>
         {(shape) => (
-          <path
-            data-drawing
-            d={screenPath(shape(), props.toScreen)}
-            fill={shape().fill ?? 'none'}
-            stroke={shape().stroke?.color}
-            stroke-width={(shape().stroke?.width ?? 0) * props.scale}
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
+          <>
+            <For each={filledParts(shape())}>{({ fill, part }) => <path d={screenPath(part, props.toScreen)} fill={fill} />}</For>
+            <path
+              data-drawing
+              d={screenPath(shape(), props.toScreen)}
+              fill="none"
+              stroke={shape().stroke?.color}
+              stroke-width={(shape().stroke?.width ?? 0) * props.scale}
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </>
         )}
       </Show>
       <Show when={!props.drawing && props.shape}>
@@ -181,7 +184,7 @@ function BoxHandles(props: HandleProps) {
 }
 
 /** The outline of `shape` as an SVG path in CSS pixels of the canvas. */
-function screenPath(shape: VectorShape, toScreen: (point: Point) => Point): string {
+function screenPath(shape: Pick<VectorShape, 'geometry' | 'matrix'>, toScreen: (point: Point) => Point): string {
   const pair = (point: Point) => {
     const { x, y } = toScreen(point);
     return `${x} ${y}`;

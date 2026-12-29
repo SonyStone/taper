@@ -1,7 +1,7 @@
 import { TILE_SIZE } from './brush';
 import { MAX_DOCUMENT_TILES } from './document';
 import { packTile, tileCoordinates, tileHasAlpha } from './tilePixels';
-import { placedOutline, shapeBounds, type VectorShape } from './vectorShapes';
+import { filledParts, placedOutline, shapeBounds, type VectorShape } from './vectorShapes';
 
 /**
  * Paints vector shapes into tiles of premultiplied RGBA8, as a vector layer's pixels are made: smooth edges, round line
@@ -14,7 +14,8 @@ export function createVectorPainter() {
     throw new Error('This browser cannot draw shapes.');
   }
 
-  const paths = new WeakMap<VectorShape, Path2D>();
+  /** The outline of each shape, and what of it has which color. */
+  const paths = new WeakMap<VectorShape, { whole: Path2D; parts: { fill: string; path: Path2D }[] }>();
   context.lineJoin = 'round';
   context.lineCap = 'round';
 
@@ -35,16 +36,16 @@ export function createVectorPainter() {
       context.clearRect(0, 0, TILE_SIZE, TILE_SIZE);
       context.setTransform(1, 0, 0, 1, -left, -top);
       for (const shape of reaching) {
-        const path = pathOf(shape);
-        if (shape.fill !== undefined) {
-          context.fillStyle = shape.fill;
+        const { whole, parts } = pathsOf(shape);
+        for (const { fill, path } of parts) {
+          context.fillStyle = fill;
           context.fill(path);
         }
 
         if (shape.stroke) {
           context.strokeStyle = shape.stroke.color;
           context.lineWidth = shape.stroke.width;
-          context.stroke(path);
+          context.stroke(whole);
         }
       }
 
@@ -53,14 +54,17 @@ export function createVectorPainter() {
     }
   };
 
-  function pathOf(shape: VectorShape) {
-    let path = paths.get(shape);
-    if (!path) {
-      path = new Path2D(pathData(shape));
-      paths.set(shape, path);
+  function pathsOf(shape: VectorShape) {
+    let own = paths.get(shape);
+    if (!own) {
+      const whole = new Path2D(pathData(shape));
+      own = {
+        whole, parts: filledParts(shape).map(({ fill, part }) => ({ fill, path: part === shape ? whole : new Path2D(pathData(part)) }))
+      };
+      paths.set(shape, own);
     }
 
-    return path;
+    return own;
   }
 }
 

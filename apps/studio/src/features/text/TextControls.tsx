@@ -3,7 +3,8 @@ import { FloatingBarSeparator } from '../../shared/ui/FloatingBar';
 import { ScrubNumber } from '../../shared/ui/ScrubNumber';
 import { SketchIcon, type SketchIconName } from '../../shared/ui/SketchIcon';
 import { FontPicker, weightOf, type Fonts } from '../fonts';
-import { lineHeights, textAligns, textSizes, type TextStyle } from './createText';
+import { lineHeights, textAligns, textSizes } from './createText';
+import type { TextStyle } from './writtenText';
 import styles from './Text.module.css';
 
 /** How text looks, as buttons and fields of a floating bar: of the text being written, or the selected or the next one. */
@@ -17,6 +18,8 @@ export function TextControls(props: {
   onStyle: (style: Partial<TextStyle>) => void;
   /** Receives a style while it is dragged, and nothing once it is dropped. */
   onPreview: (style: Partial<TextStyle> | undefined) => void;
+  /** Selects all of the text being written, for a look that is for all of it; undefined while none is. */
+  onSelectAll: (() => void) | undefined;
   /** The list of fonts closed, and the keyboard may go back to the text. */
   onFontsClosed: () => void;
 }) {
@@ -27,6 +30,19 @@ export function TextControls(props: {
 
   return (
     <>
+      <Show when={props.onSelectAll}>
+        {(selectAll) => (
+          <button
+            type="button"
+            aria-label="Select all text"
+            title="Select all text · Ctrl/Cmd+A. A look is for the selected letters, or for those typed next"
+            onMouseDown={keepFocus}
+            onClick={() => selectAll()()}
+          >
+            <SketchIcon name="selectAll" size={20} />
+          </button>
+        )}
+      </Show>
       <FontPicker
         fonts={props.fonts}
         font={props.look.font}

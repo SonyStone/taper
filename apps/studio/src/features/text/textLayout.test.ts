@@ -1,4 +1,4 @@
-import { vectorShapeSchema, shapeBounds, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { shapeBounds, vectorShapeSchema, type TextSpan, type VectorShape } from '@taperpaint/core/vectorShapes';
 import { createRoot } from 'solid-js';
 import { describe, expect, it } from 'vitest';
 import { serveFonts } from '../../shared/testing/testFonts';
@@ -10,10 +10,8 @@ import { resizeLines, rewrite, type TextShape } from './writtenText';
 // The fonts that come with the editor need no storage, which Node does not have.
 const fonts = createRoot(() => createFonts({ fetch: serveFonts(), onError: () => undefined }));
 await fonts.load({ font: 'sans' });
-const typefaceOf = (style: Pick<TextSource, 'font' | 'bold' | 'italic'>) => fonts.typeface(style)!;
-const sans = typefaceOf({ font: 'sans' });
 const plain: TextSource = { text: '', font: 'sans', size: 20, lineHeight: 1.5, align: 'left', width: 0 };
-const lay = (text: string, patch: Partial<TextSource> = {}) => layoutText({ ...plain, text, ...patch }, typefaceOf({ ...plain, ...patch }));
+const lay = (text: string, patch: Partial<TextSource> = {}) => layoutText({ ...plain, text, ...patch }, fonts.typeface);
 /** How wide `text` is by itself. */
 const measureText = (text: string) => lay(text).geometry.width;
 const boxed = (text: string, width: number, patch: Partial<TextSource> = {}) => lay(text, { wraps: true, width, ...patch });
@@ -59,6 +57,38 @@ describe('layout', () => {
   });
 });
 
+describe('stretches', () => {
+  const mixed = (text: string, spans: TextSpan[], patch: Partial<TextSource> = {}) => lay(text, { spans, ...patch });
+
+  it('sets each in its own font, size and weight, on one baseline, and makes a line as high as its largest letters', () => {
+    const { geometry, lines, missing } = mixed('аБв\nг', [{ start: 1, end: 2, size: 60, weight: 700 }, { start: 2, end: 3, font: 'mono' }]);
+    const [small, large, mono] = [lay('а'), lay('Б', { size: 60, bold: true }), lay('в', { font: 'mono' })];
+    expect(lines[0]!.width).toBeCloseTo(small.geometry.width + large.geometry.width + mono.geometry.width);
+    expect(lines.map(({ height }) => Math.round(height))).toEqual([90, 30]);
+    expect(lines[1]!.y).toBeCloseTo(lines[0]!.height);
+    expect(new Set(geometry.letters.slice(0, 3).map(([, , y]) => y)).size).toBe(1);
+    const bounds = shapeBounds(shape(geometry));
+    expect(bounds.top).toBeCloseTo(shapeBounds(shape(large.geometry)).top, 3);
+    expect(missing).toEqual([]);
+    expect(vectorShapeSchema.safeParse(shape(geometry)).success).toBe(true);
+  });
+
+  it('wraps and places the caret over them as over one text', () => {
+    const { lines } = mixed('один два три', [{ start: 5, end: 8, size: 40 }], { wraps: true, width: measureText('один два') });
+    expect(lines.map(({ text }) => text)).toEqual(['один ', 'два ', 'три']);
+    expect(lines[1]!.stops.map(({ offset }) => offset)).toEqual([5, 6, 7, 8, 9]);
+    // A line without letters is as high as what would be typed there.
+    expect(mixed('а\n\nб', [{ start: 2, end: 3, size: 40 }]).lines.map(({ height }) => Math.round(height))).toEqual([30, 60, 30]);
+  });
+
+  it('draws lines under single words, and tells which letters have a color of their own', () => {
+    const { geometry } = mixed('раз два', [{ start: 0, end: 3, underline: true, fill: '#ff0000' }, { start: 4, end: 7, fill: null }]);
+    // Three letters and the line under them, then three more.
+    expect(geometry.letters).toHaveLength(7);
+    expect(geometry.tints).toEqual([{ from: 0, to: 4, fill: '#ff0000' }, { from: 4, to: 7, fill: null }]);
+  });
+});
+
 describe('caret', () => {
   it.each(['left', 'center', 'right'] as const)('comes back to every place it stands at, aligned %s', (align) => {
     const layout = boxed('Шаг 1\nЁж и ещё немного слов', 90, { align });
@@ -97,16 +127,16 @@ describe('caret', () => {
 describe('changing text', () => {
   it('keeps the side or the middle its lines are aligned to where it is, however the text is turned', () => {
     const text = shape(lay('раз', { align: 'center' }).geometry, [0, 1, -1, 0, 100, 50]);
-    const { shape: longer } = rewrite(text, { text: 'раз два три' }, sans);
+    const { shape: longer } = rewrite(text, { text: 'раз два три' }, fonts.typeface);
     const middle = (of: TextShape) => 50 + of.geometry.width / 2 - 50 + of.matrix[5];
     expect(middle(longer)).toBeCloseTo(middle(text));
     expect(longer.matrix[4]).toBe(100);
-    expect(rewrite(text, { bold: false }, sans).shape.matrix).toBe(text.matrix);
+    expect(rewrite(text, { bold: false }, fonts.typeface).shape.matrix).toBe(text.matrix);
   });
 
   it('breaks lines to fit a dragged side, the other one staying', () => {
     const text = shape(lay('один два три').geometry, [1, 0, 0, 1, 10, 0]);
-    const narrow = resizeLines(text, -1, { x: 10, y: 0 }, { x: 10 + text.geometry.width / 2, y: 40 }, sans);
+    const narrow = resizeLines(text, -1, { x: 10, y: 0 }, { x: 10 + text.geometry.width / 2, y: 40 }, fonts.typeface);
     expect(narrow.geometry).toMatchObject({ wraps: true, width: text.geometry.width / 2, text: 'один два три' });
     expect(narrow.geometry.height).toBeGreaterThan(30);
     expect(narrow.matrix[4] + narrow.geometry.width).toBeCloseTo(10 + text.geometry.width);

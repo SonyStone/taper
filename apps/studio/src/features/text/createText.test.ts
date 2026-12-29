@@ -130,6 +130,7 @@ it('changes the look of the text being written, the selected one, and the next o
   const { text, tap, type, layers, commands } = await mount();
   tap(0, 0);
   type('Раз');
+  text.editor.selectAll();
   text.style({ size: 90 }, false);
   text.paint({ fill: '#445566' });
   flush();
@@ -204,6 +205,7 @@ it('writes in a font of the user, at any of its weights, and Bold takes the plac
   await fonts.add([fileOf('stretch.ttf', stretchFont), fileOf('circle.otf', circleFont)]);
   tap(0, 0);
   type('AA');
+  text.editor.selectAll();
   text.style({ font: 'Stretch', weight: 500 });
   // The font is read first, and the text stays as it was until then.
   expect(text.view()!.shape.geometry.font).toBe('sans');
@@ -231,9 +233,9 @@ it('leaves text in a font that is not here as it is, says so, and writes on once
   const { text, shapes, fonts, tap, type, layers, errors } = await mount();
   await fonts.add([fileOf('stretch.ttf', stretchFont)]);
   tap(0, 0);
-  type('A');
   text.style({ font: 'Stretch' });
   await settledOn(() => text.look().font, 'Stretch');
+  type('A');
   await text.finish();
   flush();
   await fonts.remove('Stretch');
@@ -281,6 +283,128 @@ it('fills in letters that no font here has, in the text being written, and asks 
   type('กก');
   await text.finish();
   expect(errors).toHaveLength(1);
+});
+
+it('gives selected words a look of their own, one step at a time, and keeps it apart from what is typed around them', async () => {
+  const { text, tap, type, layers } = await mount();
+  tap(0, 0);
+  type('раз два');
+  select(4, 7);
+  text.style({ bold: true });
+  text.paint({ fill: '#ff0000' });
+  const shown = () => {
+    flush();
+    return text.view()!;
+  };
+  const spans = () => shown().shape.geometry.spans;
+  expect(spans()).toEqual([{ start: 4, end: 7, weight: 700, fill: '#ff0000' }]);
+  expect(shown().shape).toMatchObject({ fill: '#112233', geometry: { bold: false } });
+  expect(shown().look).toMatchObject({ bold: true, fill: '#ff0000' });
+  // The next text has none of it.
+  expect(text.settings().bold).toBe(false);
+
+  // What only shows goes away again.
+  text.style({ size: 90 }, false);
+  expect(spans()).toMatchObject([{ size: 90 }]);
+  text.style(undefined, false);
+  expect(spans()).toEqual([{ start: 4, end: 7, weight: 700, fill: '#ff0000' }]);
+
+  select(0, 0);
+  type('и ');
+  expect(spans()).toMatchObject([{ start: 6, end: 9 }]);
+  // Of a selection of both only what all of it has shows as on.
+  select(4, 9);
+  expect(shown().look.bold).toBe(false);
+  key('i', { code: 'KeyI', ctrlKey: true });
+  expect(spans()).toEqual([{ start: 4, end: 6, italic: true }, { start: 6, end: 9, weight: 700, fill: '#ff0000', italic: true }]);
+
+  for (const left of [[6, 9], [4, 7], [4, 7]]) {
+    text.step('undo');
+    flush();
+    expect([spans()![0]!.start, spans()![0]!.end]).toEqual(left);
+  }
+
+  expect(spans()).toEqual([{ start: 4, end: 7, weight: 700 }]);
+  text.step('undo');
+  flush();
+  expect(spans()).toBeUndefined();
+  expect(text.view()!.shape.geometry.text).toBe('раз два');
+  for (let step = 0; step < 4; step++) {
+    text.step('redo');
+  }
+
+  await text.finish();
+  flush();
+  expect(layers()[0]!.shapes[0]!.geometry).toMatchObject({ text: 'и раз два', spans: [{ italic: true }, { weight: 700, italic: true }] });
+});
+
+it('types on in the look chosen at the caret, and forgets it when the caret moves', async () => {
+  const { text, tap, type } = await mount();
+  const shown = () => {
+    flush();
+    return text.view()!;
+  };
+  tap(0, 0);
+  type('аб');
+  key('b', { code: 'KeyB', metaKey: true });
+  expect(shown().look.bold).toBe(true);
+  expect(shown().shape.geometry.spans).toBeUndefined();
+  type('в');
+  type('г');
+  key('b', { code: 'KeyB', metaKey: true });
+  type('д');
+  expect(shown().shape.geometry.spans).toEqual([{ start: 2, end: 4, weight: 700 }]);
+  text.paint({ fill: '#ff0000' });
+  expect(shown().look.fill).toBe('#ff0000');
+  key('ArrowLeft');
+  expect(shown().look.fill).toBe('#112233');
+  // Lines and alignment are for the whole text wherever the caret is.
+  text.style({ align: 'center' });
+  expect(shown().shape.geometry.align).toBe('center');
+});
+
+it('gives a font to the words it was chosen for when it comes, wherever they are by then', async () => {
+  const { text, fonts, tap, type, layers } = await mount();
+  await fonts.add([fileOf('stretch.ttf', stretchFont), fileOf('circle.otf', circleFont)]);
+  tap(0, 0);
+  type('A AA');
+  select(2, 4);
+  text.style({ font: 'Stretch' });
+  select(0, 0);
+  type('A ');
+  await vi.waitFor(() => {
+    flush();
+    expect(text.view()!.shape.geometry.spans).toEqual([{ start: 4, end: 6, font: 'Stretch' }]);
+  });
+  select(0, 1);
+  text.style({ font: 'Circle' });
+  await text.finish();
+  await vi.waitFor(() => {
+    flush();
+    expect(layers()[0]!.shapes[0]!.geometry).toMatchObject({ font: 'sans', spans: [{ start: 0, end: 1, font: 'Circle' }, { font: 'Stretch' }] });
+  });
+});
+
+it('changes all words of selected text at once', async () => {
+  const { text, tap, type, layers } = await mount();
+  tap(0, 0);
+  type('раз два');
+  select(0, 3);
+  text.style({ bold: true });
+  text.style({ size: 90 });
+  text.paint({ fill: '#ff0000' });
+  await text.finish();
+  flush();
+  expect(text.look().bold).toBe(false);
+  text.paint({ fill: '#00ff00' });
+  await settledOn(() => layers()[0]!.shapes[0]!.fill, '#00ff00');
+  expect(layers()[0]!.shapes[0]!.geometry).not.toHaveProperty('tints');
+  text.style({ size: 20 });
+  await settledOn(() => (layers()[0]!.shapes[0]!.geometry as { size?: number }).size, 20);
+  expect(layers()[0]!.shapes[0]!.geometry).toMatchObject({ spans: [{ start: 0, end: 3, weight: 700 }] });
+  text.style({ bold: true });
+  await settledOn(() => text.look().bold, true);
+  expect(layers()[0]!.shapes[0]!.geometry).not.toHaveProperty('spans');
 });
 
 /** Both tools over a drawing that keeps every change at once, and the textarea they write with. */
@@ -369,6 +493,14 @@ async function mount(answer?: Parameters<typeof serveFonts>[0]) {
     },
     written: () => layers()[0]!.shapes.map(({ geometry }) => geometry.kind === 'text' && geometry.text)
   };
+}
+
+/** Selects as the browser tells of it, such as from a drag in the text. */
+function select(start: number, end: number) {
+  sink().focus();
+  sink().setSelectionRange(start, end);
+  document.dispatchEvent(new Event('selectionchange'));
+  flush();
 }
 
 async function settledOn<T>(read: () => T, value: T) {

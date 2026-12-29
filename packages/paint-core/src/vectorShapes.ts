@@ -10,6 +10,23 @@ const color = z.string().regex(/^#[0-9a-f]{6}$/i);
 const nodeSchema = point.extend({ in: point.optional(), out: point.optional() });
 
 /**
+ * A stretch of text that looks different from the rest: from `start` up to `end`, as offsets into the text, it has what
+ * is named here and shares everything else.
+ */
+const spanSchema = z.object({
+  start: z.number().int().nonnegative(),
+  end: z.number().int().positive(),
+  font: z.string().min(1).max(200).optional(),
+  size: finite.positive().max(100_000).optional(),
+  weight: z.number().int().min(1).max(1000).optional(),
+  italic: z.boolean().optional(),
+  underline: z.boolean().optional(),
+  strike: z.boolean().optional(),
+  /** Its color, or null for hollow letters. */
+  fill: color.nullable().optional()
+});
+
+/**
  * Text and how it was laid out, in a box from (0, 0) to its width and height. The letters come along as outlines, so
  * that the drawing shows the same wherever it is opened and nothing but the text tool, which lays the text out anew
  * when it changes, needs the fonts.
@@ -20,7 +37,7 @@ const textSchema = z.object({
   text: z.string().max(20_000),
   /** The family of its letters: `sans`, `serif` or `mono` for one that comes with the text tool, or else its name. */
   font: z.string().min(1).max(200),
-  /** Size of the letters, their em. The lines are `lineHeight` times that apart. */
+  /** Size of the letters, their em. The lines are `lineHeight` times that apart, or more where a line has larger letters. */
   size: finite.positive().max(100_000),
   lineHeight: finite.positive().max(10),
   align: z.enum(['left', 'center', 'right']),
@@ -30,6 +47,8 @@ const textSchema = z.object({
   italic: z.boolean().optional(),
   underline: z.boolean().optional(),
   strike: z.boolean().optional(),
+  /** Where the text looks different, from its start to its end. */
+  spans: z.array(spanSchema).max(20_000).optional(),
   /** Lines break to fit `width`. Without it they end only where the text says so, and `width` is that of the longest. */
   wraps: z.boolean().optional(),
   width: length,
@@ -40,7 +59,11 @@ const textSchema = z.object({
    */
   outlines: z.array(z.array(z.array(finite).min(6).refine((values) => values.length % 4 === 2)).max(5_000)).max(60_000),
   /** The letters of the text, each as its place in `outlines` and where its origin lies, in ems from (0, 0). */
-  letters: z.array(z.tuple([z.number().int().nonnegative(), finite, finite])).max(60_000)
+  letters: z.array(z.tuple([z.number().int().nonnegative(), finite, finite])).max(60_000),
+  /** The letters `from` up to `to` that have a color of their own, or with null none, in place of the shape's fill. */
+  tints: z.array(z.object({
+    from: z.number().int().nonnegative(), to: z.number().int().positive(), fill: color.nullable()
+  })).max(20_000).optional()
 });
 
 /**
@@ -59,7 +82,10 @@ export const vectorShapeSchema = z.object({
     }),
     textSchema.refine(({ outlines, letters }) => letters.every(([index]) => index < outlines.length), {
       message: 'A letter has no outline.'
-    })
+    }).refine(({ text, spans = [], letters, tints = [] }) => (
+      ordered(spans.map(({ start, end }) => [start, end]), text.length) &&
+      ordered(tints.map(({ from, to }) => [from, to]), letters.length)
+    ), { message: 'The parts of a text overlap.' })
   ]),
   /** `[a, b, c, d, e, f]`: the outline's (x, y) lies at (a x + c y + e, b x + d y + f) of the drawing. */
   matrix: z.tuple([finite, finite, finite, finite, finite, finite]),
@@ -78,14 +104,25 @@ export const vectorShapesSchema = z.array(vectorShapeSchema).max(5_000).refine(
 export type VectorShape = z.infer<typeof vectorShapeSchema>;
 export type VectorGeometry = VectorShape['geometry'];
 export type TextGeometry = z.infer<typeof textSchema>;
+export type TextSpan = z.infer<typeof spanSchema>;
 export type VectorNode = z.infer<typeof nodeSchema>;
 export type ShapeMatrix = VectorShape['matrix'];
 /** A rectangle along the axes; right and bottom are exclusive where it names pixels. */
 export type ShapeBounds = { left: number; top: number; right: number; bottom: number };
 
+/** Whether every one of `ranges` holds something and starts where the one before ended or later, the last within `length`. */
+function ordered(ranges: readonly [number, number][], length: number): boolean {
+  return ranges.every(([start, end], index) => start < end && start >= (ranges[index - 1]?.[1] ?? 0)) && (ranges.at(-1)?.[1] ?? 0) <= length;
+}
+
 /** Whether `shape` is text that a build which knows three families in two weights would refuse. */
 export function hasOwnFont({ geometry }: VectorShape): boolean {
   return geometry.kind === 'text' && (!['sans', 'serif', 'mono'].includes(geometry.font) || geometry.weight !== undefined);
+}
+
+/** Whether `shape` is text that looks different in places. */
+export function isMixedText({ geometry }: VectorShape): boolean {
+  return geometry.kind === 'text' && !!geometry.spans?.length;
 }
 
 /** An outline piece: where it starts, then cubic curves, each as two control points and an end. */
@@ -119,6 +156,36 @@ export function placedOutline(shape: Pick<VectorShape, 'geometry' | 'matrix'>): 
   return outline(shape.geometry).map(({ start, curves, closed }) => ({
     start: place(start), curves: curves.map(([a, b, c]) => [place(a), place(b), place(c)]), closed
   }));
+}
+
+/**
+ * What `shape` fills and with which color, bottom to top: all of it in one, except for text whose letters differ. Its
+ * line goes around the whole shape, over all of these.
+ */
+export function filledParts(shape: VectorShape): { fill: string; part: Pick<VectorShape, 'geometry' | 'matrix'> }[] {
+  const { geometry, matrix, fill } = shape;
+  if (geometry.kind !== 'text' || !geometry.tints?.length) {
+    return fill === undefined ? [] : [{ fill, part: shape }];
+  }
+
+  const { tints, letters } = geometry;
+  const parts = new Map<string | null, TextGeometry['letters']>([[fill ?? null, []]]);
+  let next = 0;
+  for (const [index, letter] of letters.entries()) {
+    while (tints[next] && index >= tints[next]!.to) {
+      next++;
+    }
+
+    const color = tints[next] && index >= tints[next]!.from ? tints[next]!.fill : (fill ?? null);
+    const part = parts.get(color);
+    if (part) {
+      part.push(letter);
+    } else {
+      parts.set(color, [letter]);
+    }
+  }
+
+  return [...parts].flatMap(([fill, letters]) => (fill !== null && letters.length ? [{ fill, part: { matrix, geometry: { ...geometry, letters } } }] : []));
 }
 
 /** The box `geometry` fills in its own space, its line left out. A path's is that of its curves. */
@@ -234,7 +301,12 @@ function scaled(geometry: VectorGeometry, wide: number, high: number): VectorGeo
     case 'ellipse':
       return { ...geometry, width: geometry.width * wide, height: geometry.height * high };
     case 'text':
-      return { ...geometry, size: geometry.size * high, width: geometry.width * high, height: geometry.height * high };
+      return {
+        ...geometry, size: geometry.size * high, width: geometry.width * high, height: geometry.height * high,
+        ...(geometry.spans && {
+          spans: geometry.spans.map((span) => (span.size === undefined ? span : { ...span, size: span.size * high }))
+        })
+      };
     case 'path': {
       const scale = ({ x, y }: Point) => ({ x: x * wide, y: y * high });
       return {

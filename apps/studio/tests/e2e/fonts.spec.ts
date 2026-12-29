@@ -10,6 +10,7 @@ test('a font of the catalogue is found, downloaded and written in, and is there 
   await paint.goto();
   await write(paint, 'Мост');
   expect(internet.asked).toEqual([]);
+  await page.getByRole('button', { name: 'Select all text' }).click();
 
   await fontButton(paint, 'Sans').click();
   const list = page.getByRole('dialog', { name: 'Fonts' });
@@ -51,6 +52,7 @@ test('a font file dropped on the canvas is written in at any of its weights, and
   await expect(fontButton(paint, 'Stretch')).toHaveAttribute('aria-busy', 'false');
   await page.mouse.click(420, 200);
   await page.keyboard.type('AA');
+  await page.getByRole('button', { name: 'Select all text' }).click();
   await page.getByLabel('Weight').selectOption('900');
   await page.mouse.click(800, 500);
   await expect.poll(async () => (await texts(paint))[0]).toMatchObject({ text: 'AA', font: 'Stretch', weight: 900, width: 96 });
@@ -84,6 +86,7 @@ test('fonts of the computer are listed on request, and one is written in', async
   }, [...stretchFont]);
   await paint.goto();
   await write(paint, 'A');
+  await page.getByRole('button', { name: 'Select all text' }).click();
   await fontButton(paint, 'Sans').click();
   const list = page.getByRole('dialog', { name: 'Fonts' });
   await list.getByRole('button', { name: 'Fonts of this computer…' }).click();

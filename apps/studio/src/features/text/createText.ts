@@ -7,11 +7,15 @@ import { createEffect, createSignal, untrack } from 'solid-js';
 import { createStoredSettings } from '../../shared/createStoredSettings';
 import { engineError, type PaintError } from '../../shared/errors';
 import { jsonSetting, settingsKeys } from '../../shared/settings/settingsStore';
-import { fontLabel, weightOf, type FontChoice, type Fonts } from '../fonts';
+import { fontLabel, type FontChoice, type Fonts } from '../fonts';
 import { styledShape, type PlacedShape, type ShapeHandle, type Shapes, type ShapeStyle } from '../shapes';
 import { createTextEditor, type TextSelection } from './createTextEditor';
-import { layoutText, type TextLayout, type TextSource } from './textLayout';
-import { isText, resizeLines, rewrite, type TextShape } from './writtenText';
+import { fontsOf, layoutText, sourceOf, type TextLayout, type TextSource } from './textLayout';
+import { differences, editRange, editSpans, styleAt, type SpanStyle, type TextEdit, type TextRange } from './textSpans';
+import {
+  inOneColor, isText, lookOf, resizeLines, restyle, restyled, rewrite, spanStyle, wholeStyle, type TextPatch, type TextShape,
+  type TextStyle
+} from './writtenText';
 
 /**
  * The text tool. Text is a shape of a vector layer: it is selected, moved, turned and painted as the others are, by
@@ -20,6 +24,9 @@ import { isText, resizeLines, rewrite, type TextShape } from './writtenText';
  * presses in it move the caret and select, and one beside it is done. All of it is one undo step, kept as soon as
  * something else happens: another tool, a change of the drawing, or the page going out of sight. Text that ends up
  * empty is removed, and text the drawing does not take stays open. Touch keeps navigating.
+ *
+ * While text is written, a look is that of the selected letters, or of those typed next where none is selected; otherwise
+ * it is that of the whole text, and of the next one.
  *
  * Text shows without its font, which is brought from `fonts` as soon as the text is written in or restyled. Must be
  * created within a Solid owner.
@@ -60,9 +67,17 @@ export function createText(options: {
 
   const editor = createTextEditor({
     layout: () => writing!.layout,
-    write: (text) => rewritten({ text }),
+    write,
+    content: () => writing!.shown ?? writing!.shape,
+    restore: (shape) => {
+      writing!.shown = undefined;
+      takeShape(shape);
+    },
+    onToggle: (key) => style({ [key]: !lookNow()[key] }),
     onSelection: (selection) => {
       writing!.selection = selection;
+      // Letters that were typed have the look chosen for them, and elsewhere another one is going on.
+      writing!.next = undefined;
       showWriting();
     },
     onDone: () => void finish()
@@ -70,19 +85,22 @@ export function createText(options: {
 
   // A font that is on this device is ready before it is needed; another one waits until the text is changed.
   createEffect(() => {
-    const style = options.active() || isText(shapes.selected()) ? look() : undefined;
-    return style && { style, here: fonts.device().some(({ name }) => name === style.font) };
-  }, (needed) => {
+    const shape = view()?.shape ?? shapes.selected();
+    const device = fonts.device();
+    const choices = isText(shape) ? fontsOf(sourceOf(shape.geometry)) : options.active() ? [settings()] : [];
+    return { needed: choices.length > 0, here: choices.filter(({ font }) => device.some(({ name }) => name === font)) };
+  }, ({ needed, here }) => {
     if (needed) {
       void fonts.known();
     }
 
-    if (needed?.here) {
-      void bring(needed.style);
+    if (here.length) {
+      void bring(here);
     }
   });
-  createEffect(options.tool, (_tool, previous) => {
-    if (previous !== undefined) {
+  // It runs for every change of the tools, such as of the color.
+  createEffect(options.tool, (tool, previous) => {
+    if (previous !== undefined && tool !== previous) {
       void finish();
     }
   });
@@ -95,8 +113,11 @@ export function createText(options: {
 
   return {
     settings,
-    /** The font of `look` is here, and text can be written in it. */
-    ready: () => fonts.typeface(look()) !== undefined,
+    /** The font of `look` and all others of the text are here, and it can be written in. */
+    ready: () => {
+      const shape = view()?.shape ?? shapes.selected();
+      return [look(), ...(isText(shape) ? fontsOf(sourceOf(shape.geometry)) : [])].every((choice) => fonts.typeface(choice) !== undefined);
+    },
     /** The name of the font that is being brought. */
     awaited,
     /** The text being written, laid out, with its caret and selection. */
@@ -109,13 +130,26 @@ export function createText(options: {
     /** How the text being written looks, or the selected one, or else the next one. */
     look,
     style,
-    /** Changes the paint of the text being written or selected, `keep` as for `style`. */
+    /** Changes the paint of the text being written or selected, `keep` as for `style`. A line is around all of its letters. */
     paint(patch: ShapeStyle | undefined, keep = true) {
-      if (patch) {
-        change((shape) => ({ ...styledShape(shape, patch), geometry: shape.geometry }), keep);
-      } else {
+      if (!patch) {
         revert();
+        return;
       }
+
+      const { fill, ...line } = patch;
+      if (fill !== undefined && targetNow() !== 'whole') {
+        style({ fill }, keep);
+        if (!Object.keys(line).length) {
+          return;
+        }
+      }
+
+      const whole: ShapeStyle = targetNow() === 'whole' ? patch : line;
+      change((shape) => {
+        const painted: TextShape = { ...styledShape(shape, whole), geometry: shape.geometry };
+        return whole.fill === undefined ? painted : inOneColor(painted);
+      }, keep);
     },
     /** A tap at `point` on text that was selected already, which puts the caret there. False for another shape. */
     press(held: PlacedShape, point: Point): boolean {
@@ -132,14 +166,14 @@ export function createText(options: {
         return undefined;
       }
 
-      const typeface = fonts.typeface(shape.geometry);
-      if (!typeface) {
+      const choices = fontsOf(sourceOf(shape.geometry));
+      if (!here(choices)) {
         // The lines stay as they are until the font is here, and break anew with the next move.
-        void bring(shape.geometry);
+        void bring(choices);
         return shape;
       }
 
-      return resizeLines(shape, handle.x, start, end, typeface);
+      return resizeLines(shape, handle.x, start, end, fonts.typeface);
     },
     /** Keeps what was written, if anything is, and resolves once the drawing has it. Never rejects. */
     finish,
@@ -221,116 +255,206 @@ export function createText(options: {
   };
 
   function look(): TextStyle {
-    const shape = view()?.shape ?? shapes.selected();
-    return isText(shape) ? styleOf(shape.geometry) : settings();
+    const shown = view();
+    const shape = shapes.selected();
+    return shown?.look ?? (isText(shape) ? lookOf(shape, allOf(shape)) : settings());
+  }
+
+  /** The same between an event and Solid's next flush, while text is written. */
+  function lookNow(): ReturnType<typeof lookOf> {
+    const { shape, selection: { anchor, focus }, next } = writing!;
+    if (anchor !== focus) {
+      return lookOf(shape, { start: Math.min(anchor, focus), end: Math.max(anchor, focus) });
+    }
+
+    // At the caret it is the look of what would be typed there.
+    const at = next ?? styleAt(shape.geometry.spans, Math.max(0, focus - 1));
+    return lookOf({ ...shape, geometry: { ...shape.geometry, spans: [{ start: 0, end: 1, ...at }] } }, { start: 0, end: 1 });
+  }
+
+  /** What a change of the look is for now. */
+  function targetNow(): Target {
+    if (!writing) {
+      return 'whole';
+    }
+
+    const { shape: { geometry: { text } }, selection: { anchor, focus } } = writing;
+    const [start, end] = [Math.min(anchor, focus), Math.max(anchor, focus)];
+    if (end - start === text.length) {
+      return 'whole';
+    }
+
+    return start === end ? 'next' : { start, end };
   }
 
   /**
    * Changes the look of the text being written or selected, and of the next one, once its font is here. `keep` false
-   * only shows it, and without a patch stops showing it.
+   * only shows it, and without a patch stops showing it. What concerns whole lines changes in the whole text.
    */
-  function style(patch: Partial<TextStyle> | undefined, keep = true) {
+  function style(patch: TextPatch | undefined, keep = true, target = targetNow()) {
     changes++;
     if (!patch) {
       revert();
       return;
     }
 
-    const shape = writing ? (writing.shown ?? writing.shape) : shapes.held()?.shape;
-    const next = restyled(isText(shape) ? styleOf(shape.geometry) : currentSettings(), patch);
-    const typeface = fonts.typeface(next);
-    if (typeface) {
-      if (keep) {
-        update(restyled(currentSettings(), patch));
-      }
-
-      change((shape) => rewrite(shape, next, typeface).shape, keep);
-      if (keep && !writing && isText(shape)) {
-        completeSelected();
+    const { lineHeight, align, ...letters } = patch;
+    if (target !== 'whole' && (lineHeight !== undefined || align !== undefined)) {
+      style({ ...(lineHeight === undefined ? {} : { lineHeight }), ...(align === undefined ? {} : { align }) }, keep, 'whole');
+      if (Object.keys(letters).length) {
+        style(letters, keep, target);
       }
 
       return;
     }
 
-    if (keep) {
-      const own = changes;
-      void bring(next).then(async (here) => {
-        // What was chosen since then counts, and other text does not change along.
-        if (!here || own !== changes) {
-          return;
-        }
+    const shape = writing ? (writing.shown ?? writing.shape) : shapes.held()?.shape;
+    if (target === 'next') {
+      const next = { ...(writing!.next ?? styleAt(writing!.shape.geometry.spans, Math.max(0, writing!.selection.focus - 1))), ...spanStyle(patch) };
+      const choices = fontsOf({ ...sourceOf(writing!.shape.geometry), text: '-', spans: [{ start: 0, end: 1, ...next }] });
+      if (keep && here(choices)) {
+        writing!.next = next;
+        showWriting();
+        editor.focus();
+      } else if (keep) {
+        restyleLater(patch, target, choices);
+      }
 
-        if (!shape || writing?.shape.id === shape.id) {
-          style(patch);
-          return;
-        }
+      return;
+    }
 
-        // The text was done with meanwhile, and is on its layer by now.
-        await keeping;
-        const placed = shapes.find(shape.id);
-        const typeface = fonts.typeface(next);
-        if (own === changes && placed && isText(placed.shape) && typeface && options.canEdit()) {
-          update(restyled(currentSettings(), patch));
-          await shapes.put({ ...placed, shape: rewrite(placed.shape, restyled(styleOf(placed.shape.geometry), patch), typeface).shape });
-        }
-      });
+    const range = target === 'whole' ? undefined : target;
+    const choices = isText(shape) ? fontsOf(restyle(shape, patch, range).source) : [restyled(currentSettings(), patch)];
+    if (!here(choices)) {
+      if (keep) {
+        restyleLater(patch, target, choices);
+      }
+
+      return;
+    }
+
+    if (keep && !range) {
+      remember(patch);
+    }
+
+    change((shape) => {
+      const { shape: painted, source } = restyle(shape, patch, range);
+      return rewrite(painted, source, fonts.typeface).shape;
+    }, keep);
+    if (keep && !writing && isText(shape)) {
+      completeSelected();
     }
   }
 
-  /** Brings the font of `style`. Resolves whether it is here now, having told the user why not. */
-  async function bring(style: FontChoice): Promise<boolean> {
-    if (untrack(() => fonts.typeface(style))) {
-      return true;
+  /** Has the next text look like this too. */
+  function remember({ fill: _, ...patch }: TextPatch) {
+    update(restyled(currentSettings(), patch));
+  }
+
+  /** Does what `style` was asked for once `choices` are here, unless another look was chosen by then. */
+  function restyleLater(patch: TextPatch, target: Target, choices: readonly FontChoice[]) {
+    const own = changes;
+    const asker = writing;
+    const id = (writing?.shape ?? shapes.held()?.shape)?.id;
+    if (asker) {
+      asker.awaiting = typeof target === 'object' ? target : undefined;
     }
 
-    setAwaited(style.font);
-    try {
-      const here = await fonts.load(style);
-      if (!here) {
-        options.onError(engineError('failed',
-          `The font ${fontLabel(style.font)} is not on this device. Add its file in the list of fonts, or choose another font.`));
+    void bring(choices).then(async (here) => {
+      if (!here || own !== changes) {
+        return;
       }
 
-      return here;
-    } catch (cause) {
-      options.onError(engineError('failed', `The font ${fontLabel(style.font)} could not be loaded: ${errorMessage(cause)}`, cause));
-      return false;
-    } finally {
-      setAwaited((font) => (font === style.font ? undefined : font));
+      // The letters it was for, wherever they are by now.
+      const range = typeof target === 'object' ? asker?.awaiting : undefined;
+      if (typeof target === 'object' && !range) {
+        return;
+      }
+
+      if (id === undefined || (writing && writing === asker)) {
+        style(patch, true, range ?? (target === 'whole' ? target : targetNow()));
+        return;
+      }
+
+      // The text was done with meanwhile, and is on its layer by now.
+      await keeping;
+      const placed = shapes.find(id);
+      if (own !== changes || target === 'next' || !placed || !isText(placed.shape) || !options.canEdit()) {
+        return;
+      }
+
+      const { shape, source } = restyle(placed.shape, patch, range);
+      if (await bring(fontsOf(source))) {
+        if (!range) {
+          remember(patch);
+        }
+
+        await shapes.put({ ...placed, shape: rewrite(shape, source, fonts.typeface).shape });
+      }
+    });
+  }
+
+  function here(choices: readonly FontChoice[]): boolean {
+    return untrack(() => choices.every((choice) => fonts.typeface(choice) !== undefined));
+  }
+
+  /** Brings the fonts `choices`. Resolves whether they are here now, having told the user why not. */
+  async function bring(choices: readonly FontChoice[]): Promise<boolean> {
+    for (const choice of choices.filter((choice) => !here([choice]))) {
+      setAwaited(choice.font);
+      try {
+        if (!(await fonts.load(choice))) {
+          options.onError(engineError('failed',
+            `The font ${fontLabel(choice.font)} is not on this device. Add its file in the list of fonts, or choose another font.`));
+          return false;
+        }
+      } catch (cause) {
+        options.onError(engineError('failed', `The font ${fontLabel(choice.font)} could not be loaded: ${errorMessage(cause)}`, cause));
+        return false;
+      } finally {
+        setAwaited((font) => (font === choice.font ? undefined : font));
+      }
     }
+
+    return true;
   }
 
   /** Has the letters brought that `layout` lacks, each asked for once, and runs `then` if any of them came. */
-  function complete({ geometry, missing }: TextLayout, asked: Set<string>, then: () => void) {
-    const letters = missing.filter((letter) => !asked.has(letter));
-    if (!letters.length) {
-      return;
-    }
-
-    letters.forEach((letter) => asked.add(letter));
-    fonts.letters(geometry, letters, geometry.text).then((came) => {
-      if (came) {
-        then();
+  async function complete({ geometry: { text }, missing }: TextLayout, asked: Set<string>, then: () => void) {
+    let came = false;
+    try {
+      for (const { choice, letters } of missing) {
+        const key = (letter: string) => `${choice.font}/${choice.weight}/${choice.italic}/${letter}`;
+        const wanted = letters.filter((letter) => !asked.has(key(letter)));
+        wanted.forEach((letter) => asked.add(key(letter)));
+        if (wanted.length && (await fonts.letters(choice, wanted, text))) {
+          came = true;
+        }
       }
-    }, (cause: unknown) => {
+    } catch (cause) {
       options.onError(engineError('failed',
         `Some letters are not in this font, and the one that has them could not be downloaded: ${errorMessage(cause)}`, cause));
-    });
+    }
+
+    if (came) {
+      then();
+    }
   }
 
   /** The same for text that was given a look without being written in. */
   function completeSelected() {
     const setAnew = () => {
       const held = shapes.held();
-      const typeface = held && isText(held.shape) ? fonts.typeface(held.shape.geometry) : undefined;
-      return held && isText(held.shape) && typeface ? { held, ...rewrite(held.shape, {}, typeface) } : undefined;
+      return held && isText(held.shape) && here(fontsOf(sourceOf(held.shape.geometry)))
+        ? { held, ...rewrite(held.shape, {}, fonts.typeface) }
+        : undefined;
     };
     const now = setAnew();
     if (now) {
-      complete(now.layout, new Set(), () => {
+      void complete(now.layout, new Set(), () => {
         const later = setAnew();
-        const { text, font } = now.shape.geometry;
-        if (later && later.shape.id === now.shape.id && later.shape.geometry.text === text && later.shape.geometry.font === font && options.canEdit()) {
+        const same = JSON.stringify(sourceOf(now.shape.geometry)) === JSON.stringify(later && sourceOf(later.shape.geometry));
+        if (later && later.shape.id === now.shape.id && same && options.canEdit()) {
           void shapes.put({ ...later.held, shape: later.shape });
         }
       });
@@ -344,10 +468,10 @@ export function createText(options: {
       return false;
     }
 
-    const typeface = fonts.typeface(shape.geometry);
-    if (!typeface) {
+    const choices = fontsOf(sourceOf(shape.geometry));
+    if (!here(choices)) {
       const own = ++changes;
-      void bring(shape.geometry).then((here) => {
+      void bring(choices).then((here) => {
         const held = shapes.held();
         if (here && own === changes && !writing && held?.shape.id === shape.id) {
           begin(held);
@@ -356,7 +480,7 @@ export function createText(options: {
       return false;
     }
 
-    const { layout } = rewrite(shape, {}, typeface);
+    const { layout } = rewrite(shape, {}, fonts.typeface);
     const own: Writing = {
       shape, layout, layerId, before: shape, selection: { anchor: 0, focus: 0 }, opening: true, asked: new Set()
     };
@@ -372,14 +496,13 @@ export function createText(options: {
   /** Starts new text at `start`, or in the box from there to `end`. */
   function create(start: Point, end: Point | undefined) {
     const { size, lineHeight, align, ...style } = currentSettings();
-    const typeface = fonts.typeface(currentSettings());
-    if (!typeface) {
-      void bring(currentSettings());
+    if (!here([currentSettings()])) {
+      void bring([currentSettings()]);
       return;
     }
 
     const width = end ? Math.max(size, Math.abs(end.x - start.x)) : 0;
-    const layout = layoutText({ ...style, size, lineHeight, align, text: '', width, ...(end && { wraps: true }) }, typeface);
+    const layout = layoutText({ ...style, size, lineHeight, align, text: '', width, ...(end && { wraps: true }) }, fonts.typeface);
     const shape: TextShape = {
       id: crypto.randomUUID(),
       geometry: layout.geometry,
@@ -397,6 +520,10 @@ export function createText(options: {
   function change(change: (shape: TextShape) => TextShape, keep: boolean) {
     if (writing) {
       const from = writing.shown ?? writing.shape;
+      if (keep) {
+        editor.mark();
+      }
+
       writing.shown = keep ? undefined : from;
       takeShape(change(from));
       editor.focus();
@@ -423,8 +550,18 @@ export function createText(options: {
     }
   }
 
+  /** Takes what was typed, in the look chosen for it, or else that of the letter before it or in its place. */
+  function write(text: string, edit: TextEdit) {
+    const own = writing!;
+    const { geometry: { spans } } = own.shape;
+    const { start, end } = edit.replaced;
+    const look = own.next ? differences(own.next, wholeStyle(own.shape)) : styleAt(spans, end > start ? start : Math.max(0, start - 1));
+    own.awaiting = own.awaiting && editRange(own.awaiting, edit);
+    rewritten({ text, spans: editSpans(spans, edit, look) });
+  }
+
   function rewritten(patch: Partial<TextSource>) {
-    Object.assign(writing!, rewrite(writing!.shape, patch, fonts.typeface(writing!.shape.geometry)!));
+    Object.assign(writing!, rewrite(writing!.shape, patch, fonts.typeface));
     writing!.shown = undefined;
     showText();
     askLetters();
@@ -433,7 +570,7 @@ export function createText(options: {
   /** Has the letters brought that the text being written lacks, and shows them when they come. */
   function askLetters() {
     const own = writing!;
-    complete(own.layout, own.asked, () => {
+    void complete(own.layout, own.asked, () => {
       if (writing === own) {
         const { shown } = own;
         rewritten({});
@@ -445,7 +582,7 @@ export function createText(options: {
 
   function takeShape(shape: TextShape) {
     writing!.shape = shape;
-    writing!.layout = rewrite(shape, {}, fonts.typeface(shape.geometry)!).layout;
+    writing!.layout = rewrite(shape, {}, fonts.typeface).layout;
     showText();
     showWriting();
     askLetters();
@@ -463,7 +600,7 @@ export function createText(options: {
 
   function showWriting() {
     const { shape, layout, selection } = writing!;
-    setView({ shape, layout, selection });
+    setView({ shape, layout, selection, look: lookNow() });
   }
 
   function finish(): Promise<unknown> {
@@ -527,23 +664,12 @@ export function createText(options: {
 export type Text = ReturnType<typeof createText>;
 
 /** The text being written as it shows. */
-export type TextView = { shape: TextShape; layout: TextLayout; selection: TextSelection };
-
-/** How text looks, apart from its paint. */
-export type TextStyle = {
-  /** A key of `builtInFonts`, or the name of a family. */
-  font: string;
-  /** Size of the letters, in pixels of the drawing. */
-  size: number;
-  /** From line to line, as a multiple of the size. */
-  lineHeight: number;
-  align: TextSource['align'];
-  bold: boolean;
-  /** How heavy the letters are, where that is neither 400 nor the 700 of `bold`. */
-  weight?: number | undefined;
-  italic: boolean;
-  underline: boolean;
-  strike: boolean;
+export type TextView = {
+  shape: TextShape;
+  layout: TextLayout;
+  selection: TextSelection;
+  /** How the selected letters look, or those typed next. */
+  look: TextStyle & { fill: string | null };
 };
 
 /** The look of the next text, which the tool remembers. */
@@ -561,22 +687,23 @@ type Writing = {
   shown?: TextShape | undefined;
   /** Its layer is being chosen. */
   opening?: boolean;
+  /** The look chosen for the letters typed next. */
+  next?: SpanStyle | undefined;
+  /** The letters that get a look as soon as its font is here. */
+  awaiting?: TextRange | undefined;
   /** The letters that were looked for in other fonts. */
   asked: Set<string>;
 };
 
+/** What a look is for: the whole text, some of its letters, or those typed next. */
+type Target = 'whole' | 'next' | TextRange;
+
+function allOf({ geometry: { text } }: TextShape): TextRange {
+  return { start: 0, end: text.length };
+}
+
 /** A pen or mouse contact: in the text being written, on the selected shape, or where new text goes. */
 type Contact = { kind: 'caret' } | { kind: 'shape' } | { kind: 'new'; start: Point; end?: Point };
-
-function styleOf({ font, size, lineHeight, align, bold, weight, italic, underline, strike }: TextSource): TextStyle {
-  return { font, size, lineHeight, align, bold: !!bold, weight, italic: !!italic, underline: !!underline, strike: !!strike };
-}
-
-/** `style` with `patch`: one weight takes the place of the other, whichever way it is given. */
-function restyled(style: TextStyle, patch: Partial<TextStyle>): TextStyle {
-  const weight = patch.weight ?? (patch.bold === undefined ? weightOf(style) : weightOf({ bold: patch.bold }));
-  return { ...style, ...patch, bold: weight === 700, weight: weight === 400 || weight === 700 ? undefined : weight };
-}
 
 /** A point of the drawing in the space of the text's box. */
 function inBox({ matrix }: TextShape, point: Point): Point {

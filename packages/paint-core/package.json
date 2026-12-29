@@ -11,6 +11,7 @@
     "./testing/colorTable": "./src/colorTable.ts",
     "./testing/effectCoverage": "./src/effectCoverage.ts",
     "./brush": "./src/brush.ts",
+    "./bezier": "./src/bezier.ts",
     "./camera": "./src/camera.ts",
     "./canvasMarks": "./src/canvasMarks.ts",
     "./colorSample": "./src/colorSample.ts",

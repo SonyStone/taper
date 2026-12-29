@@ -12,7 +12,8 @@ import type { VectorCommand } from './vectorEdit';
  * The UI half of the shape tool, whose engine half is `vectorEdit`: its settings, remembered on this device, the
  * selected shape, and the canvas drags. With a shape chosen in the settings a pen or mouse drag draws one, on the active
  * vector layer or on a new one, and selects it; a tap selects the shape under it, on any vector layer. A drag that
- * starts on the selected shape moves it, and with `select` chosen a drag takes hold of any shape. Touch keeps
+ * starts on the selected shape moves it, and with `select` chosen a drag takes hold of any shape. With `pen` chosen the
+ * contacts are the pen's, see `createPen`. Touch keeps
  * navigating. Text among the shapes is changed as they are, but written by the text tool. Changes show at once and are kept, as one undo step, when the drag ends; a cancelled drag changes nothing.
  * Must be created within a Solid owner.
  */
@@ -57,9 +58,9 @@ export function createShapes(options: {
 
   return {
     settings,
-    /** Changes what the tool draws next and remembers it. Choosing a shape to draw lets go of the selected one. */
+    /** Changes what the tool draws next and remembers it. Choosing a shape to draw lets go of the selected one, whose points the pen takes. */
     update(patch: Partial<ShapeSettings>) {
-      if (patch.kind !== undefined && patch.kind !== 'select') {
+      if (patch.kind !== undefined && patch.kind !== 'select' && patch.kind !== 'pen') {
         setSelection(undefined);
       }
 
@@ -88,9 +89,10 @@ export function createShapes(options: {
     style(patch: ShapeStyle, keep = true): Promise<OperationSettlement> | undefined {
       const at = held();
       if (keep && at?.shape.geometry.kind !== 'text') {
+        const pen = currentSettings().kind === 'pen';
         update({
-          ...(patch.fill !== undefined && { filled: patch.fill !== null }),
-          ...(patch.stroke !== undefined && { stroked: patch.stroke !== null }),
+          ...(patch.fill !== undefined && { [pen ? 'penFilled' : 'filled']: patch.fill !== null }),
+          ...(patch.stroke !== undefined && { [pen ? 'penStroked' : 'stroked']: patch.stroke !== null }),
           ...(patch.width !== undefined && { width: patch.width }),
           ...(patch.radius !== undefined && { radius: patch.radius })
         });
@@ -109,6 +111,10 @@ export function createShapes(options: {
     held,
     /** The topmost shape under a point, those of the active layer first. */
     under: (point: Point) => shapeUnder(point, pressReach / options.scale()),
+    /** The topmost shape other than text whose line or edge is under a point, those of the active layer first. */
+    outlined: (point: Point) => shapeUnder(point, pressReach / options.scale(), true),
+    /** What the next path of the pen is painted with. */
+    nextPaint: () => paint('pen'),
     /** The shape called `id` as the drawing has it, or is about to, wherever it is. */
     find(id: string): PlacedShape | undefined {
       if (kept?.shape.id === id) {
@@ -196,7 +202,7 @@ export function createShapes(options: {
         if (at) {
           contact.change = { ...at, shape: moveShapeBy(at.shape, point.x - start.x, point.y - start.y) };
           show(contact.change);
-        } else if (kind !== 'select') {
+        } else if (kind !== 'select' && kind !== 'pen') {
           contact.drawn = newShape(contact.drawn?.id ?? crypto.randomUUID(), kind, start, point, shiftKey);
           setDrawing(contact.drawn);
         }
@@ -248,13 +254,14 @@ export function createShapes(options: {
   }
 
   /** The topmost shape under `point`, those of the active layer first. */
-  function shapeUnder(point: Point, reach: number): PlacedShape | undefined {
+  function shapeUnder(point: Point, reach: number, edge = false): PlacedShape | undefined {
     const active = options.activeLayer();
     const layers = options.layers();
     for (const layer of [...layers.filter(({ id }) => id === active), ...layers.filter(({ id }) => id !== active).reverse()]) {
-      const shape = shapeAt(layer.shapes, point, reach);
-      if (shape) {
-        return { layerId: layer.id, shape };
+      const { shapes } = layer;
+      const found = shapeAt(edge ? shapes.filter(({ geometry }) => geometry.kind !== 'text').map(hollow) : shapes, point, reach);
+      if (found) {
+        return { layerId: layer.id, shape: shapes.find(({ id }) => id === found.id)! };
       }
     }
   }
@@ -267,8 +274,9 @@ export function createShapes(options: {
   }
 
   /** What a new shape of `kind` is painted with: a filled one takes the second color for its line. */
-  function paint(kind: ShapeKind): Pick<VectorShape, 'fill' | 'stroke'> {
-    const { filled, stroked, width } = currentSettings();
+  function paint(kind: ShapeKind | 'pen'): Pick<VectorShape, 'fill' | 'stroke'> {
+    const { width, ...settings } = currentSettings();
+    const [filled, stroked] = kind === 'pen' ? [settings.penFilled, settings.penStroked] : [settings.filled, settings.stroked];
     const { foreground, background } = options.colors();
     const fills = filled && kind !== 'line';
     return {
@@ -357,10 +365,13 @@ export function vectorLayersOf({ nodes }: {
 
 /** What the shape tool does and how the next shape looks. */
 export type ShapeSettings = {
-  /** What a drag draws; `select` draws nothing and takes hold of the shapes there are. */
-  kind: ShapeKind | 'select';
+  /** What a drag draws; `select` draws nothing and takes hold of the shapes there are, `pen` works on their points. */
+  kind: ShapeKind | 'select' | 'pen';
   filled: boolean;
   stroked: boolean;
+  /** The same for what the pen draws, which is lines more often than areas. */
+  penFilled: boolean;
+  penStroked: boolean;
   /** Width of the line, in pixels of the drawing. */
   width: number;
   /** Radius of the corners of a rectangle, in pixels of the drawing. */
@@ -380,7 +391,7 @@ export type ShapeLook = {
 export type ShapeStyle = { fill?: string | null; stroke?: string | null; width?: number; radius?: number };
 
 /** What the tool can do, in the order the bar lists it. */
-export const shapeKinds = ['select', 'rect', 'ellipse', 'line'] as const satisfies readonly ShapeSettings['kind'][];
+export const shapeKinds = ['select', 'pen', 'rect', 'ellipse', 'line'] as const satisfies readonly ShapeSettings['kind'][];
 
 /** A shape and the layer it is on. */
 export type PlacedShape = { layerId: string; shape: VectorShape };
@@ -401,6 +412,11 @@ export function styledShape({ fill, stroke, ...shape }: VectorShape, patch: Shap
   };
 }
 
+/** `shape` with only its edge to press. */
+function hollow({ fill: _, ...shape }: VectorShape): VectorShape {
+  return shape;
+}
+
 /** How far beside a shape a press still takes it, in CSS pixels. */
 const pressReach = 6;
 /** How far a contact moves before it is a drag, in CSS pixels. */
@@ -408,17 +424,25 @@ const tapSlop = 4;
 /** How far from a shape its copy lies, in CSS pixels. */
 const duplicateOffset = 16;
 
-const defaultSettings: ShapeSettings = { kind: 'rect', filled: true, stroked: false, width: 8, radius: 0 };
+const defaultSettings: ShapeSettings = {
+  kind: 'rect', filled: true, stroked: false, penFilled: false, penStroked: true, width: 8, radius: 0
+};
 
 /** Stored settings, with defaults for missing or invalid values. */
 function readSettings(parsed: unknown): ShapeSettings {
   const stored = parsed as Partial<Record<keyof ShapeSettings, unknown>>;
   const length = (value: unknown, least: number, otherwise: number) =>
     typeof value === 'number' && value >= least && value <= maxLineWidth ? value : otherwise;
+  const flag = (key: 'filled' | 'stroked' | 'penFilled' | 'penStroked') => {
+    const value = stored[key];
+    return typeof value === 'boolean' ? value : defaultSettings[key];
+  };
   return {
     kind: shapeKinds.find((kind) => kind === stored.kind) ?? defaultSettings.kind,
-    filled: typeof stored.filled === 'boolean' ? stored.filled : defaultSettings.filled,
-    stroked: typeof stored.stroked === 'boolean' ? stored.stroked : defaultSettings.stroked,
+    filled: flag('filled'),
+    stroked: flag('stroked'),
+    penFilled: flag('penFilled'),
+    penStroked: flag('penStroked'),
     width: length(stored.width, 1, defaultSettings.width),
     radius: length(stored.radius, 0, defaultSettings.radius)
   };

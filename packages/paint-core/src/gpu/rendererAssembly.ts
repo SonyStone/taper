@@ -753,7 +753,7 @@ async function assemblePaintRenderer(
         let readback: ReturnType<typeof encodeReadback> | undefined;
         let frame: { width: number; height: number } | undefined;
         try {
-          await composer.render(target, layers, camera, size, dpr, false, { capture: (_swapchain, encoder) => {
+          await composer.render(target, layers, camera, size, dpr, false, { marks: true, capture: (_swapchain, encoder) => {
             const composed = root.unwrap(target.view!.composed);
             frame = { width: composed.width, height: composed.height };
             readback = encodeReadback(composed, encoder, rect);

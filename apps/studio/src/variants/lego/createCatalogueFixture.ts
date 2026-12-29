@@ -138,6 +138,10 @@ export function createCatalogueFixture() {
     shapes: {
       update: () => {}, selected: () => undefined, remove: () => undefined, duplicate: () => undefined, deselect: () => undefined
     },
+    pen: {
+      view: () => undefined, picked: () => undefined, drawing: off,
+      setKind: () => {}, setSlides: () => {}, remove: () => {}, finish: () => {}, release: () => {}
+    },
     text: { style: () => {} },
     runEdit: unchanged,
     pictures: {

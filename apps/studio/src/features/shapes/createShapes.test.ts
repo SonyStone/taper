@@ -191,6 +191,24 @@ it('changes the look of the selected shape and remembers it for the next one', a
   expect(drawn.stroke).toEqual({ color: '#112233', width: 5 });
 });
 
+it('remembers what the pen paints with apart from the shapes, and keeps the selected one for the pen', async () => {
+  const { shapes, drag } = mount([{ id: 'a', shapes: [square('one', 0, 0)] }]);
+  expect(shapes.nextPaint()).toEqual({ stroke: { color: '#112233', width: 8 } });
+  await drag([10, 10]);
+  shapes.update({ kind: 'pen' });
+  flush();
+  expect(shapes.selected()?.id).toBe('one');
+  shapes.deselect();
+  flush();
+  shapes.style({ fill: '#112233' });
+  shapes.style({ stroke: null });
+  flush();
+  expect(shapes.nextPaint()).toEqual({ fill: '#112233' });
+  expect(shapes.settings()).toMatchObject({ filled: true, stroked: false, penFilled: true, penStroked: false });
+  // A press takes the edge of a shape for its points, and not its fill, where a new path may start.
+  expect([shapes.outlined({ x: 0, y: 10 })?.shape, shapes.outlined({ x: 10, y: 10 })]).toEqual([square('one', 0, 0), undefined]);
+});
+
 it('puts a copy on top and removes the selected shape', async () => {
   const { shapes, layers, drag } = mount([{ id: 'a', shapes: [square('one', 0, 0)] }]);
   await drag([10, 10]);

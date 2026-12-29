@@ -56,6 +56,12 @@ describe('shapes', () => {
     expect(shapeBounds(path)).toEqual({ left: 1, top: -60, right: 81, bottom: 0 });
     expect(shapeBounds(moveShapeBy(path, 9, 5))).toEqual({ left: 10, top: -55, right: 90, bottom: 5 });
 
+    // A point the line goes through unbent stays one.
+    const smooth: VectorShape = { id: 's', matrix: still, geometry: { kind: 'path', subpaths: [{ closed: false, nodes: [{ x: 1, y: 2, out: { x: 3, y: 4 }, smooth: true }] }] } };
+    expect(transformShape(vectorShapeSchema.parse(smooth), [2, 0, 0, 2, 0, 0]).geometry).toEqual({
+      kind: 'path', subpaths: [{ closed: false, nodes: [{ x: 2, y: 4, out: { x: 6, y: 8 }, smooth: true }] }]
+    });
+
     const matrix: ShapeMatrix = [2, 1, -1, 3, 7, 9];
     expect(multiplyMatrix(matrix, invertMatrix(matrix)!).map((value) => Math.round(value * 1e9) / 1e9 + 0)).toEqual(still);
     expect(invertMatrix([1, 2, 2, 4, 0, 0])).toBeUndefined();

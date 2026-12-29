@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { curvePoint } from './bezier';
 import type { Point } from './camera';
 
 const finite = z.number().finite();
@@ -6,8 +7,12 @@ const point = z.object({ x: finite, y: finite });
 const length = finite.min(0).max(1_000_000);
 const color = z.string().regex(/^#[0-9a-f]{6}$/i);
 
-/** A point of a path. `in` and `out` are where its curves are pulled to, before and after it; a corner has neither. */
-const nodeSchema = point.extend({ in: point.optional(), out: point.optional() });
+/**
+ * A point of a path. `in` and `out` are where its curves are pulled to, before and after it; the path is straight
+ * towards a side that has neither its own nor the other point's. Through a `smooth` one the path goes without a bend,
+ * and stays so while it is edited.
+ */
+const nodeSchema = point.extend({ in: point.optional(), out: point.optional(), smooth: z.boolean().optional() });
 
 /**
  * A stretch of text that looks different from the rest: from `start` up to `end`, as offsets into the text, it has what
@@ -334,7 +339,7 @@ function scaled(geometry: VectorGeometry, wide: number, high: number): VectorGeo
         subpaths: geometry.subpaths.map(({ closed, nodes }) => ({
           closed,
           nodes: nodes.map((node) => ({
-            ...scale(node), ...(node.in && { in: scale(node.in) }), ...(node.out && { out: scale(node.out) })
+            ...node, ...scale(node), ...(node.in && { in: scale(node.in) }), ...(node.out && { out: scale(node.out) })
           }))
         }))
       };
@@ -429,7 +434,7 @@ function curveBounds(pieces: readonly Curves[]): ShapeBounds {
       include(to);
       for (const axis of ['x', 'y'] as const) {
         for (const t of turns(from[axis], a[axis], b[axis], to[axis])) {
-          include(along(from, a, b, to, t));
+          include(curvePoint([from, a, b, to], t));
         }
       }
 
@@ -460,12 +465,6 @@ function turns(p0: number, p1: number, p2: number, p3: number): number[] {
   return found.filter((t) => t > 0 && t < 1);
 }
 
-function along(p0: Point, p1: Point, p2: Point, p3: Point, t: number): Point {
-  const s = 1 - t;
-  const [w0, w1, w2, w3] = [s * s * s, 3 * s * s * t, 3 * s * t * t, t * t * t];
-  return { x: w0 * p0.x + w1 * p1.x + w2 * p2.x + w3 * p3.x, y: w0 * p0.y + w1 * p1.y + w2 * p2.y + w3 * p3.y };
-}
-
 type Polyline = { points: Point[]; closed: boolean };
 
 /** Curves as short straight lines, for telling what lies under a point. */
@@ -477,7 +476,7 @@ function flatten({ start, curves, closed }: Curves): Polyline {
     const bend = Math.max(offChord(from, to, a), offChord(from, to, b));
     const steps = Math.min(64, Math.max(1, Math.ceil(Math.sqrt(bend) * 2)));
     for (let step = 1; step <= steps; step++) {
-      points.push(along(from, a, b, to, step / steps));
+      points.push(curvePoint([from, a, b, to], step / steps));
     }
 
     from = to;

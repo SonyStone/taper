@@ -177,6 +177,7 @@ function Length(props: {
 
 const kinds: Record<ShapeSettings['kind'], { label: string; title: string; icon: SketchIconName }> = {
   select: { label: 'Select shapes', title: 'Select: press a shape to move it', icon: 'select' },
+  pen: { label: 'Pen', title: 'Pen: draw point by point, or change the points of the selected shape · P', icon: 'penCurve' },
   rect: { label: 'Rectangle', title: 'Rectangle: drag to draw, Shift for a square', icon: 'shapeRect' },
   ellipse: { label: 'Ellipse', title: 'Ellipse: drag to draw, Shift for a circle', icon: 'shapeEllipse' },
   line: { label: 'Line', title: 'Line: drag to draw, Shift for straight ones', icon: 'shapeLine' }

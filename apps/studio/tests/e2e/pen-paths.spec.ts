@@ -1,0 +1,141 @@
+import { expect, test, type PaintPage } from './support/fixtures';
+
+/** The pen draws paths point by point, and changes the points of any shape. */
+
+test('a filled path is drawn point by point, also while it covers nothing yet, closed, and is there after a reload', async ({ paint }) => {
+  const { page } = paint;
+  await paint.goto();
+  await page.keyboard.press('p');
+  const bar = page.getByRole('toolbar', { name: 'Shapes' });
+  await expect(bar.getByRole('button', { name: 'Pen', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await dispatch(paint, 'shape.configure', { penFilled: true, penStroked: false });
+
+  await tap(paint, 420, 200);
+  await tap(paint, 620, 200);
+  await drag(paint, [620, 340], [520, 340]);
+  // The next curve would go to the pointer, and is no part of the drawing.
+  await page.mouse.move(420, 340);
+  await expect(bar.getByRole('button', { name: 'End the line' })).toBeVisible();
+  await tap(paint, 420, 200);
+  await paint.waitSettled();
+  await expect(bar.getByRole('button', { name: 'End the line' })).toHaveCount(0);
+  expect(await lines(paint)).toMatchObject([{ closed: true, nodes: { length: 3 } }]);
+  expect([await inkAt(paint, 600, 220), await inkAt(paint, 430, 330)]).toEqual([255, 0]);
+
+  await page.reload();
+  await paint.waitSettled();
+  expect(await lines(paint)).toMatchObject([{ closed: true, nodes: [{}, {}, { smooth: true }] }]);
+  expect(await inkAt(paint, 600, 220)).toBe(255);
+});
+
+test('undo takes the points of a line back one by one, the drawing going on from the one before', async ({ paint }) => {
+  const { page } = paint;
+  await paint.goto();
+  await page.keyboard.press('p');
+  await tap(paint, 420, 200);
+  await tap(paint, 620, 200);
+  await tap(paint, 620, 340);
+  expect(await lines(paint)).toMatchObject([{ nodes: { length: 3 } }]);
+  await dispatch(paint, 'history.undo');
+  await paint.waitSettled();
+  expect(await lines(paint)).toMatchObject([{ nodes: { length: 2 } }]);
+  await tap(paint, 420, 340);
+  expect(await lines(paint)).toMatchObject([{ closed: false, nodes: { length: 3 } }]);
+  await page.keyboard.press('Enter');
+  await tap(paint, 700, 450);
+  expect(await lines(paint)).toMatchObject([{ nodes: { length: 3 } }]);
+});
+
+test('the points of a drawn rectangle are moved, made smooth and deleted, by hand and with the bar next to them', async ({ paint }) => {
+  const { page } = paint;
+  await paint.goto();
+  await dispatch(paint, 'shape.configure', { kind: 'rect', filled: true, stroked: false, radius: 0 });
+  await page.keyboard.press('u');
+  await drag(paint, [420, 200], [620, 340]);
+  await expect(page.locator('[data-handle]')).toHaveCount(8);
+  await page.keyboard.press('p');
+  await expect(page.locator('[data-handle]')).toHaveCount(0);
+
+  await drag(paint, [620, 340], [700, 400]);
+  await paint.waitSettled();
+  expect([await inkAt(paint, 680, 380), await inkAt(paint, 705, 350)]).toEqual([255, 0]);
+  const points = page.getByRole('toolbar', { name: 'Points' });
+  await expect(points.getByRole('button', { name: 'Slide along the line' })).toBeDisabled();
+  await points.getByRole('button', { name: 'Smooth point' }).click();
+  await paint.waitSettled();
+  // The sides swell out as they go around the point.
+  expect(await inkAt(paint, 705, 350)).toBe(255);
+  await expect(points.getByRole('button', { name: 'Slide along the line' })).toBeEnabled();
+
+  // The canvas shows the picked point in the frames of the drawing, and the drawing itself has none of it.
+  await page.mouse.move(420, 450);
+  await expect.poll(() => presentedAt(paint, 700, 400)).toEqual([0x41, 0x9b, 0xcf]);
+  await page.keyboard.press('Delete');
+  await paint.waitSettled();
+  expect(await lines(paint)).toMatchObject([{ closed: true, nodes: { length: 3 } }]);
+  await expect(points).toHaveCount(0);
+
+  await page.keyboard.press('Escape');
+  expect(await lines(paint)).toMatchObject([{ nodes: { length: 3 } }]);
+  await tap(paint, 700, 480);
+  await expect(page.locator('[data-handle]')).toHaveCount(0);
+});
+
+test('a second tap on a selected shape opens its points', async ({ paint }) => {
+  const { page } = paint;
+  await paint.goto();
+  await dispatch(paint, 'shape.configure', { kind: 'ellipse', filled: true, stroked: false });
+  await page.keyboard.press('u');
+  await drag(paint, [420, 200], [620, 340]);
+  const bar = page.getByRole('toolbar', { name: 'Shapes' });
+  await bar.getByRole('button', { name: 'Select shapes' }).click();
+  await tap(paint, 520, 270);
+  await expect(bar.getByRole('button', { name: 'Pen', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await tap(paint, 620, 270);
+  await expect(page.getByRole('toolbar', { name: 'Points' })).toBeVisible();
+});
+
+async function tap(paint: PaintPage, x: number, y: number) {
+  await paint.page.mouse.click(x, y);
+  await paint.waitSettled();
+}
+
+async function drag(paint: PaintPage, from: [number, number], to: [number, number]) {
+  const { mouse } = paint.page;
+  await mouse.move(...from);
+  await mouse.down();
+  await mouse.move(...to, { steps: 6 });
+  await mouse.up();
+  await paint.waitSettled();
+}
+
+/** The lines of the only path of the active layer. */
+async function lines({ page }: PaintPage) {
+  return page.evaluate(() => {
+    const { layers, activeId } = window.__paintDebug!.getState();
+    const [shape] = layers.find(({ id }) => id === activeId)?.shapes ?? [];
+    return shape?.geometry.kind === 'path' ? shape.geometry.subpaths : undefined;
+  });
+}
+
+/** How opaque the paint is at a point of the page. */
+async function inkAt({ page }: PaintPage, x: number, y: number) {
+  const data = await page.evaluate(async ([x, y]) => {
+    const rect = { x: Math.round(x! * devicePixelRatio), y: Math.round(y! * devicePixelRatio), width: 1, height: 1 };
+    return (await window.__paintDebug!.readComposedPixels(rect)).data;
+  }, [x, y]);
+  return Buffer.from(data, 'base64')[3]!;
+}
+
+/** The color the canvas shows at a point of the page, with what the editor draws over the drawing. */
+async function presentedAt({ page }: PaintPage, x: number, y: number) {
+  const data = await page.evaluate(async ([x, y]) => {
+    const rect = { x: Math.round(x! * devicePixelRatio), y: Math.round(y! * devicePixelRatio), width: 1, height: 1 };
+    return (await window.__paintDebug!.readPresentedPixels(rect)).data;
+  }, [x, y]);
+  return [...Buffer.from(data, 'base64')].slice(0, 3);
+}
+
+function dispatch({ page }: PaintPage, id: string, params?: unknown) {
+  return page.evaluate(([id, params]) => window.__paintDebug!.dispatch(id as string, params), [id, params] as const);
+}

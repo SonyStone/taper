@@ -100,7 +100,14 @@ export const paintKeymap: readonly ShortcutBinding[] = [
     operator: 'layer.duplicate',
     preventDefault: true
   },
+  { match: ({ event }) => event.key === 'Enter', operator: 'pen.finish', requireEnabled: true },
   { match: ({ event }) => event.key === 'Enter', operator: 'session.confirm' },
+  {
+    match: ({ key }) => key === 'delete' || key === 'backspace',
+    operator: 'pen.delete',
+    preventDefault: true,
+    requireEnabled: true
+  },
   {
     match: ({ key }) => key === 'delete' || key === 'backspace',
     operator: 'shape.delete',
@@ -148,6 +155,8 @@ export const paintKeymap: readonly ShortcutBinding[] = [
   { match: ({ plain, key }) => plain && key === 'l', operator: 'tool.choose', params: { tool: 'lasso' }, lends: true },
   { match: ({ plain, key }) => plain && key === 'g', operator: 'tool.choose', params: { tool: 'fill' }, lends: true },
   { match: ({ plain, key }) => plain && key === 'u', operator: 'tool.choose', params: { tool: 'shape' }, lends: true },
+  // Nor lent: a path is more than one stroke.
+  { match: ({ plain, key }) => plain && key === 'p', operator: 'tool.choosePen' },
   // Not lent for as long as it is held: writing takes the keys.
   { match: ({ plain, key }) => plain && key === 't', operator: 'tool.choose', params: { tool: 'text' } },
   // Y is Photoshop's History Brush, the nearest relative of the local undo.
@@ -171,6 +180,7 @@ export const paintKeymap: readonly ShortcutBinding[] = [
   },
   // As Clip Studio's transparent color.
   { match: ({ plain, event, key }) => plain && !event.repeat && key === 'c', operator: 'color.setClear', lends: true },
+  { match: ({ event }) => event.key === 'Escape', operator: 'pen.release', requireEnabled: true },
   { match: ({ event }) => event.key === 'Escape', operator: 'shape.deselect', requireEnabled: true },
   { match: ({ event }) => event.key === 'Escape', operator: 'session.cancel' },
   { match: ({ plain, key }) => plain && key === '[', operator: 'brush.scaleSize', params: { factor: 0.8 } },

@@ -27,8 +27,8 @@ export const vectorEdit = defineDocumentEdit({
         }
 
         const layer = { id: context.allocateId!(), name, visible: true, opacity: 1, blend: 'normal' as const, shapes: [shape] };
-        const { changes } = changed({ ...layer, shapes: [], tiles: new Map() }, layer.shapes);
-        return { changes, layer, reply: { layerId: layer.id } };
+        // Its shapes make it a change even where they paint nothing yet, as a line that is only filled.
+        return { ...changed({ ...layer, shapes: [], tiles: new Map() }, layer.shapes), layer, reply: { layerId: layer.id } };
       }
       case 'preview': {
         const layer = shapedLayer(context, command.layerId);

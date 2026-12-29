@@ -256,6 +256,10 @@ export function createTestServices() {
     fill: { update: vi.fn() },
     gradient: { fillSelection: vi.fn(), update: vi.fn() },
     shapes: { update: vi.fn(), selected: () => undefined, remove: vi.fn(), duplicate: vi.fn(), deselect: vi.fn() },
+    pen: {
+      view: () => undefined, picked: () => undefined, drawing: () => false,
+      setKind: vi.fn(), setSlides: vi.fn(), remove: vi.fn(), finish: vi.fn(), release: vi.fn()
+    },
     text: { style: vi.fn() },
     runEdit: vi.fn(async () => ({ status: 'committed' as const })),
     pictures: {

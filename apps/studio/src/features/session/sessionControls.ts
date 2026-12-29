@@ -17,7 +17,7 @@ export function toolControls(
   toolset: SessionTools, operators: Dispatcher
 ) {
   const {
-    uploads, mixer, brushAdjust, colorPicker, layerPicker, fill, gradient, shapes, text, quickShape, recentPresets,
+    uploads, mixer, brushAdjust, colorPicker, layerPicker, fill, gradient, shapes, pen, text, quickShape, recentPresets,
     canChangeBrush, selectionTool, paintsWithBrush, supportsSymmetry, masksWithBrush
   } = toolset;
 
@@ -46,6 +46,8 @@ export function toolControls(
     gradient: sessionView(gradient, 'settings', 'preview'),
     /** The shape tool; a shape's changes are kept by the session's commands. */
     shapes: sessionView(shapes, 'settings', 'look', 'selected', 'drawing', 'dragHandle', 'style', 'revert'),
+    /** The pen of the shape tool; its commands go through the session's. */
+    pen: sessionView(pen, 'view', 'works', 'drawing', 'picked', 'slides'),
     /** The fonts of this device, of the computer and of the free catalogue. */
     fonts: toolset.fonts,
     /** The text tool; see `createText`. */

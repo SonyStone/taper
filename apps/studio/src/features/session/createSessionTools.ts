@@ -1,6 +1,6 @@
 import { blockEraserSize, isBlockEraser } from '@taperpaint/abr-brush/blockEraser';
 import { record } from '@taperpaint/abr-brush/form';
-import { worldToScreen, type Camera, type Point, type ViewSize } from '@taperpaint/core/camera';
+import { screenToWorld, worldToScreen, type Camera, type Point, type ViewSize } from '@taperpaint/core/camera';
 import type { DocumentRect } from '@taperpaint/core/layersInView';
 import type { OperationSettlement } from '@taperpaint/core/operations/document';
 import { supportsPaintSymmetry } from '@taperpaint/core/symmetry';
@@ -24,6 +24,7 @@ import { createLayerPicker } from '../layers';
 import type { LocalUndo } from '../local-undo';
 import { createQuickShape } from '../quickshape';
 import type { Selection } from '../selection';
+import { createPen } from '../pen';
 import { createShapes, vectorEdit, vectorLayersOf, type VectorCommand } from '../shapes';
 import { createFonts } from '../fonts';
 import { createText, photoshopTexts } from '../text';
@@ -153,8 +154,32 @@ export function createSessionTools(options: {
     canEdit: options.canStartEdit,
     commit: options.changeShapes,
     preview: (command) => options.runEdit(vectorEdit.command(command)),
-    press: (held, point) => text.press(held, point),
+    press: (held, point) => {
+      if (text.press(held, point)) {
+        return true;
+      }
+
+      if (tool() === 'shape' && shapes.settings().kind === 'select') {
+        shapes.update({ kind: 'pen' });
+        return true;
+      }
+
+      return false;
+    },
     reflow: (shape, handle, start, end) => text.reflow(shape, handle, start, end)
+  });
+
+  const pen = createPen({
+    active: () => tool() === 'shape' && shapes.settings().kind === 'pen',
+    shapes,
+    hovered: () => {
+      const cursor = options.cursor();
+      return cursor && !engine.isDrawing() ? screenToWorld(cursor, camera.camera(), options.size()) : undefined;
+    },
+    toScreen: (point) => worldToScreen(point, camera.current(), options.size()),
+    toDocument: (point) => screenToWorld(point, camera.current(), options.size()),
+    scale: () => camera.camera().zoom,
+    canEdit: options.canStartEdit
   });
 
   const fonts = createFonts({ onError: options.onError });
@@ -208,6 +233,7 @@ export function createSessionTools(options: {
     fill,
     gradient,
     shapes,
+    pen,
     fonts,
     text,
     hiddenLayer,

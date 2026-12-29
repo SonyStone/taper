@@ -1,0 +1,629 @@
+import type { Point } from '@taperpaint/core/camera';
+import type { VectorNode, VectorShape } from '@taperpaint/core/vectorShapes';
+import { createEffect, createMemo, createSignal } from 'solid-js';
+import type { Shapes } from '../shapes';
+import {
+  bendCurve, canSlide, distanceBetween, insertNode, kindOf, moveNodes, openPath, opposite, pullHandle, removeNodes, reversed, setKind,
+  slideNode, throughPoint, type NodeKind, type PathLine, type Side
+} from './pathEdit';
+import { endAt, hitAt, shownHandles, tailNode, type Hit, type NodeRef, type Handhold, type PickedPath, type Tail } from './pathHit';
+
+/**
+ * The pen of the shape tool: draws paths point by point and changes the points of the selected shape, whichever tool
+ * drew it. Built on `createShapes`, which keeps the shape.
+ *
+ * With nothing selected a press places the first point, and further presses go on from it; a drag pulls the point's
+ * handles out. A press on the first point closes the line, one on the last point ends it, and one on the end of an
+ * open line goes on from there. Of a selected shape, points and handles are dragged, and so is the line itself, which
+ * bends; a tap on the line puts a point there. A drag beside the shape picks the points in its box, or handles where
+ * there are no points in it. Each of these is one undo step. Touch keeps navigating.
+ * Must be created within a Solid owner.
+ */
+export function createPen(options: {
+  /** The shape tool is active with the pen chosen. */
+  active: () => boolean;
+  shapes: Pick<Shapes,
+    'held' | 'selected' | 'find' | 'outlined' | 'select' | 'deselect' | 'show' | 'revert' | 'put' | 'add' | 'draw' | 'remove' | 'nextPaint'
+  > & { canvasAction: Pick<Shapes['canvasAction'], 'enabled'> };
+  /** Where a pen or a mouse is over the drawing without pressing, if one is. */
+  hovered: () => Point | undefined;
+  /** Document point to CSS pixels of the canvas, and back. */
+  toScreen: (point: Point) => Point;
+  toDocument: (point: Point) => Point;
+  /** CSS pixels a document pixel takes. */
+  scale: () => number;
+  canEdit: () => boolean;
+}) {
+  const { shapes } = options;
+  const [work, showWork] = createSignal<Work>(idle);
+  const [gesture, setGesture] = createSignal<Gesture>();
+  const [slides, setSlides] = createSignal(false);
+  /** A new path on its way to its layer, as it is by now. */
+  const [arriving, showArriving] = createSignal<VectorShape>();
+  /** The same values between an event and Solid's next flush. */
+  let now: Work = idle;
+  let coming: VectorShape | undefined;
+  let contact: Contact | undefined;
+
+  createEffect(options.active, (active) => {
+    if (!active) {
+      contact = undefined;
+      setGesture(undefined);
+      setWork(idle);
+      setSlides(false);
+    }
+  });
+
+  /** The path the pen works on, as a drag in progress has it, with what is picked of it. */
+  const path = createMemo((): PickedPath | undefined => {
+    if (!options.active()) {
+      return undefined;
+    }
+
+    const held = gesture();
+    if (held) {
+      return held;
+    }
+
+    const shape = arriving() ?? shapes.selected();
+    const opened = shape && openPath(shape);
+    return opened ? { lines: opened.lines, ...workOn(work(), shape, opened.lines) } : work().start && { lines: [{ closed: false, nodes: [work().start!] }], picks: [], tail: startTail };
+  });
+
+  const view = createMemo((): PenView | undefined => {
+    const shown = path();
+    const pointer = options.active() && !gesture() ? options.hovered() : undefined;
+    if (!shown) {
+      return undefined;
+    }
+
+    const hover = pointer && hitAt(shown, pointer, reach(), options.scale());
+    return {
+      ...shown, note: gesture()?.note, box: gesture()?.box, busy: !!gesture(),
+      ...(hover && { hover }),
+      ...(pointer && !hover && shown.tail && { next: pointer })
+    };
+  });
+
+  return {
+    /** What the canvas shows of the pen's work; undefined while there is nothing to change. */
+    view,
+    /** Whether the pen has taken over the selected shape, whose box then has no handles. */
+    works: () => path() !== undefined,
+    /** Whether a line is being drawn that the next press goes on with. */
+    drawing: () => path()?.tail !== undefined,
+    /** The picked points as the bar next to them shows them; undefined while there are none or they are being changed. */
+    picked: createMemo((): PickedNodes | undefined => {
+      const shown = path();
+      const nodes = shown && !gesture() && !shown.tail ? nodesOf(shown.picks) : [];
+      if (!shown || !nodes.length) {
+        return undefined;
+      }
+
+      const kinds = new Set(nodes.map(({ line, node }) => kindOf(shown.lines[line]!, node)));
+      const [only, ...others] = nodes;
+      return {
+        points: nodes.flatMap(({ line, node }) => {
+          const { in: before, out: after, x, y } = shown.lines[line]!.nodes[node]!;
+          return [{ x, y }, ...(before ? [before] : []), ...(after ? [after] : [])];
+        }),
+        kind: kinds.size === 1 ? [...kinds][0] : undefined,
+        slidable: !others.length && canSlide(shown.lines[only!.line]!, only!.node)
+      };
+    }),
+    /** Whether a drag of a point moves it along the line, which stays as it is. */
+    slides,
+    setSlides(on: boolean) {
+      setSlides(on);
+    },
+    /** Makes the picked points corners or smooth ones. */
+    setKind(kind: NodeKind) {
+      const at = current();
+      if (at && options.canEdit()) {
+        const lines = at.lines.map((line, index) =>
+          nodesOf(at.picks).filter((pick) => pick.line === index).reduce((changed, { node }) => setKind(changed, node, kind), line));
+        keep(at, { ...at, lines, picks: nodesOf(at.picks).map(asPoint) });
+      }
+    },
+    /** Takes the picked points away, the line keeping its course as far as it can, or the picked handles. */
+    remove() {
+      const at = current();
+      if (!at?.picks.length || !options.canEdit()) {
+        return;
+      }
+
+      const points = at.picks.filter(({ part }) => part === 'point');
+      const lines = points.length
+        ? at.lines.flatMap((line, index) => {
+            const gone = new Set(points.filter((pick) => pick.line === index).map(({ node }) => node));
+            return gone.size ? (removeNodes(line, gone) ?? []) : [line];
+          })
+        : at.lines.map((line, index) => ({
+            ...line,
+            nodes: line.nodes.map((node, place) => {
+              const handles = at.picks.filter((pick) => pick.line === index && pick.node === place);
+              return handles.length ? withoutHandles(node, handles.map(({ part }) => part as Side)) : node;
+            })
+          }));
+      const { shape } = at;
+      if (lines.length) {
+        keep(at, { lines, picks: points.length ? [] : nodesOf(at.picks).map(asPoint) });
+      } else {
+        setWork(idle);
+        void shapes.remove(shapes.find(shape.id));
+      }
+    },
+    /** Ends the line being drawn where it is. */
+    finish,
+    /** Lets go of one thing: the line being drawn, or else what is picked. */
+    release() {
+      if (now.start || current()?.tail) {
+        finish();
+      } else {
+        setWork({ ...now, picks: [] });
+      }
+    },
+    /** Undo of a first point that is not in the drawing yet; false when the drawing's own history is next. */
+    step(direction: 'undo' | 'redo'): boolean {
+      if (direction === 'redo' || !now.start) {
+        return false;
+      }
+
+      setWork(idle);
+      return true;
+    },
+    canvasAction: {
+      enabled: (event: Pick<PointerEvent, 'altKey' | 'pointerType'>) => options.active() && shapes.canvasAction.enabled(event),
+      run(point: Point, { shiftKey }: { shiftKey: boolean }) {
+        contact = undefined;
+        if (!options.canEdit()) {
+          return;
+        }
+
+        const at = current();
+        const from = shiftKey && at?.tail && !hitAt(at, point, reach(), options.scale())
+          ? onEighth(at.lines[at.tail.line]!.nodes[tailNode(at.lines, at.tail).node]!, point)
+          : point;
+        contact = { from: point, node: from, at, hit: at && hitAt(at, point, reach(), options.scale()), adds: shiftKey, moved: false };
+      },
+      move(point: Point, { shiftKey }: { shiftKey: boolean }) {
+        if (!contact) {
+          return;
+        }
+
+        contact.moved ||= distanceBetween(contact.from, point) * options.scale() > tapSlop;
+        if (contact.moved) {
+          contact.change = dragged(contact, point, shiftKey);
+          setGesture(contact.change);
+          display(contact.at, contact.change);
+        }
+      },
+      end(cancelled: boolean) {
+        const ended = contact;
+        contact = undefined;
+        setGesture(undefined);
+        if (!ended) {
+          return;
+        }
+
+        if (cancelled) {
+          if (ended.change && coming) {
+            shapes.draw(coming);
+          } else if (ended.change) {
+            shapes.draw(undefined);
+            void shapes.revert();
+          }
+        } else if (ended.change) {
+          keep(ended.at, ended.change);
+        } else if (!ended.moved) {
+          tap(ended);
+        }
+      }
+    }
+  };
+
+  /** The path that a change starts from, whatever is shown of it. */
+  function current(): Current | undefined {
+    const shape = coming ?? shapes.held()?.shape;
+    const opened = shape && openPath(shape);
+    if (opened) {
+      return { shape, close: opened.close, lines: opened.lines, ...workOn(now, shape, opened.lines) };
+    }
+
+    // The first point waits for the second to make a shape with it.
+    return now.start && !shape ? newPath(now.start) : undefined;
+  }
+
+  function newPath(start: VectorNode): Current {
+    const shape: VectorShape = {
+      id: crypto.randomUUID(), geometry: { kind: 'path', subpaths: [{ closed: false, nodes: [{ x: 0, y: 0 }] }] },
+      matrix: [1, 0, 0, 1, start.x, start.y], ...shapes.nextPaint()
+    };
+    return { shape, close: openPath(shape)!.close, lines: [{ closed: false, nodes: [start] }], picks: [], tail: startTail, fresh: true };
+  }
+
+  function tap({ at, hit, from, node, adds }: Contact) {
+    if (!at) {
+      const other = shapes.outlined(from);
+      if (other) {
+        void shapes.select(other);
+      } else {
+        // Text that is selected has no points, and a new line has nothing to do with it.
+        shapes.deselect();
+        setWork({ ...idle, start: { x: node.x, y: node.y } });
+      }
+
+      return;
+    }
+
+    switch (hit?.kind) {
+      case 'node': {
+        const own = at.tail && tailNode(at.lines, at.tail);
+        if (own && samePoint(own, hit)) {
+          finish();
+        } else {
+          const picks = picked(at.picks, asPoint(hit), adds);
+          setWork(workWith(at.shape, { lines: at.lines, picks, ...(!adds && { tail: endAt(at.lines, hit) }) }));
+        }
+
+        break;
+      }
+      case 'close':
+        keep(at, closed(at, at.tail!));
+        break;
+      case 'handle':
+        setWork(workWith(at.shape, { ...at, picks: picked(at.picks, { line: hit.line, node: hit.node, part: hit.side }, adds) }));
+        break;
+      case 'curve': {
+        const lines = at.lines.with(hit.line, insertNode(at.lines[hit.line]!, hit.curve, hit.t));
+        keep(at, { lines, picks: [{ line: hit.line, node: hit.curve + 1, part: 'point' }] });
+        break;
+      }
+      case 'ghost':
+        break;
+      default: {
+        if (at.tail) {
+          keep(at, placed(at, at.tail, { x: node.x, y: node.y }));
+          break;
+        }
+
+        const other = shapes.outlined(from);
+        if (other) {
+          setWork(idle);
+          void shapes.select(other);
+        } else if (at.picks.length) {
+          setWork(workWith(at.shape, { ...at, picks: [] }));
+        } else {
+          setWork(idle);
+          shapes.deselect();
+        }
+      }
+    }
+  }
+
+  /** What a drag from `contact` to `point` makes of the path. */
+  function dragged({ at, hit, from, node, adds }: Contact, point: Point, even: boolean): Gesture {
+    if (!at) {
+      return { lines: [{ closed: false, nodes: [roundNode(node, point, even)] }], picks: [], tail: startTail };
+    }
+
+    const [dx, dy] = [point.x - from.x, point.y - from.y];
+    const own = hit && at.lines[hit.line]!;
+    const withLine = (line: PathLine) => at.lines.with(hit!.line, line);
+    switch (hit?.kind) {
+      case 'node': {
+        const pick = asPoint(hit);
+        const picks = at.picks.some((other) => samePick(other, pick)) ? at.picks : picked(at.picks, pick, adds);
+        const tail = at.tail;
+        if (slides() && picks.length === 1 && canSlide(own!, hit.node)) {
+          return { lines: withLine(slideNode(own!, hit.node, point)), picks, tail };
+        }
+
+        const by = even ? onEighth({ x: 0, y: 0 }, { x: dx, y: dy }) : { x: dx, y: dy };
+        return {
+          lines: at.lines.map((line, index) => {
+            const moved = new Set(picks.filter((other) => other.line === index && other.part === 'point').map(({ node }) => node));
+            return moved.size ? moveNodes(line, moved, by.x, by.y) : line;
+          }),
+          picks, tail
+        };
+      }
+      case 'handle': {
+        const pick: Handhold = { line: hit.line, node: hit.node, part: hit.side };
+        const handles = at.picks.filter(({ part }) => part !== 'point');
+        if (handles.length > 1 && handles.some((other) => samePick(other, pick))) {
+          return { ...turned(at, handles, pick, point), tail: at.tail };
+        }
+
+        const { line, note } = pulled(own!, hit.node, hit.side, point, even);
+        return { lines: withLine(line), picks: at.picks, tail: at.tail, ...(note && { note: { at: point, text: note } }) };
+      }
+      case 'ghost': {
+        const { line, note } = pulled(own!, hit.node, hit.side, point, even);
+        return { lines: withLine(line), picks: at.picks, ...(note && { note: { at: point, text: note } }) };
+      }
+      case 'curve': {
+        const ends = [hit.curve, (hit.curve + 1) % own!.nodes.length];
+        return {
+          lines: withLine(bendCurve(own!, hit.curve, hit.t, dx, dy)), picks: ends.map((node) => ({ line: hit.line, node, part: 'point' }))
+        };
+      }
+      case 'close':
+        return closed(at, at.tail!, point);
+      default:
+        return at.tail ? placed(at, at.tail, roundNode(node, point, even)) : boxed(at, from, point, adds);
+    }
+  }
+
+  /** A handle pulled to `to`. Near where the line would go through its point unbent it snaps to that and stays so. */
+  function pulled(line: PathLine, index: number, side: Side, to: Point, even: boolean): { line: PathLine; note?: string } {
+    const { smooth, ...node } = line.nodes[index]!;
+    const at = even ? onEighth(node, to) : to;
+    if (smooth && node[opposite(side)]) {
+      return { line: pullHandle(line, index, side, at) };
+    }
+
+    const through = throughPoint(line, index, side, at, snapReach / options.scale());
+    return {
+      line: { ...line, nodes: line.nodes.with(index, { ...node, [side]: through ?? at, ...(through && { smooth: true }) }) },
+      ...(through && { note: node[opposite(side)] ? 'Smooth' : 'In line' })
+    };
+  }
+
+  /** The picked handles turned and lengthened as much as the one at `held` is when it comes to `to`. */
+  function turned(at: Current, handles: readonly Handhold[], held: Handhold, to: Point): PickedPath {
+    const node = at.lines[held.line]!.nodes[held.node]!;
+    const before = node[held.part as Side]!;
+    const [from, after] = [{ x: before.x - node.x, y: before.y - node.y }, { x: to.x - node.x, y: to.y - node.y }];
+    const square = from.x ** 2 + from.y ** 2 || 1;
+    // The turn and the growth in one, as a complex number.
+    const [real, imaginary] = [(after.x * from.x + after.y * from.y) / square, (after.y * from.x - after.x * from.y) / square];
+    const lines = handles.reduce((lines, { line, node: index, part }) => {
+      const node = lines[line]!.nodes[index]!;
+      const own = at.lines[line]!.nodes[index]![part as Side]!;
+      const [x, y] = [own.x - node.x, own.y - node.y];
+      return lines.with(line, pullHandle(lines[line]!, index, part as Side, {
+        x: node.x + x * real - y * imaginary, y: node.y + x * imaginary + y * real
+      }));
+    }, at.lines);
+    return { lines, picks: at.picks };
+  }
+
+  /** The points in the box between two points, upright on the screen, or the handles that show in it where it has none. */
+  function boxed(at: Current, from: Point, to: Point, adds: boolean): Gesture {
+    const [a, b] = [options.toScreen(from), options.toScreen(to)];
+    const inside = (point: Point) => {
+      const { x, y } = options.toScreen(point);
+      return x >= Math.min(a.x, b.x) && x <= Math.max(a.x, b.x) && y >= Math.min(a.y, b.y) && y <= Math.max(a.y, b.y);
+    };
+    const points = at.lines.flatMap(({ nodes }, line) =>
+      nodes.flatMap((point, node): Handhold[] => (inside(point) ? [{ line, node, part: 'point' }] : [])));
+    const found = points.length
+      ? points
+      : shownHandles(at).filter(({ point }) => inside(point)).map(({ line, node, side }): Handhold => ({ line, node, part: side }));
+    return {
+      lines: at.lines,
+      picks: adds ? [...at.picks, ...found.filter((pick) => !at.picks.some((other) => samePick(other, pick)))] : found,
+      box: [a, { x: b.x, y: a.y }, b, { x: a.x, y: b.y }].map(options.toDocument)
+    };
+  }
+
+  /** Shows a change on the canvas without keeping it. */
+  function display(at: Current | undefined, change: Gesture) {
+    if (!at || change.lines === at.lines || isStart(change)) {
+      return;
+    }
+
+    const shape = at.close(change.lines);
+    const kept = at.fresh || coming ? undefined : shapes.find(shape.id);
+    if (kept) {
+      shapes.show({ layerId: kept.layerId, shape });
+    } else {
+      shapes.draw(shape);
+    }
+  }
+
+  /** Makes a change part of the drawing, as one undo step. */
+  function keep(at: Current | undefined, change: PickedPath) {
+    if (!at || isStart(change)) {
+      setWork({ ...idle, start: change.lines[0]!.nodes[0] });
+      return;
+    }
+
+    setWork(workWith(at.shape, change));
+    if (change.lines === at.lines) {
+      return;
+    }
+
+    const shape = at.close(change.lines);
+    if (at.fresh) {
+      void add(shape);
+    } else if (coming) {
+      setComing(shape);
+      shapes.draw(shape);
+    } else {
+      const kept = shapes.find(shape.id);
+      if (kept) {
+        void shapes.put({ layerId: kept.layerId, shape });
+      }
+    }
+  }
+
+  /** Puts a new path on its layer, and then what was drawn of it meanwhile. */
+  async function add(shape: VectorShape) {
+    setComing(shape);
+    shapes.draw(shape);
+    const settled = await shapes.add(shape);
+    const latest = coming!;
+    setComing(undefined);
+    if (settled.status !== 'committed') {
+      setWork(idle);
+      return;
+    }
+
+    const kept = shapes.find(shape.id);
+    if (kept && latest !== shape) {
+      await shapes.put({ layerId: kept.layerId, shape: latest });
+    }
+  }
+
+  function finish() {
+    setWork(now.start ? idle : { ...now, picks: [], tail: undefined });
+  }
+
+  function setWork(next: Work) {
+    now = next;
+    showWork(next);
+  }
+
+  function setComing(shape: VectorShape | undefined) {
+    coming = shape;
+    showArriving(shape);
+  }
+
+  function reach() {
+    return pressReach / options.scale();
+  }
+}
+
+export type Pen = ReturnType<typeof createPen>;
+
+/** What the canvas shows of the pen's work. */
+export type PenView = PickedPath & {
+  /** Something is being dragged. */
+  busy: boolean;
+  /** What a press would take hold of. */
+  hover?: Hit;
+  /** Where the next point of the line would go. */
+  next?: Point;
+  /** What a drag has snapped to. */
+  note: Note | undefined;
+  /** The corners of the box that picks points. */
+  box: readonly Point[] | undefined;
+};
+
+/** The picked points for the bar next to them. */
+export type PickedNodes = {
+  /** The points and their handles. */
+  points: readonly Point[];
+  /** What all of them are, if they are the same. */
+  kind: NodeKind | undefined;
+  /** It is one point that can be moved along the line. */
+  slidable: boolean;
+};
+
+type Note = { at: Point; text: string };
+type Gesture = PickedPath & { note?: Note; box?: readonly Point[] };
+
+/**
+ * What is picked and where drawing goes on, for the shape and the number of points it had then: another change of the
+ * drawing, such as an undo, may give it other points, which nothing was picked of. `start` is a first point without a shape yet.
+ */
+type Work = { shapeId?: string; counts?: string; picks: readonly Handhold[]; tail?: Tail; start?: VectorNode };
+
+/** The path being worked on. `fresh` is one that the drawing does not have. */
+type Current = PickedPath & { shape: VectorShape; close: (lines: readonly PathLine[]) => VectorShape; fresh?: true };
+
+/** A press: where it was, where a point goes there, what it holds and what a drag has made of that. */
+type Contact = { from: Point; node: Point; at: Current | undefined; hit: Hit | undefined; adds: boolean; moved: boolean; change?: Gesture };
+
+const idle: Work = { picks: [] };
+const startTail: Tail = { line: 0, end: 'last' };
+
+function workWith({ id }: VectorShape, { lines, picks, tail }: PickedPath): Work {
+  return { shapeId: id, counts: countsOf(lines), picks, tail };
+}
+
+/** What of `work` still holds for `shape`. */
+function workOn(work: Work, { id }: VectorShape, lines: readonly PathLine[]): Omit<PickedPath, 'lines'> {
+  if (work.shapeId !== id) {
+    return { picks: [] };
+  }
+
+  const tail = work.tail && lines[work.tail.line] && !lines[work.tail.line]!.closed ? work.tail : undefined;
+  return { picks: work.counts === countsOf(lines) ? work.picks : [], tail };
+}
+
+/** Whether there is only the first point of a line, which is no shape yet. */
+function isStart({ lines }: PickedPath) {
+  return lines.length === 1 && lines[0]!.nodes.length === 1;
+}
+
+function countsOf(lines: readonly PathLine[]) {
+  return lines.map(({ nodes }) => nodes.length).join();
+}
+
+/** The line that `tail` ends, with `node` after it. */
+function placed({ lines }: PickedPath, tail: Tail, node: VectorNode): PickedPath {
+  const line = towards(lines, tail);
+  return {
+    lines: lines.with(tail.line, { ...line, nodes: [...line.nodes, node] }),
+    picks: [{ line: tail.line, node: line.nodes.length, part: 'point' }], tail: { line: tail.line, end: 'last' }
+  };
+}
+
+/** The line that `tail` ends led back to its other end. A drag to `to` pulls the handles there, as for a new point. */
+function closed({ lines }: PickedPath, tail: Tail, to?: Point): PickedPath {
+  const line = { ...towards(lines, tail), closed: true };
+  const [first] = line.nodes;
+  const into = to && mirrored(first!, to);
+  const round = into && pullHandle({ ...line, nodes: line.nodes.with(0, { ...first!, in: into, ...(first!.out && { smooth: true }) }) }, 0, 'in', into);
+  return { lines: lines.with(tail.line, round ?? line), picks: [{ line: tail.line, node: 0, part: 'point' }] };
+}
+
+/** The line of `tail`, turned so that it is its last point. */
+function towards(lines: readonly PathLine[], { line, end }: Tail): PathLine {
+  return end === 'first' ? reversed(lines[line]!) : lines[line]!;
+}
+
+/** A point at `at` with a handle pulled to `to` and the same one on its other side. */
+function roundNode(at: Point, to: Point, even: boolean): VectorNode {
+  const out = even ? onEighth(at, to) : to;
+  return { x: at.x, y: at.y, in: mirrored(at, out), out: { x: out.x, y: out.y }, smooth: true };
+}
+
+function mirrored(center: Point, { x, y }: Point): Point {
+  return { x: 2 * center.x - x, y: 2 * center.y - y };
+}
+
+/** `to` turned about `from` to the nearest multiple of 45°. */
+function onEighth(from: Point, to: Point): Point {
+  const step = Math.PI / 4;
+  const angle = Math.round(Math.atan2(to.y - from.y, to.x - from.x) / step) * step;
+  const along = (to.x - from.x) * Math.cos(angle) + (to.y - from.y) * Math.sin(angle);
+  return { x: from.x + along * Math.cos(angle), y: from.y + along * Math.sin(angle) };
+}
+
+function withoutHandles({ in: before, out: after, x, y }: VectorNode, gone: readonly Side[]): VectorNode {
+  return { x, y, ...(before && !gone.includes('in') && { in: before }), ...(after && !gone.includes('out') && { out: after }) };
+}
+
+/** `pick` alone, or put to the others or taken from them. */
+function picked(picks: readonly Handhold[], pick: Handhold, adds: boolean): readonly Handhold[] {
+  const others = picks.filter((other) => !samePick(other, pick));
+  return !adds ? [pick] : others.length < picks.length ? others : [...picks, pick];
+}
+
+/** The points that something is picked of, each once. */
+function nodesOf(picks: readonly Handhold[]): NodeRef[] {
+  return picks.filter((pick, index) => picks.findIndex((other) => samePoint(other, pick)) === index);
+}
+
+function asPoint({ line, node }: NodeRef): Handhold {
+  return { line, node, part: 'point' };
+}
+
+function samePoint(a: NodeRef, b: NodeRef) {
+  return a.line === b.line && a.node === b.node;
+}
+
+function samePick(a: Handhold, b: Handhold) {
+  return samePoint(a, b) && a.part === b.part;
+}
+
+/** How far beside a point, a handle or the line a press still takes it, in CSS pixels. */
+const pressReach = 11;
+/** How far beside the line through its point a handle snaps to it, in CSS pixels. */
+const snapReach = 5;
+/** How far a contact moves before it is a drag, in CSS pixels. */
+const tapSlop = 4;

@@ -8,6 +8,7 @@ import type { PaintEngine } from '../engine';
 import type { createFill } from '../fill';
 import type { createGradient } from '../gradient';
 import type { createSelection } from '../selection';
+import type { Pen } from '../pen';
 import { shapeKinds, vectorCommandSchema, vectorEdit, type Shapes } from '../shapes';
 import { lineHeights, textAligns, textSizes, trackings, type Text } from '../text';
 import { settleEdit } from './operatorSettlement';
@@ -23,6 +24,9 @@ export type ToolOperatorContext = {
   fill: Pick<ReturnType<typeof createFill>, 'update'>;
   gradient: Pick<ReturnType<typeof createGradient>, 'fillSelection' | 'update'>;
   shapes: Pick<Shapes, 'update' | 'selected' | 'remove' | 'duplicate' | 'deselect'>;
+  pen: Pick<Pen, 'drawing' | 'setKind' | 'setSlides' | 'remove' | 'finish' | 'release'> & {
+    view: () => ReturnType<Pen['view']>; picked: () => ReturnType<Pen['picked']>;
+  };
   text: Pick<Text, 'style'>;
   runEdit: (command: Extract<PaintCommand, { type: 'edit' }>, requestId: string) => Promise<OperationSettlement>;
   chooseTool: (next: PaintTool) => void;
@@ -76,6 +80,17 @@ export function createToolOperators(): readonly AnyOperator<ToolOperatorContext>
       }
     }),
 
+    localOperator({
+      id: 'tool.choosePen',
+      label: 'Pen',
+      category: 'tool',
+      description: 'Switches to the shape tool with its pen, which draws paths and changes the points of the selected shape.',
+      run: (s) => {
+        s.shapes.update({ kind: 'pen' });
+        s.chooseTool('shape');
+      }
+    }),
+
     // Selection
     localOperator({
       id: 'selection.setMode',
@@ -122,7 +137,8 @@ export function createToolOperators(): readonly AnyOperator<ToolOperatorContext>
       label: 'Configure shapes',
       description: 'Chooses what the shape tool draws and how the next shape looks.',
       params: z.object({
-        kind: z.enum(shapeKinds), filled: z.boolean(), stroked: z.boolean(), width: z.number(), radius: z.number()
+        kind: z.enum(shapeKinds), filled: z.boolean(), stroked: z.boolean(), penFilled: z.boolean(), penStroked: z.boolean(),
+        width: z.number(), radius: z.number()
       }).partial(),
       run: (s, patch) => s.shapes.update(patch)
     }),
@@ -155,6 +171,44 @@ export function createToolOperators(): readonly AnyOperator<ToolOperatorContext>
       label: 'Deselect shape',
       when: (s) => s.shapes.selected() !== undefined,
       run: (s) => { s.shapes.deselect(); }
+    }),
+
+    // Pen
+    localOperator({
+      id: 'pen.setKind',
+      label: 'Set the kind of points',
+      description: 'Makes the picked points sharp corners, corners with handles or smooth.',
+      params: z.object({ kind: z.enum(['sharp', 'corner', 'smooth']) }),
+      when: (s) => s.pen.picked() !== undefined,
+      run: (s, { kind }) => s.pen.setKind(kind)
+    }),
+    localOperator({
+      id: 'pen.setSlides',
+      label: 'Slide points along the line',
+      description: 'Has a drag of a point move it along the line, which keeps its shape.',
+      params: z.object({ on: z.boolean() }),
+      run: (s, { on }) => s.pen.setSlides(on)
+    }),
+    localOperator({
+      id: 'pen.delete',
+      label: 'Delete points',
+      description: 'Takes the picked points or handles away; the line keeps its shape as far as it can.',
+      when: (s) => !!s.pen.view()?.picks.length,
+      run: (s) => s.pen.remove()
+    }),
+    localOperator({
+      id: 'pen.finish',
+      label: 'End the line',
+      description: 'Ends the line the pen draws where it is.',
+      when: (s) => s.pen.drawing(),
+      run: (s) => s.pen.finish()
+    }),
+    localOperator({
+      id: 'pen.release',
+      label: 'Let go of points',
+      description: 'Ends the line the pen draws, or lets go of the picked points.',
+      when: (s) => s.pen.drawing() || !!s.pen.view()?.picks.length,
+      run: (s) => s.pen.release()
     }),
 
     // Text

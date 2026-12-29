@@ -31,7 +31,7 @@ import {
   StageOverlays
 } from '../../features/session';
 import { placesShapes } from '../../shared/paintTools';
-import { NoticeBar } from '../../shared/ui/FloatingBar';
+import { floatingBarPrimary, NoticeBar } from '../../shared/ui/FloatingBar';
 import { menuPopoverOpen } from '../../shared/ui/menuPopoverOpen';
 import { SketchIcon } from '../../shared/ui/SketchIcon';
 import { besideRect, clamp, findPart, placeBeside, type Board, type Rect, type Span } from './board';
@@ -644,6 +644,17 @@ export function LegoStudio(
                   onDuplicate={() => void services.operators.dispatch('shape.duplicate', undefined, { source: 'session' })}
                   onRemove={() => void services.operators.dispatch('shape.delete', undefined, { source: 'session' })}
                 >
+                  <Show when={session.tools.pen.drawing()}>
+                    <button
+                      type="button"
+                      class={floatingBarPrimary}
+                      aria-label="End the line"
+                      title="End the line here · Enter"
+                      onClick={() => void services.operators.dispatch('pen.finish', undefined, { source: 'session' })}
+                    >
+                      <SketchIcon name="check" size={20} />
+                    </button>
+                  </Show>
                   <Show when={writing() || isText(session.tools.shapes.selected()) || nextIsText()}>
                     <TextControls
                       look={session.tools.text.look()}

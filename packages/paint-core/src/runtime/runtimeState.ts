@@ -18,7 +18,9 @@ import { emptySelection, type SelectionMask, type SelectionPreview } from '../se
 import type { StorageLock } from '../storageLock';
 import type { TileData } from '../tilePixels';
 import type { Command, RuntimeClock, RuntimeContext } from './context';
+import type { PenInput } from '../penTrace';
 import type { PaintRuntimeMiddleware } from './middleware';
+import { createStrokeLayerState, type StrokeLayerState } from './strokeLayerService';
 import type { FolderPoll } from './phaseWork';
 import type { compileStrokeContact, StrokeExecutionPlan } from './strokeExecutionPlan';
 
@@ -120,20 +122,17 @@ export type StrokeState = {
   frameBudget?: ReturnType<typeof createStrokeFrameBudget>;
   processedInputTime?: number;
   /** What the stroke in progress received so far, to draw it again; see `StrokeRecord`. */
-  received?: { original: Brush; input: StrokeInput[] };
+  received?: { original: Brush; input: PenInput[] };
   /** The latest stroke, while nothing else changed the drawing since. */
   latest?: StrokeRecord;
 };
-
-/** A packet of samples a stroke received, or the time it spent at rest between two of them, in milliseconds. */
-export type StrokeInput = { samples: readonly Sample[] } | { rest: number };
 
 /** A committed stroke as `stroke.redraw` draws it again. */
 export type StrokeRecord = {
   plan: StrokeExecutionPlan;
   /** The brush it was first drawn with, before any redrawing. */
   original: Brush;
-  input: readonly StrokeInput[];
+  input: readonly PenInput[];
   /** Whether a replacement gave it its samples, which bypass smoothing; see `replace-stroke`. */
   replaced: boolean;
   /** The undo step before it and its own; without its own, the stroke as last drawn left no paint. */
@@ -232,6 +231,8 @@ export type RuntimeState = RuntimeContext & {
   selection: SelectionState;
   save: SaveState;
   effects: EffectState;
+  /** Written by the service that paints layers of strokes. */
+  strokeLayers: StrokeLayerState;
   /** Written by Live Drawing as it exports tile versions. */
   live: { liveVersions: Map<string, TileData> };
   /** Written by the kernel while connecting document observers. */
@@ -243,7 +244,7 @@ export type RuntimeState = RuntimeContext & {
 
 /** Initializes the tables before any renderer, observer or middleware can inspect them. */
 export function createRuntimeTables(generation: number, document: PaintDocument, clock: RuntimeClock):
-  Pick<RuntimeState, 'admission' | 'batch' | 'operation' | 'view' | 'frame' | 'stroke' | 'edit' | 'selection' | 'save' | 'effects' | 'live' | 'observers'> {
+  Pick<RuntimeState, 'admission' | 'batch' | 'operation' | 'view' | 'frame' | 'stroke' | 'edit' | 'selection' | 'save' | 'effects' | 'strokeLayers' | 'live' | 'observers'> {
   const documentState = document.state();
   const now = clock.now();
   return {
@@ -269,6 +270,7 @@ export function createRuntimeTables(generation: number, document: PaintDocument,
       saved: true, saveVersion: 0, savedVersion: 0, pendingSaves: 0
     } satisfies SaveState,
     effects: { queued: false, work: Promise.resolve() } satisfies EffectState,
+    strokeLayers: createStrokeLayerState(),
     live: { liveVersions: new Map<string, TileData>() },
     observers: new Map<string, ReturnType<DocumentObserver['open']>>()
   };

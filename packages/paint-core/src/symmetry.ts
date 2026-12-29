@@ -69,37 +69,41 @@ export function symmetryPoint(point: Point, transform: SymmetryTransform): Point
   };
 }
 
-/** Copies sampled stamps after dynamics/interpolation, preserving pressure, spacing, RNG and atomic stroke opacity.
- * ABR orientation and UV handedness are transformed together, including the secondary tip.
- * Texture lookup remains in document coordinates, as it does for ordinary painting.
- */
+/** Copies sampled stamps after dynamics/interpolation, preserving pressure, spacing, RNG and atomic stroke opacity. */
 export function symmetryDabs(dabs: readonly Dab[], transforms: readonly SymmetryTransform[]): readonly Dab[] {
   if (transforms.length < 2 || !dabs.length) return dabs;
   const result: Dab[] = [];
   for (const dab of dabs) {
     result.push(dab);
     for (let i = 1; i < transforms.length; i++) {
-      const transform = transforms[i]!;
-      const position = symmetryPoint(dab, transform);
-      let abr = dab.abr;
-      if (abr) {
-        const data = abr.data.slice();
-        const cosine = data[4]!,
-          sine = data[5]!;
-        data[0] = position.x;
-        data[1] = position.y;
-        data[4] = transform.a * cosine + transform.c * sine;
-        data[5] = transform.b * cosine + transform.d * sine;
-        if (transform.a * transform.d - transform.b * transform.c < 0) data[7] = -data[7]!;
-        abr = { ...abr, data, sampledTip: abr.sampledTip ? transformSampledTip(abr.sampledTip, transform) : undefined };
-      }
-      const bounds = abr?.sampledTip?.bounds;
-      const radius = bounds ? Math.hypot(Math.max(position.x - bounds.left, bounds.right - position.x),
-        Math.max(position.y - bounds.top, bounds.bottom - position.y)) : dab.radius;
-      result.push({ ...dab, ...position, radius, abr });
+      result.push(movedDab(dab, transforms[i]!));
     }
   }
   return result;
+}
+
+/**
+ * `dab` where a rigid `transform` puts it. ABR orientation and UV handedness are transformed together, including the
+ * secondary tip. Texture lookup remains in document coordinates, as it does for ordinary painting.
+ */
+export function movedDab(dab: Dab, transform: SymmetryTransform): Dab {
+  const position = symmetryPoint(dab, transform);
+  let abr = dab.abr;
+  if (abr) {
+    const data = abr.data.slice();
+    const cosine = data[4]!,
+      sine = data[5]!;
+    data[0] = position.x;
+    data[1] = position.y;
+    data[4] = transform.a * cosine + transform.c * sine;
+    data[5] = transform.b * cosine + transform.d * sine;
+    if (transform.a * transform.d - transform.b * transform.c < 0) data[7] = -data[7]!;
+    abr = { ...abr, data, sampledTip: abr.sampledTip ? transformSampledTip(abr.sampledTip, transform) : undefined };
+  }
+  const bounds = abr?.sampledTip?.bounds;
+  const radius = bounds ? Math.hypot(Math.max(position.x - bounds.left, bounds.right - position.x),
+    Math.max(position.y - bounds.top, bounds.bottom - position.y)) : dab.radius;
+  return { ...dab, ...position, radius, abr };
 }
 
 /** Document-space guide rays use the same axes as the stroke transform. Length only affects the overlay. */

@@ -23,6 +23,11 @@ export const layerQuickParts = [
   quickPart('layers:shade', 'New shade layer', 'shade', (model) => ({
     label: 'New shade layer',
     press: () => model.addShade?.()
+  })),
+  // A layer that keeps what is painted on it as strokes, to change them later.
+  quickPart('layers:strokes', 'New strokes layer', 'strokes', (model) => ({
+    label: 'New strokes layer',
+    press: () => model.addStrokes?.()
   }))
 ];
 

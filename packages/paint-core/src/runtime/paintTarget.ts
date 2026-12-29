@@ -11,7 +11,7 @@ export function paintTarget(document: PaintDocument, { reads = false } = {}) {
   }
 
   if (layer.shapes && !reads && document.activeTarget.type !== 'mask') {
-    throw new Error('This layer holds shapes. Turn them into pixels to change those, or use another layer.');
+    throw new Error(`This layer holds ${layer.strokes ? 'strokes' : 'shapes'}. Turn them into pixels to change those, or use another layer.`);
   }
 
   if (document.activeTarget.type === 'mask') {

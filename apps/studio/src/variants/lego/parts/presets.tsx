@@ -75,6 +75,8 @@ export function PresetPart(
   props: ReturnType<typeof presetNeeds> & {
     /** What the part is called instead of its brush, as the way into the library. */
     label?: string;
+    /** Why a brush does nothing now, as the end of a sentence about it, which disables the tile. */
+    refusal?: string | undefined;
     /** Takes the press instead of choosing the brush; the tile then shows a mark that it opens something. */
     onOpen?: (anchor: Element) => void;
   }
@@ -136,8 +138,8 @@ export function PresetPart(
       data-active={props.active ? '' : undefined}
       aria-pressed={props.active ? 'true' : 'false'}
       aria-label={props.label ?? `${props.preset?.name ?? 'Brush'}${props.modified ? ', modified' : ''}`}
-      title={props.label ? `${props.label}: ${props.preset?.name ?? ''}` : props.modified ? `${props.preset?.name ?? 'Brush'}: changed, not saved` : props.preset?.name}
-      disabled={!props.preset && !props.pinned}
+      title={props.refusal !== undefined ? `A brush ${props.refusal}` : props.label ? `${props.label}: ${props.preset?.name ?? ''}` : props.modified ? `${props.preset?.name ?? 'Brush'}: changed, not saved` : props.preset?.name}
+      disabled={(!props.preset && !props.pinned) || props.refusal !== undefined}
       onClick={(event) => (props.onOpen ? props.onOpen(event.currentTarget) : props.choose())}
     >
       <Show

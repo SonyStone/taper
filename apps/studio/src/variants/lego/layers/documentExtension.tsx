@@ -18,7 +18,8 @@ import { LegoSlider } from './LegoSlider';
  * - Fill beside Opacity, where it does something Opacity does not: in the modes that take it inside the blend, on a
  *   layer with effects, which Fill leaves alone, and where it was lowered already;
  * - the drawing in each blend mode, over the mode's name;
- * - a badge and a page on a layer of shapes, which chooses how they show and can turn them into pixels;
+ * - a badge and a page on a layer of shapes, which chooses how they show and can turn them into pixels, and on one of
+ *   strokes;
  * - one small badge on a layer that has effects or is more than pixels in the Photoshop document it came from, and one
  *   popover row that opens the details, in place of a control for every such setting.
  */
@@ -38,6 +39,11 @@ export function createDocumentExtension(
     const node = nodes().get(id);
     return node?.kind === 'raster' ? node.shapes : undefined;
   };
+  /** Whether those are strokes of brushes. */
+  const keepsStrokes = (id: string) => {
+    const node = nodes().get(id);
+    return node?.kind === 'raster' && !!node.strokes;
+  };
   const look = (id: string) => {
     const node = nodes().get(id);
     const { pixels = false, hard = false } = (node?.kind === 'raster' && node.shapeLook) || {};
@@ -46,7 +52,7 @@ export function createDocumentExtension(
 
   return {
     badges: (layer) => (
-      <Show when={shapesBadge(shapes(layer().id)) ?? badge(nodes().get(layer().id))}>
+      <Show when={shapesBadge(shapes(layer().id), keepsStrokes(layer().id)) ?? badge(nodes().get(layer().id))}>
         {(mark) => (
           <span class={styles.originBadge} title={mark().title}>
             {mark().text}
@@ -96,7 +102,7 @@ export function createDocumentExtension(
         id: 'shapes',
         title: 'Shapes',
         icon: 'shapes',
-        offered: (layer) => !!shapes(layer.id),
+        offered: (layer) => !!shapes(layer.id) && !keepsStrokes(layer.id),
         summary: (layer) => {
           const count = shapes(layer().id)?.length ?? 0;
           return count === 1 ? '1 shape' : `${count} shapes`;
@@ -139,6 +145,23 @@ export function createDocumentExtension(
         headerAction: { label: 'Turn into pixels', icon: 'pixels', run: ({ id }) => shapeLayers.rasterize(id) }
       },
       {
+        id: 'strokes',
+        title: 'Strokes',
+        icon: 'strokes',
+        offered: (layer) => keepsStrokes(layer.id),
+        summary: (layer) => {
+          const count = shapes(layer().id)?.length ?? 0;
+          return count === 1 ? '1 stroke' : `${count} strokes`;
+        },
+        body: () => (
+          <div class={styles.originPage}>
+            <p>What you paint here with a brush or an eraser stays a stroke. The Shapes tool moves strokes, changes their course and width, and gives them another brush.</p>
+            <p>Turned into pixels they are painted on as on any other layer.</p>
+          </div>
+        ),
+        headerAction: { label: 'Turn into pixels', icon: 'pixels', run: ({ id }) => shapeLayers.rasterize(id) }
+      },
+      {
         id: 'photoshop',
         title: 'Photoshop',
         icon: 'layers',
@@ -168,8 +191,8 @@ export function createDocumentExtension(
 }
 
 /** The mark of a layer that holds `shapes`, which may all be text. */
-function shapesBadge(shapes: readonly VectorShape[] | undefined) {
-  return shapes && (shapes.length && shapes.every(isText) ? { text: 'T', title: 'Text' } : { text: 'Sh', title: 'Shapes' });
+function shapesBadge(shapes: readonly VectorShape[] | undefined, strokes: boolean) {
+  return strokes ? { text: 'St', title: 'Strokes' } : shapes && (shapes.length && shapes.every(isText) ? { text: 'T', title: 'Text' } : { text: 'Sh', title: 'Shapes' });
 }
 
 type DocumentNode = ReturnType<LegoServices['document']['state']>['nodes'][number];

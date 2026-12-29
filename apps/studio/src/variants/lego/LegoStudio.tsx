@@ -663,6 +663,8 @@ export function LegoStudio(
                       void (style ? session.tools.shapes.style(style, false) : session.tools.shapes.revert());
                     }
                   }}
+                  brushes={session.tools.strokeBrushes.choices()}
+                  onBrush={(preset) => void services.operators.dispatch('shape.setBrush', { preset }, { source: 'session' })}
                   canOutline={session.tools.shapes.canOutline}
                   onOutline={(of) => void services.operators.dispatch('shape.makePaths', { of }, { source: 'session' })}
                   onDuplicate={() => void services.operators.dispatch('shape.duplicate', undefined, { source: 'session' })}

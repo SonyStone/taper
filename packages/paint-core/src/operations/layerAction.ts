@@ -39,8 +39,8 @@ export const layerActionSchema = z.union([
   z.object({
     type: z.literal('add'),
     place: layerPlaceSchema.optional(),
-    /** Blending the new layer starts with, so that adding it stays one undo step. */
-    patch: z.strictObject({ clipping: z.boolean().optional(), blend: layerBlendSchema.optional() }).optional()
+    /** What the new layer starts with, so that adding it stays one undo step; with `strokes` it keeps what is painted on it as strokes. */
+    patch: z.strictObject({ clipping: z.boolean().optional(), blend: layerBlendSchema.optional(), strokes: z.literal(true).optional() }).optional()
   }),
   /** Adds an adjustment layer with `settings`, clipped to what is right below it with `clipping`. */
   z.object({

@@ -259,6 +259,7 @@ export function createTestServices() {
       active: off, pick: vi.fn(), update: vi.fn(), chosen: () => [], remove: vi.fn(), duplicate: vi.fn(), deselect: vi.fn(), combine: vi.fn(),
       canOrder: () => false, order: vi.fn(), align: vi.fn(), setSeveral: vi.fn(), canOutline: () => false, outline: vi.fn()
     },
+    strokeBrushes: { use: vi.fn() },
     pencil: { setCuts: vi.fn() },
     reshape: { setKind: vi.fn() },
     shapeGradient: {
@@ -390,6 +391,7 @@ export function createTestServices() {
         tool: context.tool,
         supportsSymmetry: ready,
         paintsWithBrush: ready,
+        toolRefusal: () => undefined,
         canChangeBrush: ready,
         usePreset: context.usePreset,
         recentColors,

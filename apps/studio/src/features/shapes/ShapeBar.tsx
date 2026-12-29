@@ -39,6 +39,9 @@ export function ShapeBar(props: {
   onStyle: (style: ShapeStyle) => void;
   /** Receives a style while it is dragged, and nothing once it is dropped. */
   onPreview: (style: ShapeStyle | undefined) => void;
+  /** The brushes to paint the selected strokes with, by preset id, the one in use first. */
+  brushes: readonly { id: string; name: string }[];
+  onBrush: (preset: string) => void;
   onSeveral: (on: boolean) => void;
   onCombine: (how: Combination) => void;
   /** Whether the selected shapes have others of their layer to go over or under. */
@@ -71,6 +74,7 @@ export function ShapeBar(props: {
               aria-label={kinds[kind].label}
               title={kinds[kind].title}
               aria-pressed={props.kind === kind ? 'true' : 'false'}
+              disabled={(kind === 'gradient' || kind === 'areas') && props.look.strokes}
               onClick={() => props.onKind(kind)}
             >
               <SketchIcon name={kinds[kind].icon} size={20} />
@@ -113,7 +117,7 @@ export function ShapeBar(props: {
         <FloatingBarSeparator />
       </Show>
       {props.children}
-      <Show when={props.paints && props.look.kind !== 'line'}>
+      <Show when={props.paints && props.look.kind !== 'line' && !props.look.strokes}>
         <PaintButton
           name="Fill"
           shown={props.look.fill}
@@ -132,7 +136,7 @@ export function ShapeBar(props: {
           onChange={(stroke) => props.onStyle({ stroke })}
         />
       </Show>
-      <Show when={props.paints && props.look.stroke}>
+      <Show when={props.paints && props.look.stroke && (!props.look.strokes || props.selected > 0)}>
         <Length
           label="Line width"
           value={props.look.width}
@@ -141,7 +145,30 @@ export function ShapeBar(props: {
           onChange={(width) => props.onStyle({ width })}
         />
       </Show>
-      <Show when={props.selected > 0 && !shades()}>
+      <Show when={props.look.strokes && props.selected > 0}>
+        <Flyout
+          label="Brush of the stroke"
+          title={props.look.brush === undefined ? 'Brush: paint the stroke with another one' : `Brush: ${props.look.brush}`}
+          face={<SketchIcon name="brush" size={20} />}
+        >
+          {(close) => (
+            <For each={props.brushes}>
+              {(brush) => (
+                <FlyoutItem
+                  icon="brush"
+                  label={brush.name}
+                  checked={props.look.brush === brush.name}
+                  onClick={() => {
+                    props.onBrush(brush.id);
+                    close();
+                  }}
+                />
+              )}
+            </For>
+          )}
+        </Flyout>
+      </Show>
+      <Show when={props.selected > 0 && !shades() && !props.look.strokes}>
         <span class={styles.length} title="Opacity of the shape">
           <ScrubNumber
             label="Shape opacity"
@@ -168,7 +195,7 @@ export function ShapeBar(props: {
       <Show when={props.selected > 0}>
         <FloatingBarSeparator />
       </Show>
-      <Show when={props.selected > 1}>
+      <Show when={props.selected > 1 && !props.look.strokes}>
         <Flyout label="Combine shapes" title="Combine the selected shapes into one" face={<SketchIcon name="shapesUnite" size={20} />}>
           {(close) => (
             <For each={combinations}>

@@ -13,6 +13,7 @@ import {
 } from '@taperpaint/psd';
 import { openPsd, type PsdBudgetOptions, type PsdViewerDocument } from '@taperpaint/psd/viewer';
 import { TILE_SIZE } from './brush';
+import { cutBytes, joinBytes } from './bytePieces';
 import type { Camera, ViewSize } from './camera';
 import type { ColorTable } from './colorTable';
 import { frameClip, type LayerFrame } from './frame';
@@ -33,7 +34,7 @@ import { composeStack, quantized, tileSources } from './layerStack';
 import { paintBlend, psdBlend } from './psdBlend';
 import { movePsdText } from './psdText';
 import { layerTree, MAX_FOLDERS, parentKey, shownLayers, type ShownLayer } from './layerTree';
-import { packTile, TILE_BYTES, unpackTile, type TileData } from './tilePixels';
+import { packTile, unpackTile, type TileData } from './tilePixels';
 import { writeLargePsd } from './writeLargePsd';
 
 /**
@@ -164,7 +165,7 @@ export async function writePsdFile(
     await composeCanvas(composite, canvas, options.compose ?? cpuComposer(nodes, read, linearBlending));
   }
 
-  const sourceBytes = source && !ordinary ? await joinSource(source, read) : undefined;
+  const sourceBytes = source && !ordinary ? await joinBytes(source.pieces, source.length, async (piece) => (piece instanceof Uint8Array ? piece : read(piece))) : undefined;
   const sameCanvas =
     !!source &&
     canvas.left === corner.left &&
@@ -365,29 +366,6 @@ function cpuComposer(nodes: readonly DocumentNode[], read: (data: TileData) => P
   };
 }
 
-/** The bytes of `source`, from its pieces. */
-async function joinSource(source: PsdSource, read: (data: TileData) => Promise<Uint8Array>): Promise<Uint8Array> {
-  const bytes = new Uint8Array(source.length);
-  for (const [index, piece] of source.pieces.entries()) {
-    const pixels = unpackTile(piece instanceof Uint8Array ? piece : await read(piece));
-    bytes.set(pixels.subarray(0, source.length - index * TILE_BYTES), index * TILE_BYTES);
-  }
-
-  return bytes;
-}
-
-/** Cuts `bytes` into the pieces of a `PsdSource`, each stored by `capture`. */
-async function cutSource(bytes: Uint8Array, capture: (pixels: Uint8Array) => Promise<TileData>) {
-  const pieces: TileData[] = [];
-  for (let start = 0; start < bytes.length; start += TILE_BYTES) {
-    const piece = new Uint8Array(TILE_BYTES);
-    piece.set(bytes.subarray(start, start + TILE_BYTES));
-    pieces.push(await capture(packTile(piece)));
-  }
-
-  return pieces;
-}
-
 /** Whether `file` starts with the Photoshop signature. */
 export async function isPsdFile(file: Blob) {
   const signature = new Uint8Array(await file.slice(0, 4).arrayBuffer());
@@ -505,7 +483,7 @@ export async function readPsdFile(
       notShown: nodes.filter(({ psd }) => psd?.effects || psd?.hidden).length,
       flattened: source ? 0 : psd.nodes.filter(({ content, undrawnEffects }) => content !== 'pixels' || undrawnEffects.length).length
     },
-    ...(source ? { psdSource: { width, height, length: source.length, pieces: await cutSource(source, capture) } } : {})
+    ...(source ? { psdSource: { width, height, length: source.length, pieces: await Promise.all(cutBytes(source).map(capture)) } } : {})
   };
 }
 

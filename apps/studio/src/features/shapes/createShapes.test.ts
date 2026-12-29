@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
+import { defaultBrush } from '@taperpaint/core/brush';
 import type { OperationSettlement } from '@taperpaint/core/operations/document';
 import { applyMatrix, type ShapeBounds, type VectorShape } from '@taperpaint/core/vectorShapes';
 import { createRoot, createSignal, flush } from 'solid-js';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { orderSteps } from './arrangeShapes';
-import { createShapes, vectorLayersOf, type VectorLayerView } from './createShapes';
+import { createShapes, vectorLayersOf, type StrokeBrush, type VectorLayerView } from './createShapes';
 import type { VectorCommand } from './vectorEdit';
 
 let dispose: (() => void) | undefined;
@@ -14,7 +15,7 @@ afterEach(() => dispose?.());
 const pen = { shiftKey: false, altKey: false, pressure: 1 };
 
 /** The tool over a drawing that keeps every change at once, or once `settle` is called with `held`. */
-function mount(layers: VectorLayerView[] = [], held = false, frames: ShapeBounds[] = []) {
+function mount(layers: VectorLayerView[] = [], held = false, frames: ShapeBounds[] = [], strokeBrush?: StrokeBrush) {
   const [drawing, setDrawing] = createSignal<{ layers: readonly VectorLayerView[]; activeId: string }>({
     layers, activeId: layers.at(-1)?.id ?? 'pixels'
   });
@@ -29,6 +30,7 @@ function mount(layers: VectorLayerView[] = [], held = false, frames: ShapeBounds
       colors: () => ({ foreground: '#112233', background: '#ffffff' }),
       layers: () => drawing().layers,
       activeLayer: () => drawing().activeId,
+      strokeBrush: () => strokeBrush,
       selectLayer: (activeId) => { setDrawing((state) => ({ ...state, activeId })); },
       scale: () => 2,
       toScreen: ({ x, y }) => ({ x: x * 2, y: y * 2 }),
@@ -73,7 +75,7 @@ function mount(layers: VectorLayerView[] = [], held = false, frames: ShapeBounds
   function applied(command: VectorCommand) {
     return ({ layers, activeId }: { layers: readonly VectorLayerView[]; activeId: string }) => {
       const change = (id: string, next: (shapes: readonly VectorShape[]) => readonly VectorShape[]) => ({
-        activeId, layers: layers.map((layer) => (layer.id === id ? { id, shapes: next(layer.shapes) } : layer))
+        activeId, layers: layers.map((layer) => (layer.id === id ? { ...layer, shapes: next(layer.shapes) } : layer))
       });
       switch (command.action) {
         case 'add':
@@ -373,6 +375,27 @@ it('lines up the selected shapes and keeps them selected', async () => {
   // In line already, which makes no step to undo.
   expect(shapes.align('bottom')).toBeUndefined();
   expect(commands).toHaveLength(1);
+});
+
+it('draws strokes of the brush in use on a layer of them, whatever shapes are painted with', async () => {
+  const { color: _color, size, ...settings } = defaultBrush();
+  const brush = { name: 'Chalk', settings, images: ['tip'], size };
+  const { shapes, layers, drag } = mount([{ id: 'a', shapes: [], strokes: true }], false, [], brush);
+  shapes.update({ kind: 'rect', filled: true, width: 3 });
+  flush();
+  expect(shapes.look()).toMatchObject({ strokes: true, fill: undefined, stroke: '#112233' });
+  await drag([100, 100], [150, 140]);
+  const drawn = () => layers()[0]!.shapes[0]!;
+  expect(drawn()).toMatchObject({ geometry: { kind: 'rect' }, stroke: { color: '#112233', width: 32, brush: { name: 'Chalk', images: ['tip'] } } });
+  expect(drawn()).not.toHaveProperty('fill');
+  expect(drawn().stroke!.brush).not.toHaveProperty('size');
+
+  // Another brush keeps the chance the stroke was painted with, and leaves how other shapes are painted alone.
+  const { seed } = drawn().stroke!.brush!;
+  await shapes.style({ brush: { ...brush, name: 'Ink' }, width: 9 });
+  flush();
+  expect(drawn().stroke).toMatchObject({ width: 9, brush: { name: 'Ink', seed } });
+  expect(shapes.settings()).toMatchObject({ filled: true, width: 3 });
 });
 
 it('finds shapes only on layers that show', () => {

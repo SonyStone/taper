@@ -45,6 +45,8 @@ export function createTileResidency(
   const device = root.device;
   const cache = new Map<string, PaintTile>();
   const spareTiles: PaintTile[] = [];
+  /** Tiles whose pixels are nowhere else yet; see `keep`. */
+  const kept = new Set<string>();
   const samplingScratch: StrokeScratch[] = [];
   let sharedScratch = false;
   let residentLimit = Math.max(1, options.cacheTiles ?? MAX_RESIDENT_TILES);
@@ -158,6 +160,24 @@ export function createTileResidency(
     has: (id: string) => cache.has(id),
     readTile,
 
+    /**
+     * Holds the resident tiles `ids`, whose pixels were not read back, against eviction until `readKept` or `releaseWhere`
+     * takes them. The caller keeps no more than `keepLimit`.
+     */
+    keep(ids: Iterable<string>) {
+      for (const id of ids) {
+        if (!cache.has(id)) {
+          throw new Error('A tile that was to be kept is not resident.');
+        }
+
+        kept.add(id);
+      }
+    },
+    /** How many tiles may be kept, which leaves the others enough to work with. */
+    get keepLimit() {
+      return Math.floor(residentLimit / 2);
+    },
+
     /** Whether sampling tools currently borrow shared scratch instead of per-tile scratch. */
     get sharedScratch() {
       return sharedScratch;
@@ -239,7 +259,10 @@ export function createTileResidency(
       // Keep map failures as Results while capture waits for capacity. Only readBack may reject.
       for (const { chunk, alpha, ready } of reads) {
         const pixels = unwrapResult(await ready);
-        chunk.forEach((id, index) => outputs.set(id, { pixels: pixels[index]!, alpha: alpha[index]! }));
+        chunk.forEach((id, index) => {
+          outputs.set(id, { pixels: pixels[index]!, alpha: alpha[index]! });
+          kept.delete(id);
+        });
       }
 
       return outputs;
@@ -261,6 +284,7 @@ export function createTileResidency(
         if (owned(id)) {
           spareTiles.push(tile);
           cache.delete(id);
+          kept.delete(id);
         }
       }
     },
@@ -277,6 +301,7 @@ export function createTileResidency(
       }
 
       cache.clear();
+      kept.clear();
       spareTiles.length = 0;
       for (const scratch of samplingScratch) {
         destroyStrokeScratch(scratch);
@@ -348,7 +373,7 @@ export function createTileResidency(
     reuse?: ReadonlySet<string>
   ) {
     // Amortize readback synchronization over a small LRU batch as the stroke grows.
-    const victims = evictionVictims(cache, count, pinned, reuse);
+    const victims = evictionVictims(cache, count, kept.size ? new Set([...kept, ...(pinned ?? [])]) : pinned, reuse);
     // A tile loaded only for pickup still matches its saved snapshot. Reading it
     // back again makes large smudge footprints thrash the CPU/GPU boundary.
     const active = victims.filter(([id, tile]) => stroke.tiles.has(id) && tile.strokeDirty);

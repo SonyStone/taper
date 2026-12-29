@@ -605,6 +605,24 @@ export function LayersStripPart(props: {
                 >
                   <SketchIcon name="plus" size={16} />
                 </button>
+                <Show when={props.wide && props.model.addStrokes}>
+                  {(addStrokes) => (
+                    <button
+                      type="button"
+                      class={styles.headerBtn}
+                      aria-label="New strokes layer"
+                      title="New strokes layer: what you paint on it can be moved, reshaped and given another brush"
+                      disabled={!props.model.ready()}
+                      onClick={() => {
+                        if (structural()) {
+                          addStrokes()();
+                        }
+                      }}
+                    >
+                      <SketchIcon name="strokes" size={16} />
+                    </button>
+                  )}
+                </Show>
                 <Show when={props.model.addShade}>
                   {(addShade) => (
                     <button

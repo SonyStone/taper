@@ -4,6 +4,7 @@ import type { OperationSettlement } from '@taperpaint/core/operations/document';
 import { moveShapeBy, multiplyMatrix, outlineBounds, placeShape, shapeAt, type ShapeBounds, type VectorShape } from '@taperpaint/core/vectorShapes';
 import type { Paint } from '@taperpaint/core/vectorPaint';
 import { maxStabilizerLevel } from '@taperpaint/core/strokeSettings';
+import type { LineBrush } from '@taperpaint/core/vectorBrush';
 import { createMemo, createSignal } from 'solid-js';
 import { createStoredSettings } from '../../shared/createStoredSettings';
 import { jsonSetting, settingsKeys } from '../../shared/settings/settingsStore';
@@ -34,6 +35,8 @@ export function createShapes(options: {
   /** The vector layers that show, bottom to top. */
   layers: () => readonly VectorLayerView[];
   activeLayer: () => string;
+  /** The brush in use, which paints what is drawn on a layer of strokes; undefined for one that cannot. */
+  strokeBrush?: () => StrokeBrush | undefined;
   selectLayer: (id: string) => unknown;
   /** CSS pixels a document pixel takes on the screen. */
   scale: () => number;
@@ -77,6 +80,8 @@ export function createShapes(options: {
     return options.active() ? (draft() ?? stored()) : undefined;
   });
   const selected = () => only(chosen());
+  /** Whether the active layer holds strokes of brushes, which is what is drawn on it then. */
+  const onStrokes = () => !!options.layers().find(({ id }) => id === options.activeLayer())?.strokes;
   /** Where the selected shapes can go among the others of their layer, and the order that makes. A drag does not ask for it anew. */
   const orders = createMemo(() => {
     const at = options.active() ? stored() : undefined;
@@ -89,6 +94,7 @@ export function createShapes(options: {
   });
 
   return {
+    onStrokes,
     /** Whether a tool that works with shapes is chosen. */
     active: options.active,
     settings,
@@ -124,19 +130,20 @@ export function createShapes(options: {
         return {
           kind: isLine(shape) ? 'line' : shape.geometry.kind,
           fill: shape.fill, stroke: shape.stroke?.color, width: shape.stroke?.width ?? settings().width,
-          radius: shape.geometry.kind === 'rect' ? (shape.geometry.radius ?? 0) : 0, opacity: shape.opacity ?? 1
+          radius: shape.geometry.kind === 'rect' ? (shape.geometry.radius ?? 0) : 0, opacity: shape.opacity ?? 1,
+          ...(shape.stroke?.brush && { strokes: true, brush: shape.stroke.brush.name })
         };
       }
 
       const { kind, width, radius } = settings();
       const { fill, stroke } = paint(kind === 'select' || kind === 'width' || kind === 'reshape' || kind === 'gradient' || kind === 'areas' ? 'rect' : kind === 'pencil' ? 'pen' : kind);
-      return { kind, fill, stroke: stroke?.color, width, radius, opacity: 1 };
+      return { kind, fill, stroke: stroke?.color, width, radius, opacity: 1, ...(onStrokes() && { strokes: true }) };
     },
     deselect: () => setSelection(undefined),
     /** Changes the look of the selected shape, and of the next one drawn. `keep` false only shows it. */
     style(patch: ShapeStyle, keep = true): Promise<OperationSettlement> | undefined {
       const at = heldAll();
-      if (keep && !at?.shapes.some(({ geometry }) => geometry.kind === 'text')) {
+      if (keep && !onStrokes() && !at?.shapes.some(({ geometry }) => geometry.kind === 'text')) {
         const pen = ['pen', 'pencil'].includes(currentSettings().kind);
         update({
           ...(patch.fill !== undefined && { [pen ? 'penFilled' : 'filled']: patch.fill !== null }),
@@ -504,6 +511,11 @@ export function createShapes(options: {
   /** What a new shape of `kind` is painted with: a filled one takes the second color for its line. */
   function paint(kind: ShapeKind | 'pen'): Pick<VectorShape, 'fill' | 'stroke'> {
     const { width, ...settings } = currentSettings();
+    const brush = onStrokes() ? options.strokeBrush?.() : undefined;
+    if (brush) {
+      return { stroke: { color: options.colors().foreground, width: brush.size, brush: withSeed(brush) } };
+    }
+
     const [filled, stroked] = kind === 'pen' ? [settings.penFilled, settings.penStroked] : [settings.filled, settings.stroked];
     const { foreground, background } = options.colors();
     const fills = filled && kind !== 'line';
@@ -592,13 +604,13 @@ export function createShapes(options: {
 export type Shapes = ReturnType<typeof createShapes>;
 
 /** A vector layer as the tool reads it from the engine's state. */
-export type VectorLayerView = { id: string; shapes: readonly VectorShape[] };
+export type VectorLayerView = { id: string; shapes: readonly VectorShape[]; /** They are strokes of brushes; see `Layer.strokes`. */ strokes?: true };
 
 /** The vector layers of an engine state that show, bottom to top. */
 export function vectorLayersOf({ nodes }: {
-  nodes: readonly { id: string; parentId?: string; visible: boolean; shapes?: readonly VectorShape[] }[];
+  nodes: readonly { id: string; parentId?: string; visible: boolean; shapes?: readonly VectorShape[]; strokes?: true }[];
 }): VectorLayerView[] {
-  return nodes.flatMap(({ id, shapes }) => (shapes && nodeShows(nodes, id) ? [{ id, shapes }] : []));
+  return nodes.flatMap(({ id, shapes, strokes }) => (shapes && nodeShows(nodes, id) ? [{ id, shapes, ...(strokes && { strokes }) }] : []));
 }
 
 /** What the shape tool does and how the next shape looks. */
@@ -646,10 +658,17 @@ export type ShapeLook = {
   radius: number;
   /** From 0 to 1. */
   opacity: number;
+  /** It is about strokes of brushes, which have a color and a size only. */
+  strokes?: true;
+  /** What the brush of a stroke is called, if it is known. */
+  brush?: string | undefined;
 };
 
-/** A change of a shape's look; `null` takes its fill or its line away. */
-export type ShapeStyle = { fill?: string | null; stroke?: string | null; width?: number; radius?: number; opacity?: number };
+/** A brush to paint strokes with, as {@link LineBrush} has it, and the size it was chosen with. */
+export type StrokeBrush = Pick<LineBrush, 'name' | 'settings' | 'images'> & { size: number };
+
+/** A change of a shape's look; `null` takes its fill or its line away, and `brush` paints a stroke of a layer of them. */
+export type ShapeStyle = { fill?: string | null; stroke?: string | null; width?: number; radius?: number; opacity?: number; brush?: StrokeBrush };
 
 /** What the tool can do, in the order the bar lists it. */
 export const shapeKinds = ['select', 'pen', 'pencil', 'width', 'reshape', 'gradient', 'areas', 'rect', 'ellipse', 'line'] as const satisfies readonly ShapeSettings['kind'][];
@@ -700,9 +719,14 @@ export function styledShape({ fill, stroke, opacity = 1, ...shape }: VectorShape
     ...shape,
     geometry: patch.radius !== undefined && geometry.kind === 'rect' ? { ...geometry, radius: patch.radius } : geometry,
     ...(nextFill && { fill: nextFill }),
-    ...(color && { stroke: { ...stroke, color, width: patch.width ?? stroke?.width ?? width } }),
+    ...(color && { stroke: { ...stroke, color, width: patch.width ?? stroke?.width ?? width, ...(patch.brush && { brush: withSeed(patch.brush, stroke?.brush) }) } }),
     ...((patch.opacity ?? opacity) < 1 && { opacity: patch.opacity ?? opacity })
   };
+}
+
+/** `brush` for one stroke, which has random parts of its own, and all else that `before` says of how it was drawn. */
+function withSeed({ size: _, ...brush }: StrokeBrush, before?: LineBrush): LineBrush {
+  return { ...before, ...brush, seed: before?.seed ?? crypto.getRandomValues(new Uint32Array(1))[0]! };
 }
 
 /** `shape` with only its edge to press. */

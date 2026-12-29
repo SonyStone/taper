@@ -91,7 +91,7 @@ export const transformEdit = defineDocumentEdit({
       }
 
       if (session.shapes && (command.warp || !isAffine(command.matrix))) {
-        throw new Error('Shapes cannot be distorted or warped. Turn them into pixels first.');
+        throw new Error(`${session.copyInfo.strokes ? 'Strokes' : 'Shapes'} cannot be distorted or warped. Turn them into pixels first.`);
       }
 
       session.preparation?.cancel();
@@ -104,7 +104,8 @@ export const transformEdit = defineDocumentEdit({
         command.interpolation,
         command.warp && warpNumbers(command.warp)
       );
-      if (current && !unchanged(session)) {
+      // Strokes are painted by the renderer, which nothing but the command under way may use.
+      if (current && !unchanged(session) && !session.copyInfo.strokes) {
         session.preparation = prepareTransform(context, { ...session }, current);
       }
       return { changes: [] };
@@ -265,7 +266,8 @@ async function begin(context: DocumentEditContext): Promise<TransformSession> {
       ...(layer.clipsApart && { clipsApart: true }),
       ...(layer.alphaFills && { alphaFills: true }),
       ...(layer.effects && { effects: layer.effects }),
-      ...(layer.shapeLook && { shapeLook: layer.shapeLook })
+      ...(layer.shapeLook && { shapeLook: layer.shapeLook }),
+      ...(layer.strokes && { strokes: true })
     },
     original: new Map(layer.tiles),
     ...(layer.shapes && { shapes: layer.shapes }),
@@ -577,16 +579,19 @@ async function placedShapes(
 ): Promise<DocumentEditResult> {
   const { layerId, matrix, original, stamped } = session;
   const placement = shapeMatrix(matrix);
-  const next = shapes.map((shape) => transformShape(shape, placement));
+  const placed = shapes.map((shape) => transformShape(shape, placement));
   const retain = resultBudget(original);
   const changes: TileChange[] = [];
   const before = stamped ? [] : shapes;
   const pause = workYield(check);
-  for (const [key, draw] of redrawnTiles(before, next, session.copyInfo.shapeLook?.hard)) {
-    const after = draw();
+  const drawn = session.copyInfo.strokes
+    ? await context.paintStrokes!({ shapes: before, tiles: stamped ? new Map() : original }, placed)
+    : { shapes: placed, tiles: redrawnTiles(before, placed, session.copyInfo.shapeLook?.hard) };
+  for (const [key, draw] of drawn.tiles) {
+    const after = typeof draw === 'function' ? draw() : draw;
     const tile = stamped ? undefined : original.get(key);
     if (after || tile) {
-      changes.push({ layerId, key, before: tile, after: after && retain(after) });
+      changes.push({ layerId, key, before: tile, after: after instanceof Uint8Array ? retain(after) : after });
     }
 
     await pause();
@@ -596,7 +601,7 @@ async function placedShapes(
     ? await movedMask(context, session, session.mask, integerOffset(session), check)
     : [];
   check?.();
-  return { changes: [...changes, ...moved], content: { layerId, shapes: next } };
+  return { changes: [...changes, ...moved], content: { layerId, shapes: drawn.shapes } };
 }
 
 /**

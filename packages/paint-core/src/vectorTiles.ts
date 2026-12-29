@@ -266,7 +266,7 @@ export function changedTiles(before: readonly VectorShape[], next: readonly Vect
 }
 
 /** The shapes that change places from `before` to `next`, which are the same ones: as few as leave the others in one order. */
-function reordered(before: readonly VectorShape[], next: readonly VectorShape[]): VectorShape[] {
+export function reordered(before: readonly VectorShape[], next: readonly VectorShape[]): VectorShape[] {
   const places = new Map(before.map((shape, index) => [shape, index]));
   // The longest run of `next` that has its order from `before`: of each length found so far, the one that ends lowest.
   const ends: number[] = [];

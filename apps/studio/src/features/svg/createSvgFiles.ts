@@ -6,7 +6,7 @@ import { bandArea, type VectorCommand } from '../shapes';
 import { readSvg } from './readSvg';
 import { writeSvg, type SvgLayer } from './writeSvg';
 
-type LayerNode = Pick<DocumentNode, 'id' | 'name' | 'visible' | 'opacity' | 'blend' | 'parentId'> & { shapes?: readonly VectorShape[] };
+type LayerNode = Pick<DocumentNode, 'id' | 'name' | 'visible' | 'opacity' | 'blend' | 'parentId'> & { shapes?: readonly VectorShape[]; strokes?: true };
 
 /** SVG files as shapes: one brought in becomes a layer of shapes, and the layers of shapes are written as one. */
 export function createSvgFiles(options: {
@@ -70,7 +70,8 @@ export function createSvgFiles(options: {
     };
     return nodes.flatMap((node) => {
       const folders = around(node);
-      return node.shapes?.length && nodeShows(nodes, node.id) && (!frame || folders.some(({ id }) => id === frame.id))
+      // What brushes painted is no shape that an SVG could have.
+      return node.shapes?.length && !node.strokes && nodeShows(nodes, node.id) && (!frame || folders.some(({ id }) => id === frame.id))
         ? [{ name: node.name, blend: node.blend, shapes: node.shapes, opacity: folders.reduce((opacity, folder) => opacity * folder.opacity, node.opacity) }]
         : [];
     });

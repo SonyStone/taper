@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { curvePoint } from './bezier';
 import type { Point } from './camera';
 import { applyMatrix, invertMatrix, multiplyMatrix, type ShapeMatrix } from './shapeMatrix';
+import { lineBrushSchema, type LineBrush } from './vectorBrush';
 import { cornerKinds, lineCurves, lineParts } from './vectorCorners';
 import { colorSchema as color, isGradient, movedPaint, paintSchema, type Paint } from './vectorPaint';
 import { createLineWidths, lineBand, linePart, type LinePart, type WidthStop } from './vectorWidths';
@@ -129,7 +130,9 @@ export const vectorShapeSchema = z.object({
    * ends and joins are round unless they say otherwise; a pointed join is cut where it would be longer than four widths.
    */
   stroke: z.object({
-    color: paintSchema, width: finite.positive().max(5_000), cap: z.enum(['butt', 'square']).optional(), join: z.enum(['miter', 'bevel']).optional()
+    color: paintSchema, width: finite.positive().max(5_000), cap: z.enum(['butt', 'square']).optional(), join: z.enum(['miter', 'bevel']).optional(),
+    /** The brush that paints it in place of an even line; the ends and joins are those of the brush then. */
+    brush: lineBrushSchema.optional()
   }).optional(),
   /** How much the whole shape covers, its line over its fill; all of it by default. */
   opacity: finite.min(0).max(1).optional()
@@ -181,6 +184,11 @@ export function hasGradient({ fill, stroke }: VectorShape): boolean {
 /** Whether `shape` has corners apart from their points, a line with ends or joins that are not round, or lets through. */
 export function hasOwnFinish({ geometry, stroke, opacity }: VectorShape): boolean {
   return opacity !== undefined || !!stroke?.cap || !!stroke?.join || (geometry.kind === 'path' && geometry.subpaths.some(({ nodes }) => nodes.some(({ corner }) => corner)));
+}
+
+/** Whether a brush paints the line of `shape`. */
+export function hasLineBrush({ stroke }: VectorShape): boolean {
+  return !!stroke?.brush;
 }
 
 /** Whether the line of `shape` has a width that changes on its way. */
@@ -333,8 +341,16 @@ export function shapeBounds(shape: VectorShape): ShapeBounds {
     // A pointed join reaches as far as its limit, and the corner of a square end over half of the width.
     const half = placedOutline(shape).length ? (width / 2) * (join === 'miter' ? miterLimit : cap === 'square' ? Math.SQRT2 : 1) : 0;
     bounds = { left: left - half, top: top - half, right: right + half, bottom: bottom + half };
+    // A brush paints beside the line too, and leaves out some of it.
+    const { painted } = shape.stroke?.brush ?? {};
+    if (painted) {
+      bounds = {
+        left: Math.min(left, painted.left), top: Math.min(top, painted.top), right: Math.max(right, painted.right), bottom: Math.max(bottom, painted.bottom)
+      };
+    }
+
     // Where a line has widths of its own they may be more than that of its stroke.
-    for (const { x, y } of strokeBand(shape)?.band.flat() ?? []) {
+    for (const { x, y } of (painted ? undefined : strokeBand(shape))?.band.flat() ?? []) {
       bounds = { left: Math.min(bounds.left, x), top: Math.min(bounds.top, y), right: Math.max(bounds.right, x), bottom: Math.max(bounds.bottom, y) };
     }
 
@@ -431,6 +447,11 @@ export function placeShape(before: VectorShape, matrix: ShapeMatrix): VectorShap
   const [a, b, c, d, e, f] = matrix;
   const high = Math.hypot(c, d);
   const wide = shape.geometry.kind === 'text' ? high : Math.hypot(a, b);
+  // What only turns or moves leaves the outline alone, which rounding would change a little.
+  if (Math.abs(wide - 1) < 1e-9 && Math.abs(high - 1) < 1e-9) {
+    return { ...shape, matrix: [a, b, c, d, e, f] };
+  }
+
   return wide && high
     ? { ...shape, geometry: scaled(shape.geometry, wide, high), matrix: [a / wide, b / wide, c / high, d / high, e, f] }
     : { ...shape, matrix: [a, b, c, d, e, f] };
@@ -446,11 +467,22 @@ export function movedShape(shape: VectorShape, by: ShapeMatrix): VectorShape {
   return { ...withMovedPaint(shape, by), matrix: multiplyMatrix(by, shape.matrix) };
 }
 
+/** What `by` makes of where a brush painted, which only a plain move leaves as it is. */
+function movedBrush({ painted, ...brush }: LineBrush, [a, b, c, d, x, y]: ShapeMatrix): LineBrush {
+  return painted && a === 1 && b === 0 && c === 0 && d === 1
+    ? { ...brush, painted: { left: painted.left + x, top: painted.top + y, right: painted.right + x, bottom: painted.bottom + y } }
+    : brush;
+}
+
 function withMovedPaint(shape: VectorShape, by: ShapeMatrix): VectorShape {
   const { fill, stroke } = shape;
   return {
     ...shape, ...(isGradient(fill) && { fill: movedPaint(fill, by) }),
-    ...(stroke && isGradient(stroke.color) && { stroke: { ...stroke, color: movedPaint(stroke.color, by) } })
+    ...(stroke && (isGradient(stroke.color) || stroke.brush) && {
+      stroke: {
+        ...stroke, ...(isGradient(stroke.color) && { color: movedPaint(stroke.color, by) }), ...(stroke.brush && { brush: movedBrush(stroke.brush, by) })
+      }
+    })
   };
 }
 

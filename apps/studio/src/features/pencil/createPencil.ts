@@ -3,6 +3,7 @@ import type { Curve } from '@taperpaint/core/bezier';
 import type { Point } from '@taperpaint/core/camera';
 import type { CanvasContact } from '@taperpaint/core/input';
 import { fitPath } from '@taperpaint/core/pathFit';
+import { pressureWidths, widthOf } from '@taperpaint/core/pressureWidths';
 import { studioProcessors, type StrokeProcessor } from '@taperpaint/core/strokeProcessors';
 import { defaultStrokeSettings } from '@taperpaint/core/strokeSettings';
 import { lineParts } from '@taperpaint/core/vectorCorners';
@@ -10,7 +11,6 @@ import type { VectorNode, VectorShape } from '@taperpaint/core/vectorShapes';
 import { createEffect, createMemo, createSignal } from 'solid-js';
 import { joinedWidths, openPath, reversed, type PathLine } from '../pen';
 import type { Shapes, VectorLayerView } from '../shapes';
-import { pressureWidths, widthOf } from './pressureWidths';
 import { createTrimmer, type Trimmer } from './createTrimmer';
 
 /**

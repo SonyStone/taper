@@ -1,5 +1,7 @@
 import { defineDocumentEdit, type DocumentEditContext, type DocumentEditResult } from '@taperpaint/core/composition/documentEdit';
-import { drawsShapes, type Layer, type TileChange } from '@taperpaint/core/document';
+import { drawsShapes, type Layer, type LayerContent, type TileChange } from '@taperpaint/core/document';
+import { isBrushStroke } from '@taperpaint/core/lineStrokes';
+import type { TileData } from '@taperpaint/core/tilePixels';
 import { maxShapes, vectorShapeSchema, type VectorShape } from '@taperpaint/core/vectorShapes';
 import { redrawnTiles } from '@taperpaint/core/vectorTiles';
 import { z } from 'zod';
@@ -7,6 +9,7 @@ import { z } from 'zod';
 /**
  * The engine half of the shape tool: changes the shapes of a vector layer and draws the tiles they reach anew, as one
  * undo step. `add` puts a shape on top of the active vector layer, or into a new one above where another layer is active;
+ * strokes of brushes and other shapes each go to layers of their own kind (see `Layer.strokes`);
  * `add-layer` puts shapes into a new layer above the active one, whatever that is;
  * `replace` puts shapes where the topmost of some others was, which go, or on top where there are none to go; one
  * that keeps its id keeps its place. `insert` puts one at a place among the others, counted from the bottom.
@@ -26,19 +29,16 @@ export const vectorEdit = defineDocumentEdit({
       case 'add': {
         const { shape, name } = command;
         const active = context.mask ? undefined : context.active;
-        if (active?.shapes) {
+        if (active?.shapes && !!active.strokes === isBrushStroke(shape)) {
           const layer = editable(active);
-          return { ...changed(layer, [...layer.shapes, shape]), reply: { layerId: layer.id } };
+          return { ...(await changed(context, layer, [...layer.shapes, shape])), reply: { layerId: layer.id } };
         }
 
-        const layer = { id: context.allocateId!(), name, visible: true, opacity: 1, blend: 'normal' as const, shapes: [shape] };
-        // Its shapes make it a change even where they paint nothing yet, as a line that is only filled.
-        return { ...changed({ ...layer, shapes: [], tiles: new Map() }, layer.shapes), layer, reply: { layerId: layer.id } };
+        return addedLayer(context, name, [shape]);
       }
       case 'add-layer': {
         const { shapes, name } = command;
-        const layer = { id: context.allocateId!(), name, visible: true, opacity: 1, blend: 'normal' as const, shapes };
-        return { ...changed({ ...layer, shapes: [], tiles: new Map() }, shapes), layer, reply: { layerId: layer.id } };
+        return addedLayer(context, name, shapes);
       }
       case 'preview': {
         const layer = shapedLayer(context, command.layerId);
@@ -51,7 +51,7 @@ export const vectorEdit = defineDocumentEdit({
 
         // What an earlier preview changed shows as it is in the drawing again.
         const { keys = [] } = (context.state.get() ?? {}) as { keys?: string[] };
-        const drawn = redrawn(layer, next);
+        const { tiles: drawn } = await redrawn(context, layer, next);
         const tiles = new Map(keys.map((key) => [key, layer.tiles.get(key)] as const));
         drawn.forEach((draw, key) => tiles.set(key, draw()));
         context.state.set({ keys: [...drawn.keys()] });
@@ -66,7 +66,7 @@ export const vectorEdit = defineDocumentEdit({
         return { changes: [] };
       case 'look': {
         const layer = context.layers.find(({ id }) => id === command.layerId);
-        if (!layer?.shapes) {
+        if (!layer?.shapes || layer.strokes) {
           throw new Error('This layer has no shapes any more.');
         }
 
@@ -79,7 +79,7 @@ export const vectorEdit = defineDocumentEdit({
         const layer = shapedLayer(context, command.layerId);
         context.state.set(undefined);
         context.preview.clear();
-        return changed(layer, replaced(layer, command.shapes));
+        return changed(context, layer, replaced(layer, command.shapes));
       }
       case 'replace': {
         const layer = shapedLayer(context, command.layerId);
@@ -90,11 +90,11 @@ export const vectorEdit = defineDocumentEdit({
         const top = layer.shapes.findLastIndex(({ id }) => command.ids.includes(id));
         const place = top < 0 ? layer.shapes.length : top + 1;
         const left = (shapes: readonly VectorShape[]) => shapes.filter(({ id }) => !gone.has(id)).map((shape) => staying.get(shape.id) ?? shape);
-        return changed(layer, [...left(layer.shapes.slice(0, place)), ...added, ...left(layer.shapes.slice(place))]);
+        return changed(context, layer, [...left(layer.shapes.slice(0, place)), ...added, ...left(layer.shapes.slice(place))]);
       }
       case 'insert': {
         const layer = shapedLayer(context, command.layerId);
-        return changed(layer, layer.shapes.toSpliced(command.place, 0, command.shape));
+        return changed(context, layer, layer.shapes.toSpliced(command.place, 0, command.shape));
       }
       case 'order': {
         const layer = shapedLayer(context, command.layerId);
@@ -104,7 +104,7 @@ export const vectorEdit = defineDocumentEdit({
           throw new Error('The shapes of this layer are others by now.');
         }
 
-        return changed(layer, next);
+        return changed(context, layer, next);
       }
       case 'split': {
         const layer = shapedLayer(context, command.layerId);
@@ -114,12 +114,12 @@ export const vectorEdit = defineDocumentEdit({
           throw new Error('A layer has room for 5,000 shapes. Choose fewer at a time.');
         }
 
-        return changed(layer, next);
+        return changed(context, layer, next);
       }
       case 'remove': {
         const layer = shapedLayer(context, command.layerId);
         const gone = new Set(command.ids);
-        return changed(layer, layer.shapes.filter(({ id }) => !gone.has(id)));
+        return changed(context, layer, layer.shapes.filter(({ id }) => !gone.has(id)));
       }
     }
   }
@@ -180,16 +180,41 @@ function replaced(layer: VectorLayer, shapes: readonly VectorShape[]) {
   return layer.shapes.map((shape) => byId.get(shape.id) ?? shape);
 }
 
-/** The tiles that showing `next` on `layer` changes, each with what draws it. */
-function redrawn(layer: VectorLayer, next: readonly VectorShape[]): Map<string, () => Uint8Array | undefined> {
+/** The shapes to keep and the tiles that showing `next` on `layer` changes, each with what draws it. */
+async function redrawn(
+  context: DocumentEditContext, layer: VectorLayer, next: readonly VectorShape[]
+): Promise<{ shapes: readonly VectorShape[]; tiles: Map<string, () => TileData | undefined> }> {
+  if (next.length > maxShapes) {
+    throw new Error(`A layer has room for 5,000 ${layer.strokes ? 'strokes' : 'shapes'}. Use another one.`);
+  }
+
+  if (layer.strokes) {
+    const { shapes, tiles } = await context.paintStrokes!(layer, next);
+    return { shapes, tiles: new Map([...tiles].map(([key, pixels]) => [key, () => pixels] as const)) };
+  }
+
+  if (next.some(({ stroke }) => stroke?.brush)) {
+    throw new Error('Only a layer of strokes holds lines that brushes paint.');
+  }
+
   const tiles = redrawnTiles(layer.shapes, next, layer.shapeLook?.hard);
-  return layer.original ? new Map([...[...layer.tiles.keys()].map((key) => [key, () => undefined] as const), ...tiles]) : tiles;
+  return { shapes: next, tiles: layer.original ? new Map([...[...layer.tiles.keys()].map((key) => [key, () => undefined] as const), ...tiles]) : tiles };
+}
+
+/** The step that puts `shapes` into a new layer above the active one, one of strokes if they are such. */
+async function addedLayer(context: DocumentEditContext, name: string, shapes: readonly VectorShape[]): Promise<DocumentEditResult> {
+  const strokes = shapes.length > 0 && shapes.every(isBrushStroke);
+  const layer = { id: context.allocateId!(), name, visible: true, opacity: 1, blend: 'normal' as const, shapes, ...(strokes && { strokes: true as const }) };
+  const { changes, content } = await changed(context, { ...layer, shapes: [], tiles: new Map() }, shapes);
+  // Its shapes make it a change even where they paint nothing yet, as a line that is only filled.
+  return { changes, content, layer: { ...layer, shapes: content.shapes }, reply: { layerId: layer.id } };
 }
 
 /** The step that gives `layer` the shapes `next`. */
-function changed(layer: VectorLayer, next: readonly VectorShape[]): DocumentEditResult {
-  const changes: TileChange[] = [...redrawn(layer, next)].map(([key, draw]) => ({
+async function changed(context: DocumentEditContext, layer: VectorLayer, next: readonly VectorShape[]) {
+  const { shapes, tiles } = await redrawn(context, layer, next);
+  const changes: TileChange[] = [...tiles].map(([key, draw]) => ({
     layerId: layer.id, key, before: layer.tiles.get(key), after: draw()
   }));
-  return { changes: changes.filter(({ before, after }) => before || after), content: { layerId: layer.id, shapes: next } };
+  return { changes: changes.filter(({ before, after }) => before || after), content: { layerId: layer.id, shapes } satisfies LayerContent };
 }

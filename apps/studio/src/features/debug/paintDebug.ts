@@ -142,6 +142,7 @@ export type PaintDebugState = {
     shapes?: readonly VectorShape[];
     /** How a vector layer shows its shapes, where it does not from their curves and with smooth edges. */
     shapeLook?: ShapeLook;
+    strokes?: true;
     /** Of a node of an opened Photoshop document. */
     psd?: PsdOrigin;
   }[];
@@ -465,10 +466,10 @@ export function installPaintDebug(
         layers: document.nodes.map((node) => {
           const { id, name, kind, visible, opacity, blend, mask, psd } = node;
           const frame = node.kind === 'group' ? node.frame : undefined;
-          const { shapes, shapeLook } = node.kind === 'raster' ? node : {};
+          const { shapes, shapeLook, strokes } = node.kind === 'raster' ? node : {};
           return {
             id, name, kind, visible, opacity, blend, hasMask: !!mask, maskId: mask?.id,
-            ...(frame ? { frame } : {}), ...(shapes ? { shapes: structuredClone(shapes) } : {}), ...(shapeLook ? { shapeLook: { ...shapeLook } } : {}), ...(psd ? { psd: structuredClone(psd) } : {})
+            ...(frame ? { frame } : {}), ...(shapes ? { shapes: structuredClone(shapes) } : {}), ...(shapeLook ? { shapeLook: { ...shapeLook } } : {}), ...(strokes ? { strokes } : {}), ...(psd ? { psd: structuredClone(psd) } : {})
           };
         }),
         activeId: document.activeId,

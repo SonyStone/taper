@@ -1,4 +1,4 @@
-import { defaultPaintSymmetry, paintSymmetrySchema, supportsPaintSymmetry, type PaintSymmetry } from '../symmetry';
+import { defaultPaintSymmetry, paintSymmetrySchema, supportsPaintSymmetry, symmetryTransforms, type PaintSymmetry } from '../symmetry';
 import { defineDocumentFeature } from './documentFeature';
 import { symmetryRenderer } from './symmetryRenderer';
 
@@ -15,5 +15,7 @@ export const symmetryFeature = defineDocumentFeature({
     apply: (_previous, next) => next
   },
   decorateStroke: ({ data, brush, renderer }) =>
-    supportsPaintSymmetry(brush) ? symmetryRenderer(renderer, data) : renderer
+    supportsPaintSymmetry(brush) ? symmetryRenderer(renderer, data) : renderer,
+  strokeCopies: ({ data, brush }) =>
+    supportsPaintSymmetry(brush) ? symmetryTransforms(data).slice(1).map(({ a, b, c, d, x, y }) => [a, b, c, d, x, y]) : []
 });

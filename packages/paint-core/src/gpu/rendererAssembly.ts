@@ -586,6 +586,18 @@ async function assemblePaintRenderer(
     finish(): Promise<TileChange[]> {
       return strokes.finish();
     },
+    /** Ends a stroke that another one goes over at once, leaving its pixels on the GPU; see `keep` of the stroke state. */
+    keepStroke: () => strokes.keep(),
+    /** How many tiles strokes that follow each other may leave on the GPU. */
+    keepLimit: () => residency.keepLimit,
+    /** Reads the tiles `keys` of `layerId` that kept strokes left; undefined where nothing is painted. */
+    async readKept(layerId: string, keys: readonly string[]): Promise<Map<string, Uint8Array | undefined>> {
+      const outputs = await residency.readBack(keys.map((key) => tileId(layerId, key)));
+      return new Map(keys.map((key) => {
+        const { pixels, alpha } = outputs.get(tileId(layerId, key))!;
+        return [key, alpha ? pixels : undefined];
+      }));
+    },
     /** Discards preview pixels and restores the committed document on the next render. */
     cancel() {
       pendingContact = undefined;

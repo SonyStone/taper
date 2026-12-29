@@ -4,19 +4,25 @@ import type { Brush } from '../brush';
 import type { OperationSettlement } from '../operations/documentOperations';
 import { brushStrokeRenderer } from '../composition/brushStrokeRenderer';
 import type { BrushSession, PaintDocument, PaintModules } from '../composition/contracts';
-import { nodeShows, type Layer } from '../document';
+import { nodeShows, type Layer, type TileChange } from '../document';
 import { maskPlane } from '../gpu/maskPlane';
 import { maskStrokeBrush, maskStrokeRefusal } from '../maskStroke';
 import type { PaintRuntimeCommand } from '../protocol';
+import { penStroke } from '../lineStrokes';
+import type { PenInput } from '../penTrace';
 import { isSelected } from '../selectionMask';
 import { withPrediction } from '../strokePrediction';
+import { canonicalJson } from '../documentFeatures';
 import { createReplacementProcessor } from '../strokeProcessors';
+import { lineBrushRefusal, type LineBrushSettings } from '../vectorBrush';
+import { maxShapes, multiplyMatrix, type VectorShape } from '../vectorShapes';
 import type { Command, RuntimeContext } from './context';
 import { paintTarget } from './paintTarget';
 import type { EditInterrupt } from '../operations/modalPolicy';
 import type { EditTransaction } from './transactions';
 import { compileStrokeContact, snapshotStrokeBrush, type StrokeExecutionPlan } from './strokeExecutionPlan';
 import { markUnsaved } from './storageService';
+import { keepBrushImages, paintStrokes } from './strokeLayerService';
 import { publishCommit } from './drawingState';
 import type { RuntimeInitialState } from './middleware';
 import type { RuntimeState, StrokeState } from './runtimeState';
@@ -58,9 +64,9 @@ export function setAdaptiveQuality({ stroke }: Pick<RuntimeState, 'stroke'>, com
   stroke.adaptiveQuality = command.enabled;
 }
 
-type ReplaceRuntime = SampleRuntime & Pick<RuntimeState, 'document' | 'emit' | 'failure' | 'save'>;
+type ReplaceRuntime = SampleRuntime & Pick<RuntimeState, 'allocateId' | 'document' | 'emit' | 'failure' | 'modules' | 'resources' | 'save' | 'strokeLayers'>;
 
-type StrokeRuntime = ReplaceRuntime & Pick<RuntimeState, 'modules' | 'resources' | 'selection' | 'view'>;
+type StrokeRuntime = ReplaceRuntime & Pick<RuntimeState, 'selection' | 'view'>;
 
 /** Opens a contact and presents its first packet before release or readback can run. */
 export function begin(runtime: StrokeRuntime, command: Command<'begin'>) {
@@ -83,6 +89,15 @@ async function startStroke(runtime: StrokeRuntime, command: Command<'begin'>, op
   }
   await transactions.interrupt('begin');
   const mask = runtime.selection.selection;
+  if (resolved.target.type === 'pixels' && resolved.layer.strokes) {
+    const refusal = lineBrushRefusal(command.brush, command.modifiers?.altKey) ??
+      (isSelected(mask) ? 'A selection cannot cut strokes that are kept. Deselect, or use a layer of pixels.' : undefined) ??
+      (resolved.layer.shapes!.length > maxShapes - mostCopies ? 'This layer has no room for more strokes. Add another one.' : undefined);
+    if (refusal) {
+      throw new Error(refusal);
+    }
+  }
+
   const { camera, size, dpr } = runtime.view;
   const inputs = hooks?.contactInputs?.(command);
   const contact = openStroke(runtime, op, resolved, {
@@ -279,7 +294,9 @@ function targets({ activeTarget, activeId }: PaintDocument, target: StrokeExecut
   return activeTarget.type === target.type && (activeTarget.type === 'mask' ? activeTarget.id : activeId) === target.id;
 }
 
-type FinishRuntime = Pick<RuntimeState, 'clock' | 'document' | 'emit' | 'failure' | 'frame' | 'middleware' | 'stroke'>;
+type FinishRuntime = Pick<
+  RuntimeState, 'allocateId' | 'clock' | 'document' | 'emit' | 'failure' | 'frame' | 'middleware' | 'modules' | 'resources' | 'save' | 'stroke' | 'strokeLayers'
+>;
 
 type ActivationRuntime = FinishRuntime & Pick<RuntimeState, 'save' | 'transactions'>;
 
@@ -300,19 +317,27 @@ async function finishStroke(runtime: FinishRuntime, op: EditTransaction, reason:
   try {
     // Readback can fail before commit. Discard that preview and release the strokeSession too,
     // otherwise every later begin/save retries the same rejected stroke.
-    const changes = await strokeState.strokeSession.finish();
-    const before = document.latestHistoryId;
-    document.commit(changes);
     const { received, strokeContact } = strokeState;
+    const before = document.latestHistoryId;
+    const strokes = strokeContact?.plan.target.type === 'pixels' && document.activeLayer?.strokes;
+    const { changes, content } = strokes ? await keepStroke(runtime) : { changes: await strokeState.strokeSession.finish(), content: undefined };
+    document.commit(changes, undefined, content);
     strokeState.latest = received && strokeContact && {
       ...received, plan: strokeContact.plan, replaced: strokeState.strokeReplaced, before,
-      step: changes.length ? document.latestHistoryId : undefined
+      step: changes.length || content ? document.latestHistoryId : undefined
     };
+    if (strokes) {
+      runtime.frame.renderer.restore(changes, document.layers);
+      // What the pen painted shows until the stroke as it is kept has loaded.
+      runtime.frame.renderer.holdPresented();
+    }
+
+
     try {
       runtime.emit({ captureCommit: true });
       captured = true;
     } finally {
-      if (changes.length) {
+      if (changes.length || content) {
         op.complete('committed', [...new Set(changes.map(({ layerId }) => layerId))], reason);
       } else {
         op.skip();
@@ -332,6 +357,70 @@ async function finishStroke(runtime: FinishRuntime, op: EditTransaction, reason:
     releaseContact(runtime);
   }
   publishCommit(runtime, captured);
+}
+
+/**
+ * What the stroke in progress adds to its layer, which keeps strokes: the stroke as a line, with its copies, and the
+ * pixels that line paints in place of what the pen did, so that painting it anew later changes nothing. Ends the session.
+ */
+async function keepStroke(runtime: FinishRuntime) {
+  const { allocateId, document, modules, stroke } = runtime;
+  const { plan } = stroke.strokeContact!;
+  const layer = document.activeLayer as Layer;
+  const { brush, seed } = plan;
+  const processor = stroke.strokeReplaced ? createReplacementProcessor() : modules.processors[plan.processorId]!(brush, plan.view.zoom);
+  const path = stroke.received!.input.map((packet): PenInput => {
+    if ('samples' in packet) {
+      return { samples: processor.add(packet.samples) };
+    }
+
+    // A line that catches up with the pen goes on while that rests, and a brush that builds up paints on.
+    const caughtUp = processor.idle?.(packet.rest) ?? [];
+    return caughtUp.length ? { samples: caughtUp } : packet;
+  });
+  path.push({ samples: processor.finish() });
+  const images = plan.resourceIds.filter((id) => runtime.resources.has(id));
+  const drawn = penStroke(path, brush, { images, seed, ...(layer.alphaLock && { keepsAlpha: true }) }, allocateId());
+  stroke.strokeSession!.cancel();
+  if (!drawn) {
+    return { changes: [], content: undefined };
+  }
+
+  drawn.stroke.brush.settings = sharedSettings(layer.shapes!, drawn.stroke.brush.settings);
+
+  const copies = modules.features.flatMap((feature) => feature.strokeCopies?.({ data: plan.features[feature.id], brush }) ?? []);
+  const added = [drawn, ...copies.map((matrix) => ({ ...drawn, id: allocateId(), matrix: multiplyMatrix(matrix, drawn.matrix) }))];
+  const { shapes, tiles } = await paintStrokes(runtime, { shapes: layer.shapes!, tiles: layer.tiles }, [...layer.shapes!, ...added]);
+  keepBrushImages(runtime, added);
+  const changes = [...tiles].flatMap(([key, after]): TileChange[] => {
+    const before = layer.tiles.get(key);
+    return before || after ? [{ layerId: layer.id, key, before, after }] : [];
+  });
+  return { changes, content: { layerId: layer.id, shapes } };
+}
+
+/** The most strokes that one contact can become, with its copies in a mandala. */
+const mostCopies = 20;
+
+/**
+ * `settings` as the latest of `strokes` with the same ones has them. Most strokes of a layer are drawn with a few brushes,
+ * and settings that are one object are copied once however many strokes a message or a checkpoint holds.
+ */
+function sharedSettings(strokes: readonly VectorShape[], settings: LineBrushSettings): LineBrushSettings {
+  const wanted = canonicalJson(settings);
+  const seen = new Set<LineBrushSettings>();
+  for (let index = strokes.length - 1; index >= 0 && seen.size < 8; index--) {
+    const own = strokes[index]!.stroke?.brush?.settings;
+    if (own && !seen.has(own)) {
+      if (canonicalJson(own) === wanted) {
+        return own;
+      }
+
+      seen.add(own);
+    }
+  }
+
+  return settings;
 }
 
 type RollbackStrokeRuntime = Pick<RuntimeState, 'clock' | 'emit' | 'frame' | 'middleware' | 'save' | 'stroke'>;

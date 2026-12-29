@@ -13,6 +13,7 @@ import {
   createPresetUploads,
   createRecentPresets,
   presetErases,
+  recentBrushes,
   type createBrushLibrary
 } from '../brush-library';
 import { createCanvasColorPicker } from '../color';
@@ -31,6 +32,7 @@ import { createShapeGradient } from '../shape-gradient';
 import { createPen } from '../pen';
 import { createPencil } from '../pencil';
 import { createReshape } from '../reshape';
+import { createStrokeBrushes, toolRefusal } from '../stroke-layers';
 import { createShapes, vectorEdit, vectorLayersOf, type VectorCommand } from '../shapes';
 import { createFonts } from '../fonts';
 import { createText, photoshopTexts } from '../text';
@@ -150,6 +152,13 @@ export function createSessionTools(options: {
     runEdit: options.runEdit
   });
 
+  const recentPresets = createRecentPresets({
+    current: tools.preset,
+    exists: (id) => library.find(id) !== undefined
+  });
+
+  const strokeBrushes = createStrokeBrushes({ tools, library, engine, recent: () => recentBrushes(recentPresets, library) });
+
   const shapes = createShapes({
     active: () => placesShapes(tool()),
     colors: () => ({ foreground: brush().color, background: brush().backgroundColor ?? '#ffffff' }),
@@ -164,6 +173,7 @@ export function createSessionTools(options: {
     },
     frames: () => framesOf(latest(engine.state)).map(({ left, top, width, height }) => ({ left, top, right: left + width, bottom: top + height })),
     activeLayer: () => latest(engine.state).activeId,
+    strokeBrush: strokeBrushes.inUse,
     selectLayer: options.selectLayer,
     scale: () => camera.current().zoom,
     canEdit: options.canStartEdit,
@@ -227,7 +237,7 @@ export function createSessionTools(options: {
   });
 
   const shapeGradient = createShapeGradient({
-    active: () => tool() === 'shape' && shapes.settings().kind === 'gradient',
+    active: () => tool() === 'shape' && shapes.settings().kind === 'gradient' && !shapes.onStrokes(),
     shapes,
     colors: () => ({ foreground: brush().color, background: brush().backgroundColor ?? '#ffffff' }),
     hovered,
@@ -236,9 +246,9 @@ export function createSessionTools(options: {
   });
 
   const areas = createAreas({
-    active: () => tool() === 'shape' && shapes.settings().kind === 'areas',
+    active: () => tool() === 'shape' && shapes.settings().kind === 'areas' && !shapes.onStrokes(),
     shapes,
-    layers: () => vectorLayersOf(latest(engine.state)),
+    layers: () => vectorLayersOf(latest(engine.state)).filter(({ strokes }) => !strokes),
     activeLayer: () => latest(engine.state).activeId,
     color: () => brush().color,
     hovered,
@@ -266,15 +276,10 @@ export function createSessionTools(options: {
     paints: () =>
       paintsWithBrush() || paintsSelection(tool()) || tool() === 'text' ||
       (tool() === 'shape' && shapes.settings().kind !== 'select'),
-    layer: () => paintTarget(engine.state(), { shapes: placesShapes(tool()) })
+    layer: () => paintTarget(engine.state(), { shapes: placesShapes(tool()), strokes: paintsWithBrush() })
   });
 
   const quickShape = createQuickShape({ send: options.edit, camera: camera.current });
-
-  const recentPresets = createRecentPresets({
-    current: tools.preset,
-    exists: (id) => library.find(id) !== undefined
-  });
 
   /** A preset that erases switched the brush to the eraser, and no tool was chosen by itself since. */
   let passedEraser = false;
@@ -311,6 +316,8 @@ export function createSessionTools(options: {
     hiddenLayer,
     quickShape,
     recentPresets,
+    strokeBrushes: { choices: strokeBrushes.choices, use: useStrokeBrush },
+    toolRefusal: (tool: PaintTool) => toolRefusal(tool, engine.state()),
     chooseTool,
     chooseLocalUndo,
     toggleTransform,
@@ -329,6 +336,16 @@ export function createSessionTools(options: {
     blockCursor,
     cursorSize
   };
+
+  /** Paints the selected strokes with the brush `preset`, at the size it has. */
+  async function useStrokeBrush(preset: string) {
+    const chosen = await strokeBrushes.choose(preset);
+    if (chosen.isErr()) {
+      options.onError(chosen.error);
+    } else if (chosen.value && shapes.look().strokes) {
+      await shapes.style({ brush: chosen.value, width: chosen.value.size });
+    }
+  }
 
   /** Brush settings may change: no stroke, selection edit, or brush command is running. */
   function canChangeBrush() {

@@ -139,6 +139,7 @@ export function createCatalogueFixture() {
       active: off, pick: () => {}, update: () => {}, chosen: () => [], remove: () => undefined, duplicate: () => undefined, deselect: () => undefined,
       combine: async () => undefined, canOrder: off, order: () => undefined, align: () => undefined, setSeveral: () => {}, canOutline: off, outline: async () => undefined
     },
+    strokeBrushes: { use: async () => {} },
     pencil: { setCuts: () => {} },
     reshape: { setKind: () => {} },
     shapeGradient: {
@@ -224,6 +225,7 @@ export function createCatalogueFixture() {
       tool: tools.tool,
       supportsSymmetry: ready,
       paintsWithBrush: ready,
+      toolRefusal: () => undefined,
       canChangeBrush: ready,
       usePreset: context.usePreset,
       recentColors,

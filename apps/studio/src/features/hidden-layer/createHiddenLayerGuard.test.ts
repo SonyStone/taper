@@ -85,6 +85,12 @@ it('refuses strokes on a layer of shapes but on its mask, and lets the shape too
   // Hidden comes first: turning a layer nobody sees into pixels would not help.
   expect(paintTarget({ nodes: [{ ...shapes, visible: false }], activeId: 's' })).toEqual({ id: 's', name: 'Shapes', visible: false });
 
+  // A layer of strokes takes what paints strokes, and shapes; fills need pixels.
+  const kept = { nodes: [{ ...shapes, strokes: true as const }], activeId: 's' };
+  expect(paintTarget(kept, { shapes: false, strokes: true })).toEqual({ id: 's', name: 'Shapes', visible: true });
+  expect(paintTarget(kept)).toEqual({ id: 's', name: 'Shapes', visible: true, strokes: true });
+  expect(paintTarget(kept, tool)).not.toHaveProperty('strokes');
+
   // Beside any other node the shapes get a layer of their own, which shows.
   for (const activeId of ['s', 'h', 'f']) {
     expect(paintTarget({ nodes, activeId }, tool)).toMatchObject({ id: activeId, visible: true });

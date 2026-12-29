@@ -30,6 +30,7 @@ export function createHiddenLayerGuard(options: {
       ...(layer.folder ? { folder: true } : {}),
       ...(layer.adjustment ? { adjustment: true } : {}),
       ...(layer.shapes ? { shapes: true } : {}),
+      ...(layer.strokes ? { strokes: true } : {}),
       ...(layer.hiddenFolder ? { hiddenFolder: layer.hiddenFolder } : {})
     };
   });
@@ -67,6 +68,8 @@ export type PaintTarget = {
   adjustment?: boolean;
   /** The active node shows and is a vector layer, whose pixels only its shapes change, and its mask, if any, is not the paint target. */
   shapes?: boolean;
+  /** The same for a layer of strokes, and a tool that paints no strokes. */
+  strokes?: boolean;
   /** The nearest hidden folder the layer is in, which hides it whatever its own visibility. */
   hiddenFolder?: { id: string; name: string };
 };
@@ -74,15 +77,16 @@ export type PaintTarget = {
 /**
  * The active node of an engine state as the guard reads it; undefined when the state names none. `tool.shapes` says that
  * the tool puts down shapes: a vector layer takes those, and for any other node they get a layer of their own.
+ * `tool.strokes` says that it paints strokes, which a layer of them takes too.
  */
 export function paintTarget(state: {
   nodes: readonly {
     id: string; name: string; visible: boolean; kind: 'raster' | 'group'; parentId?: string; isAdjustment?: true;
-    shapes?: readonly unknown[];
+    shapes?: readonly unknown[]; strokes?: true;
   }[];
   activeId: string;
   activeTarget?: { type: string };
-}, tool: { shapes: boolean } = { shapes: false }): PaintTarget | undefined {
+}, tool: { shapes: boolean; strokes?: boolean } = { shapes: false }): PaintTarget | undefined {
   const byId = new Map(state.nodes.map((node) => [node.id, node]));
   const node = byId.get(state.activeId);
   if (!node) {
@@ -101,7 +105,8 @@ export function paintTarget(state: {
   }
 
   if (!tool.shapes && state.activeTarget?.type !== 'mask') {
-    return { ...target, ...(node.isAdjustment && { adjustment: true }), ...(node.shapes && node.visible && { shapes: true }) };
+    const refused = node.shapes && node.visible && !(node.strokes && tool.strokes);
+    return { ...target, ...(node.isAdjustment && { adjustment: true }), ...(refused && (node.strokes ? { strokes: true } : { shapes: true })) };
   }
 
   return target;
@@ -109,5 +114,5 @@ export function paintTarget(state: {
 
 /** Whether a stroke cannot paint `target`. */
 function refuses(target: PaintTarget | undefined) {
-  return !!target && (!target.visible || !!target.folder || !!target.adjustment || !!target.shapes || !!target.hiddenFolder);
+  return !!target && (!target.visible || !!target.folder || !!target.adjustment || !!target.shapes || !!target.strokes || !!target.hiddenFolder);
 }

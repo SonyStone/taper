@@ -456,6 +456,7 @@ it('maps every LEGO action/layer part kind and every Paint shortcut to registere
     'layers:adjust': ['layer.action', 'layer.previewAdjustment'],
     'layers:mask': ['layer.action', 'layer.setMaskPaint'],
     'layers:shade': ['layer.action'],
+    'layers:strokes': ['layer.action'],
     'action:flip': ['camera.toggleMirror'],
     'brush:recent-1': ['brush.choosePreset'],
     'brush:recent-2': ['brush.choosePreset']

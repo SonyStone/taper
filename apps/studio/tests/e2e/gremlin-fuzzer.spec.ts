@@ -21,12 +21,12 @@ import {
   type GremlinTargetState
 } from '@taperpaint/core/testing/fuzz';
 import { writeArchive } from '@taperpaint/core/paintbrush/archive';
-import { assetId, encodePng } from '@taperpaint/core/paintbrush/asset';
 import { TILE_BYTES } from '@taperpaint/core/tilePixels';
 import type { PaintTraceError } from '../../src/features/debug/paintTrace';
 import { expect, test, type PaintPage } from './support/fixtures';
 import { craftGremlinOperators, dispatchCraftGremlin, pictureMismatch, readPicture } from './support/craftGremlins';
 import { prepareRecordingReplay, readRecording } from './support/recordingReplay';
+import { sampledBrushArchive } from './support/sampledBrush';
 
 const gremlinSeeds = [1001, 2002] as const;
 /** Seeds of the craft sessions; PAINT_GREMLIN_SEEDS, separated by commas, searches others. */
@@ -541,7 +541,7 @@ async function setupBrowserEngines(paint: PaintPage): Promise<{
   readonly engines: GremlinBrushEngineSpec[];
   readonly presets: BrowserPresetMap;
 }> {
-  const abrArchive = await buildSampledAbrArchive();
+  const abrArchive = await sampledBrushArchive(sampledAbrPresetId, 'Gremlin Sampled ABR');
   const abrArchiveBytes = Array.from(abrArchive.bytes);
   const ribbonArchiveBytes = Array.from(
     buildRibbonArchive(customRibbonPresetId, customRibbonSettings.nibAngle, customRibbonSettings.nibAspect)
@@ -635,50 +635,6 @@ function buildRibbonArchive(id: string, nibAngle: number, nibAspect: number): Ui
     }
   });
   return writeArchive(manifest, new Map([[file, doc]]));
-}
-
-/** Builds a minimal valid `.paintbrush` archive with a real 8×8 sampled R8 tip image and returns its asset SHA-256. */
-async function buildSampledAbrArchive(): Promise<{ readonly bytes: Uint8Array; readonly tipSha256: string }> {
-  const width = 8;
-  const height = 8;
-  const pixels = new Uint8Array(width * height);
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const dx = Math.abs(x - 3.5);
-      const dy = Math.abs(y - 3.5);
-      const coverage = Math.max(0, 1 - (dx + dy) / 4.5);
-      pixels[y * width + x] = Math.round(coverage * 255);
-    }
-  }
-
-  const image = { width, height, pixels };
-  const sha256 = await assetId(image);
-  const file = 'brushes/gremlin-sampled-abr.json';
-  const manifest = JSON.stringify({
-    format: 'paintbrush',
-    version: [1, 0],
-    minReader: [1, 0],
-    brushes: [{ file }]
-  });
-  const doc = JSON.stringify({
-    id: sampledAbrPresetId,
-    name: 'Gremlin Sampled ABR',
-    resources: { tip: { format: 'r8', width, height, sha256 } },
-    definition: {
-      tool: 'brush',
-      size: 24,
-      tips: { tip: { kind: 'sampled', resource: 'tip', angleDeg: 0 } },
-      sequence: { order: 'cycle', tips: ['tip'] },
-      placement: { law: 'paint-distance-v1', spacing: 0.14 },
-      transfer: { flow: 0.85, opacity: 1 },
-      dynamics: []
-    }
-  });
-  const png = encodePng(image);
-  return {
-    bytes: writeArchive(manifest, new Map([[file, doc]]), new Map([[`assets/${sha256}.png`, png]])),
-    tipSha256: sha256
-  };
 }
 
 /** Captures the initial preset, color, and per-preset sizes so resets restore exact fresh-page brush state. */

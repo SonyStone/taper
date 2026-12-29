@@ -21,6 +21,7 @@ import { dirtyDocumentLayers } from './receiptDocument';
 import type { EditTransaction } from './transactions';
 import { currentEffectPreview, finishOwnEffects, type CoverageRuntime } from './effectService';
 import { loadTile, stage } from './storageService';
+import { keepBrushImages, paintStrokes } from './strokeLayerService';
 import { publishCommit } from './drawingState';
 import { changeSelection } from './selectionService';
 import { requireStore, type RuntimeState } from './runtimeState';
@@ -53,7 +54,7 @@ export function dropStalePreview(runtime: Pick<RuntimeState, 'document' | 'edit'
 type EditRuntime = Pick<
   RuntimeState,
   | 'allocateId' | 'document' | 'drawInline' | 'edit' | 'emit' | 'frame' | 'modules' | 'post'
-  | 'save' | 'selection' | 'transactions' | 'view'
+  | 'resources' | 'save' | 'strokeLayers' | 'selection' | 'transactions' | 'view'
 >;
 
 /** Runs a registered edit, posting its requested reply after preview acceptance or commit publication. */
@@ -377,6 +378,7 @@ async function runEdit(runtime: EditRuntime, command: Command<'edit'>, op: EditT
         active: document.activeLayer,
         mask: document.activeMask,
         maskGoal: runtime.view.maskPaint === 'reveal' ? 255 : 0,
+        paintStrokes: (before, next) => paintStrokes(runtime, before, next),
         readTile: async (pixels) =>
           unpackTile(pixels instanceof Uint8Array ? pixels : await requireStore(runtime).read(pixels)),
         readCoverage: coverageReader((tile) => loadTile(runtime, tile)),
@@ -455,6 +457,10 @@ async function runEdit(runtime: EditRuntime, command: Command<'edit'>, op: EditT
 
     if (clearPreview) {
       previewedTiles = previewedShapes(runtime);
+    }
+
+    if (result.content && 'shapes' in result.content) {
+      keepBrushImages(runtime, result.content.shapes);
     }
 
     if (result.amend) {

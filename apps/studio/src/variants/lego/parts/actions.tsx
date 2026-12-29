@@ -112,6 +112,9 @@ export const actionParts = [
     needs: (s, f) =>
       merge(presetNeeds(s, f, () => s.tools.preset()), {
         label: 'Brushes',
+        get refusal() {
+          return s.tools.refusal('brush');
+        },
         onOpen: f.command((anchor: Element) => {
           const current = s.tools.current();
           if (current !== 'brush' && current !== 'eraser') {
@@ -356,6 +359,8 @@ export function ActionPart(props: {
   span: Span;
   active?: boolean;
   disabled?: boolean;
+  /** Why the action does nothing now, as the end of a sentence about it, which disables it. */
+  refusal?: string | undefined;
   onPress: (anchor: Element) => void;
   status?: string;
   /** A shorter status, shown when `status` does not fit. */
@@ -375,9 +380,9 @@ export function ActionPart(props: {
       data-pen-button
       class={styles.action}
       data-active={props.active ? '' : undefined}
-      disabled={props.disabled}
+      disabled={props.disabled || props.refusal !== undefined}
       aria-pressed={props.active === undefined ? undefined : props.active ? 'true' : 'false'}
-      title={props.status ? `${props.label}: ${props.status}` : props.label}
+      title={props.refusal !== undefined ? `${props.label} ${props.refusal}` : props.status ? `${props.label}: ${props.status}` : props.label}
       aria-label={props.label}
       onClick={(event) => props.onPress(event.currentTarget)}
     >
@@ -529,6 +534,9 @@ function tool(
     (services, frame) => ({
       get active() {
         return services.tools.current() === id;
+      },
+      get refusal() {
+        return services.tools.refusal(id);
       },
       onPress: frame.command(() => services.operators.dispatch('tool.toggle', { tool: id }, { source: 'part' }))
     }),

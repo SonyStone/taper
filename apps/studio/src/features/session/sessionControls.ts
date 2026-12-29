@@ -46,8 +46,11 @@ export function toolControls(
     gradient: sessionView(gradient, 'settings', 'preview'),
     /** The shape tool; a shape's changes are kept by the session's commands. */
     shapes: sessionView(shapes,
-      'settings', 'look', 'selected', 'chosen', 'framed', 'box', 'guides', 'several', 'drawing', 'canOrder', 'dragHandle', 'style', 'revert', 'canOutline'
+      'settings', 'look', 'selected', 'chosen', 'framed', 'box', 'guides', 'several', 'drawing', 'canOrder', 'dragHandle', 'style', 'revert', 'canOutline', 'onStrokes'
     ),
+    /** The brushes that strokes of a layer can have. */
+    strokeBrushes: { choices: toolset.strokeBrushes.choices },
+    toolRefusal: toolset.toolRefusal,
     /** The pen of the shape tool; its commands go through the session's. */
     pen: sessionView(pen, 'view', 'works', 'drawing', 'picked', 'slides', 'cleaning', 'setCleaning', 'corner', 'revert'),
     /** The pencil of the shape tool. */

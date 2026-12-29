@@ -1,18 +1,22 @@
-import type { Sample } from '@taperpaint/core/brush';
-import { createLineWidths, movedStops, type LinePart, type WidthStop } from '@taperpaint/core/vectorWidths';
+import type { Sample } from './brush';
+import { createLineWidths, movedStops, type LinePart, type WidthStop } from './vectorWidths';
 
 /**
  * How wide a line gets where the pen that drew it pressed more or less: as few stops as keep to that within a few
- * hundredths of the width. `parts` are the curves made of `drawn`, which go the same way for the same length.
+ * hundredths of the width, or within `evenness` of it. `parts` are the curves made of `drawn`, which go the same way for
+ * the same length. `width` is the share of the full width that a pressure makes.
  */
-export function pressureWidths(drawn: readonly Sample[], parts: readonly LinePart[], closed: boolean): WidthStop[] {
+export function pressureWidths(
+  drawn: readonly Sample[], parts: readonly LinePart[], closed: boolean,
+  { width: widthAt = widthOf, evenness = 0.05 }: { width?: (pressure: number) => number; evenness?: number } = {}
+): WidthStop[] {
   const widths = createLineWidths(parts, [], closed);
   const lengths = [0];
   drawn.slice(1).forEach(({ x, y }, index) => lengths.push(lengths[index]! + Math.hypot(x - drawn[index]!.x, y - drawn[index]!.y)));
   const whole = lengths.at(-1)! || 1;
-  const marks = drawn.map(({ pressure }, index) => ({ along: lengths[index]! / whole, width: widthOf(pressure) }));
+  const marks = drawn.map(({ pressure }, index) => ({ along: lengths[index]! / whole, width: widthAt(pressure) }));
   return movedStops(
-    simplified(marks).map(({ along, width }) => ({ at: widths.placeAt(along * widths.whole), left: width, right: width })), ({ at }) => at
+    simplified(marks, evenness).map(({ along, width }) => ({ at: widths.placeAt(along * widths.whole), left: width, right: width })), ({ at }) => at
   );
 }
 
@@ -23,8 +27,8 @@ export function widthOf(pressure: number) {
 
 type Mark = { along: number; width: number };
 
-/** Those of `marks` that lines between them pass the others by no more than {@link evenness} with. */
-function simplified(marks: readonly Mark[]): Mark[] {
+/** Those of `marks` that lines between them pass the others by no more than `evenness` with. */
+function simplified(marks: readonly Mark[], evenness: number): Mark[] {
   const kept = new Set([0, marks.length - 1]);
   const spans: [number, number][] = [[0, marks.length - 1]];
   while (spans.length) {
@@ -49,4 +53,3 @@ function simplified(marks: readonly Mark[]): Mark[] {
 }
 
 const hairline = 0.06;
-const evenness = 0.05;

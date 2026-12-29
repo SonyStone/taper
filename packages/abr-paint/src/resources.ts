@@ -63,6 +63,8 @@ export function createBrushResources({ maxBytes = 64 * 1024 * 1024, maxEntries =
       bytes += size;
       return evicted;
     },
+    /** Whether a stroke that asks for `id` now would get it. */
+    has: (id: string) => entries.has(id),
     /** Removes an idle resource. An active stroke keeps ownership until finish or cancel. */
     delete(id: string) {
       ensureOpen();

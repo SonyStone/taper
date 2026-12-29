@@ -69,7 +69,7 @@ export function editedLayer(context: Pick<DocumentEditContext, 'active' | 'mask'
   }
 
   if (context.active.shapes) {
-    throw new Error('This layer holds shapes. Turn them into pixels to change those, or use another layer.');
+    throw new Error(`This layer holds ${context.active.strokes ? 'strokes' : 'shapes'}. Turn them into pixels to change those, or use another layer.`);
   }
 
   return context.active;
@@ -101,6 +101,8 @@ export type DocumentEditContext = {
    * setting); 255 when absent.
    */
   maskGoal?: number;
+  /** Paints strokes of a layer of them (see `Layer.strokes`); it changes nothing of the drawing. */
+  paintStrokes?: PaintStrokes;
   /** Unpacked premultiplied sRGB RGBA8 pixels of a tile, reading paged-out tiles from storage. */
   readTile: (pixels: TileData) => Promise<Uint8Array>;
   /** The stored coverage of `mask` at tile `key`, one byte per pixel, `outside` where it has no tile. */
@@ -176,6 +178,16 @@ export type DocumentEditContext = {
     clear(): void;
   };
 };
+
+/**
+ * Paints what it takes to have a layer of strokes hold `next` in place of the strokes it has, `before`, whose tiles are
+ * what those left. Resolves to the strokes to keep, `next` with where each paints written down, and the tiles that
+ * change, undefined where nothing is painted any more. Rejects for a shape that is no stroke, or whose brush cannot
+ * paint here. A stroke is the same as long as its object is.
+ */
+export type PaintStrokes = (
+  before: { shapes: readonly VectorShape[]; tiles: ReadonlyMap<string, TileData> }, next: readonly VectorShape[]
+) => Promise<{ shapes: readonly VectorShape[]; tiles: Map<string, TileData | undefined> }>;
 
 /** A tile shown by `DocumentEditContext.preview`: unpacked RGBA8 pixels, or `undefined` for a transparent tile. */
 export type PreviewTile = { layerId: string; key: string; pixels: Uint8Array | undefined };

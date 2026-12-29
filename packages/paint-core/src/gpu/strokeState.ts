@@ -152,6 +152,25 @@ export function createStrokeState(
       return changes;
     },
 
+    /**
+     * Ends a stroke that another one goes over at once, without reading its pixels back: its tiles stay resident, as what
+     * the next one paints on, until `readBack` of the residency takes them. Resolves to their keys.
+     */
+    async keep(): Promise<string[]> {
+      const stroke = data.current;
+      if (!stroke) {
+        return [];
+      }
+
+      setTail([]);
+      await stroke.solver.flush?.(true);
+      const ids = [...data.tiles.keys()];
+      residency.keep(ids);
+      data.tiles.clear();
+      end(true);
+      return ids.map((id) => id.slice(stroke.layer.id.length + 1));
+    },
+
     /** Discards preview pixels and restores the committed document on the next render. */
     cancel() {
       setTail([]);

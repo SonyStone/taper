@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { defaultBrush } from './brush';
+import { brushImage, imageBytes } from './brushImages';
 import { defaultCamera } from './camera';
 import { createDocument, drawsShapes } from './document';
 import { readPaintFile, writePaintFile } from './paintFile';
-import { decodeDocument, encodeDocument, snapshotDocument } from './storage';
+import { decodeDocument, encodeDocument, savedTiles, snapshotDocument } from './storage';
 import { TILE_BYTES } from './tilePixels';
 import { documentHash } from './tileHash';
 import {
@@ -11,6 +13,7 @@ import {
 } from './vectorShapes';
 import { pathData, shapeTiles } from './vectorTiles';
 
+const { color: _color, size: _size, ...brushSettings } = defaultBrush();
 const still: ShapeMatrix = [1, 0, 0, 1, 0, 0];
 
 describe('shapes', () => {
@@ -178,6 +181,36 @@ describe('vector layers', () => {
     expect(saved.version).toBe(version);
     const file = await writePaintFile(saved, async (data) => data as Uint8Array);
     expect((await readPaintFile(file)).nodes.find(({ id }) => id === 'vector')).toMatchObject({ shapes: [{}, splitPaint(geometry)] });
+  });
+
+  it('that brushes paint are saved with the images of the brushes in use, in a format which builds without them refuse', async () => {
+    const document = createDocument();
+    document.changeLayer({ type: 'add', patch: { strokes: true } });
+    expect(document.layers.at(-1)).toMatchObject({ name: 'Strokes 2', shapes: [], strokes: true });
+    expect(drawsShapes(document.layers.at(-1)!)).toBe(false);
+    expect(document.state().activePaintable).toBe(true);
+    const line: VectorShape = {
+      id: 'line', matrix: still, geometry: { kind: 'path', subpaths: [{ closed: false, nodes: [{ x: 0, y: 0 }, { x: 9, y: 0 }] }] },
+      stroke: { color: '#204060', width: 9, brush: { settings: brushSettings, images: ['tip'], seed: 3, painted: { left: 0, top: 1, right: 2, bottom: 3 } } }
+    };
+    const coverage = Uint8Array.from({ length: 600 * 500 }, (_, index) => index % 251);
+    document.keepBrushImages(new Map(['tip', 'unused'].map((id) => [id, brushImage({ width: 600, height: 500, pixels: coverage })])));
+    const id = document.activeId;
+    document.commit([change(id, 1)], undefined, { layerId: id, shapes: [line] });
+    expect(document.layers.at(-1)).toMatchObject({ shapes: [line], strokes: true });
+
+    const saved = snapshotDocument(document.nodes, id, defaultCamera(), {}, true, undefined, false, undefined, document.brushImages);
+    expect([saved.version, saved.brushImages?.map((image) => image.id)]).toEqual([18, ['tip']]);
+    expect([...savedTiles(saved)]).toHaveLength(3);
+    for (const { nodes, brushImages } of [decodeDocument(encodeDocument(saved)), await readPaintFile(await writePaintFile(saved, async (data) => data as Uint8Array))]) {
+      expect(nodes.at(-1)).toMatchObject({ shapes: [line], strokes: true });
+      expect(await imageBytes(brushImages!.get('tip')!, async (data) => data as Uint8Array)).toEqual(coverage);
+    }
+
+    // Painted over by something else, or turned into pixels, it is a layer of those.
+    document.changeLayer({ type: 'rasterize', id });
+    expect(document.layers.at(-1)).not.toHaveProperty('strokes');
+    expect(snapshotDocument(document.nodes, id, defaultCamera(), {}, true, undefined, false, undefined, document.brushImages)).not.toHaveProperty('brushImages');
   });
 
   it('show their curves or their pixels, with smooth edges or hard ones, as one step that files keep', async () => {

@@ -223,6 +223,8 @@ export function createLegoServices(
     /** Active tool, eraser mode, QuickShape, transform modal state, and live pen pressure probes. */
     tools: {
       current: tool,
+      /** Why a tool does nothing on the active layer, if that is so. */
+      refusal: session.tools.toolRefusal,
       preset,
       brush: brushTools.brush,
       /** The tool in use paints with a brush whose size can change now. */
@@ -299,6 +301,7 @@ export type LegoSession = {
     | 'supportsSymmetry'
     | 'paintsWithBrush'
     | 'canChangeBrush'
+    | 'toolRefusal'
   > & {
     brushTools: Pick<
       PaintSession['tools']['brushTools'],

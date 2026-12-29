@@ -1,4 +1,5 @@
 import type { Brush } from '../brush';
+import type { ShapeMatrix } from '../shapeMatrix';
 import type { BrushStrokeRenderer } from './contracts';
 
 /**
@@ -27,6 +28,8 @@ export function defineDocumentFeature<const Id extends string, Data, Command = n
   commands?: { parse: (input: unknown) => Command; apply: (data: Data | undefined, command: Command) => Data };
   /** Wraps the renderer for one stroke, for example to paint mirrored copies. Called at pen-down, where there is data. */
   decorateStroke?: (context: { data: Data; brush: Brush; renderer: BrushStrokeRenderer }) => BrushStrokeRenderer;
+  /** Where the copies of a stroke lie that `decorateStroke` paints, for a layer that keeps its strokes. */
+  strokeCopies?: (context: { data: Data; brush: Brush }) => ShapeMatrix[];
 }) {
   if (!definition.id.trim()) throw new Error('A document feature needs a nonempty ID.');
   const commands = definition.commands;
@@ -47,7 +50,11 @@ export function defineDocumentFeature<const Id extends string, Data, Command = n
               ? renderer
               : definition.decorateStroke!({ data: definition.parse(data), brush, renderer })
         }
-      : {})
+      : {}),
+    ...(definition.strokeCopies && {
+      strokeCopies: ({ data, brush }: { data: unknown; brush: Brush }) =>
+        data === undefined && !definition.initial ? [] : definition.strokeCopies!({ data: definition.parse(data), brush })
+    })
   };
 
   return {
@@ -80,6 +87,7 @@ export type DocumentFeature = {
   initial?: () => unknown;
   apply?: (data: unknown, command: unknown) => unknown;
   decorateStroke?: (context: { data: unknown; brush: Brush; renderer: BrushStrokeRenderer }) => BrushStrokeRenderer;
+  strokeCopies?: (context: { data: unknown; brush: Brush }) => ShapeMatrix[];
 };
 
 /**

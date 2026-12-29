@@ -45,6 +45,8 @@ export type LayersModel = {
   addLayer: () => void;
   /** Adds an empty layer above the active one, clipped to it and in Multiply, to shade within its silhouette. */
   addShade?: () => void;
+  /** Adds an empty layer that keeps what is painted on it as strokes, and makes it active. */
+  addStrokes?: () => void;
   /** Adds a copy of `id` right above it and makes the copy active. */
   duplicate: (id: string) => void;
   /** Whether `id` may be deleted: a drawing keeps at least one layer. */

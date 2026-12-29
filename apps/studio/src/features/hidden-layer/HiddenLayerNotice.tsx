@@ -5,7 +5,7 @@ import { SketchIcon } from '../../shared/ui/SketchIcon';
 /**
  * A notice over the canvas that the active layer cannot be painted on, with a button to show what hides it,
  * and one to close the notice: the layer is hidden, or `hiddenFolder` is, or the active node is a `folder` or an
- * `adjustment`, which offer no button to show. A layer that holds `shapes` offers to become one of plain pixels.
+ * `adjustment`, which offer no button to show. A layer that holds `shapes` or `strokes` offers to become one of plain pixels.
  */
 export function HiddenLayerNotice(props: {
   /** The active layer's or folder's name. */
@@ -16,6 +16,8 @@ export function HiddenLayerNotice(props: {
   adjustment?: boolean;
   /** The active layer shows and holds shapes. */
   shapes?: boolean;
+  /** The active layer shows and holds strokes, and the tool does not paint any. */
+  strokes?: boolean;
   /** The name of the hidden folder the layer is in. */
   hiddenFolder?: string;
   onShow: () => void;
@@ -26,11 +28,11 @@ export function HiddenLayerNotice(props: {
   return (
     <NoticeBar
       label={
-        props.folder ? 'Folder selected' : props.adjustment ? 'Adjustment selected' : props.shapes ? 'Shapes selected' : 'Hidden layer'
+        props.folder ? 'Folder selected' : props.adjustment ? 'Adjustment selected' : props.shapes ? 'Shapes selected' : props.strokes ? 'Strokes selected' : 'Hidden layer'
       }
     >
       <span>
-        <SketchIcon name={props.folder ? 'layers' : props.adjustment ? 'sliders' : props.shapes ? 'shapes' : 'hidden'} size={18} />
+        <SketchIcon name={props.folder ? 'layers' : props.adjustment ? 'sliders' : props.shapes ? 'shapes' : props.strokes ? 'strokes' : 'hidden'} size={18} />
       </span>
       <Switch fallback={<span role="status">“{props.name}” is hidden, so it cannot be painted on.</span>}>
         <Match when={props.folder}>
@@ -42,6 +44,9 @@ export function HiddenLayerNotice(props: {
         <Match when={props.shapes}>
           <span role="status">“{props.name}” holds shapes. Turn them into pixels to paint here, or use another layer.</span>
         </Match>
+        <Match when={props.strokes}>
+          <span role="status">“{props.name}” holds strokes, which only brushes and erasers paint. Turn them into pixels to fill here, or use another layer.</span>
+        </Match>
         <Match when={props.hiddenFolder}>
           {(folder) => (
             <span role="status">
@@ -50,12 +55,12 @@ export function HiddenLayerNotice(props: {
           )}
         </Match>
       </Switch>
-      <Show when={props.shapes}>
+      <Show when={props.shapes || props.strokes}>
         <button class={floatingBarPrimary} onClick={() => props.onRasterize()}>
           Turn into pixels
         </button>
       </Show>
-      <Show when={!props.folder && !props.adjustment && !props.shapes}>
+      <Show when={!props.folder && !props.adjustment && !props.shapes && !props.strokes}>
         <button class={floatingBarPrimary} onClick={() => props.onShow()}>
           {props.hiddenFolder ? 'Show folder' : 'Show layer'}
         </button>

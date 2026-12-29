@@ -54,6 +54,18 @@ export function createLayerOperators(): readonly AnyOperator<LayerOperatorContex
       run: (s, params, requestId) => runLayer(s, { type: 'add', ...(params?.place ? { place: params.place } : {}) }, requestId)
     }),
     documentOperator({
+      id: 'layer.addStrokes',
+      scope: 'document',
+      modal: 'edit',
+      label: 'Add strokes layer',
+      category: 'layer',
+      description: 'Adds an empty layer that keeps what is painted on it as strokes, which can be moved, reshaped and given another brush.',
+      params: z.object({ place: layerPlaceSchema.optional() }).optional(),
+      when: (s) => !layerCommand('add', s.engine.state(), s.ready()).disabled,
+      run: (s, params, requestId) =>
+        runLayer(s, { type: 'add', ...(params?.place ? { place: params.place } : {}), patch: { strokes: true } }, requestId)
+    }),
+    documentOperator({
       id: 'layer.addGroup',
       gremlin: standardGremlinOperators['layer.addGroup'],
       scope: 'document',

@@ -31,6 +31,7 @@ import { orderEffects, type LayerEffect } from './layerEffects';
 import { packTile, type TileData } from './tilePixels';
 import { movePsdText } from './psdText';
 import { moveShapeBy, type VectorShape } from './vectorShapes';
+import type { BrushImage } from './brushImages';
 import { canonicalJson, snapshotFeatures } from './documentFeatures';
 export type { BlendMode } from '@taperpaint/gpu/blendModes';
 export type { LayerAction } from './operations/layerAction';
@@ -77,6 +78,11 @@ export type Layer = {
   /** How a vector layer shows its shapes; absent for sharp ones with smooth edges. It goes with the shapes. */
   shapeLook?: ShapeLook;
   /**
+   * Makes the shapes of the layer strokes that brushes paint one over the other, erasers among them, as they would on a
+   * layer of pixels (see `BrushStroke`). Painting on the layer adds strokes to it. It goes with the shapes.
+   */
+  strokes?: true;
+  /**
    * The layer effects Paint draws, bottom first, on the shape the layer has: around it and over its pixels, before its
    * opacity. The pixels do not have them, and an adjustment shows none.
    */
@@ -103,9 +109,9 @@ export type Layer = {
  */
 export type ShapeLook = { pixels?: true; hard?: true };
 
-/** Whether views draw `layer` from its shapes rather than from its pixels. */
-export function drawsShapes(layer: Pick<Layer, 'shapes' | 'shapeLook'>): layer is Layer & { shapes: readonly VectorShape[] } {
-  return !!layer.shapes && !layer.shapeLook?.pixels;
+/** Whether views draw `layer` from its shapes rather than from its pixels, which only brushes make for strokes. */
+export function drawsShapes(layer: Pick<Layer, 'shapes' | 'shapeLook' | 'strokes'>): layer is Layer & { shapes: readonly VectorShape[] } {
+  return !!layer.shapes && !layer.shapeLook?.pixels && !layer.strokes;
 }
 
 /**
@@ -276,6 +282,8 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
   let psdIdentity = newPsdIdentity();
   /** See the document's `psdSource`. */
   let psdSource: PsdSource | undefined;
+  /** See the document's `brushImages`. */
+  let brushImages: ReadonlyMap<string, BrushImage> = new Map();
   /** Layers blend in linear light ("Smooth color") rather than in encoded sRGB, for every blend mode. */
   let linearBlending = true;
   let features = snapshotFeatures(initialFeatures ?? {});
@@ -351,7 +359,7 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
       return { type: 'mask', id: current.mask.id };
     }
 
-    return current?.kind === 'group' || current?.adjustment || current?.shapes ? { type: 'none' } : { type: 'pixels' };
+    return current?.kind === 'group' || current?.adjustment || (current?.shapes && !current.strokes) ? { type: 'none' } : { type: 'pixels' };
   };
   /** Where a new node goes that names no place: the top of the frame the active node is in, or else of the root. */
   const defaultPlace = (): LayerPlace => ({ parentId: enclosingFrame(nodes, active)?.id ?? null, side: 'above' });
@@ -412,6 +420,8 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
       if (psdSource) {
         psdSource = { ...psdSource, pieces: psdSource.pieces.map(capture) };
       }
+
+      brushImages = new Map([...brushImages].map(([id, image]) => [id, { ...image, pieces: image.pieces.map(capture) }]));
     },
     /** Current, undoable and selected-source versions that must survive storage garbage collection. */
     *snapshots(): Generator<TileData> {
@@ -424,6 +434,10 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
         }
       if (psdSource) {
         yield* psdSource.pieces;
+      }
+
+      for (const { pieces } of brushImages.values()) {
+        yield* pieces;
       }
     },
     /**
@@ -569,7 +583,7 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
          * and every folder it is in visible, or the mask of a node that shows. Strokes on anything else are ignored,
          * and pixel edits refused.
          */
-        activePaintable: maskTarget ? nodeShows(nodes, active) : !!layer?.visible && !layer.shapes,
+        activePaintable: maskTarget ? nodeShows(nodes, active) : !!layer?.visible && (!layer.shapes || !!layer.strokes),
         /** Layers blend in linear light ("Smooth color") rather than in encoded sRGB; see `setLinearBlending`. */
         linearBlending,
         canUndo: undo.length > 0,
@@ -629,7 +643,10 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
         }
 
         return ('shapes' in content
-          ? withLook({ ...withoutOriginal(next), shapes: content.shapes } as Layer, content.look ?? (info as Layer).shapeLook)
+          ? withLook(
+              { ...withoutOriginal(next), shapes: content.shapes, ...((info as Layer).strokes && { strokes: true }) } as Layer,
+              content.look ?? (info as Layer).shapeLook
+            )
           : { ...next, psd: { ...info.psd, content: 'text', text: content.text, placed: true } }) as LayerInfo;
       });
       if (addedLayer) {
@@ -677,8 +694,9 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
               ? newLayer(allocateId(), `Layer ${rasters(nodes).length + 1}`)
               : newGroup(allocateId(), `Group ${folders(nodes).length + 1}`);
           if (action.type === 'add' && action.patch) {
-            checkPatch(created, action.patch);
-            Object.assign(created, action.patch);
+            const { strokes, ...patch } = action.patch;
+            checkPatch(created, patch);
+            Object.assign(created, patch, strokes && { strokes, shapes: [], name: `Strokes ${rasters(nodes).length + 1}` });
           }
           checkCapacity(nodes, created.kind === 'group' ? 0 : 1, created.kind === 'group' ? 1 : 0);
           const tree = editLayerTree(nodes);
@@ -1161,6 +1179,17 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
     get psdSource(): PsdSource | undefined {
       return psdSource;
     },
+    /**
+     * The images of the brushes that strokes of the drawing are painted with, by the ids the strokes name them with.
+     * Those that no stroke names any more stay for undo, and go when the drawing is opened again.
+     */
+    get brushImages(): ReadonlyMap<string, BrushImage> {
+      return brushImages;
+    },
+    /** Adds `images` to those. It is no step of its own: the strokes that need them are. */
+    keepBrushImages(images: ReadonlyMap<string, BrushImage>) {
+      brushImages = new Map([...brushImages, ...images]);
+    },
     /** Whether layers blend in linear light ("Smooth color") rather than in encoded sRGB, for every blend mode. */
     linearBlending: () => linearBlending,
     /**
@@ -1177,7 +1206,7 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
      * Replaces the drawing with `next`, a validated one whose node `selected` becomes active, painting its mask with
      * `paintMask` when it has one, and clears undo history. Missing identity starts new Paint creation facts. Live
      * updates carry only layers and omit `nextFeatures`. Imports supply the complete persisted feature values, and
-     * `source` for a drawing whose nodes refer to one. Throws,
+     * `source` and `images` for a drawing whose nodes refer to such. Throws,
      * changing nothing, for a tree `orderLayerTree` refuses, one without a raster layer, a `selected` it does not have,
      * or masks `checkMasks` or frames `checkFrames` refuse; puts the nodes in canonical order.
      */
@@ -1188,7 +1217,8 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
       identity?: PsdDocumentIdentity,
       paintMask = false,
       nextFeatures?: Readonly<Record<string, unknown>>,
-      source?: PsdSource
+      source?: PsdSource,
+      images: ReadonlyMap<string, BrushImage> = new Map()
     ) {
       const ordered = orderLayerTree(next);
       if (!rasters(ordered).length || !ordered.some((node) => node.id === selected)) {
@@ -1203,6 +1233,7 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
       features = restoredFeatures;
       psdIdentity = restoredIdentity;
       psdSource = source;
+      brushImages = images;
       active = selected;
       maskTarget = paintMask && !!node(selected)?.mask;
       linearBlending = linear;
@@ -1447,7 +1478,7 @@ function withoutContent<T extends LayerInfo | DocumentNode>(node: T): T {
     return withoutOriginal(node);
   }
 
-  const { shapes: _shapes, shapeLook: _look, ...pixels } = node;
+  const { shapes: _shapes, shapeLook: _look, strokes: _strokes, ...pixels } = node;
   return withoutOriginal(pixels as unknown as T);
 }
 

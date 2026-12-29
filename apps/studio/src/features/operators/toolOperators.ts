@@ -33,6 +33,7 @@ export type ToolOperatorContext = {
   pen: Pick<Pen, 'drawing' | 'setKind' | 'setSlides' | 'corner' | 'remove' | 'clean' | 'setCleanBrush' | 'finish' | 'release'> & {
     view: () => ReturnType<Pen['view']>; picked: () => ReturnType<Pen['picked']>; cleaning: () => ReturnType<Pen['cleaning']>;
   };
+  strokeBrushes: { use: (preset: string) => Promise<unknown> };
   pencil: Pick<Pencil, 'setCuts'>;
   reshape: Pick<Reshape, 'setKind'>;
   shapeGradient: Pick<ShapeGradient, 'works' | 'kind' | 'picked' | 'canRemove' | 'setPart' | 'setKind' | 'reverse' | 'setStop' | 'remove' | 'release'>;
@@ -296,6 +297,14 @@ export function createToolOperators(): readonly AnyOperator<ToolOperatorContext>
         reach: z.number().min(reaches.min).max(reaches.max), areas: z.enum(areaUses), gap: z.number().min(0).max(maxGap)
       }).partial(),
       run: (s, patch) => s.shapes.update(patch)
+    }),
+    localOperator({
+      id: 'shape.setBrush',
+      label: 'Change the brush of strokes',
+      description: 'Paints the selected strokes of a layer of strokes with a brush by its preset id, at the size it has.',
+      params: z.object({ preset: z.string() }),
+      when: (s) => s.shapes.chosen().some(({ stroke }) => stroke?.brush),
+      run: async (s, { preset }) => { await s.strokeBrushes.use(preset); }
     }),
     documentOperator({
       id: 'shape.edit',

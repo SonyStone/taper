@@ -9,7 +9,7 @@ export type Outlined = (typeof outlinedParts)[number];
 export const outlinedParts = ['letters', 'line'] as const;
 
 export function canOutline({ geometry, stroke }: VectorShape, what: Outlined): boolean {
-  return what === 'line' ? stroke !== undefined : geometry.kind === 'text' && geometry.letters.length > 0;
+  return what === 'line' ? stroke !== undefined && !stroke.brush : geometry.kind === 'text' && geometry.letters.length > 0;
 }
 
 /**

@@ -1,7 +1,8 @@
 import type { ViewSize } from '@taperpaint/core/camera';
 import type { JSX } from '@solidjs/web';
-import { For, Show } from 'solid-js';
+import { createMemo, For, Show } from 'solid-js';
 import { FloatingBar, FloatingBarSeparator } from '../../shared/ui/FloatingBar';
+import { Flyout, FlyoutItem } from '../../shared/ui/Flyout';
 import { placeAtBottom } from '../../shared/ui/placeBeside';
 import { ScrubNumber } from '../../shared/ui/ScrubNumber';
 import { SketchIcon, type SketchIconName } from '../../shared/ui/SketchIcon';
@@ -12,7 +13,8 @@ import styles from './Shapes.module.css';
 /**
  * The shape tool's bar over the canvas: what a drag draws, the fill and the line of the selected shape or of the next
  * one, and what else can be done with a selected one. A press of a color gives that paint the current color, and takes
- * the paint away if it has it already. The text tool has the same bar, with its own controls as `children`.
+ * the paint away if it has it already. The rectangle, the ellipse and the line share a button that shows the last one, and
+ * the ways to combine shapes another. The text tool has the same bar, with its own controls as `children`.
  */
 export function ShapeBar(props: {
   ref?: (element: HTMLDivElement) => void;
@@ -40,10 +42,13 @@ export function ShapeBar(props: {
   onRemove: () => void;
   children?: JSX.Element;
 }) {
+  /** The shape a drag draws, or drew last. */
+  const drawn = createMemo<DrawnKind>((before) => drawnKinds.find((kind) => kind === props.kind) ?? before ?? 'rect');
+
   return (
     <FloatingBar ref={props.ref} label={props.label ?? 'Shapes'} wrap placement={placeAtBottom(props.area)}>
       <Show when={props.kind !== undefined}>
-        <For each={shapeKinds}>
+        <For each={shapeKinds.filter((kind) => !drawnKinds.some((drawn) => drawn === kind))}>
           {(kind) => (
             <button
               type="button"
@@ -56,6 +61,28 @@ export function ShapeBar(props: {
             </button>
           )}
         </For>
+        <Flyout
+          label="Draw a shape"
+          title={kinds[drawn()].title}
+          pressed={props.kind === drawn()}
+          face={<SketchIcon name={kinds[drawn()].icon} size={20} />}
+        >
+          {(close) => (
+            <For each={drawnKinds}>
+              {(kind) => (
+                <FlyoutItem
+                  icon={kinds[kind].icon}
+                  label={kinds[kind].label}
+                  checked={props.kind === kind}
+                  onClick={() => {
+                    props.onKind(kind);
+                    close();
+                  }}
+                />
+              )}
+            </For>
+          )}
+        </Flyout>
         <Show when={props.several !== undefined}>
           <button
             type="button"
@@ -122,18 +149,28 @@ export function ShapeBar(props: {
           onChange={(radius) => props.onStyle({ radius })}
         />
       </Show>
-      <Show when={props.selected > 1}>
-        <FloatingBarSeparator />
-        <For each={combinations}>
-          {(how) => (
-            <button type="button" aria-label={combined[how].label} title={combined[how].title} onClick={() => props.onCombine(how)}>
-              <SketchIcon name={combined[how].icon} size={20} />
-            </button>
-          )}
-        </For>
-      </Show>
       <Show when={props.selected > 0}>
         <FloatingBarSeparator />
+      </Show>
+      <Show when={props.selected > 1}>
+        <Flyout label="Combine shapes" title="Combine the selected shapes into one" face={<SketchIcon name="shapesUnite" size={20} />}>
+          {(close) => (
+            <For each={combinations}>
+              {(how) => (
+                <FlyoutItem
+                  icon={combined[how].icon}
+                  label={combined[how].label}
+                  onClick={() => {
+                    props.onCombine(how);
+                    close();
+                  }}
+                />
+              )}
+            </For>
+          )}
+        </Flyout>
+      </Show>
+      <Show when={props.selected > 0}>
         <button type="button" aria-label="Duplicate the shape" title="Duplicate" onClick={() => props.onDuplicate()}>
           <SketchIcon name="copy" size={20} />
         </button>
@@ -215,12 +252,16 @@ function Length(props: {
   );
 }
 
-const combined: Record<Combination, { label: string; title: string; icon: SketchIconName }> = {
-  unite: { label: 'Unite', title: 'Unite: one shape of all of their area', icon: 'shapesUnite' },
-  subtract: { label: 'Subtract', title: 'Subtract: cut the upper shapes out of the lowest', icon: 'shapesSubtract' },
-  intersect: { label: 'Intersect', title: 'Intersect: keep what all of them cover', icon: 'shapesIntersect' },
-  exclude: { label: 'Exclude', title: 'Exclude: keep what only one of them covers', icon: 'shapesExclude' }
+const combined: Record<Combination, { label: string; icon: SketchIconName }> = {
+  unite: { label: 'Unite', icon: 'shapesUnite' },
+  subtract: { label: 'Subtract from the lowest', icon: 'shapesSubtract' },
+  intersect: { label: 'Keep the overlap', icon: 'shapesIntersect' },
+  exclude: { label: 'Remove the overlap', icon: 'shapesExclude' }
 };
+
+/** What a drag from corner to corner or end to end draws. */
+const drawnKinds = ['rect', 'ellipse', 'line'] as const satisfies readonly ShapeSettings['kind'][];
+type DrawnKind = (typeof drawnKinds)[number];
 
 const kinds: Record<ShapeSettings['kind'], { label: string; title: string; icon: SketchIconName }> = {
   select: { label: 'Select shapes', title: 'Select: press a shape to move it, drag beside shapes to select those in a box', icon: 'select' },

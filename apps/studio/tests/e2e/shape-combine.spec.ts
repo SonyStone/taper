@@ -9,11 +9,13 @@ test('shapes selected with a box become one, as one undo step', async ({ paint }
   await dispatch(paint, 'shape.configure', { kind: 'ellipse' });
   await drag(paint, [540, 240], [700, 400]);
   const bar = page.getByRole('toolbar', { name: 'Shapes' });
-  await expect(bar.getByRole('button', { name: 'Subtract' })).toHaveCount(0);
+  const combine = bar.getByRole('button', { name: 'Combine shapes' });
+  await expect(combine).toHaveCount(0);
 
   await bar.getByRole('button', { name: 'Select shapes' }).click();
   await drag(paint, [400, 180], [720, 420]);
-  await bar.getByRole('button', { name: 'Subtract' }).click();
+  await combine.click();
+  await page.getByRole('menuitem', { name: 'Subtract from the lowest' }).click();
   await expect.poll(() => shapes(paint)).toMatchObject([{ geometry: { kind: 'path', subpaths: [{ closed: true }] } }]);
   await paint.waitSettled();
   // The rectangle without the ellipse, which took its corner.
@@ -27,7 +29,8 @@ test('shapes selected with a box become one, as one undo step', async ({ paint }
   // Shapes that share nothing stay, and the editor says why.
   await drag(paint, [620, 320], [860, 420]);
   await drag(paint, [400, 180], [960, 520]);
-  await bar.getByRole('button', { name: 'Intersect' }).click();
+  await combine.click();
+  await page.getByRole('menuitem', { name: 'Keep the overlap' }).click();
   await expect(page.getByText('Nothing would be left of these shapes.')).toBeVisible();
   expect(await shapes(paint)).toHaveLength(2);
 });

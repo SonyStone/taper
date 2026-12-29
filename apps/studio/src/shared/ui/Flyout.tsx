@@ -24,6 +24,8 @@ export function Flyout(props: {
   title: string;
   face: JSX.Element;
   disabled?: boolean;
+  /** Whether the choice the button shows is the one in use; undefined for a menu of commands. */
+  pressed?: boolean;
   /** The menu's content, such as `FlyoutItem`s; `close` hides the menu. */
   children: (close: () => void) => JSX.Element;
 }) {
@@ -119,6 +121,7 @@ export function Flyout(props: {
         aria-label={props.label}
         title={props.title}
         aria-haspopup="menu"
+        aria-pressed={props.pressed === undefined ? undefined : props.pressed ? 'true' : 'false'}
         popovertarget={id}
         disabled={props.disabled}
         onPointerDown={(event) => {

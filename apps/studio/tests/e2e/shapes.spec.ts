@@ -46,7 +46,12 @@ test('shapes share a layer, are chosen with a tap and deleted with a key', async
   await rectangle(paint);
   const { page } = paint;
   const bar = page.getByRole('toolbar', { name: 'Shapes' });
-  await bar.getByRole('button', { name: 'Ellipse', exact: true }).click();
+  const draw = bar.getByRole('button', { name: 'Draw a shape' });
+  await expect(draw).toHaveAttribute('aria-pressed', 'true');
+  await draw.click();
+  await expect(page.getByRole('menuitemradio', { name: 'Rectangle' })).toHaveAttribute('aria-checked', 'true');
+  await page.getByRole('menuitemradio', { name: 'Ellipse' }).click();
+  await expect(page.getByRole('menu', { name: 'Draw a shape' })).toBeHidden();
   await drag(paint, { x: 660, y: 200 }, { x: 760, y: 340 });
   expect((await shapes(paint))?.map(({ geometry }) => geometry.kind)).toEqual(['rect', 'ellipse']);
 

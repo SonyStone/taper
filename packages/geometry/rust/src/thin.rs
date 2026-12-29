@@ -167,20 +167,24 @@ impl Line {
             return (true, ways);
         }
 
-        // What a line that shakes by less than the tolerance does from one point to the next says little of its way. That
-        // shows between places farther off, and on straight sides between their ends.
-        let away = |side: &Side| if side.straight { side.length().max(SHAKES * self.tolerance) } else { SHAKES * self.tolerance };
-        let (a, b) = (away(before), away(after));
+        // What a line that shakes does from one point to the next says little of its way, and places far off lie behind
+        // the next bend. A corner is one looked at from any distance, and the way is best seen where the bend is least.
         let place = self.places[index];
-        let far = (self.along[place] - self.before(place, a), self.after(place, b) - self.along[place]);
-        let far = (far.0.normalize(), far.1.normalize());
-        if !far.0.is_finite() || !far.1.is_finite() || bend(ways).min(bend(far)) > SHARP {
-            return (false, ways);
+        let seen = (-LOOKS_AWAY..=LOOKS_AWAY).filter_map(|times| {
+            let away = |side: &Side| {
+                let far = self.tolerance * f64::from(times).exp2();
+                if side.straight { side.length().max(far) } else { far }
+            };
+            let (a, b) = (away(before), away(after));
+            let far = ((self.along[place] - self.before(place, a)).normalize(), (self.after(place, b) - self.along[place]).normalize());
+            // The way of a circle through the three: it leans to the nearer one.
+            let middle = (far.0 * b + far.1 * a).normalize();
+            (middle.is_finite()).then(|| (bend(far), middle))
+        });
+        match seen.min_by(|one, other| one.0.total_cmp(&other.0)) {
+            Some((least, middle)) if least.min(bend(ways)) <= SHARP => (true, (middle, middle)),
+            _ => (false, ways),
         }
-
-        // The way of a circle through the three: it leans to the nearer one.
-        let middle = (far.0 * b + far.1 * a).normalize();
-        if middle.is_finite() { (true, (middle, middle)) } else { (false, ways) }
     }
 
     /// The point `length` along the line before the one at `place`, or where the line starts.
@@ -500,8 +504,8 @@ fn reversed(side: &Side) -> Side {
 const SHARP: f64 = PI / 6.0;
 /// The turn, in radians, under which there is no bend.
 const EVEN: f64 = 1e-3;
-/// How many times the tolerance away the way of a line is looked at that shakes.
-const SHAKES: f64 = 8.0;
+/// How often the tolerance is halved and doubled for the distances that a bend is looked at from.
+const LOOKS_AWAY: i32 = 3;
 /// How far beside a straight line points may lie to be on it, in the size of a [`Frame`].
 const NOTHING: f64 = 1e-4;
 /// How many points before the farthest one are tried as well.

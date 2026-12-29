@@ -142,6 +142,11 @@ it('leaves points out of a line that shakes, and none that has to stay', async (
   const stays = thin(wave, false, free, 0.5);
   expect(stays.length).toBeLessThan(20);
   expect([stays[0]!.index, stays.at(-1)]).toEqual([0, { index: 1999, soft: false, leads: 'same' }]);
+  // However far it may go off, a bend is no corner because the line shakes on it.
+  for (const [tolerance, most] of [[2, 12], [10, 8]] as const) {
+    expect(thin(wave, false, free, tolerance).length).toBeLessThanOrEqual(most);
+  }
+
   expect(thin(wave, false, free.map((_, index) => index === 700), 0.5).map(({ index }) => index)).toContain(700);
   // Without a corner to begin at, a ring keeps two points at least.
   const { start, curves } = circle(0, 0, 50);

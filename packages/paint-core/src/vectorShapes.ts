@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { curvePoint } from './bezier';
 import type { Point } from './camera';
-import { cornerKinds, lineCurves } from './vectorCorners';
+import { cornerKinds, lineCurves, lineParts } from './vectorCorners';
+import { createLineWidths, lineBand, linePart, type LinePart, type WidthStop } from './vectorWidths';
 
 const finite = z.number().finite();
 const point = z.object({ x: finite, y: finite });
@@ -103,7 +104,13 @@ export const vectorShapeSchema = z.object({
     z.object({ kind: z.literal('ellipse'), width: length, height: length }),
     z.object({
       kind: z.literal('path'),
-      subpaths: z.array(z.object({ closed: z.boolean(), nodes: z.array(nodeSchema).min(1).max(20_000) })).min(1).max(5_000)
+      subpaths: z.array(z.object({
+        closed: z.boolean(), nodes: z.array(nodeSchema).min(1).max(20_000),
+        /** Where the line is not as wide as its stroke, in order; see `WidthStop`. */
+        widths: z.array(z.object({ at: finite.min(0), left: finite.min(0).max(100), right: finite.min(0).max(100) })).min(1).max(20_000).optional()
+      }).refine(({ closed, nodes, widths = [] }) => (
+        widths.every(({ at }, index) => (!index || at > widths[index - 1]!.at) && at <= nodes.length - (closed ? 0 : 1))
+      ), { message: 'The widths of a line are out of order or beyond its end.' })).min(1).max(5_000)
     }),
     textSchema.refine(({ outlines, letters }) => letters.every(([index]) => index < outlines.length), {
       message: 'A letter has no outline.'
@@ -167,6 +174,11 @@ export function hasOwnFinish({ geometry, stroke, opacity }: VectorShape): boolea
   return opacity !== undefined || !!stroke?.cap || !!stroke?.join || (geometry.kind === 'path' && geometry.subpaths.some(({ nodes }) => nodes.some(({ corner }) => corner)));
 }
 
+/** Whether the line of `shape` has a width that changes on its way. */
+export function hasOwnWidths({ geometry }: VectorShape): boolean {
+  return geometry.kind === 'path' && geometry.subpaths.some(({ widths }) => widths);
+}
+
 /** An outline piece: where it starts, then cubic curves, each as two control points and an end. */
 export type Curves = { start: Point; curves: [Point, Point, Point][]; closed: boolean };
 
@@ -203,6 +215,65 @@ export function placedOutline(shape: Pick<VectorShape, 'geometry' | 'matrix'>): 
     start: place(start), curves: curves.map(([a, b, c]) => [place(a), place(b), place(c)]), closed
   }));
 }
+
+/**
+ * The lines of `shape` where they lie on the drawing, with their widths there: a mirrored shape has its left on its
+ * right. The curves are those of its outline, and `from` and `to` places of the line's own curves, as the stops have them.
+ */
+export function placedLines(shape: Pick<VectorShape, 'geometry' | 'matrix'>): { parts: LinePart[]; closed: boolean; widths?: readonly WidthStop[] }[] {
+  const { geometry, matrix } = shape;
+  if (geometry.kind !== 'path') {
+    return placedOutline(shape).map(({ start, curves, closed }) => ({
+      closed, parts: curves.map(([out, into, end], index) => linePart([index ? curves[index - 1]![2] : start, out, into, end], index, index + 1))
+    }));
+  }
+
+  const mirrored = isMirrored(matrix);
+  return geometry.subpaths.map((line) => ({
+    closed: line.closed,
+    parts: lineParts(line).map((part) => ({ ...part, curve: part.curve.map((point) => applyMatrix(matrix, point)) as [Point, Point, Point, Point] })),
+    ...(line.widths && { widths: mirrored ? mirroredStops(line.widths) : line.widths })
+  }));
+}
+
+/** Whether `matrix` turns left into right. */
+export function isMirrored([a, b, c, d]: ShapeMatrix): boolean {
+  return a * d < b * c;
+}
+
+/** `stops` with left and right the other way round. */
+export function mirroredStops(stops: readonly WidthStop[]): WidthStop[] {
+  return stops.map(({ at, left, right }) => ({ at, left: right, right: left }));
+}
+
+/**
+ * The line of `shape` where its width changes: as contours to fill by the nonzero rule for the lines of the path that
+ * have widths of their own, and the outlines of the others, which are stroked. Undefined for a shape without such lines.
+ */
+export function strokeBand(shape: VectorShape): { band: Point[][]; stroked: Curves[] } | undefined {
+  const { geometry, stroke } = shape;
+  if (!stroke || geometry.kind !== 'path' || !hasOwnWidths(shape)) {
+    return undefined;
+  }
+
+  let found = bands.get(shape);
+  if (!found) {
+    const outlines = placedOutline(shape);
+    found = { band: [], stroked: outlines.filter((_, index) => !geometry.subpaths[index]!.widths) };
+    for (const { parts, closed, widths } of placedLines(shape)) {
+      if (widths) {
+        found.band.push(...lineBand(parts, createLineWidths(parts, widths, closed), stroke.width / 2, closed, stroke.cap === 'butt'));
+      }
+    }
+
+    bands.set(shape, found);
+  }
+
+  return found;
+}
+
+/** Shapes never change, and a band takes many points. */
+const bands = new WeakMap<VectorShape, { band: Point[][]; stroked: Curves[] }>();
 
 /**
  * What `shape` fills and with which color, bottom to top: all of it in one, except for text whose letters differ. Its
@@ -255,6 +326,11 @@ export function shapeBounds(shape: VectorShape): ShapeBounds {
     // A pointed join reaches as far as its limit, and the corner of a square end over half of the width.
     const half = outlines.length ? (width / 2) * (join === 'miter' ? miterLimit : cap === 'square' ? Math.SQRT2 : 1) : 0;
     bounds = { left: left - half, top: top - half, right: right + half, bottom: bottom + half };
+    // Where a line has widths of its own they may be more than that of its stroke.
+    for (const { x, y } of strokeBand(shape)?.band.flat() ?? []) {
+      bounds = { left: Math.min(bounds.left, x), top: Math.min(bounds.top, y), right: Math.max(bounds.right, x), bottom: Math.max(bounds.bottom, y) };
+    }
+
     measured.set(shape, bounds);
   }
 
@@ -285,6 +361,14 @@ export function shapeAt(shapes: readonly VectorShape[], point: Point, reach: num
     }
 
     const lines = placedOutline(shape).map(flatten);
+    const own = strokeBand(shape);
+    if (own) {
+      const band = own.band.map((points) => ({ points, closed: true }));
+      return (shape.fill !== undefined && winding(lines, point) !== 0) || winding(band, point) !== 0 ||
+        [...band, ...lines].some((line) => distance(line, point) <= reach) ||
+        own.stroked.map(flatten).some((line) => distance(line, point) <= shape.stroke!.width / 2 + reach);
+    }
+
     const near = (shape.stroke?.width ?? 0) / 2 + reach;
     return (shape.fill !== undefined && winding(lines, point) !== 0) || lines.some((line) => distance(line, point) <= near);
   });
@@ -372,8 +456,8 @@ function scaled(geometry: VectorGeometry, wide: number, high: number): VectorGeo
       const scale = ({ x, y }: Point) => ({ x: x * wide, y: y * high });
       return {
         kind: 'path',
-        subpaths: geometry.subpaths.map(({ closed, nodes }) => ({
-          closed,
+        subpaths: geometry.subpaths.map(({ nodes, ...line }) => ({
+          ...line,
           nodes: nodes.map((node) => ({
             ...node, ...scale(node), ...(node.in && { in: scale(node.in) }), ...(node.out && { out: scale(node.out) })
           }))

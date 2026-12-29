@@ -24,6 +24,7 @@ import { createLayerPicker } from '../layers';
 import type { LocalUndo } from '../local-undo';
 import { createQuickShape } from '../quickshape';
 import type { Selection } from '../selection';
+import { createLineWidth } from '../line-width';
 import { createPen } from '../pen';
 import { createPencil } from '../pencil';
 import { createShapes, vectorEdit, vectorLayersOf, type VectorCommand } from '../shapes';
@@ -197,6 +198,14 @@ export function createSessionTools(options: {
     canEdit: options.canStartEdit
   });
 
+  const lineWidth = createLineWidth({
+    active: () => tool() === 'shape' && shapes.settings().kind === 'width',
+    shapes,
+    hovered,
+    scale: () => camera.camera().zoom,
+    canEdit: options.canStartEdit
+  });
+
   const fonts = createFonts({ onError: options.onError });
   const text = createText({
     fonts,
@@ -250,6 +259,7 @@ export function createSessionTools(options: {
     shapes,
     pen,
     pencil,
+    lineWidth,
     fonts,
     text,
     hiddenLayer,

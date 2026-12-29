@@ -10,6 +10,17 @@ export function curvePoint([p0, p1, p2, p3]: Curve, t: number): Point {
   return { x: w0 * p0.x + w1 * p1.x + w2 * p2.x + w3 * p3.x, y: w0 * p0.y + w1 * p1.y + w2 * p2.y + w3 * p3.y };
 }
 
+/** Whether `curve` is a straight line, its handles on its ends. */
+export function isStraightCurve([start, out, into, end]: Curve): boolean {
+  return start.x === out.x && start.y === out.y && into.x === end.x && into.y === end.y;
+}
+
+/** `curve`, or for a straight line one whose `t` is the share of its length. */
+export function evenedCurve(curve: Curve): Curve {
+  const [start, , , end] = curve;
+  return isStraightCurve(curve) ? [start, mix(start, end, 1 / 3), mix(start, end, 2 / 3), end] : curve;
+}
+
 /** The two curves that are the parts of `curve` before and after `t`. */
 export function splitCurve([p0, p1, p2, p3]: Curve, t: number): [Curve, Curve] {
   const [a, b, c] = [mix(p0, p1, t), mix(p1, p2, t), mix(p2, p3, t)];

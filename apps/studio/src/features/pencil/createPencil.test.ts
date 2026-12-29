@@ -74,6 +74,30 @@ it('cuts tails with a sweep or a tap, shows what goes, and joins the ends', asyn
   expect(commands()).toEqual(['add', 'add', 'replace', 'replace']);
 });
 
+it('makes a line as wide as a pen presses, with few stops, and goes on with it', async () => {
+  const { draw, shapes, tool } = mount();
+  const press = (_: unknown, index: number) => Math.min(1, index / 20);
+  await draw.pen(along([0, 0], [200, 0]), press);
+  const widths = () => {
+    const { geometry } = shapes()[0]!;
+    return geometry.kind === 'path' ? geometry.subpaths[0]!.widths : undefined;
+  };
+  expect(widths()!.length).toBeLessThan(12);
+  expect(widths()![0]!.left).toBeLessThan(0.2);
+  expect(Math.max(...widths()!.map(({ left }) => left))).toBeCloseTo(1, 1);
+  const count = widths()!.length;
+  await draw.pen(along([200, 0], [300, 100]), press);
+  expect(shapes()).toHaveLength(1);
+  expect(widths()!.length).toBeGreaterThan(count);
+  expect(widths()!.every(({ at }, index, all) => !index || at > all[index - 1]!.at)).toBe(true);
+
+  tool.update({ pressure: false });
+  flush();
+  await draw.pen(along([0, 300], [200, 300]), press);
+  expect(shapes()[1]!.geometry).toMatchObject({ subpaths: [{ nodes: { length: 2 } }] });
+  expect(JSON.stringify(shapes()[1])).not.toContain('widths');
+});
+
 it('drops a cancelled line', async () => {
   const { pencil, shapes, tool } = mount();
   pencil.canvasAction.run({ x: 0, y: 0 }, contact([0, 0]));
@@ -86,9 +110,9 @@ it('drops a cancelled line', async () => {
 });
 
 let time = 0;
-function contact([x, y]: [number, number]) {
+function contact([x, y]: [number, number], pressure = 1, pointerType = 'mouse') {
   time += 8;
-  return { shiftKey: false, samples: [{ x, y, pressure: 1, time, pointerType: 'mouse' }] };
+  return { shiftKey: false, samples: [{ x, y, pressure, time, pointerType }] };
 }
 
 /** Points on the way from one place to another, off it by up to `shake`. */
@@ -131,16 +155,24 @@ function mount() {
     await new Promise((resolve) => setTimeout(resolve, 5));
     flush();
   };
+  const stroke = async (points: [number, number][], pressure: (point: unknown, index: number) => number, pointerType: string) => {
+    points.forEach(([x, y], index) => {
+      const at = contact([x, y], pressure(undefined, index), pointerType);
+      if (index) {
+        pencil.canvasAction.move({ x, y }, at);
+      } else {
+        pencil.canvasAction.run({ x, y }, at);
+      }
+    });
+    flush();
+    pencil.canvasAction.end(false);
+    await settle();
+  };
   return {
     tool, pencil, settle, shapes: () => layers()[0]!.shapes, commands: () => commands.map(({ action }) => action),
-    async draw(...points: [number, number][]) {
-      const [[x, y], ...others] = points as [[number, number], ...[number, number][]];
-      pencil.canvasAction.run({ x, y }, contact([x, y]));
-      others.forEach(([x, y]) => pencil.canvasAction.move({ x, y }, contact([x, y])));
-      flush();
-      pencil.canvasAction.end(false);
-      await settle();
-    }
+    draw: Object.assign((...points: [number, number][]) => stroke(points, () => 1, 'mouse'), {
+      pen: (points: [number, number][], pressure: (point: unknown, index: number) => number) => stroke(points, pressure, 'pen')
+    })
   };
 }
 

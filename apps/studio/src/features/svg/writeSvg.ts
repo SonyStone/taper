@@ -1,27 +1,30 @@
-import { filledParts, miterLimit, shapeBounds, type VectorShape } from '@taperpaint/core/vectorShapes';
-import { pathData } from '@taperpaint/core/vectorTiles';
+import { filledParts, miterLimit, shapeBounds, strokeBand, type VectorGeometry, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { outlineData, pathData } from '@taperpaint/core/vectorTiles';
 
 /** A layer of shapes to write, bottom to top; `blend` is one of the drawing's blend modes. */
 export type SvgLayer = { name: string; opacity: number; blend: string; shapes: readonly VectorShape[] };
 
 /**
  * `layers` as an SVG file, a group for each. It shows `area`, or else all of what the shapes paint. Rectangles and
- * ellipses that are not skewed stay those, everything else is a path; letters are written as their outlines. A blend
- * mode that SVG does not have is left out.
+ * ellipses that are not skewed stay those, everything else is a path; letters are written as their outlines. A line of
+ * varying width, which SVG does not have, is the filled path that `bands` has for its shape. A blend mode that SVG does
+ * not have is left out.
  */
-export function writeSvg(layers: readonly SvgLayer[], area?: { left: number; top: number; width: number; height: number }): string {
+export function writeSvg(
+  layers: readonly SvgLayer[], area?: { left: number; top: number; width: number; height: number }, bands: ReadonlyMap<VectorShape, VectorGeometry> = new Map()
+): string {
   const { left, top, width, height } = area ?? around(layers.flatMap(({ shapes }) => shapes));
   const groups = layers.map(({ name, opacity, blend, shapes }) => element('g', {
     id: name || undefined, opacity: opacity < 1 ? number(opacity) : undefined,
     style: cssBlends.has(blend) ? `mix-blend-mode:${blend}` : undefined
-  }, shapes.map(shapeElement).join('')));
+  }, shapes.map((shape) => shapeElement(shape, bands.get(shape))).join('')));
   return `${element('svg', {
     xmlns: 'http://www.w3.org/2000/svg', width: number(width), height: number(height),
     viewBox: [left, top, width, height].map(number).join(' ')
   }, groups.join(''))}\n`;
 }
 
-function shapeElement(shape: VectorShape): string {
+function shapeElement(shape: VectorShape, band?: VectorGeometry): string {
   const { geometry, matrix, stroke } = shape;
   const opacity = shape.opacity === undefined ? undefined : number(shape.opacity);
   const line = stroke && {
@@ -29,6 +32,15 @@ function shapeElement(shape: VectorShape): string {
     'stroke-linecap': stroke.cap ?? 'round', 'stroke-linejoin': stroke.join ?? 'round',
     'stroke-miterlimit': stroke.join === 'miter' ? number(miterLimit) : undefined
   };
+  if (band && stroke) {
+    const lines = strokeBand(shape)!.stroked;
+    return element('g', { opacity }, [
+      ...(shape.fill ? [element('path', { d: rounded(pathData(shape)), fill: shape.fill })] : []),
+      element('path', { d: rounded(pathData({ geometry: band, matrix: [1, 0, 0, 1, 0, 0] })), fill: stroke.color }),
+      ...(lines.length ? [element('path', { d: rounded(outlineData(lines)), fill: 'none', ...line })] : [])
+    ].join(''));
+  }
+
   const parts = filledParts(shape);
   if (parts.length > 1 || (parts[0] && parts[0].fill !== shape.fill)) {
     return element('g', { opacity }, [

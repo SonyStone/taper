@@ -7,6 +7,9 @@ import styles from './PencilControls.module.css';
 export function PencilControls(props: {
   cuts: boolean;
   smoothing: number;
+  /** Whether a pen makes the line wider by pressing more. */
+  pressure: boolean;
+  onPressure: (on: boolean) => void;
   onCuts: (on: boolean) => void;
   onSmoothing: (level: number) => void;
 }) {
@@ -20,6 +23,15 @@ export function PencilControls(props: {
         onClick={() => props.onCuts(!props.cuts)}
       >
         <SketchIcon name="cut" size={20} />
+      </button>
+      <button
+        type="button"
+        aria-label="Width from pressure"
+        title="Width from pressure: a pen that presses more makes the line wider"
+        aria-pressed={props.pressure ? 'true' : 'false'}
+        onClick={() => props.onPressure(!props.pressure)}
+      >
+        <SketchIcon name="pressure" size={20} />
       </button>
       <span class={styles.level} title="Smoothing: a calmer line with fewer points">
         <SketchIcon name="smoothing" size={16} />

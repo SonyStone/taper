@@ -1,6 +1,7 @@
 import { curvePoint, nearestOnCurve, splitCurve, type Curve } from '@taperpaint/core/bezier';
 import type { Point } from '@taperpaint/core/camera';
-import { placedOutline, type VectorNode, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { placedLines, type VectorNode, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { createLineWidths, joinedStops, linePart, movedStops, turnedStops, type LinePart, type LineWidths, type WidthStop } from '@taperpaint/core/vectorWidths';
 import type { Path } from 'path-bool';
 import { withSmooth } from '../shapes';
 
@@ -46,7 +47,7 @@ export async function createTrimmer(shapes: readonly VectorShape[]) {
     for (const [own, end] of [[0, line.sides[0]!.curve[0]], [line.sides.length - 1, line.sides.at(-1)!.curve[3]]] as const) {
       for (const other of lines) {
         other.sides.forEach((side, at) => {
-          if (!(other === line && at === own) && !apart(side, sideOf([end, end, end, end]), together)) {
+          if (!(other === line && at === own) && !apart(side, sideOf(linePart([end, end, end, end], 0, 1)), together)) {
             const { t, distance } = nearestOnCurve(side.curve, end);
             if (distance < together) {
               other.cuts.push(at + t);
@@ -72,7 +73,7 @@ export async function createTrimmer(shapes: readonly VectorShape[]) {
     /** Goes on with the sweep to `point`, picking every piece on the way. */
     sweep(point: Point) {
       if (last && (last.x !== point.x || last.y !== point.y)) {
-        const way = sideOf([last, last, point, point]);
+        const way = sideOf(linePart([last, last, point, point], 0, 1));
         for (const line of lines) {
           line.sides.forEach((side, at) => meet(way, side).forEach(([, t]) => pick(line, at + t)));
         }
@@ -107,12 +108,12 @@ export async function createTrimmer(shapes: readonly VectorShape[]) {
 
       const touched = new Set(lines.filter((_, index) => piecesOf(lines[index]!).some((_, piece) => picked.has(`${index} ${piece}`))).map(({ shape }) => shape));
       const runs: Run[] = [];
-      const whole = new Map<VectorShape, VectorNode[][]>();
+      const whole = new Map<VectorShape, Rest[]>();
       lines.forEach((line, index) => {
         if (!touched.has(line.shape)) {
           // A line of its own may be gone on with where one that is cut now ends.
           if (!line.closed && line.alone) {
-            runs.push({ shape: line.shape, nodes: nodesOf(line.sides.map(({ curve }) => curve), false), closed: false, cut: [false, false], untouched: true });
+            runs.push({ shape: line.shape, ...rest(line, 0, line.sides.length, false), cut: [false, false], untouched: true });
           }
 
           return;
@@ -121,8 +122,7 @@ export async function createTrimmer(shapes: readonly VectorShape[]) {
         const pieces = piecesOf(line);
         const kept = pieces.map((_, piece) => !picked.has(`${index} ${piece}`));
         if (kept.every((one) => one)) {
-          const curves = line.sides.map(({ curve }) => curve);
-          runs.push({ shape: line.shape, nodes: nodesOf(curves, line.closed), closed: line.closed, cut: [false, false], together: true });
+          runs.push({ shape: line.shape, ...rest(line, 0, line.sides.length, line.closed), cut: [false, false], together: true });
           return;
         }
 
@@ -132,9 +132,8 @@ export async function createTrimmer(shapes: readonly VectorShape[]) {
         const end = () => {
           if (run) {
             const [from, to] = run;
-            const curves = slice(line, from, to);
             runs.push({
-              shape: line.shape, nodes: nodesOf(curves, false), closed: false,
+              shape: line.shape, ...rest(line, from, to, false),
               cut: [line.closed || from > 0, line.closed || to < line.sides.length]
             });
           }
@@ -168,19 +167,19 @@ export async function createTrimmer(shapes: readonly VectorShape[]) {
         ids.add(run.shape.id);
         if (run.together) {
           // Lines of one shape that nothing was cut from stay one shape.
-          whole.set(run.shape, [...(whole.get(run.shape) ?? []), run.nodes]);
+          whole.set(run.shape, [...(whole.get(run.shape) ?? []), run]);
         }
       }
 
       for (const [shape, all] of whole) {
-        const closed = runs.filter((run) => run.shape === shape && run.together).map((run) => run.closed);
-        result.push(shapeOf(shape, shape.id, all.map((nodes, index) => ({ nodes, closed: closed[index]! }))));
+        result.push(shapeOf(shape, shape.id, all));
         named.add(shape.id);
       }
 
-      for (const { shape, nodes, closed, untouched, together } of runs) {
+      for (const run of runs) {
+        const { shape, untouched, together } = run;
         if (!untouched && !together) {
-          result.push(shapeOf(shape, named.has(shape.id) ? crypto.randomUUID() : shape.id, [{ nodes, closed }]));
+          result.push(shapeOf(shape, named.has(shape.id) ? crypto.randomUUID() : shape.id, [run]));
           named.add(shape.id);
         }
       }
@@ -206,37 +205,34 @@ export async function createTrimmer(shapes: readonly VectorShape[]) {
 export type Trimmer = Awaited<ReturnType<typeof createTrimmer>>;
 
 /** One side of a line: its curve, evenly paced where it is straight, as the crossings are found with it. */
-type Side = { curve: Curve; segment: Path[number]; left: number; top: number; right: number; bottom: number };
+type Side = { curve: Curve; /** The places of the line's own curves it goes between. */ from: number; to: number; segment: Path[number]; left: number; top: number; right: number; bottom: number };
 /** A line of a shape. `cuts` are its crossings, each the index of a side and how far along that. `alone` is the only one of its shape. */
-type Line = { shape: VectorShape; sides: Side[]; closed: boolean; alone: boolean; cuts: number[] };
+type Line = { shape: VectorShape; sides: Side[]; closed: boolean; alone: boolean; cuts: number[]; widths?: { stops: readonly WidthStop[]; along: LineWidths } };
+/** A line as it is put back. */
+type Rest = { nodes: VectorNode[]; closed: boolean; widths?: WidthStop[] };
 /** What is left of a line. `cut` says which of its ends are new, and `joined` which shapes went into it. */
-type Run = {
-  shape: VectorShape; nodes: VectorNode[]; closed: boolean; cut: [boolean, boolean];
+type Run = Rest & {
+  shape: VectorShape; cut: [boolean, boolean];
   /** Nothing was cut from its shape, or not from this line of it. */
   untouched?: boolean; together?: boolean; joined?: string[];
 };
 
 function linesOf(shape: VectorShape): Line[] {
-  const outlines = placedOutline(shape).filter(({ curves }) => curves.length);
-  return outlines.map(({ start, curves, closed }) => {
-    let from = start;
-    const sides = curves.map(([out, into, to]) => {
-      const side = sideOf([from, out, into, to]);
-      from = to;
-      return side;
-    }).filter(({ left, right, top, bottom }) => right > left || bottom > top);
-    return { shape, sides, closed, alone: outlines.length === 1, cuts: [] };
+  const all = placedLines(shape).filter(({ parts }) => parts.length);
+  return all.map(({ parts, closed, widths }) => {
+    const sides = parts.map(sideOf).filter(({ left, right, top, bottom }) => right > left || bottom > top);
+    return {
+      shape, sides, closed, alone: all.length === 1, cuts: [], ...(widths && { widths: { stops: widths, along: createLineWidths(parts, widths, closed) } })
+    };
   });
 }
 
-function sideOf(curve: Curve): Side {
+function sideOf({ curve, from: start, to: end, straight }: LinePart): Side {
   const [from, out, into, to] = curve;
-  const straight = same(from, out) && same(into, to);
-  const along = (share: number) => ({ x: from.x + (to.x - from.x) * share, y: from.y + (to.y - from.y) * share });
   const pair = ({ x, y }: Point): [number, number] => [x, y];
   const [xs, ys] = [curve.map(({ x }) => x), curve.map(({ y }) => y)];
   return {
-    curve: straight ? [from, along(1 / 3), along(2 / 3), to] : curve,
+    curve, from: start, to: end,
     segment: straight ? ['L', pair(from), pair(to)] : ['C', pair(from), pair(out), pair(into), pair(to)],
     left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys)
   };
@@ -278,6 +274,33 @@ function slice({ sides }: Line, from: number, to: number): Curve[] {
   }
 
   return curves;
+}
+
+/** `line` between two places of it as a line of its own, or all of it, which may be `closed`. */
+function rest(line: Line, from: number, to: number, closed: boolean): Rest {
+  const curves = slice(line, from, to);
+  return { nodes: nodesOf(curves, closed), closed, ...(line.widths && { widths: widthsOf(line, line.widths, from, to, closed) }) };
+}
+
+/** The widths of that part of a line, by the curves that `slice` makes of it. An open one is as wide at its ends as the line was there. */
+function widthsOf({ sides }: Line, { stops, along }: NonNullable<Line['widths']>, from: number, to: number, closed: boolean): WidthStop[] {
+  const kept: { low: number; high: number }[] = [];
+  for (let side = Math.floor(from); side < to; side++) {
+    const own = sides[side % sides.length]!;
+    const [begin, end] = [Math.max(0, from - side), Math.min(1, to - side)];
+    if (end - begin > onEnd) {
+      kept.push({ low: own.from + (own.to - own.from) * begin, high: own.from + (own.to - own.from) * end });
+    }
+  }
+
+  const count = Math.round(sides.at(-1)!.to - sides[0]!.from);
+  const inside = stops.flatMap((stop) => kept.flatMap(({ low, high }, index) => {
+    // A corner over the first point of a closed line begins before it.
+    const at = [stop.at, stop.at - count].find((at) => at >= low && at <= high);
+    return at === undefined ? [] : [{ ...stop, at: index + (at - low) / (high - low) }];
+  }));
+  const ends = closed ? [] : [{ at: 0, ...along.sides(kept[0]!.low) }, { at: kept.length, ...along.sides(kept.at(-1)!.high) }];
+  return movedStops([...ends, ...inside], ({ at }) => at);
 }
 
 function nodesOf(curves: readonly Curve[], closed: boolean): VectorNode[] {
@@ -343,8 +366,9 @@ function join(runs: Run[]) {
     const [{ in: _, ...start }, ...others] = tail.nodes as [VectorNode, ...VectorNode[]];
     const end = head.nodes.at(-1)!;
     const shape = a.untouched && !b.untouched ? b.shape : a.shape;
+    const widths = joinedStops([head.widths, tail.widths], [head.nodes.length - 1, tail.nodes.length - 1]);
     return {
-      shape, closed: false, cut: [head.cut[0], tail.cut[1]], joined: [...(a.joined ?? []), ...(b.joined ?? []), a.shape.id, b.shape.id],
+      shape, closed: false, ...(widths && { widths }), cut: [head.cut[0], tail.cut[1]], joined: [...(a.joined ?? []), ...(b.joined ?? []), a.shape.id, b.shape.id],
       nodes: [...head.nodes.slice(0, -1), { ...place(end), ...(end.in && { in: end.in }), ...(start.out && { out: start.out }) }, ...others]
     };
   }
@@ -355,7 +379,7 @@ function join(runs: Run[]) {
 
   function turned(run: Run): Run {
     return {
-      ...run, cut: [run.cut[1], run.cut[0]],
+      ...run, cut: [run.cut[1], run.cut[0]], ...(run.widths && { widths: turnedStops(run.widths, run.nodes.length - 1) }),
       nodes: run.nodes.map(({ in: before, out: after, ...node }) => ({ ...node, ...(after && { in: after }), ...(before && { out: before }) })).reverse()
     };
   }
@@ -367,15 +391,15 @@ function alike(a: VectorShape, b: VectorShape) {
     a.stroke!.cap === b.stroke!.cap && a.stroke!.join === b.stroke!.join;
 }
 
-function shapeOf({ geometry: _, ...paint }: VectorShape, id: string, lines: { nodes: VectorNode[]; closed: boolean }[]): VectorShape {
+function shapeOf({ geometry: _, ...paint }: VectorShape, id: string, lines: readonly Rest[]): VectorShape {
   const { x, y } = lines[0]!.nodes[0]!;
   const local = (point: Point) => ({ x: point.x - x, y: point.y - y });
   return {
     ...paint, id, matrix: [1, 0, 0, 1, x, y],
     geometry: {
       kind: 'path',
-      subpaths: lines.map(({ nodes, closed }) => ({
-        closed, nodes: nodes.map((node) => ({ ...node, ...local(node), ...(node.in && { in: local(node.in) }), ...(node.out && { out: local(node.out) }) }))
+      subpaths: lines.map(({ nodes, closed, widths }) => ({
+        closed, ...(widths && { widths }), nodes: nodes.map((node) => ({ ...node, ...local(node), ...(node.in && { in: local(node.in) }), ...(node.out && { out: local(node.out) }) }))
       }))
     }
   };

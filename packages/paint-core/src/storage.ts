@@ -23,7 +23,7 @@ import { coverageTile, unpackMaskTile, type LayerMask } from './layerMask';
 import { blendsWithClipped, clipBases, MAX_FOLDERS, orderLayerTree } from './layerTree';
 import { packTile, unpackTile, type TileData, type TileReference } from './tilePixels';
 import { psdTextSchema } from './psdText';
-import { hasOwnFinish, hasOwnFont, isMixedText, isSpacedText, vectorShapesSchema } from './vectorShapes';
+import { hasOwnFinish, hasOwnFont, hasOwnWidths, isMixedText, isSpacedText, vectorShapesSchema } from './vectorShapes';
 
 /**
  * Versioned on-disk format. Tile pixels remain premultiplied; no lossy image conversion occurs. Versions 1 and 2 are
@@ -68,6 +68,9 @@ import { hasOwnFinish, hasOwnFont, isMixedText, isSpacedText, vectorShapesSchema
  *
  * Version 14 has the shape of version 13 with corners that are rounded or cut apart from their points, lines whose
  * ends or joins are not round, and shapes that let through (see `hasOwnFinish`), written only for a drawing with some.
+ *
+ * Version 15 has the shape of version 14 with lines whose width changes on their way (see `hasOwnWidths`), written only
+ * for a drawing with some.
  */
 export type SavedDocument = ReturnType<typeof snapshotDocument>;
 
@@ -109,8 +112,9 @@ export function snapshotDocument(
   const mixed = nodes.some((node) => node.kind !== 'group' && node.shapes?.some(isMixedText));
   const lettered = nodes.some((node) => node.kind !== 'group' && node.shapes?.some(hasOwnFont));
   const finished = nodes.some((node) => node.kind !== 'group' && node.shapes?.some(hasOwnFinish));
+  const tapered = nodes.some((node) => node.kind !== 'group' && node.shapes?.some(hasOwnWidths));
   return {
-    version: (finished ? 14 : spaced ? 13 : mixed ? 12 : lettered ? 11 : written ? 10 : drawn ? 9 : framed ? 8 : blendsAnew ? 7 : masked ? 6 : clipsToFolder ? 5 : 4) as 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14,
+    version: (tapered ? 15 : finished ? 14 : spaced ? 13 : mixed ? 12 : lettered ? 11 : written ? 10 : drawn ? 9 : framed ? 8 : blendsAnew ? 7 : masked ? 6 : clipsToFolder ? 5 : 4) as 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15,
     ...(psdIdentity ? { psdIdentity: structuredClone(psdIdentity) } : {}),
     tileSize: TILE_SIZE,
     activeId,
@@ -625,7 +629,7 @@ const savedSchema = z.union([
   }),
   z.object({
     ...savedFields,
-    version: z.union([z.literal(6), z.literal(7), z.literal(8), z.literal(9), z.literal(10), z.literal(11), z.literal(12), z.literal(13), z.literal(14)]),
+    version: z.union([z.literal(6), z.literal(7), z.literal(8), z.literal(9), z.literal(10), z.literal(11), z.literal(12), z.literal(13), z.literal(14), z.literal(15)]),
     activeMask: z.boolean().optional(),
     psdSource: z
       .object({

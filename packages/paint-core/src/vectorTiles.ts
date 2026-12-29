@@ -1,7 +1,8 @@
 import { TILE_SIZE } from './brush';
 import { MAX_DOCUMENT_TILES } from './document';
 import { packTile, tileCoordinates, tileHasAlpha } from './tilePixels';
-import { filledParts, miterLimit, placedOutline, shapeBounds, type VectorShape } from './vectorShapes';
+import type { Point } from './camera';
+import { filledParts, miterLimit, placedOutline, shapeBounds, strokeBand, type Curves, type VectorShape } from './vectorShapes';
 
 /**
  * Paints vector shapes into tiles of premultiplied RGBA8, as a vector layer's pixels are made: smooth edges, one
@@ -12,8 +13,8 @@ export function createVectorPainter() {
   /** Where a shape that lets through is put together, so that its line does not show its fill. */
   let whole: OffscreenCanvasRenderingContext2D | undefined;
 
-  /** The outline of each shape, and what of it has which color. */
-  const paths = new WeakMap<VectorShape, { whole: Path2D; parts: { fill: string; path: Path2D }[] }>();
+  /** The outline of each shape that its line follows, that line where it has widths of its own, and what of it has which color. */
+  const paths = new WeakMap<VectorShape, { whole: Path2D; band?: Path2D; parts: { fill: string; path: Path2D }[] }>();
 
   return {
     /** The tile at `key` with `shapes`, bottom to top, or undefined where none of them paints. */
@@ -54,13 +55,18 @@ export function createVectorPainter() {
   };
 
   function paint(context: OffscreenCanvasRenderingContext2D, shape: VectorShape) {
-    const { whole, parts } = pathsOf(shape);
+    const { whole, band, parts } = pathsOf(shape);
     for (const { fill, path } of parts) {
       context.fillStyle = fill;
       context.fill(path);
     }
 
     if (shape.stroke) {
+      if (band) {
+        context.fillStyle = shape.stroke.color;
+        context.fill(band);
+      }
+
       context.strokeStyle = shape.stroke.color;
       context.lineWidth = shape.stroke.width;
       context.lineCap = shape.stroke.cap ?? 'round';
@@ -72,9 +78,11 @@ export function createVectorPainter() {
   function pathsOf(shape: VectorShape) {
     let own = paths.get(shape);
     if (!own) {
-      const whole = new Path2D(pathData(shape));
+      const outline = new Path2D(pathData(shape));
+      const line = strokeBand(shape);
       own = {
-        whole, parts: filledParts(shape).map(({ fill, part }) => ({ fill, path: part === shape ? whole : new Path2D(pathData(part)) }))
+        whole: line ? new Path2D(outlineData(line.stroked)) : outline, ...(line && { band: new Path2D(bandData(line.band)) }),
+        parts: filledParts(shape).map(({ fill, part }) => ({ fill, path: part === shape ? outline : new Path2D(pathData(part)) }))
       };
       paths.set(shape, own);
     }
@@ -88,11 +96,21 @@ export type VectorPainter = ReturnType<typeof createVectorPainter>;
 
 /** The outline of `shape` on the drawing in the notation of an SVG path. */
 export function pathData(shape: Pick<VectorShape, 'geometry' | 'matrix'>): string {
-  return placedOutline(shape).map(({ start, curves, closed }) => [
+  return outlineData(placedOutline(shape));
+}
+
+/** `outlines` in the notation of an SVG path. */
+export function outlineData(outlines: readonly Curves[]): string {
+  return outlines.map(({ start, curves, closed }) => [
     `M${start.x} ${start.y}`,
     ...curves.map((curve) => `C${curve.map(({ x, y }) => `${x} ${y}`).join(' ')}`),
     ...(closed ? ['Z'] : [])
   ].join('')).join('');
+}
+
+/** The contours of `strokeBand` in the notation of an SVG path. */
+export function bandData(band: readonly (readonly Point[])[]): string {
+  return band.map((points) => `M${points.map(({ x, y }) => `${x} ${y}`).join('L')}Z`).join('');
 }
 
 /** A canvas the size of a tile. */

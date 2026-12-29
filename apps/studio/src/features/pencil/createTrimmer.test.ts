@@ -77,6 +77,19 @@ it('opens a closed line between its crossings, takes a middle piece out, and a l
   expect(await trimmed([line('missed', [0, 0], [10, 0])], [[15, -5], [15, 5]])).toHaveLength(1);
 });
 
+it('leaves the lines as wide as they were, also where two become one', async () => {
+  const tapered: VectorShape = { ...line('a'), geometry: { kind: 'path', subpaths: [{ closed: false, nodes: [{ x: 0, y: 50 }, { x: 200, y: 50 }], widths: [{ at: 0, left: 0, right: 0 }, { at: 1, left: 2, right: 1 }] }] } };
+  const [one] = await trimmed([tapered, line('b', [100, 0], [100, 80])], [[150, 40], [150, 60]]);
+  const widths = (shape: VectorShape) => (shape.geometry.kind === 'path' ? shape.geometry.subpaths[0]!.widths : undefined);
+  const cut = (await trimmed([tapered, line('b', [100, 0], [100, 80])], [[150, 40], [150, 60]])).find(({ id }) => id === 'a')!;
+  expect(one).toBeDefined();
+  expect(widths(cut)).toEqual([{ at: 0, left: 0, right: 0 }, { at: 1, left: expect.closeTo(1, 1), right: expect.closeTo(0.5, 1) }]);
+  const [both] = await trimmed([tapered, line('b', [100, 0], [100, 80])], [[150, 40], [150, 60]], [[90, 70], [110, 70]]);
+  // The other line was even; at the corner the two go into each other.
+  expect(widths(both!)!.map(({ at }) => at)).toEqual([0, 1, 2]);
+  expect([widths(both!)![0]!.left, widths(both!)![2]!.left].sort()).toEqual([0, 1]);
+});
+
 it('cuts a loop out of a line that crosses itself', async () => {
   const loop: VectorShape = { ...line('loop'), geometry: { kind: 'path', subpaths: [{ closed: false, nodes: [{ x: 0, y: 0, out: { x: 200, y: 100 } }, { x: 100, y: 0, in: { x: -100, y: 100 } }] }] } };
   const [left, ...others] = await trimmed([loop], [[50, 60], [50, 80]]);

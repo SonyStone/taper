@@ -1,8 +1,8 @@
 import type { Point } from '@taperpaint/core/camera';
 import { nodeShows, type DocumentNode } from '@taperpaint/core/document';
 import type { OperationSettlement } from '@taperpaint/core/operations/document';
-import { moveShapeBy, type VectorShape } from '@taperpaint/core/vectorShapes';
-import type { VectorCommand } from '../shapes';
+import { moveShapeBy, strokeBand, type VectorGeometry, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { bandArea, type VectorCommand } from '../shapes';
 import { readSvg } from './readSvg';
 import { writeSvg, type SvgLayer } from './writeSvg';
 
@@ -42,9 +42,19 @@ export function createSvgFiles(options: {
     /** Whether there are shapes to write. */
     canExport: () => written().length > 0,
     /** Saves the shapes that show, those of the frame worked in or of the whole drawing, as an SVG file. */
-    export(name?: string) {
+    async export(name?: string) {
       const frame = options.frame();
-      const text = writeSvg(written(), frame);
+      const layers = written();
+      const bands = new Map<VectorShape, VectorGeometry>();
+      for (const shape of layers.flatMap(({ shapes }) => shapes)) {
+        const line = strokeBand(shape);
+        const area = line && (await bandArea(line.band));
+        if (area) {
+          bands.set(shape, area);
+        }
+      }
+
+      const text = writeSvg(layers, frame, bands);
       return options.save(new Blob([text], { type: 'image/svg+xml' }), `${frame?.name ?? name ?? 'Shapes'}.svg`);
     }
   };

@@ -1,5 +1,6 @@
 import type { Point } from '@taperpaint/core/camera';
 import { outline, placedOutline, type Curves, type VectorGeometry, type VectorNode, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { fitPath } from '@taperpaint/core/pathFit';
 import type { Path } from 'path-bool';
 
 /** What becomes of shapes that lie over each other: all of their area, the bottom one without the others, what all share, or what only one covers. */
@@ -28,6 +29,24 @@ export async function evenOddArea(geometry: VectorGeometry): Promise<VectorGeome
   const subpaths = areas.flatMap(contours).map((nodes) => ({ closed: true, nodes }));
   return subpaths.length ? { kind: 'path', subpaths } : undefined;
 }
+
+/**
+ * The outline of a line of varying width, from the contours of `strokeBand`: one path without what they have over each
+ * other, with curves in place of their short straight sides.
+ */
+export async function bandArea(band: readonly (readonly Point[])[]): Promise<VectorGeometry | undefined> {
+  const { FillRule, PathBoolean, PathBooleanOperation } = await import('path-bool');
+  const path = band.flatMap((points): Path => points.flatMap((point, index): Path => {
+    const next = points[(index + 1) % points.length]!;
+    return samePlace(point, next) ? [] : [['L', pair(point), pair(next)]];
+  }));
+  const areas = new PathBoolean([{ path, fillRule: FillRule.NonZero }]).get(PathBooleanOperation.Union);
+  const subpaths = areas.flatMap(contours).map((nodes) => ({ closed: true, nodes: fitPath(nodes, bandTolerance, true) })).filter(({ nodes }) => nodes.length > 1);
+  return subpaths.length ? { kind: 'path', subpaths } : undefined;
+}
+
+/** How far the outline of a line may lie from its contours, in pixels: as much as those from the line. */
+const bandTolerance = 0.15;
 
 /** `outlines` as closed curves. */
 function areaOf(outlines: readonly Curves[]): Path {

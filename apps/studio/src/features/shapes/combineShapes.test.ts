@@ -1,7 +1,7 @@
 import type { Point } from '@taperpaint/core/camera';
-import { moveShapeBy, shapeAt, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { moveShapeBy, shapeAt, strokeBand, type VectorShape } from '@taperpaint/core/vectorShapes';
 import { expect, it } from 'vitest';
-import { combinations, combineShapes, type Combination } from './combineShapes';
+import { bandArea, combinations, combineShapes, type Combination } from './combineShapes';
 
 const box = (id: string, x: number, y: number, width: number, height: number): VectorShape => ({
   id, geometry: { kind: 'rect', width, height }, matrix: [1, 0, 0, 1, x, y], fill: id === 'low' ? '#111111' : '#222222'
@@ -52,6 +52,25 @@ it('is painted as the topmost shape, or as the one that is cut, and keeps points
   const nodes = united.geometry.kind === 'path' ? united.geometry.subpaths[0]!.nodes : [];
   expect(nodes.filter(({ smooth }) => smooth).map(({ x, y }) => [Math.round(x), Math.round(y)])).toEqual([[50, 20]]);
   expect(nodes.filter(({ smooth }) => !smooth)).toHaveLength(6);
+});
+
+it('makes a path of a line of varying width that covers what the line does', async () => {
+  const line: VectorShape = {
+    id: 'line', matrix: [1, 0, 0, 1, 0, 0], stroke: { color: '#000000', width: 24 },
+    geometry: { kind: 'path', subpaths: [{
+      closed: false, widths: [{ at: 0, left: 0, right: 0 }, { at: 1, left: 1, right: 0.4 }, { at: 2, left: 0.3, right: 0.3 }],
+      nodes: [{ x: 5, y: 20, out: { x: 30, y: -10 } }, { x: 60, y: 30, in: { x: 60, y: 0 }, out: { x: 60, y: 70 }, smooth: true }, { x: 20, y: 80, in: { x: 50, y: 80 } }]
+    }] }
+  };
+  const geometry = (await bandArea(strokeBand(line)!.band))!;
+  const area: VectorShape = { id: 'area', geometry, matrix: [1, 0, 0, 1, 0, 0], fill: '#000000' };
+  const wrong = grid().filter((point) => {
+    const edge = shapeAt([{ ...area, fill: undefined }], point, 0.6);
+    return !edge && !!shapeAt([line], point, 0) !== !!shapeAt([area], point, 0);
+  });
+  expect(wrong).toEqual([]);
+  expect(geometry).toMatchObject({ subpaths: { length: 1 } });
+  expect(geometry.kind === 'path' && geometry.subpaths[0]!.nodes.length).toBeLessThan(30);
 });
 
 /** Points of the drawing over the shapes above. */

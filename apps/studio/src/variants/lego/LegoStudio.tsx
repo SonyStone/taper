@@ -19,6 +19,7 @@ import { isPicture, PictureBar } from '../../features/pictures';
 import { path } from '../../features/properties';
 import { RecordingControls } from '../../features/recording';
 import { SelectionActions } from '../../features/selection';
+import { LineWidthControls } from '../../features/line-width';
 import { PencilControls } from '../../features/pencil';
 import { ShapeBar } from '../../features/shapes';
 import { createKeyboardInset, isText, TextControls } from '../../features/text';
@@ -661,8 +662,24 @@ export function LegoStudio(
                     <PencilControls
                       cuts={session.tools.pencil.cuts()}
                       smoothing={session.tools.shapes.settings().smoothing}
+                      pressure={session.tools.shapes.settings().pressure}
+                      onPressure={(pressure) => void services.operators.dispatch('shape.configure', { pressure }, { source: 'session' })}
                       onCuts={(on) => void services.operators.dispatch('pencil.setCuts', { on }, { source: 'session' })}
                       onSmoothing={(smoothing) => void services.operators.dispatch('shape.configure', { smoothing }, { source: 'session' })}
+                    />
+                  </Show>
+                  <Show when={session.tools.tool() === 'shape' && session.tools.shapes.settings().kind === 'width'}>
+                    <LineWidthControls
+                      works={session.tools.lineWidth.works()}
+                      varies={session.tools.lineWidth.varies()}
+                      oneSided={session.tools.lineWidth.oneSided()}
+                      picked={session.tools.lineWidth.picked()}
+                      onOneSided={(on) => void services.operators.dispatch('width.setOneSided', { on }, { source: 'session' })}
+                      onTaper={() => void services.operators.dispatch('width.shape', { taper: true }, { source: 'session' })}
+                      onEven={() => void services.operators.dispatch('width.shape', { taper: false }, { source: 'session' })}
+                      onWidth={(share) => void services.operators.dispatch('width.set', { share }, { source: 'session' })}
+                      onPreview={(share) => void (share === undefined ? session.tools.lineWidth.revert() : session.tools.lineWidth.setWidth(share, false))}
+                      onRemove={() => void services.operators.dispatch('width.delete', undefined, { source: 'session' })}
                     />
                   </Show>
                   <Show when={session.tools.pen.drawing()}>

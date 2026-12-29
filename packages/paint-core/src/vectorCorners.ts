@@ -1,6 +1,7 @@
-import { curvePoint, nearestOnCurve, splitCurve, type Curve } from './bezier';
+import { curvePoint, evenedCurve, isStraightCurve, nearestOnCurve, splitCurve, type Curve } from './bezier';
 import type { Point } from './camera';
 import type { Curves, VectorNode } from './vectorShapes';
+import { linePart, type LinePart } from './vectorWidths';
 
 /** What a corner is made into: a round of its radius, the same round turned into the shape, or a straight cut between the ends of it. */
 export const cornerKinds = ['round', 'inverted', 'cut'] as const;
@@ -11,30 +12,42 @@ type Line = { readonly closed: boolean; readonly nodes: readonly VectorNode[] };
 
 /** The outline of `line`, its corners made what they say. */
 export function lineCurves(line: Line): Curves {
+  const parts = lineParts(line);
+  return {
+    start: parts[0]?.curve[0] ?? place(line.nodes[0]!), closed: line.closed,
+    curves: parts.map(({ curve: [start, out, into, end], straight }) => (straight ? [start, end, end] : [out, into, end]))
+  };
+}
+
+/** The curves of that outline, each with the places of the line's own curves that it goes between; a corner goes over its point. */
+export function lineParts(line: Line): LinePart[] {
   const { closed, nodes } = line;
   const curves = Array.from({ length: closed && nodes.length > 1 ? nodes.length : nodes.length - 1 }, (_, index) => curveFrom(nodes, index));
   const arcs = nodes.map((_, index) => cornerArc(line, index));
   if (!arcs.some((arc) => arc)) {
-    return { start: place(nodes[0]!), curves: curves.map(([, out, into, end]) => [out, into, end]), closed };
+    return curves.map((curve, index) => linePart(curve, index, index + 1));
   }
 
-  const parts: Curve[] = [];
+  const parts: LinePart[] = [];
   curves.forEach((curve, index) => {
     const [begins, ends] = [arcs[index], arcs[(index + 1) % nodes.length]];
     // `ends` cuts the end of this curve off, and `begins` its start; neither reaches over the other.
     const [from, to] = [begins?.after ?? 0, ends ? ends.before : 1];
     if (begins) {
-      parts.push(...roundOf(begins, nodes[index]!.corner!.kind));
+      const round = roundOf(begins, nodes[index]!.corner!.kind);
+      const [start, end] = [index - 1 + begins.before, index + begins.after];
+      round.forEach((curve, step) => parts.push(linePart(curve, start + ((end - start) * step) / round.length, start + ((end - start) * (step + 1)) / round.length)));
     }
 
     if (to > from) {
-      const even = evened(curve);
+      const even = evenedCurve(curve);
       const shorter = to < 1 ? splitCurve(even, to)[0] : even;
-      const [start, out, into, end] = from > 0 ? splitCurve(shorter, from / to)[1] : shorter;
-      parts.push(isStraight(curve) ? [start, start, end, end] : [start, out, into, end]);
+      parts.push({
+        curve: from > 0 ? splitCurve(shorter, from / to)[1] : shorter, from: index + from, to: index + to, ...(isStraightCurve(curve) && { straight: true })
+      });
     }
   });
-  return { start: place(parts[0]![0]), curves: parts.map(([, out, into, end]) => [out, into, end]), closed };
+  return parts;
 }
 
 /** The circle that rounds a corner: it touches the curve before the point at its `before` and the one after it at its `after`. */
@@ -64,9 +77,9 @@ export function cornerArc(line: Line, index: number): CornerArc | undefined {
     return undefined;
   }
 
-  const found = isStraight(sides[0].curve) && isStraight(sides[1].curve)
+  const found = isStraightCurve(sides[0].curve) && isStraightCurve(sides[1].curve)
     ? betweenLines(sides, first!, second!, node.corner.radius)
-    : betweenCurves(sides.map(({ curve, most }) => ({ curve: evened(curve), most })) as [Side, Side], Math.sign(turn), node.corner.radius);
+    : betweenCurves(sides.map(({ curve, most }) => ({ curve: evenedCurve(curve), most })) as [Side, Side], Math.sign(turn), node.corner.radius);
   return found && { ...found, before: 1 - found.before };
 }
 
@@ -176,17 +189,6 @@ function roundOf({ center, radius, from, to }: CornerArc, kind: CornerKind): Cur
 function curveFrom(nodes: readonly VectorNode[], index: number): Curve {
   const [from, to] = [nodes[index]!, nodes[(index + 1) % nodes.length]!];
   return [place(from), place(from.out ?? from), place(to.in ?? to), place(to)];
-}
-
-function isStraight([start, out, into, end]: Curve) {
-  return distance(start, out) === 0 && distance(into, end) === 0;
-}
-
-/** `curve`, or for a straight line one whose `t` is the share of its length. */
-function evened(curve: Curve): Curve {
-  const [start, , , end] = curve;
-  const along = (share: number) => ({ x: start.x + (end.x - start.x) * share, y: start.y + (end.y - start.y) * share });
-  return isStraight(curve) ? [start, along(1 / 3), along(2 / 3), end] : curve;
 }
 
 /** The unit vector along `curve` at `t`, also at an end whose handle lies on it. */

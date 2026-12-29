@@ -10,6 +10,7 @@ import type { createGradient } from '../gradient';
 import type { createSelection } from '../selection';
 import { maxStabilizerLevel } from '@taperpaint/core/strokeSettings';
 import { cornerKinds } from '@taperpaint/core/vectorCorners';
+import { maxShare, type LineWidth } from '../line-width';
 import type { Pen } from '../pen';
 import type { Pencil } from '../pencil';
 import { combinations, shapeKinds, vectorCommandSchema, vectorEdit, type Shapes } from '../shapes';
@@ -31,6 +32,7 @@ export type ToolOperatorContext = {
     view: () => ReturnType<Pen['view']>; picked: () => ReturnType<Pen['picked']>;
   };
   pencil: Pick<Pencil, 'setCuts'>;
+  lineWidth: Pick<LineWidth, 'works' | 'picked' | 'setOneSided' | 'setWidth' | 'remove' | 'release' | 'shape'>;
   text: Pick<Text, 'style'>;
   runEdit: (command: Extract<PaintCommand, { type: 'edit' }>, requestId: string) => Promise<OperationSettlement>;
   chooseTool: (next: PaintTool) => void;
@@ -113,6 +115,52 @@ export function createToolOperators(): readonly AnyOperator<ToolOperatorContext>
       run: (s, { on }) => s.pencil.setCuts(on)
     }),
 
+    localOperator({
+      id: 'tool.chooseWidths',
+      label: 'Line widths',
+      category: 'tool',
+      description: 'Switches to the shape tool with its line widths, which make the line of the selected shape wider and thinner on its way.',
+      run: (s) => {
+        s.shapes.update({ kind: 'width' });
+        s.chooseTool('shape');
+      }
+    }),
+    localOperator({
+      id: 'width.setOneSided',
+      label: 'One side only',
+      description: 'Has a drag of a line width change only the side it is on.',
+      params: z.object({ on: z.boolean() }),
+      run: (s, { on }) => s.lineWidth.setOneSided(on)
+    }),
+    localOperator({
+      id: 'width.shape',
+      label: 'Shape the line',
+      description: 'Brings the selected line to a point at its ends, or makes it as wide all along.',
+      params: z.object({ taper: z.boolean() }),
+      when: (s) => s.lineWidth.works(),
+      run: (s, { taper }) => s.lineWidth.shape(taper)
+    }),
+    localOperator({
+      id: 'width.set',
+      label: 'Set the width here',
+      description: 'Makes the line at the picked place this share of its width.',
+      params: z.object({ share: z.number().min(0).max(maxShare) }),
+      when: (s) => s.lineWidth.picked() !== undefined,
+      run: (s, { share }) => s.lineWidth.setWidth(share)
+    }),
+    localOperator({
+      id: 'width.delete',
+      label: 'Delete the width here',
+      when: (s) => s.lineWidth.picked() !== undefined,
+      run: (s) => s.lineWidth.remove()
+    }),
+    localOperator({
+      id: 'width.release',
+      label: 'Let go of the width',
+      when: (s) => s.lineWidth.picked() !== undefined,
+      run: (s) => s.lineWidth.release()
+    }),
+
     // Selection
     localOperator({
       id: 'selection.setMode',
@@ -160,7 +208,7 @@ export function createToolOperators(): readonly AnyOperator<ToolOperatorContext>
       description: 'Chooses what the shape tool draws and how the next shape looks.',
       params: z.object({
         kind: z.enum(shapeKinds), filled: z.boolean(), stroked: z.boolean(), penFilled: z.boolean(), penStroked: z.boolean(),
-        width: z.number(), radius: z.number(), smoothing: z.number().int().min(0).max(maxStabilizerLevel)
+        width: z.number(), radius: z.number(), smoothing: z.number().int().min(0).max(maxStabilizerLevel), pressure: z.boolean()
       }).partial(),
       run: (s, patch) => s.shapes.update(patch)
     }),

@@ -1,10 +1,14 @@
 import { curvePoint, fitCurve, nearestOnCurve, splitCurve, type Curve } from '@taperpaint/core/bezier';
 import type { Point } from '@taperpaint/core/camera';
 import { cornerArc, type CornerArc, type CornerKind } from '@taperpaint/core/vectorCorners';
-import { applyMatrix, invertMatrix, outline, type Curves, type VectorNode, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { createLineWidths, joinedStops, movedStops, turnedStops, type WidthStop } from '@taperpaint/core/vectorWidths';
+import { applyMatrix, invertMatrix, isMirrored, mirroredStops, outline, type Curves, type VectorNode, type VectorShape } from '@taperpaint/core/vectorShapes';
 
-/** One line of a path on the drawing. Lines never change: an edit makes new ones and shares the points it left alone. */
-export type PathLine = { readonly closed: boolean; readonly nodes: readonly VectorNode[] };
+/**
+ * One line of a path on the drawing. Lines never change: an edit makes new ones and shares the points it left alone.
+ * `widths` stay where they are on the line while its points are changed.
+ */
+export type PathLine = { readonly closed: boolean; readonly nodes: readonly VectorNode[]; readonly widths?: readonly WidthStop[] };
 /** The handle before or after a point. */
 export type Side = 'in' | 'out';
 /** What a point can be: without handles, with handles of their own, or with the line going through without a bend. */
@@ -31,8 +35,10 @@ export function openPath(shape: VectorShape): { lines: readonly PathLine[]; clos
         ));
   /** A point that no edit touched goes back as it was, not as near to that as two placements come. */
   const known = new Map<VectorNode, VectorNode>();
-  const lines = own.map(({ closed, nodes }) => ({
-    closed,
+  const mirrored = isMirrored(matrix);
+  const sides = ({ widths }: { widths?: readonly WidthStop[] | undefined }) => widths && { widths: mirrored ? mirroredStops(widths) : [...widths] };
+  const lines = own.map(({ closed, nodes, ...line }: PathLine) => ({
+    closed, ...sides(line),
     nodes: nodes.map((node) => {
       const placed = mapNode(node, (point) => applyMatrix(matrix, point));
       known.set(placed, node);
@@ -45,8 +51,8 @@ export function openPath(shape: VectorShape): { lines: readonly PathLine[]; clos
       ...shape,
       geometry: {
         kind: 'path',
-        subpaths: lines.map(({ closed, nodes }) => ({
-          closed, nodes: nodes.map((node) => known.get(node) ?? mapNode(node, (point) => applyMatrix(back, point)))
+        subpaths: lines.map(({ closed, nodes, ...line }) => ({
+          closed, ...sides(line), nodes: nodes.map((node) => known.get(node) ?? mapNode(node, (point) => applyMatrix(back, point)))
         }))
       }
     })
@@ -54,9 +60,10 @@ export function openPath(shape: VectorShape): { lines: readonly PathLine[]; clos
 }
 
 /** `line` the other way round. */
-export function reversed({ closed, nodes }: PathLine): PathLine {
+export function reversed(line: PathLine): PathLine {
+  const { closed, nodes, widths } = line;
   return {
-    closed,
+    closed, ...(widths && { widths: turnedStops(widths, curveCount(line)) }),
     nodes: nodes.map(({ in: before, out: after, ...node }) => ({ ...node, ...(after && { in: after }), ...(before && { out: before }) })).reverse()
   };
 }
@@ -129,6 +136,16 @@ export function bendCurve(line: PathLine, index: number, t: number, dx: number, 
 
 /** Puts a point on the curve called `index` at `t`, which leaves the line as it is. The point is the one after `index`. */
 export function insertNode(line: PathLine, index: number, t: number): PathLine {
+  const { widths } = line;
+  return {
+    ...withInserted(line, index, t),
+    ...(widths && { widths: movedStops(widths, ({ at }) => (
+      at <= index ? at : at >= index + 1 ? at + 1 : at <= index + t ? index + (at - index) / t : index + 1 + (at - index - t) / (1 - t)
+    )) })
+  };
+}
+
+function withInserted(line: PathLine, index: number, t: number): PathLine {
   const curve = curveOf(line, index);
   const end = (index + 1) % line.nodes.length;
   const [before, after] = splitCurve(curve, t);
@@ -173,7 +190,28 @@ export function removeNodes(line: PathLine, removed: ReadonlySet<number>): PathL
     nodes[nodes.length - 1] = withHandle(nodes.at(-1)!, 'out', left.at(-1) === line.nodes.length - 1 ? nodes.at(-1)!.out : undefined);
   }
 
-  return tangent({ closed: line.closed, nodes }, joined);
+  return tangent({ closed: line.closed, nodes, ...(line.widths && { widths: leftWidths(line, left) }) }, joined);
+}
+
+/** The widths of `line` once only the points `left` are there: every one stays at its share of the way between two of them. */
+function leftWidths(line: PathLine, left: readonly number[]): WidthStop[] {
+  const count = curveCount(line);
+  const widths = createLineWidths(Array.from({ length: count }, (_, index) => ({ curve: evenCurve(line, index), from: index, to: index + 1 })), line.widths!, line.closed);
+  const kept = line.closed ? left : left.slice(0, -1);
+  const place = ({ at }: { at: number }) => {
+    const length = widths.lengthAt(at);
+    for (const [index, from] of kept.entries()) {
+      const to = left[index + 1] ?? left[0]! + count;
+      const [start, end] = [widths.lengthAt(from), to > count ? widths.whole + widths.lengthAt(to - count) : widths.lengthAt(to)];
+      const along = length < start && line.closed ? length + widths.whole : length;
+      if (along >= start && along <= end) {
+        return index + (along - start) / (end - start || 1);
+      }
+    }
+  };
+  // What an open line loses at its ends takes its widths along; the new ends are as wide as the line was there.
+  const ends = line.closed ? [] : [left[0]!, left.at(-1)!].map((at) => ({ at, ...widths.sides(at) }));
+  return movedStops([...ends, ...line.widths!], place);
 }
 
 /** Whether a point can be moved along the line without changing it: it is an end, or the line goes through it unbent. */
@@ -202,7 +240,22 @@ export function slideNode(line: PathLine, index: number, to: Point): PathLine {
   const shorter = removeNodes(split, new Set([old]))!;
   // The point stays the same one: a bend it has, and its place in the line.
   const place = old < added ? added - 1 : added;
-  return place === index ? shorter : { ...shorter, nodes: [...shorter.nodes.slice(place - index), ...shorter.nodes.slice(0, place - index)] };
+  if (place === index) {
+    return shorter;
+  }
+
+  const [turn, count] = [place - index, curveCount(shorter)];
+  const { nodes, widths } = shorter;
+  return {
+    ...shorter, nodes: [...nodes.slice(turn), ...nodes.slice(0, turn)],
+    ...(widths && { widths: movedStops(widths, ({ at }) => (((at - turn) % count) + count) % count) })
+  };
+}
+
+/** The widths of a line that goes on from `first` with `second`, which begins where that ends. */
+export function joinedWidths(first: PathLine, second: PathLine): Pick<PathLine, 'widths'> {
+  const widths = joinedStops([first.widths, second.widths], [curveCount(first), curveCount(second)]);
+  return widths ? { widths } : {};
 }
 
 /** What the point at `index` is. */

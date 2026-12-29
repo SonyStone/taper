@@ -5,15 +5,18 @@ import type { CanvasContact } from '@taperpaint/core/input';
 import { fitPath } from '@taperpaint/core/pathFit';
 import { studioProcessors, type StrokeProcessor } from '@taperpaint/core/strokeProcessors';
 import { defaultStrokeSettings } from '@taperpaint/core/strokeSettings';
+import { lineParts } from '@taperpaint/core/vectorCorners';
 import type { VectorNode, VectorShape } from '@taperpaint/core/vectorShapes';
 import { createEffect, createMemo, createSignal } from 'solid-js';
-import { openPath, reversed, type PathLine } from '../pen';
+import { joinedWidths, openPath, reversed, type PathLine } from '../pen';
 import type { Shapes, VectorLayerView } from '../shapes';
+import { pressureWidths, widthOf } from './pressureWidths';
 import { createTrimmer, type Trimmer } from './createTrimmer';
 
 /**
  * The pencil of the shape tool: a line drawn by hand becomes a clean path with few points. A line started at an end of
- * the selected one, which the one drawn last is, goes on with it, and one brought back to its start is closed. With
+ * the selected one, which the one drawn last is, goes on with it, and one brought back to its start is closed. A pen
+ * makes it wider by pressing more, unless the settings say otherwise. With
  * `cuts` on, or Shift held, a sweep takes away the pieces of lines it goes over, each as far as the next crossing; see
  * `createTrimmer`. Each is one undo step. Touch keeps navigating. Must be created within a Solid owner.
  */
@@ -95,7 +98,7 @@ export function createPencil(options: {
           const goal = goalOf(contact, shown);
           setClosing(goal && away(goal, point) <= endReach / options.scale() ? goal : undefined);
           if (shown.length > 1) {
-            shapes.draw(shapeOf(contact.id, contact.end?.shape ?? shapes.nextPaint(), { closed: false, nodes: shown.map(({ x, y }) => ({ x, y })) }));
+            shapes.draw(shapeOf(contact.id, contact.end?.shape ?? shapes.nextPaint(), asDrawn(shown, 1 / options.scale(), widens(shown))));
           }
         }
       },
@@ -134,9 +137,13 @@ export function createPencil(options: {
     const reach = endReach / options.scale();
     const goal = goalOf({ points: drawn, start, end }, drawn);
     const closes = !!goal && away(goal, last) <= reach;
-    const nodes = fitPath(drawn, precision(shapes.settings().smoothing) / options.scale(), closes && !end);
+    const closed = closes && !end;
+    const nodes = fitPath(drawn, precision(shapes.settings().smoothing) / options.scale(), closed);
+    const line: PathLine = {
+      closed, nodes, ...(widens(drawn) && { widths: pressureWidths(drawn, lineParts({ closed, nodes }), closed) })
+    };
     if (!end) {
-      void shapes.add(shapeOf(id, shapes.nextPaint(), { closed: closes, nodes }));
+      void shapes.add(shapeOf(id, shapes.nextPaint(), line));
       return;
     }
 
@@ -144,10 +151,15 @@ export function createPencil(options: {
     const held = shapes.find(end.shape.id);
     const path = held && openPath(held.shape);
     if (held && path) {
-      const line = path.lines[end.line]!;
-      const lines = path.lines.with(end.line, goneOn(end.first ? reversed(line) : line, nodes, closes));
+      const before = path.lines[end.line]!;
+      const lines = path.lines.with(end.line, goneOn(end.first ? reversed(before) : before, line, closes));
       void shapes.put({ layerId: held.layerId, shape: path.close(lines) });
     }
+  }
+
+  /** Whether a line drawn like this is as wide as the pen pressed. */
+  function widens(drawn: readonly Sample[]) {
+    return shapes.settings().pressure && drawn[0]?.pointerType === 'pen';
   }
 
   /** The place that the line would end at if it came near: its own start, or the other end of the line it goes on with. */
@@ -227,7 +239,9 @@ function endsOf(shape: VectorShape | undefined): End[] {
 }
 
 /** `line` with what was drawn from its last point, going on without a bend where the hand did, and closed if `closes`. */
-function goneOn(line: PathLine, drawn: readonly VectorNode[], closes: boolean): PathLine {
+function goneOn(line: PathLine, added: PathLine, closes: boolean): PathLine {
+  const drawn = added.nodes;
+  const widths = joinedWidths(line, added);
   const joint = line.nodes.at(-1)!;
   const [{ out }, ...others] = drawn as [VectorNode, ...VectorNode[]];
   const before = joint.in ?? line.nodes.at(-2)!.out ?? line.nodes.at(-2)!;
@@ -239,11 +253,11 @@ function goneOn(line: PathLine, drawn: readonly VectorNode[], closes: boolean): 
     ...line.nodes.slice(0, -1), { ...place, ...(handle && { out: through ?? handle }), ...(through && { smooth: true }) }, ...others
   ];
   if (!closes) {
-    return { closed: false, nodes };
+    return { closed: false, nodes, ...widths };
   }
 
   const { in: into } = nodes.pop()!;
-  return { closed: true, nodes: [{ ...nodes[0]!, ...(into && { in: into }) }, ...nodes.slice(1)] };
+  return { closed: true, ...widths, nodes: [{ ...nodes[0]!, ...(into && { in: into }) }, ...nodes.slice(1)] };
 }
 
 /** `handle` turned to go straight on from `before` through `at`, if it nearly does. */
@@ -253,14 +267,23 @@ function unbent(before: Point, at: Point, handle: Point): Point | undefined {
   return long && a.x * b.x + a.y * b.y > nearlyStraight * long * length ? { x: at.x + (a.x / long) * length, y: at.y + (a.y / long) * length } : undefined;
 }
 
-function shapeOf(id: string, paint: Pick<VectorShape, 'fill' | 'stroke' | 'opacity'>, { closed, nodes }: PathLine): VectorShape {
+/** The line as it was drawn, for as long as it is: points at least `step` apart, joined straight. */
+function asDrawn(drawn: readonly Sample[], step: number, widens: boolean): PathLine {
+  const shown = drawn.filter((point, index) => !index || index === drawn.length - 1 || index % 2 === 0 || away(point, drawn[index - 1]!) >= step);
+  return {
+    closed: false, nodes: shown.map(({ x, y }) => ({ x, y })),
+    ...(widens && { widths: shown.map(({ pressure }, at) => ({ at, left: widthOf(pressure), right: widthOf(pressure) })) })
+  };
+}
+
+function shapeOf(id: string, paint: Pick<VectorShape, 'fill' | 'stroke' | 'opacity'>, { closed, nodes, widths }: PathLine): VectorShape {
   const { x, y } = nodes[0]!;
   const local = (point: Point) => ({ x: point.x - x, y: point.y - y });
   const { fill, stroke, opacity } = paint;
   return {
     id, matrix: [1, 0, 0, 1, x, y], ...(fill && { fill }), ...(stroke && { stroke }), ...(opacity !== undefined && { opacity }),
     geometry: { kind: 'path', subpaths: [{
-      closed, nodes: nodes.map((node) => ({ ...node, ...local(node), ...(node.in && { in: local(node.in) }), ...(node.out && { out: local(node.out) }) }))
+      closed, ...(widths && { widths: [...widths] }), nodes: nodes.map((node) => ({ ...node, ...local(node), ...(node.in && { in: local(node.in) }), ...(node.out && { out: local(node.out) }) }))
     }] }
   };
 }

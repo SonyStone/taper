@@ -140,13 +140,16 @@ export function createCatalogueFixture() {
       combine: async () => undefined, setSeveral: () => {}
     },
     pencil: { setCuts: () => {} },
+    lineWidth: {
+      works: off, picked: () => undefined, setOneSided: () => {}, setWidth: () => {}, remove: () => {}, release: () => {}, shape: () => {}
+    },
     pen: {
       view: () => undefined, picked: () => undefined, drawing: off,
       setKind: () => {}, setSlides: () => {}, corner: () => {}, remove: () => {}, finish: () => {}, release: () => {}
     },
     text: { style: () => {} },
     runEdit: unchanged,
-    svg: { place: unchanged, canExport: off, export: () => {} },
+    svg: { place: unchanged, canExport: off, export: async () => {} },
     pictures: {
       open: unchanged,
       close: () => {},

@@ -102,6 +102,7 @@
     "./vectorCorners": "./src/vectorCorners.ts",
     "./vectorShapes": "./src/vectorShapes.ts",
     "./vectorTiles": "./src/vectorTiles.ts",
+    "./vectorWidths": "./src/vectorWidths.ts",
     "./tileStore": "./src/tileStore.ts"
   },
   "scripts": {

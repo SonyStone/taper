@@ -27,6 +27,24 @@ describe('shapes', () => {
     expect(pathData({ geometry: arch, matrix: still })).toBe('M0 0C0 -40 40 -40 40 0');
   });
 
+  it('has a line as wide as its stops say, on the sides they say, wherever the shape is placed', () => {
+    const line = (matrix: ShapeMatrix): VectorShape => ({
+      id: 'l', matrix, stroke: { color: '#000000', width: 10, cap: 'butt' },
+      geometry: { kind: 'path', subpaths: [{ closed: false, nodes: [{ x: 0, y: 0 }, { x: 100, y: 0 }], widths: [{ at: 0, left: 0, right: 0 }, { at: 1, left: 4, right: 0 }] }] }
+    });
+    const under = (shape: VectorShape, x: number, y: number) => !!shapeAt([shape], { x, y }, 0);
+    expect([under(line(still), 90, -15), under(line(still), 90, 4), under(line(still), 10, -4)]).toEqual([true, false, false]);
+    expect(shapeBounds(line(still))).toMatchObject({ top: expect.closeTo(-20), right: 105 });
+    // Upside down its left is still its left.
+    expect([under(line([1, 0, 0, -1, 0, 0]), 90, 15), under(line([1, 0, 0, -1, 0, 0]), 90, -4)]).toEqual([true, false]);
+    // Its widths go along when it gets longer.
+    expect(under(placeShape(line(still), [3, 0, 0, 3, 0, 0]), 290, -15)).toBe(true);
+    const subpaths = (widths: { at: number; left: number; right: number }[]) =>
+      ({ ...line(still), geometry: { kind: 'path', subpaths: [{ closed: false, nodes: [{ x: 0, y: 0 }, { x: 9, y: 0 }], widths }] } });
+    expect([[1.5], [0.5, 0.5], [0.2, 0.7]].map((places) => vectorShapeSchema.safeParse(subpaths(places.map((at) => ({ at, left: 1, right: 1 })))).success))
+      .toEqual([false, false, true]);
+  });
+
   it('leaves room for pointed joins and square ends', () => {
     const line = (stroke: Partial<VectorShape['stroke']>) => shapeBounds(rect({ stroke: { color: '#000000', width: 4, ...stroke } }));
     expect(line({})).toMatchObject({ left: -2, right: 42 });
@@ -150,6 +168,7 @@ describe('vector layers', () => {
     ['a word of its own', { ...written, spans: [{ start: 1, end: 2, fill: '#0000ff' }], tints: [{ from: 1, to: 2, fill: '#0000ff' }] }, 12],
     ['spaced letters', { ...written, tracking: 0.1 }, 13],
     ['an opacity', { ...written, opacity: 0.5 }, 14],
+    ['a changing width', { kind: 'path', subpaths: [{ closed: false, nodes: [{ x: 0, y: 0 }, { x: 9, y: 0 }], widths: [{ at: 0.5, left: 0, right: 2 }] }] }, 15],
     ['a round corner', { kind: 'path', subpaths: [{ closed: true, nodes: [{ x: 0, y: 0, corner: { radius: 3, kind: 'cut' } }, { x: 9, y: 0 }, { x: 9, y: 9 }] }] }, 14]
   ])('are saved in a format of their own once there is %s, which builds without it refuse', async (_what, geometry, version) => {
     const document = createDocument();

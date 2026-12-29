@@ -30,6 +30,7 @@ describe('createSessionCanvasRouter', () => {
       text: action(),
       pen: action(),
       pencil: action(),
+      lineWidth: action(),
       shape: action()
     }, () => new Set());
 
@@ -45,6 +46,7 @@ describe('createSessionCanvasRouter', () => {
       'text',
       'pen',
       'pencil',
+      'line-width',
       'shape'
     ]);
     expect(router.routes.every((route) => typeof route.priority === 'string' && route.priority.length > 0)).toBe(true);
@@ -67,6 +69,7 @@ describe('createSessionCanvasRouter', () => {
       text: action(true),
       pen: action(),
       pencil: action(),
+      lineWidth: action(),
       shape: action(true)
     }, () => active);
 
@@ -107,6 +110,7 @@ describe('createSessionCanvasRouter', () => {
       text: action(true),
       pen: action(),
       pencil: action(),
+      lineWidth: action(),
       shape: action(true)
     }, () => new Set());
 

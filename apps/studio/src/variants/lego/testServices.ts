@@ -259,6 +259,9 @@ export function createTestServices() {
       update: vi.fn(), chosen: () => [], remove: vi.fn(), duplicate: vi.fn(), deselect: vi.fn(), combine: vi.fn(), setSeveral: vi.fn()
     },
     pencil: { setCuts: vi.fn() },
+    lineWidth: {
+      works: () => false, picked: () => undefined, setOneSided: vi.fn(), setWidth: vi.fn(), remove: vi.fn(), release: vi.fn(), shape: vi.fn()
+    },
     pen: {
       view: () => undefined, picked: () => undefined, drawing: () => false,
       setKind: vi.fn(), setSlides: vi.fn(), corner: vi.fn(), remove: vi.fn(), finish: vi.fn(), release: vi.fn()

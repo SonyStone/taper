@@ -1,5 +1,6 @@
 import type { Point } from '@taperpaint/core/camera';
-import { filledParts, placedOutline, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { filledParts, hasOwnWidths, placedOutline, strokeBand, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { bandData } from '@taperpaint/core/vectorTiles';
 import type { CanvasMark } from '@taperpaint/core/canvasMarks';
 import { createMemo, createSignal, For, onCleanup, Show } from 'solid-js';
 import { boxPoint, isLine, lineEnds, type ShapeHandle } from './shapeDrag';
@@ -90,11 +91,12 @@ export function ShapeOverlay(props: {
         {(shape) => (
           <g opacity={shape().opacity}>
             <For each={filledParts(shape())}>{({ fill, part }) => <path d={screenPath(part, props.toScreen)} fill={fill} />}</For>
+            <Show when={strokeBand(shape())}>{(line) => <path d={bandPath(line().band, props.toScreen)} fill={shape().stroke?.color} />}</Show>
             <path
               data-drawing
               d={screenPath(shape(), props.toScreen)}
               fill="none"
-              stroke={shape().stroke?.color}
+              stroke={hasOwnWidths(shape()) ? undefined : shape().stroke?.color}
               stroke-width={(shape().stroke?.width ?? 0) * props.scale}
               stroke-linecap={shape().stroke?.cap ?? 'round'}
               stroke-linejoin={shape().stroke?.join ?? 'round'}
@@ -222,6 +224,11 @@ function BoxHandles(props: HandleProps) {
       </For>
     </>
   );
+}
+
+/** The contours of a line of varying width as an SVG path in CSS pixels of the canvas. */
+function bandPath(band: readonly (readonly Point[])[], toScreen: (point: Point) => Point): string {
+  return bandData(band.map((points) => points.map(toScreen)));
 }
 
 /** The outline of `shape` as an SVG path in CSS pixels of the canvas. */

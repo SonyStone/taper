@@ -16,7 +16,7 @@ import type { VectorCommand } from './vectorEdit';
  * vector layer or on a new one, and selects it; a tap selects the shape under it, on any vector layer. A drag that
  * starts on a selected shape moves what is selected, and with `select` chosen a drag takes hold of any shape, or beside
  * them picks those that its box touches. Several shapes are of one layer; Shift or `several` puts more to them.
- * With `pen` or `pencil` chosen the contacts are theirs, see `createPen` and `createPencil`. Touch keeps
+ * With `pen`, `pencil` or `width` chosen the contacts are theirs, see `createPen`, `createPencil` and `createLineWidth`. Touch keeps
  * navigating. Text among the shapes is changed as they are, but written by the text tool. Changes show at once and are kept, as one undo step, when the drag ends; a cancelled drag changes nothing.
  * Must be created within a Solid owner.
  */
@@ -69,9 +69,9 @@ export function createShapes(options: {
 
   return {
     settings,
-    /** Changes what the tool draws next and remembers it. Choosing a shape to draw lets go of the selected one, whose points the pen takes. */
+    /** Changes what the tool draws next and remembers it. Choosing a shape to draw lets go of the selected one, unless it is one for shapes there are. */
     update(patch: Partial<ShapeSettings>) {
-      if (patch.kind !== undefined && patch.kind !== 'select' && patch.kind !== 'pen') {
+      if (patch.kind !== undefined && !keepsSelection.has(patch.kind)) {
         setSelection(undefined);
       }
 
@@ -105,7 +105,7 @@ export function createShapes(options: {
       }
 
       const { kind, width, radius } = settings();
-      const { fill, stroke } = paint(kind === 'select' ? 'rect' : kind === 'pencil' ? 'pen' : kind);
+      const { fill, stroke } = paint(kind === 'select' || kind === 'width' ? 'rect' : kind === 'pencil' ? 'pen' : kind);
       return { kind, fill, stroke: stroke?.color, width, radius, opacity: 1 };
     },
     deselect: () => setSelection(undefined),
@@ -262,7 +262,7 @@ export function createShapes(options: {
         } else if (kind === 'select') {
           contact.box = boxOf(start, point);
           setBox(contact.box);
-        } else if (kind !== 'pen' && kind !== 'pencil') {
+        } else if (kind !== 'pen' && kind !== 'pencil' && kind !== 'width') {
           contact.drawn = newShape(contact.drawn?.id ?? crypto.randomUUID(), kind, start, point, shiftKey);
           setDrawing(contact.drawn);
         }
@@ -493,10 +493,10 @@ export function vectorLayersOf({ nodes }: {
 /** What the shape tool does and how the next shape looks. */
 export type ShapeSettings = {
   /**
-   * What a drag draws; `select` draws nothing and takes hold of the shapes there are, `pen` works on their points and
-   * `pencil` draws lines by hand.
+   * What a drag draws; `select` draws nothing and takes hold of the shapes there are, `pen` works on their points,
+   * `pencil` draws lines by hand and `width` makes lines wider and thinner on their way.
    */
-  kind: ShapeKind | 'select' | 'pen' | 'pencil';
+  kind: ShapeKind | 'select' | 'pen' | 'pencil' | 'width';
   filled: boolean;
   stroked: boolean;
   /** The same for what the pen and the pencil draw, which is lines more often than areas. */
@@ -508,6 +508,8 @@ export type ShapeSettings = {
   radius: number;
   /** How calm the pencil makes a line: a level of the stabilizer, see `StrokeSettings`. */
   smoothing: number;
+  /** Whether a pen makes the pencil's line wider by pressing more. */
+  pressure: boolean;
 };
 
 /** What the tool's bar shows; see `look` of {@link createShapes}. */
@@ -525,7 +527,10 @@ export type ShapeLook = {
 export type ShapeStyle = { fill?: string | null; stroke?: string | null; width?: number; radius?: number; opacity?: number };
 
 /** What the tool can do, in the order the bar lists it. */
-export const shapeKinds = ['select', 'pen', 'pencil', 'rect', 'ellipse', 'line'] as const satisfies readonly ShapeSettings['kind'][];
+export const shapeKinds = ['select', 'pen', 'pencil', 'width', 'rect', 'ellipse', 'line'] as const satisfies readonly ShapeSettings['kind'][];
+
+/** The kinds that work on the selected shape. */
+const keepsSelection: ReadonlySet<ShapeSettings['kind']> = new Set(['select', 'pen', 'width']);
 
 /** A shape and the layer it is on. */
 export type PlacedShape = { layerId: string; shape: VectorShape };
@@ -572,7 +577,7 @@ const tapSlop = 4;
 const duplicateOffset = 16;
 
 const defaultSettings: ShapeSettings = {
-  kind: 'rect', filled: true, stroked: false, penFilled: false, penStroked: true, width: 8, radius: 0, smoothing: 10
+  kind: 'rect', filled: true, stroked: false, penFilled: false, penStroked: true, width: 8, radius: 0, smoothing: 10, pressure: true
 };
 
 /** Stored settings, with defaults for missing or invalid values. */
@@ -580,7 +585,7 @@ function readSettings(parsed: unknown): ShapeSettings {
   const stored = parsed as Partial<Record<keyof ShapeSettings, unknown>>;
   const length = (value: unknown, least: number, otherwise: number) =>
     typeof value === 'number' && value >= least && value <= maxLineWidth ? value : otherwise;
-  const flag = (key: 'filled' | 'stroked' | 'penFilled' | 'penStroked') => {
+  const flag = (key: 'filled' | 'stroked' | 'penFilled' | 'penStroked' | 'pressure') => {
     const value = stored[key];
     return typeof value === 'boolean' ? value : defaultSettings[key];
   };
@@ -590,6 +595,7 @@ function readSettings(parsed: unknown): ShapeSettings {
     stroked: flag('stroked'),
     penFilled: flag('penFilled'),
     penStroked: flag('penStroked'),
+    pressure: flag('pressure'),
     width: length(stored.width, 1, defaultSettings.width),
     radius: length(stored.radius, 0, defaultSettings.radius),
     smoothing: typeof stored.smoothing === 'number' && Number.isInteger(stored.smoothing) && stored.smoothing >= 0 && stored.smoothing <= maxStabilizerLevel

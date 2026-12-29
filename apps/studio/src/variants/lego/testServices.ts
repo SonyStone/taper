@@ -256,7 +256,8 @@ export function createTestServices() {
     fill: { update: vi.fn() },
     gradient: { fillSelection: vi.fn(), update: vi.fn() },
     shapes: {
-      update: vi.fn(), chosen: () => [], remove: vi.fn(), duplicate: vi.fn(), deselect: vi.fn(), combine: vi.fn(), setSeveral: vi.fn()
+      update: vi.fn(), chosen: () => [], remove: vi.fn(), duplicate: vi.fn(), deselect: vi.fn(), combine: vi.fn(),
+      canOrder: () => false, order: vi.fn(), align: vi.fn(), setSeveral: vi.fn()
     },
     pencil: { setCuts: vi.fn() },
     shapeGradient: {

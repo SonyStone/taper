@@ -3,6 +3,7 @@ import type { OperationSettlement } from '@taperpaint/core/operations/document';
 import { applyMatrix, type VectorShape } from '@taperpaint/core/vectorShapes';
 import { createRoot, createSignal, flush } from 'solid-js';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { orderSteps } from './arrangeShapes';
 import { createShapes, vectorLayersOf, type VectorLayerView } from './createShapes';
 import type { VectorCommand } from './vectorEdit';
 
@@ -81,6 +82,8 @@ function mount(layers: VectorLayerView[] = [], held = false) {
           return change(command.layerId, (shapes) => shapes.map((shape) => command.shapes.find(({ id }) => id === shape.id) ?? shape));
         case 'replace':
           return change(command.layerId, (shapes) => [...shapes.filter(({ id }) => !command.ids.includes(id)), ...command.shapes]);
+        case 'order':
+          return change(command.layerId, (shapes) => command.ids.map((id) => shapes.find((shape) => shape.id === id)!));
         case 'remove':
           return change(command.layerId, (shapes) => shapes.filter(({ id }) => !command.ids.includes(id)));
         default:
@@ -293,6 +296,33 @@ it('makes one shape of several, and says so where nothing would be left', async 
   await drag([-5, -5], [205, 25]);
   await expect(shapes.combine('intersect')).rejects.toThrow('Nothing would be left');
   expect(layers()[0]!.shapes).toHaveLength(2);
+});
+
+it('puts the selected shape over and under others, and offers only what changes something', async () => {
+  const { shapes, commands, drag, layers } = mount([{ id: 'a', shapes: [square('one', 0, 0), square('far', 200, 0), square('two', 10, 0)] }]);
+  await drag([5, 10]);
+  const offered = () => orderSteps.filter((step) => shapes.canOrder(step));
+  expect([shapes.selected()?.id, offered()]).toEqual(['one', ['front', 'forward']]);
+  await shapes.order('forward');
+  flush();
+  expect(layers()[0]!.shapes.map(({ id }) => id)).toEqual(['far', 'two', 'one']);
+  expect([shapes.selected()?.id, offered()]).toEqual(['one', ['backward', 'back']]);
+  expect(shapes.order('front')).toBeUndefined();
+  expect(commands.map(({ action }) => action)).toEqual(['order']);
+});
+
+it('lines up the selected shapes and keeps them selected', async () => {
+  const { shapes, commands, drag, layers } = mount([{ id: 'a', shapes: [square('one', 0, 0), square('two', 40, 30)] }]);
+  shapes.update({ kind: 'select' });
+  flush();
+  await drag([-5, -5], [65, 55]);
+  await shapes.align('bottom');
+  flush();
+  expect(layers()[0]!.shapes.map(corner)).toEqual([{ x: 0, y: 30 }, { x: 40, y: 30 }]);
+  expect(shapes.chosen()).toHaveLength(2);
+  // In line already, which makes no step to undo.
+  expect(shapes.align('bottom')).toBeUndefined();
+  expect(commands).toHaveLength(1);
 });
 
 it('finds shapes only on layers that show', () => {

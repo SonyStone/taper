@@ -9,7 +9,7 @@ import { z } from 'zod';
  * undo step. `add` puts a shape on top of the active vector layer, or into a new one above where another layer is active;
  * `add-layer` puts shapes into a new layer above the active one, whatever that is;
  * `replace` puts shapes where the topmost of some others was, which go, or on top where there are none to go; one
- * that keeps its id keeps its place.
+ * that keeps its id keeps its place. `order` puts all shapes of a layer in the order of `ids`, bottom to top.
  * `look` changes how a layer shows its shapes (see `ShapeLook`). `preview` shows shapes changed without changing the
  * drawing, until `put` keeps them or `cancel` drops them. Runs in the drawing engine's realm.
  *
@@ -90,6 +90,16 @@ export const vectorEdit = defineDocumentEdit({
         const left = (shapes: readonly VectorShape[]) => shapes.filter(({ id }) => !gone.has(id)).map((shape) => staying.get(shape.id) ?? shape);
         return changed(layer, [...left(layer.shapes.slice(0, place)), ...added, ...left(layer.shapes.slice(place))]);
       }
+      case 'order': {
+        const layer = shapedLayer(context, command.layerId);
+        const byId = new Map(layer.shapes.map((shape) => [shape.id, shape]));
+        const next = command.ids.flatMap((id) => byId.get(id) ?? []);
+        if (command.ids.length !== layer.shapes.length || new Set(next).size !== layer.shapes.length) {
+          throw new Error('The shapes of this layer are others by now.');
+        }
+
+        return changed(layer, next);
+      }
       case 'remove': {
         const layer = shapedLayer(context, command.layerId);
         const gone = new Set(command.ids);
@@ -110,6 +120,7 @@ export const vectorCommandSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('cancel') }),
   z.object({ action: z.literal('put'), layerId: z.string(), shapes: z.array(vectorShapeSchema) }),
   z.object({ action: z.literal('replace'), layerId: z.string(), ids: z.array(z.string()), shapes: z.array(vectorShapeSchema) }),
+  z.object({ action: z.literal('order'), layerId: z.string(), ids: z.array(z.string()).max(5_000) }),
   z.object({ action: z.literal('look'), layerId: z.string(), pixels: z.boolean(), hard: z.boolean() }),
   z.object({ action: z.literal('remove'), layerId: z.string(), ids: z.array(z.string()) })
 ]);

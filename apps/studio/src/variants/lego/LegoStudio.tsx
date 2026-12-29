@@ -647,6 +647,9 @@ export function LegoStudio(
                   }
                   onSeveral={(on) => void services.operators.dispatch('shape.setSeveral', { on }, { source: 'session' })}
                   onCombine={(how) => void services.operators.dispatch('shape.combine', { how }, { source: 'session' })}
+                  canOrder={session.tools.shapes.canOrder}
+                  onOrder={(step) => void services.operators.dispatch('shape.order', { step }, { source: 'session' })}
+                  onAlign={(how) => void services.operators.dispatch('shape.align', { how }, { source: 'session' })}
                   area={actionArea()}
                   onKind={(kind) => void services.operators.dispatch('shape.configure', { kind }, { source: 'session' })}
                   onStyle={(style) => void (writing() ? session.tools.text.paint(style) : session.tools.shapes.style(style))}

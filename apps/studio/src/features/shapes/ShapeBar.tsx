@@ -3,10 +3,11 @@ import { channels, isGradient, type Gradient, type Paint } from '@taperpaint/cor
 import type { JSX } from '@solidjs/web';
 import { createMemo, For, Show } from 'solid-js';
 import { FloatingBar, FloatingBarSeparator } from '../../shared/ui/FloatingBar';
-import { Flyout, FlyoutItem } from '../../shared/ui/Flyout';
+import { Flyout, FlyoutIcon, FlyoutItem, FlyoutRow } from '../../shared/ui/Flyout';
 import { placeAtBottom } from '../../shared/ui/placeBeside';
 import { ScrubNumber } from '../../shared/ui/ScrubNumber';
 import { SketchIcon, type SketchIconName } from '../../shared/ui/SketchIcon';
+import { alignedAtLeast, alignments, orderSteps, type Alignment, type OrderStep } from './arrangeShapes';
 import { combinations, type Combination } from './combineShapes';
 import { maxLineWidth, shapeKinds, type ShapeLook, type ShapeSettings, type ShapeStyle } from './createShapes';
 import styles from './Shapes.module.css';
@@ -15,7 +16,7 @@ import styles from './Shapes.module.css';
  * The shape tool's bar over the canvas: what a drag draws, the fill and the line of the selected shape or of the next
  * one, and what else can be done with a selected one. A press of a color gives that paint the current color, and takes
  * the paint away if it has it already. The rectangle, the ellipse and the line share a button that shows the last one, and
- * the ways to combine shapes another. The text tool has the same bar, with its own controls as `children`.
+ * the ways to combine shapes another, as do those to order and align them. The text tool has the same bar, with its own controls as `children`.
  */
 export function ShapeBar(props: {
   ref?: (element: HTMLDivElement) => void;
@@ -39,6 +40,10 @@ export function ShapeBar(props: {
   onPreview: (style: ShapeStyle | undefined) => void;
   onSeveral: (on: boolean) => void;
   onCombine: (how: Combination) => void;
+  /** Whether the selected shapes have others of their layer to go over or under. */
+  canOrder: (step: OrderStep) => boolean;
+  onOrder: (step: OrderStep) => void;
+  onAlign: (how: Alignment) => void;
   onDuplicate: () => void;
   onRemove: () => void;
   children?: JSX.Element;
@@ -175,6 +180,47 @@ export function ShapeBar(props: {
         </Flyout>
       </Show>
       <Show when={props.selected > 0}>
+        <Flyout label="Arrange shapes" title="Arrange: over or under other shapes, and in line" face={<SketchIcon name="arrange" size={20} />}>
+          {(close) => (
+            <>
+              <For each={orderSteps}>
+                {(step) => (
+                  <FlyoutItem
+                    icon={ordered[step].icon}
+                    label={ordered[step].label}
+                    shortcut={ordered[step].shortcut}
+                    disabled={!props.canOrder(step)}
+                    onClick={() => {
+                      props.onOrder(step);
+                      // A step is often one of several.
+                      if (step === 'front' || step === 'back') {
+                        close();
+                      }
+                    }}
+                  />
+                )}
+              </For>
+              <Show when={props.selected > 1}>
+                <For each={alignmentRows}>
+                  {(row) => (
+                    <FlyoutRow label={row.label}>
+                      <For each={alignments.filter((how) => row.has(how))}>
+                        {(how) => (
+                          <FlyoutIcon
+                            icon={inLine[how].icon}
+                            label={inLine[how].label}
+                            disabled={props.selected < alignedAtLeast(how)}
+                            onClick={() => props.onAlign(how)}
+                          />
+                        )}
+                      </For>
+                    </FlyoutRow>
+                  )}
+                </For>
+              </Show>
+            </>
+          )}
+        </Flyout>
         <button type="button" aria-label="Duplicate the shape" title="Duplicate" onClick={() => props.onDuplicate()}>
           <SketchIcon name="copy" size={20} />
         </button>
@@ -269,6 +315,30 @@ const combined: Record<Combination, { label: string; icon: SketchIconName }> = {
   intersect: { label: 'Keep the overlap', icon: 'shapesIntersect' },
   exclude: { label: 'Remove the overlap', icon: 'shapesExclude' }
 };
+
+const ordered: Record<OrderStep, { label: string; shortcut: string; icon: SketchIconName }> = {
+  front: { label: 'To the front', shortcut: 'Ctrl+Shift+]', icon: 'orderFront' },
+  forward: { label: 'Forward', shortcut: 'Ctrl+]', icon: 'orderForward' },
+  backward: { label: 'Backward', shortcut: 'Ctrl+[', icon: 'orderBackward' },
+  back: { label: 'To the back', shortcut: 'Ctrl+Shift+[', icon: 'orderBack' }
+};
+
+const inLine: Record<Alignment, { label: string; icon: SketchIconName }> = {
+  left: { label: 'Align left sides', icon: 'shapesLeft' },
+  center: { label: 'Align middles side to side', icon: 'shapesCenter' },
+  right: { label: 'Align right sides', icon: 'shapesRight' },
+  top: { label: 'Align tops', icon: 'shapesTop' },
+  middle: { label: 'Align middles top to bottom', icon: 'shapesMiddle' },
+  bottom: { label: 'Align bottoms', icon: 'shapesBottom' },
+  'gaps-x': { label: 'Even gaps side to side', icon: 'gapsAcross' },
+  'gaps-y': { label: 'Even gaps top to bottom', icon: 'gapsDown' }
+};
+
+/** What moves shapes sideways, and what moves them up and down. */
+const alignmentRows = [
+  { label: 'Side to side', has: (how: Alignment) => ['left', 'center', 'right', 'gaps-x'].includes(how) },
+  { label: 'Top to bottom', has: (how: Alignment) => ['top', 'middle', 'bottom', 'gaps-y'].includes(how) }
+];
 
 /** What a drag from corner to corner or end to end draws. */
 const drawnKinds = ['rect', 'ellipse', 'line'] as const satisfies readonly ShapeSettings['kind'][];

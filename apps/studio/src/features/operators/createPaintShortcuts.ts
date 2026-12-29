@@ -201,6 +201,14 @@ export const paintKeymap: readonly ShortcutBinding[] = [
   { match: ({ event }) => event.key === 'Escape', operator: 'pen.release', requireEnabled: true },
   { match: ({ event }) => event.key === 'Escape', operator: 'shape.deselect', requireEnabled: true },
   { match: ({ event }) => event.key === 'Escape', operator: 'session.cancel' },
+  // As in Illustrator: the selected shapes past the next one, or with Shift past all.
+  ...([['[', 'backward', 'back'], [']', 'forward', 'front']] as const).flatMap(([bracket, step, all]) => [false, true].map((shift): ShortcutBinding => ({
+    match: ({ modifier, event, key }) => modifier && !event.altKey && event.shiftKey === shift && key === bracket,
+    operator: 'shape.order',
+    params: { step: shift ? all : step },
+    preventDefault: true,
+    requireEnabled: true
+  }))),
   { match: ({ plain, key }) => plain && key === '[', operator: 'brush.scaleSize', params: { factor: 0.8 } },
   { match: ({ plain, key }) => plain && key === ']', operator: 'brush.scaleSize', params: { factor: 1.25 } }
 ];

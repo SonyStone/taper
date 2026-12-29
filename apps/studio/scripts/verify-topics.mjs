@@ -74,7 +74,7 @@ export const topics = [
   { pattern: /\/features\/(?:fill|gradient|hidden-layer|local-undo|selection)\/|\/shared\/(?:floodFill|sampleArea|paintTools)/, specs: ['session-features', 'tool-edges'] },
   { pattern: /\/features\/(?:fonts|text)\/|\/paint-core\/src\/psdText/, specs: ['fonts', 'text', 'psd-text'] },
   { pattern: /^packages\/paint-core\/src\/gpu\/shape/, specs: ['line-width', 'shape-gradient', 'shapes', 'svg-files', 'vector-display'] },
-  { pattern: /\/features\/shapes\/|^packages\/paint-core\/src\/(?:vector|shapeMatrix)/, specs: ['line-width', 'pen-paths', 'pencil-lines', 'reshape', 'shape-combine', 'shape-gradient', 'shapes', 'svg-files', 'text', 'vector-display'] },
+  { pattern: /\/features\/shapes\/|^packages\/paint-core\/src\/(?:vector|shapeMatrix)/, specs: ['line-width', 'pen-paths', 'pencil-lines', 'reshape', 'shape-arrange', 'shape-combine', 'shape-gradient', 'shapes', 'svg-files', 'text', 'vector-display'] },
   { pattern: /^packages\/geometry\//, specs: ['line-width', 'pen-paths', 'pencil-lines', 'shape-combine', 'svg-files'] },
   { pattern: /\/features\/pencil\/|^packages\/paint-core\/src\/pathFit/, specs: ['pencil-lines', 'reshape'] },
   { pattern: /\/features\/reshape\//, specs: ['reshape'] },

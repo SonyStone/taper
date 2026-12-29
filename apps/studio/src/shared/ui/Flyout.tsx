@@ -229,6 +229,28 @@ export function FlyoutItem(props: {
   );
 }
 
+/** Several `FlyoutIcon`s of a menu beside each other, for choices that pictures tell apart. */
+export function FlyoutRow(props: { label: string; children: JSX.Element }) {
+  return <div class={styles.row} role="group" aria-label={props.label}>{props.children}</div>;
+}
+
+/** An item of a `Flyout` menu that is only an icon; its label shows as a tooltip. */
+export function FlyoutIcon(props: { icon: SketchIconName; label: string; disabled?: boolean; onClick: () => void }) {
+  return (
+    <button
+      data-pen-button
+      class={[styles.item, styles.icon]}
+      role="menuitem"
+      aria-label={props.label}
+      title={props.label}
+      disabled={props.disabled}
+      onClick={() => props.onClick()}
+    >
+      <SketchIcon name={props.icon} size={20} />
+    </button>
+  );
+}
+
 /** A hovering pointer opens the menu after resting this long, and closes it this long after leaving it. */
 const hoverOpenMs = 180;
 const hoverCloseMs = 300;

@@ -325,12 +325,10 @@ export function geometryBox(geometry: VectorGeometry): ShapeBounds {
 export function shapeBounds(shape: VectorShape): ShapeBounds {
   let bounds = measured.get(shape);
   if (!bounds) {
-    const outlines = placedOutline(shape);
-    const [, , , , x, y] = shape.matrix;
-    const { left, top, right, bottom } = outlines.length ? curveBounds(outlines) : { left: x, top: y, right: x, bottom: y };
+    const { left, top, right, bottom } = outlineBounds(shape);
     const { width = 0, cap, join } = shape.stroke ?? {};
     // A pointed join reaches as far as its limit, and the corner of a square end over half of the width.
-    const half = outlines.length ? (width / 2) * (join === 'miter' ? miterLimit : cap === 'square' ? Math.SQRT2 : 1) : 0;
+    const half = placedOutline(shape).length ? (width / 2) * (join === 'miter' ? miterLimit : cap === 'square' ? Math.SQRT2 : 1) : 0;
     bounds = { left: left - half, top: top - half, right: right + half, bottom: bottom + half };
     // Where a line has widths of its own they may be more than that of its stroke.
     for (const { x, y } of strokeBand(shape)?.band.flat() ?? []) {
@@ -341,6 +339,13 @@ export function shapeBounds(shape: VectorShape): ShapeBounds {
   }
 
   return bounds;
+}
+
+/** The box around the outline of `shape` on the drawing, its line left out; empty, where it starts, for text without a letter. */
+export function outlineBounds(shape: Pick<VectorShape, 'geometry' | 'matrix'>): ShapeBounds {
+  const outlines = placedOutline(shape);
+  const [, , , , x, y] = shape.matrix;
+  return outlines.length ? curveBounds(outlines) : { left: x, top: y, right: x, bottom: y };
 }
 
 /** How many times half the width of a line its pointed joins may reach out, as in SVG and on a canvas for paths without a limit of their own. */

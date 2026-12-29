@@ -14,7 +14,7 @@ import { maxShare, type LineWidth } from '../line-width';
 import type { ShapeGradient } from '../shape-gradient';
 import type { Pen } from '../pen';
 import type { Pencil } from '../pencil';
-import { combinations, reaches, shapeKinds, vectorCommandSchema, vectorEdit, type Shapes } from '../shapes';
+import { alignedAtLeast, alignments, combinations, orderSteps, reaches, shapeKinds, vectorCommandSchema, vectorEdit, type Shapes } from '../shapes';
 import { lineHeights, textAligns, textSizes, trackings, type Text } from '../text';
 import { settleEdit } from './operatorSettlement';
 import { defineDocumentOperator, defineLocalOperator, type AnyOperator } from './defineOperator';
@@ -28,7 +28,7 @@ export type ToolOperatorContext = {
   selectionAction: (action: SelectionAction, requestId: string) => Promise<OperationSettlement>;
   fill: Pick<ReturnType<typeof createFill>, 'update'>;
   gradient: Pick<ReturnType<typeof createGradient>, 'fillSelection' | 'update'>;
-  shapes: Pick<Shapes, 'update' | 'chosen' | 'remove' | 'duplicate' | 'deselect' | 'combine' | 'setSeveral'>;
+  shapes: Pick<Shapes, 'update' | 'chosen' | 'remove' | 'duplicate' | 'deselect' | 'combine' | 'canOrder' | 'order' | 'align' | 'setSeveral'>;
   pen: Pick<Pen, 'drawing' | 'setKind' | 'setSlides' | 'corner' | 'remove' | 'clean' | 'setCleanBrush' | 'finish' | 'release'> & {
     view: () => ReturnType<Pen['view']>; picked: () => ReturnType<Pen['picked']>; cleaning: () => ReturnType<Pen['cleaning']>;
   };
@@ -315,6 +315,22 @@ export function createToolOperators(): readonly AnyOperator<ToolOperatorContext>
       params: z.object({ how: z.enum(combinations) }),
       when: (s) => s.shapes.chosen().length > 1,
       run: async (s, { how }) => { await s.shapes.combine(how); }
+    }),
+    localOperator({
+      id: 'shape.order',
+      label: 'Order shapes',
+      description: 'Puts the selected shapes over or under all others of their layer, or past the next one they overlap.',
+      params: z.object({ step: z.enum(orderSteps) }),
+      when: (s, params) => (params ? [params.step] : orderSteps).some((step) => s.shapes.canOrder(step)),
+      run: (s, { step }) => { void s.shapes.order(step); }
+    }),
+    localOperator({
+      id: 'shape.align',
+      label: 'Align shapes',
+      description: 'Lines the selected shapes up by a side or the middle of the box around them, or evens out the gaps between three or more.',
+      params: z.object({ how: z.enum(alignments) }),
+      when: (s, params) => s.shapes.chosen().length >= alignedAtLeast(params?.how ?? 'left'),
+      run: (s, { how }) => { void s.shapes.align(how); }
     }),
     localOperator({
       id: 'shape.setSeveral',

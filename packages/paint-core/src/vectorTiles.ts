@@ -250,7 +250,7 @@ function premultiplied(pixels: Uint8ClampedArray): Uint8Array {
 /**
  * The tiles that differ between a layer with the shapes `before` and the same one with `next`, by key, each with a
  * function that draws it with those, `hard` as in `ShapeLook`; one without paint is undefined. A shape is the same as
- * long as its object is.
+ * long as its object is, and one that goes over or under others changes where it paints.
  */
 export function redrawnTiles(before: readonly VectorShape[], next: readonly VectorShape[], hard = false): Map<string, () => Uint8Array | undefined> {
   painter ??= createVectorPainter();
@@ -261,7 +261,37 @@ export function redrawnTiles(before: readonly VectorShape[], next: readonly Vect
 /** The keys of those tiles. */
 export function changedTiles(before: readonly VectorShape[], next: readonly VectorShape[]): Set<string> {
   const [known, kept] = [new Set(before), new Set(next)];
-  return new Set([...before.filter((shape) => !kept.has(shape)), ...next.filter((shape) => !known.has(shape))].flatMap(shapeTiles));
+  const moved = reordered(before.filter((shape) => kept.has(shape)), next.filter((shape) => known.has(shape)));
+  return new Set([...before.filter((shape) => !kept.has(shape)), ...next.filter((shape) => !known.has(shape)), ...moved].flatMap(shapeTiles));
+}
+
+/** The shapes that change places from `before` to `next`, which are the same ones: as few as leave the others in one order. */
+function reordered(before: readonly VectorShape[], next: readonly VectorShape[]): VectorShape[] {
+  const places = new Map(before.map((shape, index) => [shape, index]));
+  // The longest run of `next` that has its order from `before`: of each length found so far, the one that ends lowest.
+  const ends: number[] = [];
+  const previous: number[] = [];
+  const placeAt = (index: number) => places.get(next[index]!)!;
+  next.forEach((_, index) => {
+    let [low, high] = [0, ends.length];
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (placeAt(ends[middle]!) < placeAt(index)) {
+        low = middle + 1;
+      } else {
+        high = middle;
+      }
+    }
+
+    previous[index] = low ? ends[low - 1]! : -1;
+    ends[low] = index;
+  });
+  const staying = new Set<number>();
+  for (let at = ends.at(-1) ?? -1; at >= 0; at = previous[at]!) {
+    staying.add(at);
+  }
+
+  return next.filter((_, index) => !staying.has(index));
 }
 
 /** One canvas serves every tile of the realm. */

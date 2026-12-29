@@ -7,6 +7,7 @@ import { maxStabilizerLevel } from '@taperpaint/core/strokeSettings';
 import { createMemo, createSignal } from 'solid-js';
 import { createStoredSettings } from '../../shared/createStoredSettings';
 import { jsonSetting, settingsKeys } from '../../shared/settings/settingsStore';
+import { aligned, orderSteps, reordered, type Alignment, type OrderStep } from './arrangeShapes';
 import { combineShapes, type Combination } from './combineShapes';
 import { boxAround, dragShape, drawnShape, isLine, touchesBox, turnOf, type ShapeHandle, type ShapeKind } from './shapeDrag';
 import type { VectorCommand } from './vectorEdit';
@@ -67,6 +68,16 @@ export function createShapes(options: {
     return options.active() ? (draft() ?? stored()) : undefined;
   });
   const selected = () => only(chosen());
+  /** Where the selected shapes can go among the others of their layer, and the order that makes. A drag does not ask for it anew. */
+  const orders = createMemo(() => {
+    const at = options.active() ? stored() : undefined;
+    const layer = at && options.layers().find(({ id }) => id === at.layerId)!;
+    const ids = new Set(at?.shapes.map(({ id }) => id));
+    return new Map(orderSteps.flatMap((step) => {
+      const next = layer && reordered(layer.shapes, ids, step);
+      return next ? [[step, { layerId: layer.id, ids: next.map(({ id }) => id) }] as const] : [];
+    }));
+  });
 
   return {
     settings,
@@ -176,6 +187,19 @@ export function createShapes(options: {
       const at = heldAll();
       const step = duplicateOffset / options.scale();
       return at && replace(at.layerId, [], at.shapes.map((shape) => ({ ...moveShapeBy(shape, step, step), id: crypto.randomUUID() })));
+    },
+    /** Whether the selected shapes have others to go over or under. */
+    canOrder: (step: OrderStep) => orders().has(step),
+    /** Puts the selected shapes over or under others of their layer; see {@link reordered}. */
+    order(step: OrderStep): Promise<OperationSettlement> | undefined {
+      const change = orders().get(step);
+      return change && options.canEdit() ? options.commit({ action: 'order', ...change }) : undefined;
+    },
+    /** Lines the selected shapes up; see {@link aligned}. */
+    align(how: Alignment): Promise<OperationSettlement> | undefined {
+      const at = heldAll();
+      const shapes = at && options.canEdit() ? aligned(at.shapes, how) : undefined;
+      return shapes && putAll({ layerId: at!.layerId, shapes });
     },
     /**
      * Makes one shape of the areas of the selected ones, where the topmost of them was and painted as that, or for

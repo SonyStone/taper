@@ -235,13 +235,14 @@ export function FlyoutRow(props: { label: string; children: JSX.Element }) {
   return <div class={styles.row} role="group" aria-label={props.label}>{props.children}</div>;
 }
 
-/** An item of a `Flyout` menu that is only an icon; its label shows as a tooltip. */
-export function FlyoutIcon(props: { icon: SketchIconName; label: string; disabled?: boolean; onClick: () => void }) {
+/** An item of a `Flyout` menu that is only an icon; its label shows as a tooltip. `checked` makes it one of a set of choices. */
+export function FlyoutIcon(props: { icon: SketchIconName; label: string; checked?: boolean; disabled?: boolean; onClick: () => void }) {
   return (
     <button
       data-pen-button
       class={[styles.item, styles.icon]}
-      role="menuitem"
+      role={props.checked === undefined ? 'menuitem' : 'menuitemradio'}
+      aria-checked={props.checked === undefined ? undefined : props.checked ? 'true' : 'false'}
       aria-label={props.label}
       title={props.label}
       disabled={props.disabled}

@@ -13,8 +13,13 @@ type Line = { readonly closed: boolean; readonly nodes: readonly VectorNode[] };
 /** The outline of `line`, its corners made what they say. */
 export function lineCurves(line: Line): Curves {
   const parts = lineParts(line);
+  return parts.length ? partCurves(parts, line.closed) : { start: place(line.nodes[0]!), closed: line.closed, curves: [] };
+}
+
+/** `parts`, of which there are some, as one outline. */
+export function partCurves(parts: readonly LinePart[], closed: boolean): Curves {
   return {
-    start: parts[0]?.curve[0] ?? place(line.nodes[0]!), closed: line.closed,
+    start: parts[0]!.curve[0], closed,
     curves: parts.map(({ curve: [start, out, into, end], straight }) => (straight ? [start, end, end] : [out, into, end]))
   };
 }

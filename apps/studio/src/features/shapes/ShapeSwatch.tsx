@@ -1,5 +1,6 @@
-import { filledParts, shapeBounds, type VectorShape } from '@taperpaint/core/vectorShapes';
-import { pathData } from '@taperpaint/core/vectorTiles';
+import { filledParts, paintedLines, shapeBounds, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { partCurves } from '@taperpaint/core/vectorCorners';
+import { outlineData, pathData } from '@taperpaint/core/vectorTiles';
 import { createMemo, createUniqueId, For } from 'solid-js';
 import { PaintDefinition, paintName } from './PaintDefinition';
 import { isLine } from './shapeDrag';
@@ -14,7 +15,7 @@ export function ShapeSwatch(props: { shape: VectorShape; size: number }) {
     return {
       box: `${(left + right - side) / 2} ${(top + bottom - side) / 2} ${side} ${side}`,
       parts: filledParts(shape).map(({ fill, part }) => ({ fill, path: pathData(part) })),
-      path: pathData(shape),
+      path: shape.stroke?.dash ? outlineData(paintedLines(shape).filter(({ parts }) => parts.length).map(({ parts, closed }) => partCurves(parts, closed))) : pathData(shape),
       // A thin line would not show at all.
       line: shape.stroke && Math.max(shape.stroke.width, side / size)
     };

@@ -56,6 +56,18 @@ it('makes a filled path of a line that covers what the line did, over the shape 
   (['left', 'top', 'right', 'bottom'] as const).forEach((side) => expect(after[side]).toBeCloseTo(before[side], 1));
 });
 
+it('makes a path with a part for each dash of a dashed line', async () => {
+  const ring: VectorShape = {
+    id: 'ring', matrix: [1, 0, 0, 1, 20, 20], geometry: { kind: 'ellipse', width: 80, height: 80 }, stroke: { color: '#123456', width: 8, cap: 'butt', dash: { pattern: [2, 2], fits: true } }
+  };
+  const [area] = await outlined(ring, 'line');
+  const parts = area!.geometry.kind === 'path' ? area!.geometry.subpaths : [];
+  expect(parts).toHaveLength(8);
+  const inside = (angle: number) => !!shapeAt([area!], { x: 60 + 40 * Math.cos(angle), y: 60 + 40 * Math.sin(angle) }, 0);
+  // A sixteenth of the round is a dash and the next one a gap.
+  expect(Array.from({ length: 16 }, (_, index) => inside(((index + 0.5) * Math.PI) / 8))).toEqual(Array.from({ length: 16 }, (_, index) => index % 2 === 0));
+});
+
 it('cuts the line out of the fill of a see-through shape, so that neither shows through the other', async () => {
   const filled: VectorShape = { id: 'box', matrix: [1, 0, 0, 1, 30, 30], geometry: { kind: 'rect', width: 60, height: 40 }, fill: '#ffffff', opacity: 0.5, stroke: { color: '#000000', width: 10 } };
   const [rest, area] = await outlined(filled, 'line');

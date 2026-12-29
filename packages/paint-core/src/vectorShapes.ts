@@ -3,9 +3,10 @@ import { curvePoint } from './bezier';
 import type { Point } from './camera';
 import { applyMatrix, invertMatrix, multiplyMatrix, type ShapeMatrix } from './shapeMatrix';
 import { lineBrushSchema, type LineBrush } from './vectorBrush';
-import { cornerKinds, lineCurves, lineParts } from './vectorCorners';
+import { cornerKinds, lineCurves, lineParts, partCurves } from './vectorCorners';
+import { dashesOf, dashSchema, type Dash } from './vectorDashes';
 import { colorSchema as color, isGradient, movedPaint, paintSchema, type Paint } from './vectorPaint';
-import { createLineWidths, lineBand, linePart, type LinePart, type WidthStop } from './vectorWidths';
+import { createLineWidths, lineBand, linePart, type LinePart, type LineWidths, type WidthStop } from './vectorWidths';
 
 const finite = z.number().finite();
 const point = z.object({ x: finite, y: finite });
@@ -131,7 +132,9 @@ export const vectorShapeSchema = z.object({
    */
   stroke: z.object({
     color: paintSchema, width: finite.positive().max(5_000), cap: z.enum(['butt', 'square']).optional(), join: z.enum(['miter', 'bevel']).optional(),
-    /** The brush that paints it in place of an even line; the ends and joins are those of the brush then. */
+    /** The dashes and gaps it is made of, each dash with the ends of a line; absent for a line without gaps. */
+    dash: dashSchema.optional(),
+    /** The brush that paints it in place of an even line; the ends and joins are those of the brush then, and it has no gaps. */
     brush: lineBrushSchema.optional()
   }).optional(),
   /** How much the whole shape covers, its line over its fill; all of it by default. */
@@ -184,6 +187,11 @@ export function hasGradient({ fill, stroke }: VectorShape): boolean {
 /** Whether `shape` has corners apart from their points, a line with ends or joins that are not round, or lets through. */
 export function hasOwnFinish({ geometry, stroke, opacity }: VectorShape): boolean {
   return opacity !== undefined || !!stroke?.cap || !!stroke?.join || (geometry.kind === 'path' && geometry.subpaths.some(({ nodes }) => nodes.some(({ corner }) => corner)));
+}
+
+/** Whether the line of `shape` is made of dashes. */
+export function hasDashes({ stroke }: VectorShape): boolean {
+  return !!stroke?.dash;
 }
 
 /** Whether a brush paints the line of `shape`. */
@@ -264,22 +272,37 @@ export function mirroredStops(stops: readonly WidthStop[]): WidthStop[] {
 }
 
 /**
- * The line of `shape` where its width changes: as contours to fill by the nonzero rule for the lines of the path that
- * have widths of their own, and the outlines of the others, which are stroked. Undefined for a shape without such lines.
+ * What is painted of the lines of `shape`, where they lie on the drawing: all of them, or their dashes. `along` has the
+ * widths of the whole line, which are its own where it `varies`.
+ */
+export function paintedLines(shape: VectorShape): (Dash & { along: LineWidths; varies: boolean })[] {
+  const { stroke } = shape;
+  return placedLines(shape).flatMap(({ parts, closed, widths }) => {
+    const along = createLineWidths(parts, widths ?? [], closed);
+    const line = { parts, closed };
+    return (stroke?.dash && !stroke.brush ? dashesOf(line, along, stroke.dash, stroke.width) : [line]).map((dash) => ({ ...dash, along, varies: !!widths }));
+  });
+}
+
+/**
+ * The line of `shape` where it is more than its outline: as contours to fill by the nonzero rule for the lines of the
+ * path that have widths of their own, and what is stroked of the others. Undefined for a shape whose outline is stroked
+ * as it is.
  */
 export function strokeBand(shape: VectorShape): { band: Point[][]; stroked: Curves[] } | undefined {
-  const { geometry, stroke } = shape;
-  if (!stroke || geometry.kind !== 'path' || !hasOwnWidths(shape)) {
+  const { stroke } = shape;
+  if (!stroke || (!hasOwnWidths(shape) && (!stroke.dash || stroke.brush))) {
     return undefined;
   }
 
   let found = bands.get(shape);
   if (!found) {
-    const outlines = placedOutline(shape);
-    found = { band: [], stroked: outlines.filter((_, index) => !geometry.subpaths[index]!.widths) };
-    for (const { parts, closed, widths } of placedLines(shape)) {
-      if (widths) {
-        found.band.push(...lineBand(parts, createLineWidths(parts, widths, closed), stroke.width / 2, closed, stroke));
+    found = { band: [], stroked: [] };
+    for (const { parts, closed, along, varies } of paintedLines(shape)) {
+      if (varies) {
+        found.band.push(...lineBand(parts, along, stroke.width / 2, closed, stroke));
+      } else if (parts.length) {
+        found.stroked.push(partCurves(parts, closed));
       }
     }
 
@@ -350,7 +373,7 @@ export function shapeBounds(shape: VectorShape): ShapeBounds {
     }
 
     // Where a line has widths of its own they may be more than that of its stroke.
-    for (const { x, y } of (painted ? undefined : strokeBand(shape))?.band.flat() ?? []) {
+    for (const { x, y } of (painted || !hasOwnWidths(shape) ? undefined : strokeBand(shape))?.band.flat() ?? []) {
       bounds = { left: Math.min(bounds.left, x), top: Math.min(bounds.top, y), right: Math.max(bounds.right, x), bottom: Math.max(bounds.bottom, y) };
     }
 
@@ -373,7 +396,7 @@ export const miterLimit = 4;
 /** Shapes never change, and every tile of a layer asks for the bounds of all of its shapes. */
 const measured = new WeakMap<VectorShape, ShapeBounds>();
 
-/** The topmost of `shapes` under `point`, within `reach` of its line or its edge. Text is as large as its box. */
+/** The topmost of `shapes` under `point`, within `reach` of its line, gaps included, or its edge. Text is as large as its box. */
 export function shapeAt(shapes: readonly VectorShape[], point: Point, reach: number): VectorShape | undefined {
   return shapes.findLast((shape) => {
     if (shape.geometry.kind === 'text') {
@@ -391,7 +414,7 @@ export function shapeAt(shapes: readonly VectorShape[], point: Point, reach: num
     }
 
     const lines = placedOutline(shape).map(flatten);
-    const own = strokeBand(shape);
+    const own = hasOwnWidths(shape) && strokeBand(withoutGaps(shape));
     if (own) {
       const band = own.band.map((points) => ({ points, closed: true }));
       return (shape.fill !== undefined && winding(lines, point) !== 0) || winding(band, point) !== 0 ||
@@ -402,6 +425,11 @@ export function shapeAt(shapes: readonly VectorShape[], point: Point, reach: num
     const near = (shape.stroke?.width ?? 0) / 2 + reach;
     return (shape.fill !== undefined && winding(lines, point) !== 0) || lines.some((line) => distance(line, point) <= near);
   });
+}
+
+/** `shape` with a line that has no gaps. */
+function withoutGaps(shape: VectorShape): VectorShape {
+  return shape.stroke?.dash ? { ...shape, stroke: { ...shape.stroke, dash: undefined } } : shape;
 }
 
 /**

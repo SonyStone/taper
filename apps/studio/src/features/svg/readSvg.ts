@@ -1,6 +1,8 @@
 import type { Point } from '@taperpaint/core/camera';
+import { dashSchema, type LineDash } from '@taperpaint/core/vectorDashes';
 import { gradientMatrix, movedPaint, type Gradient, type Paint } from '@taperpaint/core/vectorPaint';
-import { invertMatrix, multiplyMatrix, transformShape, type ShapeMatrix, type VectorGeometry, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { invertMatrix, multiplyMatrix, placedLines, transformShape, type ShapeMatrix, type VectorGeometry, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { createLineWidths } from '@taperpaint/core/vectorWidths';
 import { evenOddArea, withSmooth } from '../shapes';
 import { readPathData, type SvgLine } from './pathData';
 
@@ -89,18 +91,15 @@ export async function readSvg(text: string): Promise<{ shapes: VectorShape[]; wi
       const inside = paintOf(style.fill, Number(style.fillOpacity), element);
       const line = width > 0 ? paintOf(style.stroke, Number(style.strokeOpacity), element) : undefined;
       const color = line?.color;
-      if (line && style.strokeDasharray !== 'none') {
-        missing.add('dashes');
-      }
-
       if (['markerStart', 'markerMid', 'markerEnd'].some((marker) => (style as unknown as Record<string, string>)[marker]?.startsWith('url'))) {
         missing.add('markers');
       }
 
       /** A gradient in the space of the geometry, which its placement takes along. */
       const local = (paint: Paint) => movedPaint(paint, [1, 0, 0, 1, -x, -y]);
+      const dash = line && dashOf(style, width, element, geometry);
       const stroke = color && {
-        color: local(color), width, ...(style.strokeLinecap !== 'round' && { cap: style.strokeLinecap as 'butt' | 'square' }),
+        color: local(color), width, ...(dash && { dash }), ...(style.strokeLinecap !== 'round' && { cap: style.strokeLinecap as 'butt' | 'square' }),
         ...(style.strokeLinejoin !== 'round' && { join: style.strokeLinejoin === 'bevel' ? 'bevel' as const : 'miter' as const })
       };
       const make = (geometry: VectorGeometry, paint: Pick<VectorShape, 'fill' | 'stroke'>, covers: number) => {
@@ -122,6 +121,34 @@ export async function readSvg(text: string): Promise<{ shapes: VectorShape[]; wi
       }
 
       return [...(area ? [make(area, { fill: local(inside.color) }, inside.alpha)] : []), make(geometry, { stroke }, line.alpha)];
+    }
+
+    /** The dashes of a line that is `width` wide, or undefined for one without gaps. */
+    function dashOf(style: CSSStyleDeclaration, width: number, element: SVGGeometryElement, geometry: VectorGeometry): LineDash | undefined {
+      if (style.strokeDasharray === 'none') {
+        return undefined;
+      }
+
+      const view = viewOf(element);
+      const share = Math.hypot(view.width, view.height) / Math.SQRT2 / 100;
+      // An element may say how long it takes itself to be.
+      const own = element.hasAttribute('pathLength') ? element.pathLength.baseVal : 0;
+      const scale = (own > 0 ? lengthOfLines(geometry) / own : 1) / width;
+      const lengthOf = (value: string) => Number(value.replace(/px$|%$/, '')) * (value.endsWith('%') ? share : 1) * scale;
+      const lengths = style.strokeDasharray.split(/[\s,]+/).map(lengthOf);
+      // Of an odd number of lengths each is a dash in one round and a gap in the next.
+      const pattern = lengths.length % 2 ? [...lengths, ...lengths] : lengths;
+      if (pattern.every((length, index) => !length || index % 2 === 0)) {
+        return undefined;
+      }
+
+      const offset = lengthOf(style.strokeDashoffset);
+      const { data } = dashSchema.safeParse({ pattern, ...(offset && { offset }) });
+      if (!data) {
+        missing.add('such dashes');
+      }
+
+      return data;
     }
 
     /** `paint` as a shape has it, a gradient in the space of `element`, and how much it covers, or undefined for none. */
@@ -237,6 +264,11 @@ export async function readSvg(text: string): Promise<{ shapes: VectorShape[]; wi
   } finally {
     page.remove();
   }
+}
+
+/** How long all lines of `geometry` are together, which a page tells less exactly. */
+function lengthOfLines(geometry: VectorGeometry): number {
+  return placedLines({ geometry, matrix: [1, 0, 0, 1, 0, 0] }).reduce((sum, { parts, closed }) => sum + createLineWidths(parts, [], closed).whole, 0);
 }
 
 /** A page of its own without scripts, network or styles, out of sight but laid out. */

@@ -10,6 +10,7 @@ import { SketchIcon, type SketchIconName } from '../../shared/ui/SketchIcon';
 import { alignedAtLeast, alignments, orderSteps, type Alignment, type OrderStep } from './arrangeShapes';
 import { outlinedParts, type Outlined } from './outlineShapes';
 import { combinations, type Combination } from './combineShapes';
+import { LineStyle } from './LineStyle';
 import { maxLineWidth, shapeKinds, type ShapeLook, type ShapeSettings, type ShapeStyle } from './createShapes';
 import styles from './Shapes.module.css';
 
@@ -146,6 +147,9 @@ export function ShapeBar(props: {
           onPreview={(width) => props.onPreview(width === undefined ? undefined : { width })}
           onChange={(width) => props.onStyle({ width })}
         />
+        <Show when={!props.look.strokes}>
+          <LineStyle dash={props.look.dash} cap={props.look.cap} onPreview={props.onPreview} onStyle={props.onStyle} />
+        </Show>
       </Show>
       <Show when={props.look.strokes && props.selected > 0}>
         <Flyout

@@ -21,6 +21,15 @@ it('goes evenly from one width to the next by the length of the line, never past
   expect(createLineWidths(parts(straight(0, 0, 9, 0)), [], false).sides(0.3)).toEqual({ left: 1, right: 1 });
 });
 
+it('knows how long curves are to a thousandth of a pixel, however large', () => {
+  const pull = (4 / 3) * (Math.SQRT2 - 1) * 1000;
+  const arc: Curve = [{ x: 1000, y: 0 }, { x: 1000, y: pull }, { x: pull, y: 1000 }, { x: 0, y: 1000 }];
+  const steps = 100_000;
+  const points = Array.from({ length: steps + 1 }, (_, index) => curvePoint(arc, index / steps));
+  const long = points.slice(1).reduce((sum, { x, y }, index) => sum + Math.hypot(x - points[index]!.x, y - points[index]!.y), 0);
+  expect(createLineWidths(parts(arc), [], false).whole).toBeCloseTo(long, 3);
+});
+
 it('goes around a closed line over its first point', () => {
   const square = parts(straight(0, 0, 100, 0), straight(100, 0, 100, 100), straight(100, 100, 0, 100), straight(0, 100, 0, 0));
   const widths = createLineWidths(square, [stop(0.5, 1), stop(3.5, 0.5)], true);

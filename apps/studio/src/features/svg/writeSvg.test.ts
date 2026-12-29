@@ -1,3 +1,4 @@
+import type { LineDash } from '@taperpaint/core/vectorDashes';
 import type { VectorShape } from '@taperpaint/core/vectorShapes';
 import { expect, it } from 'vitest';
 import { writeSvg } from './writeSvg';
@@ -19,6 +20,20 @@ it('writes shapes as what they are around what they paint, and lines with their 
   expect(written).toContain('<path d="M0 0C0 0 0.333 9 0.333 9" fill="none" stroke="#00ff00" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>');
   expect(writeSvg([layer])).toContain('width="40" height="20" viewBox="10 5 40 20"');
   expect(writeSvg([layer], { left: 0, top: 0, width: 100, height: 80 })).toContain('viewBox="0 0 100 80"');
+});
+
+it('writes dashes in pixels, and where they fit each line on its own as each has them', () => {
+  const stroke = { color: '#0000ff', width: 2, dash: { pattern: [3, 1.5], offset: 0.5 } };
+  const [first, second] = [[{ x: 0, y: 0 }, { x: 20, y: 0 }], [{ x: 0, y: 9 }, { x: 33, y: 9 }]].map((nodes) => ({ closed: false, nodes }));
+  const lines = (subpaths: { closed: boolean; nodes: { x: number; y: number }[] }[], dash: LineDash) => writeSvg([{ ...layer, shapes: [
+    { id: 'p', matrix: [1, 0, 0, 1, 0, 0], geometry: { kind: 'path', subpaths }, stroke: { ...stroke, dash } }
+  ] }]);
+  expect(writeSvg([{ ...layer, shapes: [{ ...rect, stroke }] }])).toContain('stroke-linejoin="round" stroke-dasharray="6 3" stroke-dashoffset="1"/>');
+  expect(lines([first!, second!], stroke.dash).match(/<path/g)).toHaveLength(1);
+  // Ends with a dash: 20 is 6 + 8 + 6 with a gap of 8 between dashes, and 33 has two gaps.
+  const fitting: LineDash = { pattern: [3, 4], fits: true };
+  expect(lines([first!], fitting)).toContain('stroke-dasharray="6 8"');
+  expect(lines([first!, second!], fitting).match(/stroke-dasharray="[^"]+"/g)).toEqual(['stroke-dasharray="6 8"', 'stroke-dasharray="5.823529 7.764706"']);
 });
 
 it('writes a skewed box as a path, so that its line keeps its width', () => {

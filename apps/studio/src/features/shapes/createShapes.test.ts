@@ -405,3 +405,25 @@ it('finds shapes only on layers that show', () => {
   ];
   expect(vectorLayersOf({ nodes }).map(({ id }) => id)).toEqual(['a']);
 });
+
+it('gives a line dashes and ends, remembers them for the next one, and takes them away', async () => {
+  const line: VectorShape = { id: 'line', matrix: [1, 0, 0, 1, 0, 0], geometry: { kind: 'path', subpaths: [{ closed: false, nodes: [{ x: 0, y: 0 }, { x: 50, y: 0 }] }] }, stroke: { color: '#112233', width: 8 } };
+  const { shapes, layers, drag } = mount([{ id: 'vector', shapes: [line] }]);
+  shapes.update({ kind: 'line' });
+  await shapes.pick('vector', 'line');
+  flush();
+  const dash = { pattern: [3, 3], fits: true as const };
+  await shapes.style({ dash, cap: 'butt' });
+  expect(layers()[0]!.shapes[0]!.stroke).toEqual({ color: '#112233', width: 8, cap: 'butt', dash });
+  expect(shapes.look()).toMatchObject({ dash, cap: 'butt' });
+  await shapes.style({ width: 4 });
+  expect(layers()[0]!.shapes[0]!.stroke).toMatchObject({ width: 4, dash });
+
+  shapes.deselect();
+  flush();
+  await drag([0, 100], [60, 100], [120, 100]);
+  expect(layers()[0]!.shapes[1]!.stroke).toMatchObject({ dash, cap: 'butt' });
+  await shapes.style({ dash: null, cap: null });
+  expect(layers()[0]!.shapes[1]!.stroke).toEqual({ color: '#112233', width: 4 });
+  expect(shapes.settings()).toMatchObject({ dash: null, cap: null });
+});

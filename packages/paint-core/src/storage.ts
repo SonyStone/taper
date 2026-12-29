@@ -24,7 +24,7 @@ import { blendsWithClipped, clipBases, MAX_FOLDERS, orderLayerTree } from './lay
 import { packTile, unpackTile, type TileData, type TileReference } from './tilePixels';
 import type { BrushImage } from './brushImages';
 import { psdTextSchema } from './psdText';
-import { hasGradient, hasOwnFinish, hasOwnFont, hasOwnWidths, isMixedText, isSpacedText, vectorShapesSchema } from './vectorShapes';
+import { hasDashes, hasGradient, hasOwnFinish, hasOwnFont, hasOwnWidths, isMixedText, isSpacedText, vectorShapesSchema } from './vectorShapes';
 
 /**
  * Versioned on-disk format. Tile pixels remain premultiplied; no lossy image conversion occurs. Versions 1 and 2 are
@@ -80,6 +80,8 @@ import { hasGradient, hasOwnFinish, hasOwnFont, hasOwnWidths, isMixedText, isSpa
  *
  * Version 18 has the shape of version 17 with layers of strokes, a raster's `strokes`, and `brushImages`, the images of
  * their brushes, whose pieces are saved as tiles are. Written only for a drawing with such a layer.
+ *
+ * Version 19 has the shape of version 18 with lines made of dashes, written only for a drawing with some.
  */
 export type SavedDocument = ReturnType<typeof snapshotDocument>;
 
@@ -123,13 +125,14 @@ export function snapshotDocument(
   const lettered = nodes.some((node) => node.kind !== 'group' && node.shapes?.some(hasOwnFont));
   const finished = nodes.some((node) => node.kind !== 'group' && node.shapes?.some(hasOwnFinish));
   const tapered = nodes.some((node) => node.kind !== 'group' && node.shapes?.some(hasOwnWidths));
+  const dashed = nodes.some((node) => node.kind !== 'group' && node.shapes?.some(hasDashes));
   const looked = nodes.some((node) => node.kind !== 'group' && node.shapeLook);
   const brushed = nodes.some((node) => node.kind !== 'group' && node.strokes);
   const used = new Set(nodes.flatMap((node) => (node.kind !== 'group' && node.strokes ? node.shapes! : [])).flatMap(({ stroke }) => stroke?.brush?.images ?? []));
   const images = [...brushImages].filter(([id]) => used.has(id)).map(([id, image]) => ({ id, ...image }));
   const shaded = nodes.some((node) => node.kind !== 'group' && node.shapes?.some(hasGradient));
   return {
-    version: (brushed ? 18 : shaded ? 17 : looked ? 16 : tapered ? 15 : finished ? 14 : spaced ? 13 : mixed ? 12 : lettered ? 11 : written ? 10 : drawn ? 9 : framed ? 8 : blendsAnew ? 7 : masked ? 6 : clipsToFolder ? 5 : 4) as 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18,
+    version: (dashed ? 19 : brushed ? 18 : shaded ? 17 : looked ? 16 : tapered ? 15 : finished ? 14 : spaced ? 13 : mixed ? 12 : lettered ? 11 : written ? 10 : drawn ? 9 : framed ? 8 : blendsAnew ? 7 : masked ? 6 : clipsToFolder ? 5 : 4) as 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19,
     ...(psdIdentity ? { psdIdentity: structuredClone(psdIdentity) } : {}),
     tileSize: TILE_SIZE,
     activeId,
@@ -660,7 +663,7 @@ const savedSchema = z.union([
   }),
   z.object({
     ...savedFields,
-    version: z.union([z.literal(6), z.literal(7), z.literal(8), z.literal(9), z.literal(10), z.literal(11), z.literal(12), z.literal(13), z.literal(14), z.literal(15), z.literal(16), z.literal(17), z.literal(18)]),
+    version: z.union([z.literal(6), z.literal(7), z.literal(8), z.literal(9), z.literal(10), z.literal(11), z.literal(12), z.literal(13), z.literal(14), z.literal(15), z.literal(16), z.literal(17), z.literal(18), z.literal(19)]),
     activeMask: z.boolean().optional(),
     psdSource: z
       .object({

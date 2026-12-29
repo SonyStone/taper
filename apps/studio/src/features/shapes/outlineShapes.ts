@@ -1,7 +1,7 @@
 import type { Point } from '@taperpaint/core/camera';
 import { lineOutline } from '@taperpaint/core/vectorLineOutline';
 import type { Paint } from '@taperpaint/core/vectorPaint';
-import { filledParts, multiplyMatrix, outline, placedLines, placeShape, strokeBand, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { filledParts, multiplyMatrix, outline, paintedLines, placeShape, strokeBand, type VectorShape } from '@taperpaint/core/vectorShapes';
 import { areaPath, bandArea, cutArea, lineOf, unitedArea, type Contour } from './combineShapes';
 
 /** What of a shape becomes paths of its own: the letters of a text, or the line of any shape. */
@@ -71,7 +71,7 @@ async function lineArea({ stroke, ...shape }: VectorShape): Promise<VectorShape[
   const whole = { ...shape, stroke };
   const band = strokeBand(whole);
   const varying = band && (await bandArea(band.band));
-  const even = placedLines(whole).filter(({ widths }) => !widths)
+  const even = paintedLines(whole).filter(({ varies }) => !varies)
     .map(({ parts, closed }) => lineOutline(parts, stroke.width / 2, closed, stroke, Math.min(0.02, stroke.width / 200)));
   const area = await unitedArea([...even, ...(varying ? [outline(varying)] : [])]);
   if (!area) {

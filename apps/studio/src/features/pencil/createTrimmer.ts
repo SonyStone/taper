@@ -1,6 +1,7 @@
 import { curvePoint, nearestOnCurve, splitCurve, type Curve } from '@taperpaint/core/bezier';
 import type { Point } from '@taperpaint/core/camera';
 import { samePaint } from '@taperpaint/core/vectorPaint';
+import type { LineDash } from '@taperpaint/core/vectorDashes';
 import { placedLines, type VectorNode, type VectorShape } from '@taperpaint/core/vectorShapes';
 import { createLineWidths, joinedStops, linePart, movedStops, turnedStops, type LinePart, type LineWidths, type WidthStop } from '@taperpaint/core/vectorWidths';
 import { loadGeometry } from '@taperpaint/geometry';
@@ -393,7 +394,11 @@ function join(runs: Run[]) {
 /** Whether two shapes are painted the same, so that a line of both would look as they do. */
 function alike(a: VectorShape, b: VectorShape) {
   return samePaint(a.fill, b.fill) && a.opacity === b.opacity && samePaint(a.stroke!.color, b.stroke!.color) && a.stroke!.width === b.stroke!.width &&
-    a.stroke!.cap === b.stroke!.cap && a.stroke!.join === b.stroke!.join;
+    a.stroke!.cap === b.stroke!.cap && a.stroke!.join === b.stroke!.join && sameDashes(a.stroke!.dash, b.stroke!.dash);
+}
+
+function sameDashes(a: LineDash | undefined, b: LineDash | undefined) {
+  return a === b || (!!a && !!b && a.fits === b.fits && a.offset === b.offset && a.pattern.join() === b.pattern.join());
 }
 
 function shapeOf({ geometry: _, ...paint }: VectorShape, id: string, lines: readonly Rest[]): VectorShape {

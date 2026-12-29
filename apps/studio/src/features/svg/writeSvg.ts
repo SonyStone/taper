@@ -1,6 +1,8 @@
+import { dashPattern } from '@taperpaint/core/vectorDashes';
 import { isGradient, movedPaint, type Gradient, type Paint } from '@taperpaint/core/vectorPaint';
-import { filledParts, invertMatrix, miterLimit, shapeBounds, strokeBand, type VectorGeometry, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { filledParts, invertMatrix, miterLimit, placedLines, placedOutline, shapeBounds, strokeBand, type VectorGeometry, type VectorShape } from '@taperpaint/core/vectorShapes';
 import { outlineData, pathData } from '@taperpaint/core/vectorTiles';
+import { createLineWidths } from '@taperpaint/core/vectorWidths';
 
 /** A layer of shapes to write, bottom to top; `blend` is one of the drawing's blend modes. */
 export type SvgLayer = { name: string; opacity: number; blend: string; shapes: readonly VectorShape[] };
@@ -40,10 +42,10 @@ export function writeSvg(
 function shapeElement(shape: VectorShape, paintName: (paint: Paint) => string, band?: VectorGeometry): string {
   const { geometry, matrix, stroke } = shape;
   const opacity = shape.opacity === undefined ? undefined : number(shape.opacity);
-  const line = (paint: Paint) => ({
+  const line = (paint: Paint, dashes?: Dashes) => ({
     stroke: paintName(paint), 'stroke-width': number(stroke!.width),
     'stroke-linecap': stroke!.cap ?? 'round', 'stroke-linejoin': stroke!.join ?? 'round',
-    'stroke-miterlimit': stroke!.join === 'miter' ? number(miterLimit) : undefined
+    'stroke-miterlimit': stroke!.join === 'miter' ? number(miterLimit) : undefined, ...dashes
   });
   if (band && stroke) {
     const lines = strokeBand(shape)!.stroked;
@@ -55,17 +57,19 @@ function shapeElement(shape: VectorShape, paintName: (paint: Paint) => string, b
   }
 
   const parts = filledParts(shape);
-  if (parts.length > 1 || (parts[0] && parts[0].fill !== shape.fill)) {
+  const dashes = dashesIn(shape);
+  if (parts.length > 1 || (parts[0] && parts[0].fill !== shape.fill) || dashes.length > 1) {
+    const lines = dashes.length > 1 ? placedOutline(shape).map((outline) => outlineData([outline])) : [pathData(shape)];
     return element('g', { opacity }, [
       ...parts.map(({ fill, part }) => element('path', { d: rounded(pathData(part)), fill: paintName(fill) })),
-      ...(stroke ? [element('path', { d: rounded(pathData(shape)), fill: 'none', ...line(stroke.color) })] : [])
+      ...(stroke ? lines.map((path, index) => element('path', { d: rounded(path), fill: 'none', ...line(stroke.color, dashes[index]) })) : [])
     ].join(''));
   }
 
   /** The paint of an element whose own transform is `placed`, which its gradients are under as well. */
   const paint = (placed?: VectorShape['matrix']) => {
     const here = (paint: Paint) => (placed ? movedPaint(paint, invertMatrix(placed)!) : paint);
-    return { fill: shape.fill ? paintName(here(shape.fill)) : 'none', ...(stroke && line(here(stroke.color))), opacity };
+    return { fill: shape.fill ? paintName(here(shape.fill)) : 'none', ...(stroke && line(here(stroke.color), dashes[0])), opacity };
   };
   if (geometry.kind === 'path' || geometry.kind === 'text' || !isTurn(matrix)) {
     return element('path', { d: rounded(pathData(shape)), ...paint() });
@@ -85,6 +89,25 @@ function shapeElement(shape: VectorShape, paintName: (paint: Paint) => string, b
         cx: number(x + width / 2), cy: number(y + height / 2), rx: number(width / 2), ry: number(height / 2), transform,
         ...paint(straight ? undefined : matrix)
       });
+}
+
+type Dashes = { 'stroke-dasharray': string; 'stroke-dashoffset': string | undefined };
+
+/** The dashes of `shape`: one pattern for all of its lines, or where each is made to fit, one for each; none without gaps. */
+function dashesIn(shape: VectorShape): Dashes[] {
+  const { stroke } = shape;
+  if (!stroke?.dash || stroke.brush) {
+    return [];
+  }
+
+  const { dash, width } = stroke;
+  const lines = dash.fits ? placedLines(shape).map(({ parts, closed }) => ({ closed, whole: createLineWidths(parts, [], closed).whole })) : [{ closed: true, whole: 0 }];
+  return lines.map(({ whole, closed }) => {
+    const { pattern, offset } = dashPattern(dash, whole, closed, width);
+    // What each is off by adds up over all of them.
+    const exact = (length: number) => String(Number(length.toFixed(6)));
+    return { 'stroke-dasharray': pattern.map(exact).join(' '), 'stroke-dashoffset': offset ? exact(offset) : undefined };
+  });
 }
 
 /** `gradient` in the units of the shapes; one that is neither slanted nor stretched has its ends in plain numbers. */

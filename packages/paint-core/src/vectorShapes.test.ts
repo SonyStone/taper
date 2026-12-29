@@ -173,7 +173,8 @@ describe('vector layers', () => {
     ['an opacity', { ...written, opacity: 0.5 }, 14],
     ['a changing width', { kind: 'path', subpaths: [{ closed: false, nodes: [{ x: 0, y: 0 }, { x: 9, y: 0 }], widths: [{ at: 0.5, left: 0, right: 2 }] }] }, 15],
     ['a round corner', { kind: 'path', subpaths: [{ closed: true, nodes: [{ x: 0, y: 0, corner: { radius: 3, kind: 'cut' } }, { x: 9, y: 0 }, { x: 9, y: 9 }] }] }, 14],
-    ['a gradient', { ...written, fill: { kind: 'linear', matrix: [9, 0, 0, 9, 0, 0], stops: [{ at: 0, color: '#ff0000' }, { at: 1, color: '#0000ff', alpha: 0.5 }] } }, 17]
+    ['a gradient', { ...written, fill: { kind: 'linear', matrix: [9, 0, 0, 9, 0, 0], stops: [{ at: 0, color: '#ff0000' }, { at: 1, color: '#0000ff', alpha: 0.5 }] } }, 17],
+    ['a dashed line', { ...written, stroke: { color: '#ff0000', width: 2, dash: { pattern: [3, 2], offset: 1, fits: true } } }, 19]
   ])('are saved in a format of their own once there is %s, which builds without it refuse', async (_what, geometry, version) => {
     const document = createDocument();
     document.commit([change('vector', 1)], layer('vector', [rect({}), { ...text({}), ...splitPaint(geometry) }]));
@@ -312,6 +313,6 @@ function hashed(document: ReturnType<typeof createDocument>) {
 
 /** A geometry of the table above, and the opacity of the shape where it names one. */
 function splitPaint(row: object) {
-  const { opacity, fill, ...geometry } = row as Pick<VectorShape, 'opacity' | 'fill'>;
-  return { geometry: geometry as VectorShape['geometry'], ...(opacity === undefined ? {} : { opacity }), ...(fill === undefined ? {} : { fill }) };
+  const { opacity, fill, stroke, ...geometry } = row as Pick<VectorShape, 'opacity' | 'fill' | 'stroke'>;
+  return { geometry: geometry as VectorShape['geometry'], ...(stroke && { stroke }), ...(opacity === undefined ? {} : { opacity }), ...(fill === undefined ? {} : { fill }) };
 }

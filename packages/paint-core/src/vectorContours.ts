@@ -1,8 +1,8 @@
 import { curvePoint, type Curve } from './bezier';
 import type { Point } from './camera';
 import type { Paint } from './vectorPaint';
-import { filledParts, placedLines, placedOutline, type VectorShape } from './vectorShapes';
-import { createLineWidths, lineBand } from './vectorWidths';
+import { filledParts, paintedLines, placedOutline, type VectorShape } from './vectorShapes';
+import { lineBand } from './vectorWidths';
 
 /**
  * What a shape paints, as contours of straight sides to fill by the nonzero rule, no farther than `precision` document
@@ -21,8 +21,8 @@ export function shapeContours(shape: VectorShape, precision: number, inset?: num
         return sides(curve, precision);
       })];
     }).filter((points) => points.length > 2) })),
-    ...(stroke && { line: { color: stroke.color, contours: placedLines(shape).flatMap(({ parts, closed, widths = [] }) =>
-      lineBand(parts, createLineWidths(parts, widths, closed), stroke.width / 2, closed, stroke, precision, inset)) } })
+    ...(stroke && { line: { color: stroke.color, contours: paintedLines(shape).flatMap(({ parts, closed, along }) =>
+      lineBand(parts, along, stroke.width / 2, closed, stroke, precision, inset)) } })
   };
 }
 

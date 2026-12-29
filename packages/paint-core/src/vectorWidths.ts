@@ -25,12 +25,10 @@ export function createLineWidths(parts: readonly LinePart[], stops: readonly Wid
   /** How long the line is up to places of it. */
   const ruler: { at: number; length: number }[] = [{ at: parts[0]?.from ?? 0, length: 0 }];
   for (const { curve, from, to, straight } of parts) {
-    let before = curve[0];
     const steps = straight ? 1 : rulerSteps;
     for (let step = 1; step <= steps; step++) {
-      const point = curvePoint(curve, step / steps);
-      ruler.push({ at: from + ((to - from) * step) / steps, length: ruler.at(-1)!.length + Math.hypot(point.x - before.x, point.y - before.y) });
-      before = point;
+      const run = straight ? Math.hypot(curve[3].x - curve[0].x, curve[3].y - curve[0].y) : curveLength(curve, (step - 1) / steps, step / steps);
+      ruler.push({ at: from + ((to - from) * step) / steps, length: ruler.at(-1)!.length + run });
     }
   }
 
@@ -298,6 +296,18 @@ function stepsOf(curve: Curve, half: number, precision: number): number[] {
   }
 
   return steps;
+}
+
+/** How long `curve` is between two places that are not far apart, by its speed at three of them (Gauss and Legendre). */
+function curveLength([p0, p1, p2, p3]: Curve, from: number, to: number): number {
+  const speed = (t: number) => {
+    const s = 1 - t;
+    const [a, b, c] = [s * s, 2 * s * t, t * t];
+    return 3 * Math.hypot(a * (p1.x - p0.x) + b * (p2.x - p1.x) + c * (p3.x - p2.x), a * (p1.y - p0.y) + b * (p2.y - p1.y) + c * (p3.y - p2.y));
+  };
+  const [middle, half] = [(from + to) / 2, (to - from) / 2];
+  const aside = half * Math.sqrt(0.6);
+  return (half * (5 * speed(middle - aside) + 8 * speed(middle) + 5 * speed(middle + aside))) / 9;
 }
 
 /** The unit vector along `curve` at `t`, also at an end whose handle lies on it. */

@@ -86,6 +86,54 @@ test('a file that is no SVG or shows nothing says so and changes nothing', async
   expect((await layers(paint)).filter(({ shapes }) => shapes)).toEqual([]);
 });
 
+test('dashes of an SVG show as a browser has them, are written again, and change in the bar', async ({ paint }) => {
+  const { page } = paint;
+  await paint.goto();
+  // Two views of a pixel each, so shares are of 100: ten and five long; and a ring whose length counts as 100, a quarter of it painted.
+  await place(paint, 'Dashes.svg', `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="200" height="200" stroke="black" fill="none">
+    <path d="M0 10h100" stroke-width="4" stroke-dasharray="10% 5" stroke-dashoffset="-2"/>
+    <circle cx="50" cy="60" r="30" pathLength="100" stroke-width="6" stroke-dasharray="25 75"/>
+    <path d="M0 98h100" stroke-width="2" stroke-dasharray="7"/>
+    <path d="M0 94h100" stroke-width="2" stroke-dasharray="7 0"/>
+  </svg>`);
+  await expect(page.getByText('looks different')).toHaveCount(0);
+  const dashes = async () => (await layers(paint)).flatMap(({ shapes = [] }) => shapes.map(({ stroke }) => stroke?.dash));
+  const [first, ring, odd, solid] = await dashes();
+  expect([first, odd, solid]).toEqual([{ pattern: [2.5, 1.25], offset: -0.5 }, { pattern: [3.5, 3.5] }, undefined]);
+  expect(ring!.pattern.map((length) => length * 6)).toEqual([expect.closeTo(Math.PI * 15, 1), expect.closeTo(Math.PI * 45, 1)]);
+
+  const { width, height } = await page.evaluate(() => document.querySelector('main canvas')!.getBoundingClientRect().toJSON() as { width: number; height: number });
+  const at = (x: number, y: number) => inkAt(paint, width / 2 - 100 + x * 2, height / 2 - 100 + y * 2);
+  // The line has a gap up to 2 and dashes of 10 every 15 from there. The ring is painted from the right to the bottom.
+  expect([await at(1, 10), await at(7, 10), await at(14.5, 10), await at(20, 10)]).toEqual([0, 255, 0, 255]);
+  expect([await at(50 + 21.2, 60 + 21.2), await at(50 - 21.2, 60 + 21.2), await at(50, 30)]).toEqual([255, 0, 0]);
+
+  const saving = page.waitForEvent('download');
+  await dispatch(paint, 'file.exportSvg');
+  const written = await readFile((await (await saving).path())!, 'utf8');
+  expect(written).toContain('stroke-dasharray="20 10" stroke-dashoffset="-4"');
+
+  // The bar gives a line others, which go with its width.
+  await page.keyboard.press('u');
+  await dispatch(paint, 'shape.configure', { kind: 'select' });
+  await page.mouse.click(...(await page.evaluate(({ x, y }) => {
+    const { left, top } = document.querySelector('main canvas')!.getBoundingClientRect();
+    return [left + x, top + y] as [number, number];
+  }, { x: width / 2, y: height / 2 - 100 + 20 })));
+  const bar = page.getByRole('toolbar', { name: 'Shapes' });
+  await bar.getByRole('button', { name: 'Line style' }).click();
+  await bar.getByRole('menuitemradio', { name: 'Dots' }).click();
+  await expect.poll(async () => (await dashes())[0]).toEqual({ pattern: [0, 2], fits: true });
+  await expect(bar.getByRole('menuitemradio', { name: 'Flat ends' })).toBeDisabled();
+  await bar.getByRole('menuitemradio', { name: 'Dashes' }).click();
+  await bar.getByRole('spinbutton', { name: 'Gap length' }).click();
+  await page.keyboard.type('1.5');
+  await page.keyboard.press('Enter');
+  await expect.poll(async () => (await dashes())[0]).toEqual({ pattern: [3, 1.5], fits: true });
+  await bar.getByRole('menuitemradio', { name: 'Solid line' }).click();
+  await expect.poll(async () => (await dashes())[0]).toBeUndefined();
+});
+
 async function place(paint: PaintPage, name: string, text: string) {
   await paint.page.evaluate(async ([name, text]) => {
     await window.__paintDebug!.dispatch('file.placeImage', { file: new File([text!], name!, { type: 'image/svg+xml' }) }).catch(() => undefined);

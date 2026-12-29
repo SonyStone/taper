@@ -1,11 +1,12 @@
+import { curvePoint, isStraightCurve, type Curve } from '@taperpaint/core/bezier';
 import { worldToScreen, type Camera } from '@taperpaint/core/camera';
 import { createDocument, type TileChange } from '@taperpaint/core/document';
 import { createPaintRenderer } from '@taperpaint/core/gpu/renderer';
 import { createShapesDraw, createShapesTarget } from '@taperpaint/core/testing/gpu/shapesDraw';
 import { unpackTile } from '@taperpaint/core/tilePixels';
 import { isGradient, type Paint } from '@taperpaint/core/vectorPaint';
-import { miterLimit, type VectorShape } from '@taperpaint/core/vectorShapes';
-import { createVectorPainter, pathData } from '@taperpaint/core/vectorTiles';
+import { miterLimit, placedOutline, type Curves, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { createVectorPainter, outlineData, pathData } from '@taperpaint/core/vectorTiles';
 import { tgpu } from 'typegpu';
 import { addMask } from './layerMaskVerification';
 
@@ -222,6 +223,12 @@ const scenes: Record<string, readonly VectorShape[]> = {
   'ends and corners': ([undefined, 'butt', 'square'] as const).flatMap((cap, row) => ([undefined, 'miter', 'bevel'] as const).map((join, column): VectorShape => ({
     id: `${cap} ${join}`, matrix: [0.55, 0, 0, 0.55, 20 + column * 78, 20 + row * 78], geometry: { kind: 'path', subpaths: [bent] }, stroke: { color: '#303848', width: 11, ...(cap && { cap }), ...(join && { join }) }
   }))),
+  // A canvas has dashes too, but does not make them fit.
+  dashes: [
+    { id: 'round', matrix: at(20, 20), geometry: { kind: 'ellipse', width: 100, height: 70 }, fill: '#f0e0c0', stroke: { color: '#a03020', width: 6, dash: { pattern: [2, 2.5], offset: 1.2 } } },
+    { id: 'flat', matrix: [0.8, 0.6, -0.6, 0.8, 190, 20], geometry: { kind: 'rect', width: 80, height: 60, radius: 18 }, stroke: { color: '#204080', width: 8, cap: 'butt', join: 'miter', dash: { pattern: [3, 1, 0.5, 1] } } },
+    { id: 'dots', matrix: [0.9, 0, 0, 0.9, 30, 130], geometry: { kind: 'path', subpaths: [bent] }, stroke: { color: '#207040', width: 7, dash: { pattern: [0, 1.8] } } }
+  ],
   // Each as large as the view and more, so that every one takes a round of its own.
   'large see-through shapes': ['#ff0000', '#00c000', '#0000ff'].map((fill, index): VectorShape => ({
     id: fill, matrix: at(index * 20, index * 30), geometry: { kind: 'ellipse', width: 230, height: 220 }, fill, opacity: 0.4, stroke: { color: '#000000', width: 6 }
@@ -305,6 +312,22 @@ type Cover = {
   colors: { fill: ArrayLike<number>; line: ArrayLike<number> };
 };
 
+/** `outline` in very short straight sides, along which a canvas puts dashes exactly; of a curve it only guesses the length. */
+function inStraightSides({ start, curves, closed }: Curves): Curves {
+  let from = start;
+  return {
+    start, closed, curves: curves.flatMap(([out, into, to]) => {
+      const curve: Curve = [from, out, into, to];
+      from = to;
+      const sides = isStraightCurve(curve) ? 1 : 500;
+      return Array.from({ length: sides }, (_, index): Curves['curves'][number] => {
+        const [a, b] = [curvePoint(curve, index / sides), curvePoint(curve, (index + 1) / sides)];
+        return [a, b, b];
+      });
+    })
+  };
+}
+
 /** How much of each pixel shapes cover by a 2D canvas, whose own shades are coarse, so it draws much larger and is averaged. */
 function coversOf(shapes: readonly VectorShape[], camera: Camera, density: number): Cover[] {
   const [width, height] = [size.width * density, size.height * density];
@@ -335,7 +358,9 @@ function coversOf(shapes: readonly VectorShape[], camera: Camera, density: numbe
             context.lineWidth = stroke.width;
             context.lineCap = stroke.cap ?? 'round';
             context.lineJoin = stroke.join ?? 'round';
-            context.stroke(path);
+            context.setLineDash(stroke.dash?.pattern.map((length) => length * stroke.width) ?? []);
+            context.lineDashOffset = (stroke.dash?.offset ?? 0) * stroke.width;
+            context.stroke(stroke.dash ? new Path2D(outlineData(placedOutline(shape).map(inStraightSides))) : path);
           }
         })
       }

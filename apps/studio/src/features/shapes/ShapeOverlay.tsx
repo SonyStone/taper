@@ -1,5 +1,5 @@
 import type { Point } from '@taperpaint/core/camera';
-import { filledParts, hasOwnWidths, placedOutline, strokeBand, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { filledParts, placedOutline, strokeBand, type Curves, type VectorShape } from '@taperpaint/core/vectorShapes';
 import { isGradient, type Paint } from '@taperpaint/core/vectorPaint';
 import { bandData } from '@taperpaint/core/vectorTiles';
 import type { CanvasMark } from '@taperpaint/core/canvasMarks';
@@ -105,9 +105,9 @@ export function ShapeOverlay(props: {
             </Show>
             <path
               data-drawing
-              d={screenPath(shape(), props.toScreen)}
+              d={linePath(shape(), props.toScreen)}
               fill="none"
-              stroke={hasOwnWidths(shape()) ? undefined : paintName(shape().stroke?.color, lineId)}
+              stroke={paintName(shape().stroke?.color, lineId)}
               stroke-width={(shape().stroke?.width ?? 0) * props.scale}
               stroke-linecap={shape().stroke?.cap ?? 'round'}
               stroke-linejoin={shape().stroke?.join ?? 'round'}
@@ -244,11 +244,20 @@ function bandPath(band: readonly (readonly Point[])[], toScreen: (point: Point) 
 
 /** The outline of `shape` as an SVG path in CSS pixels of the canvas. */
 function screenPath(shape: Pick<VectorShape, 'geometry' | 'matrix'>, toScreen: (point: Point) => Point): string {
+  return screenCurves(placedOutline(shape), toScreen);
+}
+
+/** What is stroked of `shape`, as {@link screenPath} has its outline. */
+function linePath(shape: VectorShape, toScreen: (point: Point) => Point): string {
+  return screenCurves(strokeBand(shape)?.stroked ?? placedOutline(shape), toScreen);
+}
+
+function screenCurves(outlines: readonly Curves[], toScreen: (point: Point) => Point): string {
   const pair = (point: Point) => {
     const { x, y } = toScreen(point);
     return `${x} ${y}`;
   };
-  return placedOutline(shape)
+  return outlines
     .map(({ start, curves, closed }) =>
       `M${pair(start)}${curves.map((points) => `C${points.map(pair).join(' ')}`).join('')}${closed ? 'Z' : ''}`)
     .join('');

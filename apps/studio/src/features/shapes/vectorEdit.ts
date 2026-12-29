@@ -7,6 +7,7 @@ import { z } from 'zod';
 /**
  * The engine half of the shape tool: changes the shapes of a vector layer and draws the tiles they reach anew, as one
  * undo step. `add` puts a shape on top of the active vector layer, or into a new one above where another layer is active;
+ * `add-layer` puts shapes into a new layer above the active one, whatever that is;
  * `replace` puts shapes where the topmost of some others was, which go, or on top where there are none to go.
  * `preview` shows shapes changed without changing the drawing, until `put` keeps them or `cancel` drops them. Runs in the
  * drawing engine's realm.
@@ -30,6 +31,11 @@ export const vectorEdit = defineDocumentEdit({
         const layer = { id: context.allocateId!(), name, visible: true, opacity: 1, blend: 'normal' as const, shapes: [shape] };
         // Its shapes make it a change even where they paint nothing yet, as a line that is only filled.
         return { ...changed({ ...layer, shapes: [], tiles: new Map() }, layer.shapes), layer, reply: { layerId: layer.id } };
+      }
+      case 'add-layer': {
+        const { shapes, name } = command;
+        const layer = { id: context.allocateId!(), name, visible: true, opacity: 1, blend: 'normal' as const, shapes };
+        return { ...changed({ ...layer, shapes: [], tiles: new Map() }, shapes), layer, reply: { layerId: layer.id } };
       }
       case 'preview': {
         const layer = shapedLayer(context, command.layerId);
@@ -78,6 +84,7 @@ export type VectorCommand = z.infer<typeof vectorCommandSchema>;
 /** What {@link vectorEdit} takes. */
 export const vectorCommandSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('add'), shape: vectorShapeSchema, /** What a new layer is called. */ name: z.string().max(200) }),
+  z.object({ action: z.literal('add-layer'), shapes: z.array(vectorShapeSchema).min(1).max(5_000), name: z.string().max(200) }),
   z.object({ action: z.literal('preview'), layerId: z.string(), shapes: z.array(vectorShapeSchema) }),
   z.object({ action: z.literal('cancel') }),
   z.object({ action: z.literal('put'), layerId: z.string(), shapes: z.array(vectorShapeSchema) }),

@@ -98,6 +98,20 @@ export function ShapeBar(props: {
           onChange={(width) => props.onStyle({ width })}
         />
       </Show>
+      <Show when={props.selected > 0}>
+        <span class={styles.length} title="Opacity of the shape">
+          <ScrubNumber
+            label="Shape opacity"
+            min={0}
+            max={100}
+            unit="%"
+            value={Math.round(props.look.opacity * 100)}
+            onInput={(value) => props.onPreview({ opacity: value / 100 })}
+            onCancel={() => props.onPreview(undefined)}
+            onChange={(value) => props.onStyle({ opacity: value / 100 })}
+          />
+        </span>
+      </Show>
       <Show when={props.look.kind === 'rect'}>
         <Length
           label="Corner radius"

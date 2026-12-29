@@ -8,15 +8,12 @@ import { filledParts, miterLimit, placedOutline, shapeBounds, type VectorShape }
  * shape over another. Needs a 2D canvas off the page, which browsers have in workers too.
  */
 export function createVectorPainter() {
-  const canvas = new OffscreenCanvas(TILE_SIZE, TILE_SIZE);
-  const context = canvas.getContext('2d', { willReadFrequently: true });
-  if (!context) {
-    throw new Error('This browser cannot draw shapes.');
-  }
+  const context = tileContext();
+  /** Where a shape that lets through is put together, so that its line does not show its fill. */
+  let whole: OffscreenCanvasRenderingContext2D | undefined;
 
   /** The outline of each shape, and what of it has which color. */
   const paths = new WeakMap<VectorShape, { whole: Path2D; parts: { fill: string; path: Path2D }[] }>();
-  context.miterLimit = miterLimit;
 
   return {
     /** The tile at `key` with `shapes`, bottom to top, or undefined where none of them paints. */
@@ -35,25 +32,42 @@ export function createVectorPainter() {
       context.clearRect(0, 0, TILE_SIZE, TILE_SIZE);
       context.setTransform(1, 0, 0, 1, -left, -top);
       for (const shape of reaching) {
-        const { whole, parts } = pathsOf(shape);
-        for (const { fill, path } of parts) {
-          context.fillStyle = fill;
-          context.fill(path);
+        const { opacity = 1 } = shape;
+        if (opacity === 1) {
+          paint(context, shape);
+          continue;
         }
 
-        if (shape.stroke) {
-          context.strokeStyle = shape.stroke.color;
-          context.lineWidth = shape.stroke.width;
-          context.lineCap = shape.stroke.cap ?? 'round';
-          context.lineJoin = shape.stroke.join ?? 'round';
-          context.stroke(whole);
-        }
+        whole ??= tileContext();
+        whole.setTransform(1, 0, 0, 1, 0, 0);
+        whole.clearRect(0, 0, TILE_SIZE, TILE_SIZE);
+        whole.setTransform(1, 0, 0, 1, -left, -top);
+        paint(whole, shape);
+        context.globalAlpha = opacity;
+        context.drawImage(whole.canvas, left, top);
+        context.globalAlpha = 1;
       }
 
       const pixels = premultiplied(context.getImageData(0, 0, TILE_SIZE, TILE_SIZE).data);
       return tileHasAlpha(pixels) ? packTile(pixels) : undefined;
     }
   };
+
+  function paint(context: OffscreenCanvasRenderingContext2D, shape: VectorShape) {
+    const { whole, parts } = pathsOf(shape);
+    for (const { fill, path } of parts) {
+      context.fillStyle = fill;
+      context.fill(path);
+    }
+
+    if (shape.stroke) {
+      context.strokeStyle = shape.stroke.color;
+      context.lineWidth = shape.stroke.width;
+      context.lineCap = shape.stroke.cap ?? 'round';
+      context.lineJoin = shape.stroke.join ?? 'round';
+      context.stroke(whole);
+    }
+  }
 
   function pathsOf(shape: VectorShape) {
     let own = paths.get(shape);
@@ -79,6 +93,17 @@ export function pathData(shape: Pick<VectorShape, 'geometry' | 'matrix'>): strin
     ...curves.map((curve) => `C${curve.map(({ x, y }) => `${x} ${y}`).join(' ')}`),
     ...(closed ? ['Z'] : [])
   ].join('')).join('');
+}
+
+/** A canvas the size of a tile. */
+function tileContext(): OffscreenCanvasRenderingContext2D {
+  const context = new OffscreenCanvas(TILE_SIZE, TILE_SIZE).getContext('2d', { willReadFrequently: true });
+  if (!context) {
+    throw new Error('This browser cannot draw shapes.');
+  }
+
+  context.miterLimit = miterLimit;
+  return context;
 }
 
 /** The keys of the tiles `shape` paints in. Throws for one that reaches over more of them than a drawing has. */

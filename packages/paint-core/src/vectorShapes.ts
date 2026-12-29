@@ -122,7 +122,9 @@ export const vectorShapeSchema = z.object({
    */
   stroke: z.object({
     color, width: finite.positive().max(5_000), cap: z.enum(['butt', 'square']).optional(), join: z.enum(['miter', 'bevel']).optional()
-  }).optional()
+  }).optional(),
+  /** How much the whole shape covers, its line over its fill; all of it by default. */
+  opacity: finite.min(0).max(1).optional()
 });
 
 /** The shapes of a vector layer, bottom to top. */
@@ -160,9 +162,9 @@ export function isMixedText({ geometry }: VectorShape): boolean {
   return geometry.kind === 'text' && !!geometry.spans?.length;
 }
 
-/** Whether `shape` has corners apart from their points, or a line with ends or joins that are not round. */
-export function hasOwnCorners({ geometry, stroke }: VectorShape): boolean {
-  return !!stroke?.cap || !!stroke?.join || (geometry.kind === 'path' && geometry.subpaths.some(({ nodes }) => nodes.some(({ corner }) => corner)));
+/** Whether `shape` has corners apart from their points, a line with ends or joins that are not round, or lets through. */
+export function hasOwnFinish({ geometry, stroke, opacity }: VectorShape): boolean {
+  return opacity !== undefined || !!stroke?.cap || !!stroke?.join || (geometry.kind === 'path' && geometry.subpaths.some(({ nodes }) => nodes.some(({ corner }) => corner)));
 }
 
 /** An outline piece: where it starts, then cubic curves, each as two control points and an end. */

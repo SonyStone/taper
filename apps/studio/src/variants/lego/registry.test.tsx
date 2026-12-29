@@ -434,7 +434,7 @@ it('gives FileMenu only the five file commands, Edit layout and Interface, and c
       .map((op) => op.id)
       .sort()
   ).toEqual([
-    'file.closePicture', 'file.copyPicture', 'file.download', 'file.exportPng', 'file.exportPsd', 'file.folder',
+    'file.closePicture', 'file.copyPicture', 'file.download', 'file.exportPng', 'file.exportPsd', 'file.exportSvg', 'file.folder',
     'file.import', 'file.openPicture', 'file.placeImage', 'file.sharePicture'
   ]);
   for (const [label, command] of [

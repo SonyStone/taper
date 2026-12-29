@@ -406,6 +406,7 @@ it('maps every LEGO action/layer part kind and every Paint shortcut to registere
       'file.download',
       'file.exportPng',
       'file.exportPsd',
+      'file.exportSvg',
       'studio.editLayout',
       'studio.openOptions'
     ],

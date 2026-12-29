@@ -73,6 +73,11 @@ export const actionParts = [
         download: f.command(() => s.operators.dispatch('file.download', undefined, { source: 'part' })),
         png: f.command(() => s.operators.dispatch('file.exportPng', undefined, { source: 'part' })),
         psd: f.command(() => s.operators.dispatch('file.exportPsd', undefined, { source: 'part' })),
+        get svg() {
+          return s.operators.canRun('file.exportSvg')
+            ? f.command(() => s.operators.dispatch('file.exportSvg', undefined, { source: 'part' }))
+            : undefined;
+        },
         get copy() {
           return s.operators.canRun('file.copyPicture')
             ? f.command(() => s.operators.dispatch('file.copyPicture', undefined, { source: 'part' }))

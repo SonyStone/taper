@@ -264,6 +264,7 @@ export function createTestServices() {
     },
     text: { style: vi.fn() },
     runEdit: vi.fn(async () => ({ status: 'committed' as const })),
+    svg: { place: vi.fn(), canExport: () => false, export: vi.fn() },
     pictures: {
       open: vi.fn(async () => ({ status: 'committed' as const })),
       close: vi.fn(),

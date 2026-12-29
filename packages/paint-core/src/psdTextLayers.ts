@@ -9,7 +9,7 @@ import { shapeTiles } from './vectorTiles';
  * `nodes` as a Photoshop document has them: type layers hold one text each, so that a layer of shapes with text among
  * them becomes a folder with a layer for each text and one for the shapes between two. `texts` has the text of these by
  * layer. `paint` draws shapes into a tile. Text stays part of the picture where Photoshop has no layer for it: letters
- * without a fill, text last changed by an older build, and layers that clip or are clipped to more than one.
+ * without a fill, text that lets through by itself or was last changed by an older build, and layers that clip or are clipped to more than one.
  */
 export function separateTexts(
   nodes: readonly DocumentNode[], paint: (shapes: readonly VectorShape[], key: string) => Uint8Array | undefined
@@ -62,7 +62,7 @@ export function separateTexts(
 function partsOf(shapes: readonly VectorShape[]) {
   const parts: { shapes: VectorShape[]; text?: ReturnType<typeof toPsdText> }[] = [];
   for (const shape of shapes) {
-    const text = toPsdText(shape);
+    const text = shape.opacity === undefined ? toPsdText(shape) : undefined;
     const last = parts.at(-1);
     if (text || !last || last.text) {
       parts.push({ shapes: [shape], ...(text ? { text } : {}) });

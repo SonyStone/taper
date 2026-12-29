@@ -356,6 +356,11 @@ export function LegoStudio(
     download: () => services.operators.dispatch('file.download', undefined, { source: 'menu' }),
     png: () => services.operators.dispatch('file.exportPng', undefined, { source: 'menu' }),
     psd: () => services.operators.dispatch('file.exportPsd', undefined, { source: 'menu' }),
+    get svg() {
+      return services.operators.canRun('file.exportSvg')
+        ? () => services.operators.dispatch('file.exportSvg', undefined, { source: 'menu' })
+        : undefined;
+    },
     get copy() {
       return services.operators.canRun('file.copyPicture')
         ? () => services.operators.dispatch('file.copyPicture', undefined, { source: 'menu' })

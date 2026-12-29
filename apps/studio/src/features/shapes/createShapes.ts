@@ -99,13 +99,13 @@ export function createShapes(options: {
         return {
           kind: isLine(shape) ? 'line' : shape.geometry.kind,
           fill: shape.fill, stroke: shape.stroke?.color, width: shape.stroke?.width ?? settings().width,
-          radius: shape.geometry.kind === 'rect' ? (shape.geometry.radius ?? 0) : 0
+          radius: shape.geometry.kind === 'rect' ? (shape.geometry.radius ?? 0) : 0, opacity: shape.opacity ?? 1
         };
       }
 
       const { kind, width, radius } = settings();
       const { fill, stroke } = paint(kind === 'select' ? 'rect' : kind);
-      return { kind, fill, stroke: stroke?.color, width, radius };
+      return { kind, fill, stroke: stroke?.color, width, radius, opacity: 1 };
     },
     deselect: () => setSelection(undefined),
     /** Changes the look of the selected shape, and of the next one drawn. `keep` false only shows it. */
@@ -509,10 +509,12 @@ export type ShapeLook = {
   stroke: string | undefined;
   width: number;
   radius: number;
+  /** From 0 to 1. */
+  opacity: number;
 };
 
 /** A change of a shape's look; `null` takes its fill or its line away. */
-export type ShapeStyle = { fill?: string | null; stroke?: string | null; width?: number; radius?: number };
+export type ShapeStyle = { fill?: string | null; stroke?: string | null; width?: number; radius?: number; opacity?: number };
 
 /** What the tool can do, in the order the bar lists it. */
 export const shapeKinds = ['select', 'pen', 'rect', 'ellipse', 'line'] as const satisfies readonly ShapeSettings['kind'][];
@@ -536,7 +538,7 @@ function only(all: PlacedShapes | undefined): PlacedShape | undefined {
 }
 
 /** `shape` with `patch`; a line that comes back has `width`. */
-export function styledShape({ fill, stroke, ...shape }: VectorShape, patch: ShapeStyle, width = defaultSettings.width): VectorShape {
+export function styledShape({ fill, stroke, opacity = 1, ...shape }: VectorShape, patch: ShapeStyle, width = defaultSettings.width): VectorShape {
   const nextFill = patch.fill === undefined ? fill : (patch.fill ?? undefined);
   const color = patch.stroke === undefined ? stroke?.color : (patch.stroke ?? undefined);
   const { geometry } = shape;
@@ -544,7 +546,8 @@ export function styledShape({ fill, stroke, ...shape }: VectorShape, patch: Shap
     ...shape,
     geometry: patch.radius !== undefined && geometry.kind === 'rect' ? { ...geometry, radius: patch.radius } : geometry,
     ...(nextFill && { fill: nextFill }),
-    ...(color && { stroke: { color, width: patch.width ?? stroke?.width ?? width } })
+    ...(color && { stroke: { ...stroke, color, width: patch.width ?? stroke?.width ?? width } }),
+    ...((patch.opacity ?? opacity) < 1 && { opacity: patch.opacity ?? opacity })
   };
 }
 

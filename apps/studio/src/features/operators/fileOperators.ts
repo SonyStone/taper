@@ -4,6 +4,7 @@ import type { DrawingFolderControl } from '../drawing-folder';
 import type { Frame } from '../frames';
 import type { Gallery } from '../gallery';
 import type { Pictures } from '../pictures';
+import { isSvgFile, type SvgFiles } from '../svg';
 import { defineDocumentOperator, defineLocalOperator, type OperationHost, type AnyOperator } from './defineOperator';
 
 /** Dependencies of the file commands, shared by editor and catalogue hosts. */
@@ -12,6 +13,7 @@ export type FileOperatorContext = OperationHost & {
   placeImage: (file: File, requestId: string) => Promise<OperationSettlement>;
   /** The frame in front, which the picture commands take in place of the view, and opening a picture. */
   pictures: Pick<Pictures, 'open' | 'close' | 'opened' | 'exported' | 'copy' | 'share' | 'canShare'>;
+  svg: Pick<SvgFiles, 'place' | 'canExport' | 'export'>;
   frames: { activeFrame: () => Frame | undefined };
   /** Where a drawing from outside goes, and the open drawing's name; without one it replaces the open drawing. */
   gallery?: Pick<Gallery, 'arrive' | 'name'>;
@@ -100,6 +102,14 @@ export function createFileOperators(): readonly AnyOperator<FileOperatorContext>
         return s.operate({ id: documentOperations.psd.id, params: params ?? active }, requestId);
       }
     }),
+    localOperator({
+      id: 'file.exportSvg',
+      label: 'Export shapes',
+      category: 'file',
+      description: 'Exports the shapes that show, of the frame worked in or else of the whole drawing, as an SVG file.',
+      when: (s) => s.svg.canExport(),
+      run: async (s) => { await s.svg.export(s.gallery?.name()?.replace(/[\\/:*?"<>|]/g, '-')); }
+    }),
     documentOperator({
       ...documentOperations.folder,
       params: z.object({ action: z.enum(['save', 'open', 'unlink', 'allow']) }),
@@ -120,9 +130,9 @@ export function createFileOperators(): readonly AnyOperator<FileOperatorContext>
       modal: 'edit',
       label: 'Place image',
       category: 'file',
-      description: 'Places an image file as a new layer centered in the current view.',
+      description: 'Places an image file as a new layer centered in the current view; an SVG becomes a layer of shapes.',
       params: z.object({ file: z.instanceof(File) }),
-      run: (s, { file }, requestId) => s.placeImage(file, requestId)
+      run: (s, { file }, requestId) => (isSvgFile(file) ? s.svg.place(file, requestId) : s.placeImage(file, requestId))
     }),
 
     documentOperator({
@@ -132,9 +142,9 @@ export function createFileOperators(): readonly AnyOperator<FileOperatorContext>
       modal: 'edit',
       label: 'Open picture',
       category: 'file',
-      description: 'Lays an image at its own size on free canvas, framed, with an empty layer above it to draw notes on.',
+      description: 'Lays an image at its own size on free canvas, framed, with an empty layer above it to draw notes on; an SVG becomes a layer of shapes.',
       params: z.object({ file: z.instanceof(File) }),
-      run: (s, { file }, requestId) => s.pictures.open(file, requestId)
+      run: (s, { file }, requestId) => (isSvgFile(file) ? s.svg.place(file, requestId) : s.pictures.open(file, requestId))
     }),
 
     // Drawing connection. Each replaces the engine, whose disposal rolls back an open transform preview, so the modal

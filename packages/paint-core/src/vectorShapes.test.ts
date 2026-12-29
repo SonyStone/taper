@@ -149,14 +149,15 @@ describe('vector layers', () => {
     ['another weight', { ...written, weight: 900 }, 11],
     ['a word of its own', { ...written, spans: [{ start: 1, end: 2, fill: '#0000ff' }], tints: [{ from: 1, to: 2, fill: '#0000ff' }] }, 12],
     ['spaced letters', { ...written, tracking: 0.1 }, 13],
+    ['an opacity', { ...written, opacity: 0.5 }, 14],
     ['a round corner', { kind: 'path', subpaths: [{ closed: true, nodes: [{ x: 0, y: 0, corner: { radius: 3, kind: 'cut' } }, { x: 9, y: 0 }, { x: 9, y: 9 }] }] }, 14]
   ])('are saved in a format of their own once there is %s, which builds without it refuse', async (_what, geometry, version) => {
     const document = createDocument();
-    document.commit([change('vector', 1)], layer('vector', [rect({}), { ...text({}), geometry: geometry as VectorShape['geometry'] }]));
+    document.commit([change('vector', 1)], layer('vector', [rect({}), { ...text({}), ...splitOpacity(geometry) }]));
     const saved = snapshotDocument(document.nodes, document.activeId, defaultCamera());
     expect(saved.version).toBe(version);
     const file = await writePaintFile(saved, async (data) => data as Uint8Array);
-    expect((await readPaintFile(file)).nodes.find(({ id }) => id === 'vector')).toMatchObject({ shapes: [{}, { geometry }] });
+    expect((await readPaintFile(file)).nodes.find(({ id }) => id === 'vector')).toMatchObject({ shapes: [{}, splitOpacity(geometry)] });
   });
 
   it('fill the letters of a text in their own colors, and scale their sizes along', () => {
@@ -222,4 +223,10 @@ function change(layerId: string, value: number, before?: number) {
 
 function hashed(document: ReturnType<typeof createDocument>) {
   return { nodes: document.nodes, linearBlending: true, activeId: document.activeId, maskTarget: false };
+}
+
+/** A geometry of the table above, and the opacity of the shape where it names one. */
+function splitOpacity(row: object) {
+  const { opacity, ...geometry } = row as { opacity?: number };
+  return { geometry: geometry as VectorShape['geometry'], ...(opacity === undefined ? {} : { opacity }) };
 }

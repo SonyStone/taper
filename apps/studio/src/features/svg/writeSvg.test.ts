@@ -1,0 +1,39 @@
+import type { VectorShape } from '@taperpaint/core/vectorShapes';
+import { expect, it } from 'vitest';
+import { writeSvg } from './writeSvg';
+
+const rect: VectorShape = { id: 'r', geometry: { kind: 'rect', width: 40, height: 20, radius: 50 }, matrix: [1, 0, 0, 1, 10, 5], fill: '#ff0000' };
+const layer = { name: 'Icons & "more"', opacity: 1, blend: 'normal', shapes: [rect] };
+
+it('writes shapes as what they are around what they paint, and lines with their ends', () => {
+  const ellipse: VectorShape = {
+    id: 'e', geometry: { kind: 'ellipse', width: 10, height: 10 }, matrix: [0.6, 0.8, -0.8, 0.6, 100, 50], stroke: { color: '#0000ff', width: 2, cap: 'butt', join: 'miter' }
+  };
+  const path: VectorShape = {
+    id: 'p', geometry: { kind: 'path', subpaths: [{ closed: false, nodes: [{ x: 0, y: 0 }, { x: 1 / 3, y: 9 }] }] }, matrix: [1, 0, 0, 1, 0, 0], stroke: { color: '#00ff00', width: 1 }
+  };
+  const written = writeSvg([{ ...layer, opacity: 0.5, blend: 'multiply', shapes: [rect, ellipse, path] }]);
+  expect(written).toContain('<g id="Icons &amp; &quot;more&quot;" opacity="0.5" style="mix-blend-mode:multiply">');
+  expect(written).toContain('<rect x="10" y="5" width="40" height="20" rx="10" fill="#ff0000"/>');
+  expect(written).toContain('<ellipse cx="5" cy="5" rx="5" ry="5" transform="matrix(0.6 0.8 -0.8 0.6 100 50)" fill="none" stroke="#0000ff" stroke-width="2" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="4"/>');
+  expect(written).toContain('<path d="M0 0C0 0 0.333 9 0.333 9" fill="none" stroke="#00ff00" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>');
+  expect(writeSvg([layer])).toContain('width="40" height="20" viewBox="10 5 40 20"');
+  expect(writeSvg([layer], { left: 0, top: 0, width: 100, height: 80 })).toContain('viewBox="0 0 100 80"');
+});
+
+it('writes a skewed box as a path, so that its line keeps its width', () => {
+  expect(writeSvg([{ ...layer, shapes: [{ ...rect, matrix: [1, 0, 0.5, 1, 0, 0] }] }])).toContain('<path d="M');
+});
+
+it('writes letters of several colors as paths under one line', () => {
+  const contour = [0, 0, 1, 0, 1, 1, 0, 1, 0, 0];
+  const text: VectorShape = {
+    id: 't', matrix: [1, 0, 0, 1, 0, 0], fill: '#111111', stroke: { color: '#222222', width: 1 },
+    geometry: {
+      kind: 'text', text: 'ab', font: 'sans', size: 10, lineHeight: 1, align: 'left', width: 20, height: 10,
+      outlines: [[contour]], letters: [[0, 0, 0], [0, 1, 0]], tints: [{ from: 1, to: 2, fill: '#333333' }]
+    }
+  };
+  const written = writeSvg([{ ...layer, shapes: [text] }]);
+  expect(written.match(/fill="[^"]+"/g)).toEqual(['fill="#111111"', 'fill="#333333"', 'fill="none"']);
+});

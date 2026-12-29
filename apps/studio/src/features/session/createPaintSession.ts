@@ -1,5 +1,5 @@
 import { paintDebugEnabled } from '@taperpaint/core/paintDebugEnabled';
-import type { Point } from '@taperpaint/core/camera';
+import { screenToWorld, type Point } from '@taperpaint/core/camera';
 import { errorMessage } from '@taperpaint/solid-gpu/errors';
 import { createSignal, latest, onCleanup } from 'solid-js';
 import { brushError, engineError, type PaintError } from '../../shared/errors';
@@ -21,6 +21,8 @@ import { createGallery, type OpenedGallery } from '../gallery';
 import { createImagePlacement } from '../layers';
 import { createLayerThumbnails } from '../layer-thumbnails';
 import { saveFile } from '../native-shell';
+import { vectorEdit } from '../shapes';
+import { createSvgFiles } from '../svg';
 import { createPerformanceMonitor } from '../performance';
 import { createPictures } from '../pictures';
 import { createPenPressureProbe, createPressureCalibration } from '../pressure-calibration';
@@ -173,6 +175,17 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
     receive: (file) => void operators.dispatch('file.openPicture', { file }, { source: 'session' }),
     shell: guards.nativeShell
   });
+  const svg = createSvgFiles({
+    nodes: () => latest(engine.state).nodes,
+    frame: activeFrame,
+    center: () => {
+      const { width, height } = size();
+      return screenToWorld({ x: width / 2, y: height / 2 }, camera.current(), size());
+    },
+    run: (command, requestId) => editGate.runEdit(vectorEdit.command(command), requestId),
+    save: saveFile,
+    onIncomplete: (message) => setError(engineError('failed', message))
+  });
   const { index } = options.gallery ?? {};
   const gallery = options.gallery && index && createGallery({
     opened: { ...options.gallery, index }, engine, settle: toolset.text.settle, onError: setError
@@ -181,7 +194,7 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
     context: {
       ...editGate, ...toolset, ...documentFeatures, engine, ready: engine.ready, tool: tools.tool, tools, camera,
       brushSettings, brushCheckpoints, fullscreen: guards.fullscreen, selection, transform, localUndo, recentColors, windows,
-      pictures, gallery,
+      pictures, svg, gallery,
       drawingConnection: {
         canSwitchWorker: () => !toolset.uploads.isBusy() && !engine.isCommandBusy(),
         setWorkerEnabled,

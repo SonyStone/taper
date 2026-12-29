@@ -15,7 +15,7 @@ import { packTile, TILE_BYTES, unpackTile, type TileData } from './tilePixels';
  * for a drawing with frames, and version 10 a version 9 one, for a drawing with vector layers, version 11 a version 10 one, for one with
  * text, version 12 a version 11 one, for one with text in other fonts, version 13 a version 12 one, for one with
  * text that looks different in places, version 14 a version 13 one, for one with spaced letters, and version 15 a
- * version 14 one, for one with corners of their own. Version 4 files had the same layout with a flat list of raster layers. Builds refuse the versions after their own. Tiles are read one at a
+ * version 14 one, for one with shapes of a finer finish. Version 4 files had the same layout with a flat list of raster layers. Builds refuse the versions after their own. Tiles are read one at a
  * time through `read`; each Blob part holds one tile, so no whole-document buffer is built.
  */
 export async function writePaintFile(

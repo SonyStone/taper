@@ -88,7 +88,7 @@ export function ShapeOverlay(props: {
     <svg ref={svg} class={styles.overlay} aria-label="Shape handles" data-dragging={dragging() ? '' : undefined}>
       <Show when={props.drawing}>
         {(shape) => (
-          <>
+          <g opacity={shape().opacity}>
             <For each={filledParts(shape())}>{({ fill, part }) => <path d={screenPath(part, props.toScreen)} fill={fill} />}</For>
             <path
               data-drawing
@@ -96,10 +96,10 @@ export function ShapeOverlay(props: {
               fill="none"
               stroke={shape().stroke?.color}
               stroke-width={(shape().stroke?.width ?? 0) * props.scale}
-              stroke-linecap="round"
-              stroke-linejoin="round"
+              stroke-linecap={shape().stroke?.cap ?? 'round'}
+              stroke-linejoin={shape().stroke?.join ?? 'round'}
             />
-          </>
+          </g>
         )}
       </Show>
       <Show when={!props.drawing && props.shape}>

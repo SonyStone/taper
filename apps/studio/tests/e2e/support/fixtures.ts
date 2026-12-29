@@ -90,6 +90,12 @@ export async function observePaintPage(
 /** Dev builds report reactivity regressions as warnings even when the final frame looks correct. */
 const solidDiagnostic = /STRICT_READ_UNTRACKED|\[(?:IMMUTABLE_UPDATE_IN_STORE|EFFECT_WRITES_OWN_SOURCE|EFFECT_RELAY_TEAR)\]/;
 
+/**
+ * The page an SVG is read in runs no scripts, and Chrome says so of those Playwright puts into every page. Nothing else of
+ * the editor is in such a page.
+ */
+const sandboxedScript = "Blocked script execution in 'about:srcdoc'";
+
 function createPaintPage(page: Page) {
   const pageErrors: string[] = [];
   const consoleErrors: string[] = [];
@@ -97,7 +103,7 @@ function createPaintPage(page: Page) {
   page.on('pageerror', (error) => pageErrors.push(error.stack ?? error.message));
   page.on('console', (entry) => {
     const message = entry.text();
-    if (entry.type() === 'error' || solidDiagnostic.test(message)) {
+    if ((entry.type() === 'error' && !message.startsWith(sandboxedScript)) || solidDiagnostic.test(message)) {
       consoleErrors.push(message);
     }
   });

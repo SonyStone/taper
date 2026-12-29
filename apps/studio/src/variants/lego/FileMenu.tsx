@@ -47,7 +47,7 @@ export function FileMenu(
  * The file commands as menu rows, shared by the File part's menu and the File section of Menu: the gallery of this
  * device's drawings and a new one, where the host has a gallery; open a
  * drawing (`.paint` or Photoshop) or a picture to draw over, place an image as a new layer, save the drawing, export the framed picture or
- * the visible canvas as PNG, copy it to the clipboard or share it, and export every layer as PSD. Saved and exported files are browser downloads, or land in Downloads/Paint in the Android
+ * the visible canvas as PNG, copy it to the clipboard or share it, export every layer as PSD and, where there are some, the shapes as SVG. Saved and exported files are browser downloads, or land in Downloads/Paint in the Android
  * app. Each command waits for the engine (`ready`); `onDone` runs once one ran or a file was picked. The
  * session's own rows follow (`FileSessionControls`). `children` are the host's rows after them, and the host's `FileApplicationControls`, when given, come last. Lay it inside a
  * `SettingsRows` of role `menu`.
@@ -65,7 +65,7 @@ export function FileCommands(props: { commands: FileCommandSet; onDone: () => vo
       <input
         ref={drawing}
         type="file"
-        accept=".paint,.psd,application/json,image/*"
+        accept=".paint,.psd,.svg,application/json,image/*"
         hidden
         onChange={(event) => {
           const picked = takeFile(event.currentTarget);
@@ -132,6 +132,9 @@ export function FileCommands(props: { commands: FileCommandSet; onDone: () => vo
         disabled={!ready()}
         onSelect={() => run(() => props.commands.psd())}
       />
+      <Show when={props.commands.svg}>
+        {(svg) => <Item icon="shapes" label="Export shapes" detail="SVG" disabled={!ready()} onSelect={() => run(svg())} />}
+      </Show>
       {sessionControls?.(() => props.onDone())}
       {props.children}
       <Show when={applicationControls}>
@@ -158,6 +161,8 @@ export type FileCommandSet = {
   download: () => unknown;
   png: () => unknown;
   psd: () => unknown;
+  /** Saves the shapes as an SVG; absent while there are none. */
+  svg?: () => unknown;
   /** Copies the picture to the system clipboard; absent where the browser cannot. */
   copy?: () => unknown;
   /** Hands the picture to another app; absent where the device cannot. */

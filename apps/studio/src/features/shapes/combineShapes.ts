@@ -1,5 +1,5 @@
 import type { Point } from '@taperpaint/core/camera';
-import { placedOutline, type VectorNode, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { outline, placedOutline, type Curves, type VectorGeometry, type VectorNode, type VectorShape } from '@taperpaint/core/vectorShapes';
 import type { Path } from 'path-bool';
 
 /** What becomes of shapes that lie over each other: all of their area, the bottom one without the others, what all share, or what only one covers. */
@@ -17,13 +17,21 @@ export async function combineShapes(shapes: readonly VectorShape[], how: Combina
     unite: PathBooleanOperation.Union, subtract: PathBooleanOperation.Difference,
     intersect: PathBooleanOperation.Intersection, exclude: PathBooleanOperation.Exclusion
   }[how];
-  const areas = shapes.map((shape) => ({ path: areaOf(shape), fillRule: FillRule.NonZero }));
+  const areas = shapes.map((shape) => ({ path: areaOf(placedOutline(shape)), fillRule: FillRule.NonZero }));
   return shapeOf(new PathBoolean(areas).get(operation), shapes.at(how === 'subtract' ? 0 : -1)!);
 }
 
-/** The outline of `shape` on the drawing as closed curves. */
-function areaOf(shape: VectorShape): Path {
-  return placedOutline(shape).flatMap(({ start, curves }) => {
+/** The outline of what `geometry` fills by the even-odd rule, for shapes, which fill by the nonzero one; undefined for nothing. */
+export async function evenOddArea(geometry: VectorGeometry): Promise<VectorGeometry | undefined> {
+  const { FillRule, PathBoolean, PathBooleanOperation } = await import('path-bool');
+  const areas = new PathBoolean([{ path: areaOf(outline(geometry)), fillRule: FillRule.EvenOdd }]).get(PathBooleanOperation.Union);
+  const subpaths = areas.flatMap(contours).map((nodes) => ({ closed: true, nodes }));
+  return subpaths.length ? { kind: 'path', subpaths } : undefined;
+}
+
+/** `outlines` as closed curves. */
+function areaOf(outlines: readonly Curves[]): Path {
+  return outlines.flatMap(({ start, curves }) => {
     const path: Path = [];
     let from = start;
     for (const [out, into, to] of [...curves, [curves.at(-1)?.[2] ?? start, start, start] as const]) {
@@ -43,7 +51,7 @@ function areaOf(shape: VectorShape): Path {
 }
 
 /** `areas` as one path with the paint of `painted`, where the holes run the other way round. */
-function shapeOf(areas: readonly Path[], { fill, stroke }: VectorShape): VectorShape | undefined {
+function shapeOf(areas: readonly Path[], { fill, stroke, opacity }: VectorShape): VectorShape | undefined {
   const subpaths = areas.flatMap(contours).map((nodes) => ({ closed: true, nodes }));
   if (!subpaths.length) {
     return undefined;
@@ -55,7 +63,7 @@ function shapeOf(areas: readonly Path[], { fill, stroke }: VectorShape): VectorS
   ];
   const local = (point: Point): Point => ({ x: point.x - x, y: point.y - y });
   return {
-    id: crypto.randomUUID(), matrix: [1, 0, 0, 1, x, y], ...(fill && { fill }), ...(stroke && { stroke }),
+    id: crypto.randomUUID(), matrix: [1, 0, 0, 1, x, y], ...(fill && { fill }), ...(stroke && { stroke }), ...(opacity !== undefined && { opacity }),
     geometry: {
       kind: 'path',
       subpaths: subpaths.map(({ closed, nodes }) => ({
@@ -95,13 +103,16 @@ function contours(path: Path): VectorNode[][] {
     // The last point of a closed line is its first.
     const { in: into } = nodes.pop()!;
     nodes[0] = { ...nodes[0]!, ...(into && { in: into }) };
-    return nodes.map((node, index) => {
-      const before = node.in ?? nodes.at(index - 1)!.out ?? nodes.at(index - 1)!;
-      const after = node.out ?? nodes[(index + 1) % nodes.length]!.in ?? nodes[(index + 1) % nodes.length]!;
-      return { ...node, straight: goesOn(before, node, after) };
-    }).filter(({ in: into, out, straight }) => into || out || !straight)
-      .map(({ straight, ...node }) => (straight ? { ...node, smooth: true } : node));
+    return withSmooth(nodes, true).filter(({ in: into, out, smooth }) => into || out || !smooth);
   }).filter((nodes) => nodes.length > 1);
+}
+
+/** The points of a line, those that it goes through without a bend marked as `smooth`. */
+export function withSmooth(nodes: readonly VectorNode[], closed: boolean): VectorNode[] {
+  return nodes.map((node, index) => {
+    const [previous, next] = [nodes[index - 1] ?? (closed ? nodes.at(-1) : undefined), nodes[index + 1] ?? (closed ? nodes[0] : undefined)];
+    return previous && next && goesOn(node.in ?? previous.out ?? previous, node, node.out ?? next.in ?? next) ? { ...node, smooth: true } : node;
+  });
 }
 
 /** Whether a line from `before` over `at` to `after` has no bend. */

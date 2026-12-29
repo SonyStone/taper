@@ -1,8 +1,9 @@
 // The shape tool: shapes of vector layers, drawn, chosen and changed on the canvas.
-export { alignedAtLeast, alignments, orderSteps, type Alignment, type OrderStep } from './arrangeShapes';
+export { alignedAtLeast, alignments, movedBeside, orderSteps, type Alignment, type OrderStep } from './arrangeShapes';
 export { bandArea, combinations, evenOddArea, withSmooth, type Combination } from './combineShapes';
 export * from './createShapes';
 export * from './ShapeBar';
 export * from './ShapeOverlay';
+export * from './ShapeSwatch';
 export * from './vectorEdit';
 export { boxPoint, onEighth, type ShapeHandle } from './shapeDrag';

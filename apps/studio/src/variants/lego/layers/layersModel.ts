@@ -1,5 +1,6 @@
 import type { AdjustmentKind, AdjustmentSettings } from '@taperpaint/core/adjustments';
 import type { LayerEffect } from '@taperpaint/core/layerEffects';
+import type { VectorShape } from '@taperpaint/core/vectorShapes';
 import type { Accessor } from 'solid-js';
 import type { SketchIconName } from '../../../shared/ui/SketchIcon';
 import { blendModeCatalog } from '../../../features/layers';
@@ -68,6 +69,7 @@ export type LayersModel = {
     delete: (ids: readonly string[]) => void;
   };
   groups?: LayerGroups;
+  shapes?: LayerShapes;
   masks?: LayerMasks;
   adjustments?: LayerAdjustments;
   effects?: LayerEffects;
@@ -111,6 +113,28 @@ type LayerGroups = {
   moveOut: (id: string) => void;
   /** Puts the contents of group `id` in its place, in their order, and removes the group. */
   ungroup?: (id: string) => void;
+};
+
+/**
+ * The shapes of vector layers, which open under their layer in the wide tree and in place of the layers in the narrow
+ * strip. They stay closed until asked for, since there are often many.
+ */
+export type LayerShapes = {
+  /** The shapes of layer `id`, topmost first; undefined for a layer without any. */
+  of: (id: string) => readonly VectorShape[] | undefined;
+  /** The layers whose shapes the wide tree shows. */
+  openIds: () => ReadonlySet<string>;
+  toggle: (id: string) => void;
+  /** The layer whose shapes the narrow strip shows. Another layer that becomes active ends that. */
+  entered: () => string | undefined;
+  enter: (id: string) => void;
+  exit: () => void;
+  /** The ids of the shapes selected on the canvas. */
+  selected: () => ReadonlySet<string>;
+  /** Selects a shape on the canvas; `adds` puts it to the selected ones or takes it from them. */
+  select: (layerId: string, id: string, adds: boolean) => void;
+  /** Moves shapes of a layer right above or below its shape `target`. */
+  move: (layerId: string, ids: ReadonlySet<string>, target: string, side: 'above' | 'below') => void;
 };
 
 /** Adjustment layers, which recolor what is below them, and their settings. */

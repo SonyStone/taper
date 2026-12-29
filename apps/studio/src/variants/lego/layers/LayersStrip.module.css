@@ -620,6 +620,7 @@
 
 .expandBtn {
   display: grid;
+  flex: none;
   place-items: center;
   width: 18px;
   height: 24px;
@@ -629,6 +630,11 @@
   color: var(--lego-quiet);
   font-size: 11px;
   cursor: pointer;
+
+  /* The picture beside it needs no gap. */
+  & + .wideThumbBtn {
+    margin-left: -8px;
+  }
 
   &:hover {
     color: var(--lego-ink);
@@ -683,7 +689,7 @@
 .wideInfo {
   flex: 1;
   min-width: 0;
-  padding-left: 4px;
+  padding-left: 2px;
   display: grid;
   gap: 1px;
 }
@@ -708,7 +714,7 @@
 .wideSub {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   min-width: 0;
   color: var(--lego-quiet);
   font-size: 10px;

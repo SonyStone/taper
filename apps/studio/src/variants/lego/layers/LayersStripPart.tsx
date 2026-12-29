@@ -14,6 +14,8 @@ import {
   type LayersModel,
   type ReorderZone
 } from './layersModel';
+import { revealIn } from './revealIn';
+import { ShapeRows } from './ShapeRows';
 import styles from './LayersStrip.module.css';
 
 /**
@@ -23,6 +25,8 @@ import styles from './LayersStrip.module.css';
  *   the tile's bottom-right corner (or swipe left), and the host's pinned row at the bottom, if it adds one.
  * - `wide` (width >= 160 px, 4+ cells): indented tree with expand/collapse chevrons and a second mask thumbnail
  *   side by side with the layer thumbnail.
+ *
+ * The shapes of a vector layer open under it in the wide tree, and in place of the tiles in the strip; see `ShapeRows`.
  *
  * Tap selects; a second tap, `⋯`, a 480 ms hold, right-click or the pen's side button opens the properties popover.
  * The header adds a layer, a shade layer or a group, and in the wide look deletes the active layer.
@@ -56,7 +60,7 @@ export function LayersStripPart(props: {
   const [backDropHover, setBackDropHover] = createSignal(false);
   const [pinchRange, setPinchRange] = createSignal<ReadonlySet<string>>(new Set());
 
-  let list: HTMLDivElement | undefined;
+  const [list, setList] = createSignal<HTMLElement>();
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
   let eyeLongTimer: ReturnType<typeof setTimeout> | undefined;
   let eyeHeld = false;
@@ -103,14 +107,25 @@ export function LayersStripPart(props: {
     return open ? findNode(props.model.layers(), open.id) : undefined;
   });
 
+  /** Whether the rows of the shapes of layer `id` are open with a selected one, which then is what to show of it. */
+  const showsShapeOf = (id: string) => {
+    const shapes = props.model.shapes;
+    return !!shapes && (props.wide ? shapes.openIds().has(id) : shapes.entered() === id) &&
+      !!shapes.of(id)?.some((shape) => shapes.selected().has(shape.id));
+  };
+  const enteredShapes = createMemo(() => {
+    const id = props.wide ? undefined : props.model.shapes?.entered();
+    return id === undefined ? undefined : findNode(props.model.layers(), id);
+  });
+
   // A long list opens at the active layer and follows it when it was chosen elsewhere, as by its paint; otherwise it
   // stays where the user scrolled it.
   createEffect(
-    () => props.model.activeId(),
-    (id) => {
-      const tile = id && list?.querySelector(`[data-layer-tile="${CSS.escape(id)}"]`);
-      if (tile) {
-        revealIn(list!, tile);
+    () => [props.model.activeId(), list()] as const,
+    ([id, element]) => {
+      const tile = id && element?.querySelector(`[data-layer-tile="${CSS.escape(id)}"]`);
+      if (element && tile && !untrack(() => showsShapeOf(id))) {
+        revealIn(element, tile.getBoundingClientRect());
       }
     }
   );
@@ -791,8 +806,29 @@ export function LayersStripPart(props: {
         )}
       </Show>
 
-      {/* Group breadcrumb back row in narrow strip view */}
-      <Show when={!props.wide && props.model.groups ? stripView().currentGroup : undefined} fallback={<div />}>
+      {/* Group breadcrumb back row in narrow strip view, or the layer whose shapes it shows */}
+      <Show
+        when={enteredShapes() ? undefined : !props.wide && props.model.groups ? stripView().currentGroup : undefined}
+        fallback={
+          <Show when={enteredShapes()} fallback={<div />}>
+            {(layer) => (
+              <button
+                type="button"
+                class={styles.backRow}
+                aria-label={`Back from the shapes of ${layer().name}`}
+                onClick={() => {
+                  if (props.interactive) {
+                    props.model.shapes?.exit();
+                  }
+                }}
+              >
+                <span>‹</span>
+                <span class={styles.backLabel}>{layer().name}</span>
+              </button>
+            )}
+          </Show>
+        }
+      >
         {(group) => (
           <button
             type="button"
@@ -813,170 +849,206 @@ export function LayersStripPart(props: {
       </Show>
 
       {/* Scrollable layer tiles (strip or wide indented tree) */}
-      <div ref={list} class={styles.scroll} role="list" aria-label="Layers">
+      <div ref={setList} class={styles.scroll} role="list" aria-label="Layers">
         <Show
           when={props.wide}
           fallback={
-            <For each={stripView().items} keyed={(node) => node.id}>
-              {(item) => {
-                const node = () => item();
-                const isActive = () => props.model.activeId() === node().id;
-                const isMaskTarget = () => isActive() && target() === 'mask' && !!node().mask;
-                const isSelected = () => selectedIds().includes(node().id);
-                /** The row's visibility property, bound where the row is made so the eye edits this layer. */
-                const visibility = untrack(() => props.model.properties(node().id).visible);
-                const visible = () => props.extension?.eye?.shown?.(node()) ?? node().visible;
-                const dropZone = () => (dropTarget()?.id === node().id ? dropTarget()!.zone : undefined);
-                const thumb = () => (isMaskTarget() ? node().mask?.thumb : node().thumb);
+            <Show
+              when={enteredShapes() && props.model.shapes}
+              fallback={
+                <For each={stripView().items} keyed={(node) => node.id}>
+                  {(item) => {
+                    const node = () => item();
+                    const isActive = () => props.model.activeId() === node().id;
+                    const isMaskTarget = () => isActive() && target() === 'mask' && !!node().mask;
+                    const isSelected = () => selectedIds().includes(node().id);
+                    /** The row's visibility property, bound where the row is made so the eye edits this layer. */
+                    const visibility = untrack(() => props.model.properties(node().id).visible);
+                    const visible = () => props.extension?.eye?.shown?.(node()) ?? node().visible;
+                    const dropZone = () => (dropTarget()?.id === node().id ? dropTarget()!.zone : undefined);
+                    const thumb = () => (isMaskTarget() ? node().mask?.thumb : node().thumb);
 
-                return (
-                  <div
-                    role="listitem"
-                    class={styles.tile}
-                    data-layer-tile={node().id}
-                    data-active={isActive() && !isMaskTarget() ? '' : undefined}
-                    data-mask-active={isMaskTarget() ? '' : undefined}
-                    data-open={popover()?.id === node().id ? '' : undefined}
-                    data-armed={armedId() === node().id ? '' : undefined}
-                    data-selected={isSelected() ? '' : undefined}
-                    data-pinch={pinchRange().has(node().id) ? '' : undefined}
-                    data-hidden={!visible() ? '' : undefined}
-                    data-clipping={node().clipping ? '' : undefined}
-                    data-dragging={draggingId() === node().id ? '' : undefined}
-                    data-drop={dropZone()}
-                    aria-label={node().name}
-                    onContextMenu={(event) => {
-                      event.preventDefault();
-                      if (props.interactive && !draggingId()) {
-                        openPropertiesFor(node(), event.currentTarget);
-                      }
-                    }}
-                    onPointerDown={(event) => onTilePointerDown(event, node())}
-                  >
-                    <Show when={node().clipping}>
-                      <span class={styles.clipArrow} aria-hidden="true">
-                        ↳
-                      </span>
-                    </Show>
-
-                    <div class={styles.thumbWrap}>
-                      <Show
-                        when={node().type !== 'group'}
-                        fallback={
-                          <div class={styles.groupStack}>
-                            <SketchIcon name={node().icon ?? 'folder'} size={20} />
-                            <span class={styles.groupCount}>{node().children?.length ?? 0}</span>
-                          </div>
-                        }
-                      >
-                        <Show
-                          when={thumb()}
-                          fallback={
-                            <span class={styles.thumbEmpty} aria-hidden="true">
-                              <SketchIcon name={node().icon ?? 'paper'} size={20} />
-                            </span>
+                    return (
+                      <div
+                        role="listitem"
+                        class={styles.tile}
+                        data-layer-tile={node().id}
+                        data-active={isActive() && !isMaskTarget() ? '' : undefined}
+                        data-mask-active={isMaskTarget() ? '' : undefined}
+                        data-open={popover()?.id === node().id ? '' : undefined}
+                        data-armed={armedId() === node().id ? '' : undefined}
+                        data-selected={isSelected() ? '' : undefined}
+                        data-pinch={pinchRange().has(node().id) ? '' : undefined}
+                        data-hidden={!visible() ? '' : undefined}
+                        data-clipping={node().clipping ? '' : undefined}
+                        data-dragging={draggingId() === node().id ? '' : undefined}
+                        data-drop={dropZone()}
+                        aria-label={node().name}
+                        onContextMenu={(event) => {
+                          event.preventDefault();
+                          if (props.interactive && !draggingId()) {
+                            openPropertiesFor(node(), event.currentTarget);
                           }
-                        >
-                          {(src) => <img class={styles.thumbImg} src={src()} alt="" draggable={false} />}
-                        </Show>
-                      </Show>
-
-                      {props.extension?.marker?.(node, { kind: 'tile', shifted: isActive })}
-
-                      <Show when={isActive()}>
-                        <button
-                          type="button"
-                          class={styles.propsBtn}
-                          data-open={popover()?.id === node().id ? '' : undefined}
-                          aria-label={`Layer properties for ${node().name}`}
-                          title="Layer properties"
-                          onPointerDown={(event) => event.stopPropagation()}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            if (props.interactive) {
-                              togglePopoverFrom(event.currentTarget, node());
-                            }
-                          }}
-                        >
-                          <SketchIcon name="more" size={12} />
-                        </button>
-                      </Show>
-
-                      <button
-                        type="button"
-                        class={styles.eyeBtn}
-                        data-marked={props.extension?.eye?.marked?.(node().id) ? '' : undefined}
-                        aria-label={`Toggle visibility for ${node().name}`}
-                        onPointerDown={(event) => onEyePointerDown(event, node().id)}
-                        onPointerUp={onEyePointerUp}
-                        onClick={(event) => onEyeClick(event, node(), visibility)}
+                        }}
+                        onPointerDown={(event) => onTilePointerDown(event, node())}
                       >
-                        <SketchIcon name={visible() ? 'eye' : 'hidden'} size={12} />
-                      </button>
-
-                      <div class={styles.badgeRow}>
-                        <Show when={isMaskTarget()}>
-                          <span class={styles.maskBadge}>MASK</span>
-                        </Show>
-                        <Show when={compactBadge(node())}>
-                          {(text) => <span class={styles.modeBadge}>{text()}</span>}
-                        </Show>
-                        {props.extension?.badges?.(node)}
-                        <Show when={hasAnyLock(node())}>
-                          <span class={styles.lockBadge} aria-label="Locked">
-                            <SketchIcon name="lock" size={9} />
+                        <Show when={node().clipping}>
+                          <span class={styles.clipArrow} aria-hidden="true">
+                            ↳
                           </span>
                         </Show>
+
+                        <div class={styles.thumbWrap}>
+                          <Show
+                            when={node().type !== 'group'}
+                            fallback={
+                              <div class={styles.groupStack}>
+                                <SketchIcon name={node().icon ?? 'folder'} size={20} />
+                                <span class={styles.groupCount}>{node().children?.length ?? 0}</span>
+                              </div>
+                            }
+                          >
+                            <Show
+                              when={thumb()}
+                              fallback={
+                                <span class={styles.thumbEmpty} aria-hidden="true">
+                                  <SketchIcon name={node().icon ?? 'paper'} size={20} />
+                                </span>
+                              }
+                            >
+                              {(src) => <img class={styles.thumbImg} src={src()} alt="" draggable={false} />}
+                            </Show>
+                          </Show>
+
+                          {props.extension?.marker?.(node, { kind: 'tile', shifted: isActive })}
+
+                          <Show when={isActive()}>
+                            <button
+                              type="button"
+                              class={styles.propsBtn}
+                              data-open={popover()?.id === node().id ? '' : undefined}
+                              aria-label={`Layer properties for ${node().name}`}
+                              title="Layer properties"
+                              onPointerDown={(event) => event.stopPropagation()}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                if (props.interactive) {
+                                  togglePopoverFrom(event.currentTarget, node());
+                                }
+                              }}
+                            >
+                              <SketchIcon name="more" size={12} />
+                            </button>
+                          </Show>
+
+                          <button
+                            type="button"
+                            class={styles.eyeBtn}
+                            data-marked={props.extension?.eye?.marked?.(node().id) ? '' : undefined}
+                            aria-label={`Toggle visibility for ${node().name}`}
+                            onPointerDown={(event) => onEyePointerDown(event, node().id)}
+                            onPointerUp={onEyePointerUp}
+                            onClick={(event) => onEyeClick(event, node(), visibility)}
+                          >
+                            <SketchIcon name={visible() ? 'eye' : 'hidden'} size={12} />
+                          </button>
+
+                          <div class={styles.badgeRow}>
+                            <Show when={isMaskTarget()}>
+                              <span class={styles.maskBadge}>MASK</span>
+                            </Show>
+                            <Show when={compactBadge(node())}>
+                              {(text) => <span class={styles.modeBadge}>{text()}</span>}
+                            </Show>
+                            {props.extension?.badges?.(node)}
+                            <Show when={hasAnyLock(node())}>
+                              <span class={styles.lockBadge} aria-label="Locked">
+                                <SketchIcon name="lock" size={9} />
+                              </span>
+                            </Show>
+                          </div>
+
+                          <Show when={node().type === 'group' ? props.model.groups : undefined}>
+                            {(groups) => (
+                              <button
+                                type="button"
+                                class={styles.enterGroupBtn}
+                                aria-label={`Open group ${node().name}`}
+                                onPointerDown={(event) => event.stopPropagation()}
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  if (props.interactive) {
+                                    groups().enter(node().id);
+                                  }
+                                }}
+                              >
+                                ›
+                              </button>
+                            )}
+                          </Show>
+
+                          <Show when={props.model.shapes?.of(node().id) && props.model.shapes}>
+                            {(shapes) => (
+                              <button
+                                type="button"
+                                class={styles.enterGroupBtn}
+                                aria-label={`Open the shapes of ${node().name}`}
+                                onPointerDown={(event) => event.stopPropagation()}
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  if (props.interactive) {
+                                    shapes().enter(node().id);
+                                  }
+                                }}
+                              >
+                                ›
+                              </button>
+                            )}
+                          </Show>
+
+                          <Show when={props.model.masks && node().mask}>
+                            {(mask) => (
+                              <button
+                                type="button"
+                                class={styles.maskCorner}
+                                data-active={isMaskTarget() ? '' : undefined}
+                                data-disabled={!mask().enabled ? '' : undefined}
+                                aria-label={`Toggle mask target for ${node().name}`}
+                                onPointerDown={(event) => event.stopPropagation()}
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  if (props.interactive) {
+                                    props.model.masks?.setTarget(node().id, isMaskTarget() ? 'layer' : 'mask');
+                                  }
+                                }}
+                              >
+                                <img src={mask().thumb} alt="" />
+                              </button>
+                            )}
+                          </Show>
+
+                          <Show when={dropZone() === 'clip'}>
+                            <span class={styles.clipDropHint}>↳ Clip</span>
+                          </Show>
+                        </div>
                       </div>
-
-                      <Show when={node().type === 'group' ? props.model.groups : undefined}>
-                        {(groups) => (
-                          <button
-                            type="button"
-                            class={styles.enterGroupBtn}
-                            aria-label={`Open group ${node().name}`}
-                            onPointerDown={(event) => event.stopPropagation()}
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              if (props.interactive) {
-                                groups().enter(node().id);
-                              }
-                            }}
-                          >
-                            ›
-                          </button>
-                        )}
-                      </Show>
-
-                      <Show when={props.model.masks && node().mask}>
-                        {(mask) => (
-                          <button
-                            type="button"
-                            class={styles.maskCorner}
-                            data-active={isMaskTarget() ? '' : undefined}
-                            data-disabled={!mask().enabled ? '' : undefined}
-                            aria-label={`Toggle mask target for ${node().name}`}
-                            onPointerDown={(event) => event.stopPropagation()}
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              if (props.interactive) {
-                                props.model.masks?.setTarget(node().id, isMaskTarget() ? 'layer' : 'mask');
-                              }
-                            }}
-                          >
-                            <img src={mask().thumb} alt="" />
-                          </button>
-                        )}
-                      </Show>
-
-                      <Show when={dropZone() === 'clip'}>
-                        <span class={styles.clipDropHint}>↳ Clip</span>
-                      </Show>
-                    </div>
-                  </div>
-                );
-              }}
-            </For>
+                    );
+                  }}
+                </For>
+              }
+            >
+              {(shapes) => (
+                <ShapeRows
+                  layer={enteredShapes()!}
+                  shapes={shapes()}
+                  scroller={list()}
+                  around={undefined}
+                  indent={4}
+                  interactive={props.interactive}
+                  ready={props.model.ready()}
+                />
+              )}
+            </Show>
           }
         >
           {/* Wide indented tree with side-by-side layer + mask thumbnails */}
@@ -993,150 +1065,190 @@ export function LayersStripPart(props: {
               const expanded = () => props.model.groups?.expandedIds().includes(node().id) ?? false;
               const dropZone = () => (dropTarget()?.id === node().id ? dropTarget()!.zone : undefined);
 
+              const holdsShapes = () => (props.model.shapes?.of(node().id) ? props.model.shapes : undefined);
+              const openShapes = () => (holdsShapes()?.openIds().has(node().id) ? holdsShapes() : undefined);
+
               return (
-                <div
-                  role="listitem"
-                  class={styles.wideRow}
-                  data-layer-tile={node().id}
-                  data-depth={depth()}
-                  data-active={isActive() && !isMaskTarget() ? '' : undefined}
-                  data-mask-active={isMaskTarget() ? '' : undefined}
-                  data-open={popover()?.id === node().id ? '' : undefined}
-                  data-armed={armedId() === node().id ? '' : undefined}
-                  data-selected={isSelected() ? '' : undefined}
-                  data-pinch={pinchRange().has(node().id) ? '' : undefined}
-                  data-hidden={!visible() ? '' : undefined}
-                  data-dragging={draggingId() === node().id ? '' : undefined}
-                  data-drop={dropZone()}
-                  aria-label={node().name}
-                  style={{ 'padding-left': `${depth() * 14 + (node().clipping ? 12 : 0)}px` }}
-                  onContextMenu={(event) => {
-                    event.preventDefault();
-                    if (props.interactive && !draggingId()) {
-                      openPropertiesFor(node(), event.currentTarget);
-                    }
-                  }}
-                  onPointerDown={(event) => onTilePointerDown(event, node())}
-                >
-                  <Show when={depth() > 0}>
-                    <span class={styles.indentGuide} style={{ left: `${depth() * 14}px` }} />
-                  </Show>
-                  <Show when={node().clipping}>
-                    <span class={styles.wideClipArrow} aria-hidden="true">
-                      ↳
-                    </span>
-                  </Show>
-
-                  <Show when={node().type === 'group' ? props.model.groups : undefined}>
-                    {(groups) => (
-                      <button
-                        type="button"
-                        class={styles.expandBtn}
-                        aria-label={`${expanded() ? 'Collapse' : 'Expand'} ${node().name}`}
-                        onPointerDown={(event) => event.stopPropagation()}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          if (props.interactive) {
-                            groups().toggleExpand(node().id);
-                          }
-                        }}
-                      >
-                        {expanded() ? '▾' : '▸'}
-                      </button>
-                    )}
-                  </Show>
-
-                  <button
-                    type="button"
-                    class={styles.wideThumbBtn}
-                    data-target={isActive() && node().mask && !isMaskTarget() ? '' : undefined}
-                    aria-label={`Select layer ${node().name}`}
-                    onPointerDown={(event) => event.stopPropagation()}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      if (props.interactive) {
-                        tapTile(node(), event.currentTarget.closest('[data-layer-tile]') ?? event.currentTarget, true);
+                <>
+                  <div
+                    role="listitem"
+                    class={styles.wideRow}
+                    data-layer-tile={node().id}
+                    data-depth={depth()}
+                    data-active={isActive() && !isMaskTarget() ? '' : undefined}
+                    data-mask-active={isMaskTarget() ? '' : undefined}
+                    data-open={popover()?.id === node().id ? '' : undefined}
+                    data-armed={armedId() === node().id ? '' : undefined}
+                    data-selected={isSelected() ? '' : undefined}
+                    data-pinch={pinchRange().has(node().id) ? '' : undefined}
+                    data-hidden={!visible() ? '' : undefined}
+                    data-dragging={draggingId() === node().id ? '' : undefined}
+                    data-drop={dropZone()}
+                    aria-label={node().name}
+                    style={{ 'padding-left': `${depth() * 14 + (node().clipping ? 12 : 0)}px` }}
+                    onContextMenu={(event) => {
+                      event.preventDefault();
+                      if (props.interactive && !draggingId()) {
+                        openPropertiesFor(node(), event.currentTarget);
                       }
                     }}
+                    onPointerDown={(event) => onTilePointerDown(event, node())}
                   >
-                    <Show when={node().type !== 'group'} fallback={<SketchIcon name={node().icon ?? 'folder'} size={16} />}>
-                      <Show when={node().thumb} fallback={<SketchIcon name={node().icon ?? 'paper'} size={16} />}>
-                        {(src) => <img src={src()} alt="" draggable={false} />}
-                      </Show>
+                    <Show when={depth() > 0}>
+                      <span class={styles.indentGuide} style={{ left: `${depth() * 14}px` }} />
                     </Show>
-                  </button>
+                    <Show when={node().clipping}>
+                      <span class={styles.wideClipArrow} aria-hidden="true">
+                        ↳
+                      </span>
+                    </Show>
 
-                  <Show when={props.model.masks && node().mask}>
-                    {(mask) => (
-                      <button
-                        type="button"
-                        class={styles.wideThumbBtn}
-                        data-mask-target={isMaskTarget() ? '' : undefined}
-                        data-disabled={!mask().enabled ? '' : undefined}
-                        aria-label={`Select mask for ${node().name}`}
-                        onPointerDown={(event) => event.stopPropagation()}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          if (props.interactive) {
-                            props.model.masks?.setTarget(node().id, 'mask');
-                          }
-                        }}
-                      >
-                        <img src={mask().thumb} alt="" />
-                      </button>
-                    )}
-                  </Show>
+                    <Show when={node().type === 'group' ? props.model.groups : undefined}>
+                      {(groups) => (
+                        <button
+                          type="button"
+                          class={styles.expandBtn}
+                          aria-label={`${expanded() ? 'Collapse' : 'Expand'} ${node().name}`}
+                          onPointerDown={(event) => event.stopPropagation()}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            if (props.interactive) {
+                              groups().toggleExpand(node().id);
+                            }
+                          }}
+                        >
+                          {expanded() ? '▾' : '▸'}
+                        </button>
+                      )}
+                    </Show>
 
-                  <div class={styles.wideInfo}>
-                    <div class={styles.wideNameRow}>
-                      {props.extension?.marker?.(node, { kind: 'row' })}
-                      <span class={styles.wideName}>{node().name}</span>
-                    </div>
-                    <span class={styles.wideSub}>
-                      {blendModeInfo(props.model.capabilities.blendModes, node().blend).label}
-                      {node().opacity < 100 ? ` · ${node().opacity}%` : ''}
-                      {props.extension?.badges?.(node)}
-                      <Show when={hasAnyLock(node())}>
-                        <SketchIcon name="lock" size={10} />
-                      </Show>
-                    </span>
-                  </div>
+                    <Show when={holdsShapes()}>
+                      {(shapes) => (
+                        <button
+                          type="button"
+                          class={styles.expandBtn}
+                          aria-expanded={openShapes() ? 'true' : 'false'}
+                          aria-label={`Shapes of ${node().name}`}
+                          onPointerDown={(event) => event.stopPropagation()}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            if (props.interactive) {
+                              shapes().toggle(node().id);
+                            }
+                          }}
+                        >
+                          {openShapes() ? '▾' : '▸'}
+                        </button>
+                      )}
+                    </Show>
 
-                  <Show when={isActive()}>
                     <button
                       type="button"
-                      class={styles.widePropsBtn}
-                      data-open={popover()?.id === node().id ? '' : undefined}
-                      aria-label={`Layer properties for ${node().name}`}
-                      title="Layer properties"
+                      class={styles.wideThumbBtn}
+                      data-target={isActive() && node().mask && !isMaskTarget() ? '' : undefined}
+                      aria-label={`Select layer ${node().name}`}
                       onPointerDown={(event) => event.stopPropagation()}
                       onClick={(event) => {
                         event.stopPropagation();
                         if (props.interactive) {
-                          togglePopoverFrom(event.currentTarget, node());
+                          tapTile(node(), event.currentTarget.closest('[data-layer-tile]') ?? event.currentTarget, true);
                         }
                       }}
                     >
-                      <SketchIcon name="more" size={16} />
+                      <Show when={node().type !== 'group'} fallback={<SketchIcon name={node().icon ?? 'folder'} size={16} />}>
+                        <Show when={node().thumb} fallback={<SketchIcon name={node().icon ?? 'paper'} size={16} />}>
+                          {(src) => <img src={src()} alt="" draggable={false} />}
+                        </Show>
+                      </Show>
                     </button>
-                  </Show>
 
-                  <button
-                    type="button"
-                    class={styles.wideEyeBtn}
-                    data-marked={props.extension?.eye?.marked?.(node().id) ? '' : undefined}
-                    aria-label={`Toggle visibility for ${node().name}`}
-                    onPointerDown={(event) => onEyePointerDown(event, node().id)}
-                    onPointerUp={onEyePointerUp}
-                    onClick={(event) => onEyeClick(event, node(), visibility)}
-                  >
-                    <SketchIcon name={visible() ? 'eye' : 'hidden'} size={16} />
-                  </button>
+                    <Show when={props.model.masks && node().mask}>
+                      {(mask) => (
+                        <button
+                          type="button"
+                          class={styles.wideThumbBtn}
+                          data-mask-target={isMaskTarget() ? '' : undefined}
+                          data-disabled={!mask().enabled ? '' : undefined}
+                          aria-label={`Select mask for ${node().name}`}
+                          onPointerDown={(event) => event.stopPropagation()}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            if (props.interactive) {
+                              props.model.masks?.setTarget(node().id, 'mask');
+                            }
+                          }}
+                        >
+                          <img src={mask().thumb} alt="" />
+                        </button>
+                      )}
+                    </Show>
 
-                  <Show when={dropZone() === 'clip'}>
-                    <span class={styles.clipDropHint}>↳ Clip</span>
+                    <div class={styles.wideInfo}>
+                      <div class={styles.wideNameRow}>
+                        {props.extension?.marker?.(node, { kind: 'row' })}
+                        <span class={styles.wideName}>{node().name}</span>
+                      </div>
+                      <span class={styles.wideSub}>
+                        <span>
+                          {blendModeInfo(props.model.capabilities.blendModes, node().blend).label}
+                          {node().opacity < 100 ? ` · ${node().opacity}%` : ''}
+                        </span>
+                        {props.extension?.badges?.(node)}
+                        <Show when={hasAnyLock(node())}>
+                          <SketchIcon name="lock" size={10} />
+                        </Show>
+                      </span>
+                    </div>
+
+                    <Show when={isActive()}>
+                      <button
+                        type="button"
+                        class={styles.widePropsBtn}
+                        data-open={popover()?.id === node().id ? '' : undefined}
+                        aria-label={`Layer properties for ${node().name}`}
+                        title="Layer properties"
+                        onPointerDown={(event) => event.stopPropagation()}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          if (props.interactive) {
+                            togglePopoverFrom(event.currentTarget, node());
+                          }
+                        }}
+                      >
+                        <SketchIcon name="more" size={16} />
+                      </button>
+                    </Show>
+
+                    <button
+                      type="button"
+                      class={styles.wideEyeBtn}
+                      data-marked={props.extension?.eye?.marked?.(node().id) ? '' : undefined}
+                      aria-label={`Toggle visibility for ${node().name}`}
+                      onPointerDown={(event) => onEyePointerDown(event, node().id)}
+                      onPointerUp={onEyePointerUp}
+                      onClick={(event) => onEyeClick(event, node(), visibility)}
+                    >
+                      <SketchIcon name={visible() ? 'eye' : 'hidden'} size={16} />
+                    </button>
+
+                    <Show when={dropZone() === 'clip'}>
+                      <span class={styles.clipDropHint}>↳ Clip</span>
+                    </Show>
+                  </div>
+                  <Show when={openShapes()}>
+                    {(shapes) => (
+                      <ShapeRows
+                        layer={node()}
+                        shapes={shapes()}
+                        scroller={list()}
+                        around={[wideRows(), shapes().openIds()]}
+                        indent={depth() * 14 + 22}
+                        interactive={props.interactive}
+                        ready={props.model.ready()}
+                      />
+                    )}
                   </Show>
-                </div>
+                </>
               );
             }}
           </For>
@@ -1191,13 +1303,3 @@ const touchArmDelay = 220;
 /** Still hold milliseconds on a tile before opening Layer Properties directly. */
 const longPressPropertiesDelay = 480;
 
-/** Scrolls `list` just enough to show `tile`. Unlike `scrollIntoView` it leaves the board around the list alone. */
-function revealIn(list: Element, tile: Element) {
-  const shown = list.getBoundingClientRect();
-  const { top, bottom } = tile.getBoundingClientRect();
-  if (top < shown.top) {
-    list.scrollTop -= shown.top - top;
-  } else if (bottom > shown.bottom) {
-    list.scrollTop += Math.min(bottom - shown.bottom, top - shown.top);
-  }
-}

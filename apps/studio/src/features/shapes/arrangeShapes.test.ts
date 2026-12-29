@@ -1,6 +1,6 @@
 import type { VectorShape } from '@taperpaint/core/vectorShapes';
 import { expect, it } from 'vitest';
-import { aligned, reordered, type Alignment, type OrderStep } from './arrangeShapes';
+import { aligned, movedBeside, reordered, type Alignment, type OrderStep } from './arrangeShapes';
 
 const box = (id: string, x: number, y: number, width = 10, height = 10): VectorShape => ({
   id, geometry: { kind: 'rect', width, height }, matrix: [1, 0, 0, 1, x, y], fill: '#000000'
@@ -25,6 +25,14 @@ it('keeps several in their order, also where only one of them meets the next', (
   expect(order(['a', 'b'], 'front')).toBe('x y a b');
   expect(order(['x', 'y'], 'backward')).toBe('x y a b');
   expect(order(['a', 'b', 'x', 'y'], 'front')).toBeUndefined();
+});
+
+it('puts shapes right beside another one, in their order', () => {
+  const shapes = ['a', 'b', 'c', 'd'].map((id) => box(id, 0, 0));
+  const order = (chosen: string[], target: string, side: 'above' | 'below') => movedBeside(shapes, new Set(chosen), target, side)?.map(({ id }) => id).join('');
+  expect([order(['a'], 'c', 'above'), order(['d'], 'b', 'below'), order(['d', 'a'], 'b', 'above')]).toEqual(['bcad', 'adbc', 'badc']);
+  // Where they are already, and beside one of their own.
+  expect([order(['b'], 'a', 'above'), order(['b'], 'c', 'below'), order(['a', 'b'], 'b', 'above')]).toEqual([undefined, undefined, undefined]);
 });
 
 it('lines shapes up within the box around them, by their outlines', () => {

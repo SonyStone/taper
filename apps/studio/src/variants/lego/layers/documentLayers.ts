@@ -4,8 +4,9 @@ import type { LayerEffect } from '@taperpaint/core/layerEffects';
 import { checkFrames, enclosingFrame } from '@taperpaint/core/frame';
 import { editLayerTree, subtreeIds, type LayerPlace } from '@taperpaint/core/layerTree';
 import type { PaintCommand } from '@taperpaint/core/protocol';
-import { createMemo, createSignal, getOwner, runWithOwner } from 'solid-js';
+import { createEffect, createMemo, createSignal, getOwner, runWithOwner, untrack } from 'solid-js';
 import { path } from '../../../features/properties';
+import { movedBeside } from '../../../features/shapes';
 import type { LegoServices } from '../LegoServices';
 import {
   findNode,
@@ -36,6 +37,9 @@ import {
  * is `documentExtension`'s. It offers no Blend If, colour tags, Reference, other locks, Paper, favourite blend modes or clearing, and no Solo: the engine has no action that shows one layer
  * alone, so hiding the others would take one undo step each.
  *
+ * The shapes of a vector layer are no nodes of this tree but the layer's own, so they are listed apart (`shapes`), and
+ * selected and ordered by the shape tool's commands.
+ *
  * `send` is the part's guarded command (`frame.command(layers.action)`), so previews never edit. Thumbnails are read
  * only while `thumbnails()` holds (never in a catalog preview); the view that shows them asks for them through
  * `wantThumbnails`; folders have none. Which folders the narrow strip has entered, which ones the wide tree has
@@ -52,6 +56,13 @@ export function createDocumentLayers(options: {
   previewAdjustment: (id: string, settings: AdjustmentSettings | undefined) => void;
   /** Shows a layer or folder with other effects meanwhile, likewise. */
   previewEffects: (id: string, effects: LayerEffect[] | undefined) => void;
+  /** The shape tool: what it has selected, and its commands, guarded by the part. */
+  shapes: {
+    chosen: () => readonly { id: string }[];
+    select: (shape: { layerId: string; id: string; adds: boolean }) => void;
+    /** Puts all shapes of a layer in the order of `ids`, bottom to top. */
+    order: (order: { layerId: string; ids: string[] }) => void;
+  };
   /** The brush's color, which new effects take. */
   brushColor: () => LayerEffect['color'];
   /** The session's property registry, whose `bind(path.layer(id).*)` handles are the layer properties the model edits. */
@@ -113,6 +124,20 @@ export function createDocumentLayers(options: {
       .filter((node) => node.kind === 'group' && !collapsed().has(node.id))
       .map((node) => node.id)
   );
+  /** The shapes of the layers that have some, topmost first. */
+  const shapes = createMemo(() => new Map(engineNodes().flatMap((node) =>
+    (node.kind === 'raster' && node.shapes?.length ? [[node.id, node.shapes.toReversed()] as const] : []))));
+  const [openShapes, setOpenShapes] = createSignal<ReadonlySet<string>>(new Set());
+  const [enteredShapes, setEnteredShapes] = createSignal<string>();
+  createEffect(activeId, (_, before) => {
+    if (before !== undefined && before === untrack(enteredShapes)) {
+      setEnteredShapes(undefined);
+    }
+  });
+  const chosenShapes = createMemo<ReadonlySet<string>>(() => new Set(options.shapes.chosen().map(({ id }) => id)), {
+    // A drag on the canvas makes the selected shapes anew in every frame.
+    equals: (a, b) => a.size === b.size && [...a].every((id) => b.has(id))
+  });
   const [picked, setPicked] = createSignal<readonly string[]>([]);
   const selectedIds = createMemo(() => picked().filter((id) => byId().has(id)));
 
@@ -236,6 +261,35 @@ export function createDocumentLayers(options: {
         }
 
         setPicked([]);
+      }
+    },
+    shapes: {
+      of: (id) => shapes().get(id),
+      openIds: openShapes,
+      toggle(id) {
+        const next = new Set(openShapes());
+        if (!next.delete(id)) {
+          next.add(id);
+        }
+
+        setOpenShapes(next);
+      },
+      entered: () => {
+        const id = enteredShapes();
+        return id !== undefined && shapes().has(id) ? id : undefined;
+      },
+      enter(id) {
+        setEnteredShapes(id);
+        select(id);
+      },
+      exit: () => setEnteredShapes(undefined),
+      selected: chosenShapes,
+      select: (layerId, id, adds) => options.shapes.select({ layerId, id, adds }),
+      move(layerId, ids, target, side) {
+        const next = movedBeside(shapes().get(layerId)?.toReversed() ?? [], ids, target, side);
+        if (next) {
+          options.shapes.order({ layerId, ids: next.map(({ id }) => id) });
+        }
       }
     },
     masks: {

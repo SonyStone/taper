@@ -80,6 +80,8 @@ export function createShapes(options: {
   });
 
   return {
+    /** Whether a tool that works with shapes is chosen. */
+    active: options.active,
     settings,
     /** Changes what the tool draws next and remembers it. Choosing a shape to draw lets go of the selected one, unless it is one for shapes there are. */
     update(patch: Partial<ShapeSettings>) {
@@ -167,6 +169,17 @@ export function createShapes(options: {
     },
     /** Selects a shape and makes its layer active; resolves once that is so. */
     select,
+    /**
+     * Selects the shape `id` of a layer, as chosen from a list, and makes that layer active. With `adds`, or `several`
+     * on, it joins the selected ones or leaves them. One on a hidden layer shows as selected once the layer does.
+     */
+    pick(layerId: string, id: string, adds = false) {
+      if (adds || several()) {
+        toggle(layerId, id);
+      } else {
+        void choose({ layerId, ids: [id] });
+      }
+    },
     /** Shows a change of a shape without keeping it. */
     show: ({ layerId, shape }: PlacedShape) => showAll({ layerId, shapes: [shape] }),
     /** Keeps a change of a shape. */
@@ -321,7 +334,7 @@ export function createShapes(options: {
         if (!cancelled && !ended.moved) {
           const under = shapeUnder(ended.start, pressReach / options.scale());
           if (under && ended.adds) {
-            toggle(under);
+            toggle(under.layerId, under.shape.id);
             return;
           }
 
@@ -380,15 +393,15 @@ export function createShapes(options: {
   }
 
   /** Puts a shape to the selected ones or takes it from them. One of another layer is selected alone. */
-  function toggle({ layerId, shape }: PlacedShape) {
+  function toggle(layerId: string, id: string) {
     const own = heldAll();
     if (own?.layerId !== layerId) {
-      choose({ layerId, ids: [shape.id] });
+      choose({ layerId, ids: [id] });
       return;
     }
 
-    const others = own.shapes.flatMap(({ id }) => (id === shape.id ? [] : [id]));
-    setSelection(others.length < own.shapes.length ? { layerId, ids: others } : { layerId, ids: [...others, shape.id] });
+    const others = own.shapes.map((shape) => shape.id).filter((other) => other !== id);
+    setSelection(others.length < own.shapes.length ? { layerId, ids: others } : { layerId, ids: [...others, id] });
   }
 
   /** The topmost shape under `point`, those of the active layer first. */

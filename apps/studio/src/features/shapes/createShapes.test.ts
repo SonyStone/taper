@@ -311,6 +311,19 @@ it('puts the selected shape over and under others, and offers only what changes 
   expect(commands.map(({ action }) => action)).toEqual(['order']);
 });
 
+it('selects shapes picked from a list, on another layer too, and several of one', async () => {
+  const { shapes } = mount([{ id: 'a', shapes: [square('one', 0, 0), square('two', 40, 0)] }, { id: 'b', shapes: [square('three', 0, 0)] }]);
+  const picked = (id: string, adds?: boolean) => {
+    shapes.pick(id === 'three' ? 'b' : 'a', id, adds);
+    flush();
+    return shapes.chosen().map(({ id }) => id);
+  };
+  expect([picked('one'), picked('two', true), picked('one', true), picked('three', true)]).toEqual([['one'], ['one', 'two'], ['two'], ['three']]);
+  shapes.setSeveral(true);
+  flush();
+  expect([picked('one'), picked('two')]).toEqual([['one'], ['one', 'two']]);
+});
+
 it('lines up the selected shapes and keeps them selected', async () => {
   const { shapes, commands, drag, layers } = mount([{ id: 'a', shapes: [square('one', 0, 0), square('two', 40, 30)] }]);
   shapes.update({ kind: 'select' });

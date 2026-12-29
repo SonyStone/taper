@@ -36,3 +36,8 @@ export function PaintDefinition(props: { id: string; paint: Paint | undefined; t
     </Show>
   );
 }
+
+/** How an attribute names `paint`, a gradient by the `id` of its definition. */
+export function paintName(paint: Paint | undefined, id: string): string | undefined {
+  return isGradient(paint) ? `url(#${id})` : paint;
+}

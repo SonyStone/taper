@@ -28,7 +28,7 @@ export type ToolOperatorContext = {
   selectionAction: (action: SelectionAction, requestId: string) => Promise<OperationSettlement>;
   fill: Pick<ReturnType<typeof createFill>, 'update'>;
   gradient: Pick<ReturnType<typeof createGradient>, 'fillSelection' | 'update'>;
-  shapes: Pick<Shapes, 'update' | 'chosen' | 'remove' | 'duplicate' | 'deselect' | 'combine' | 'canOrder' | 'order' | 'align' | 'setSeveral'>;
+  shapes: Pick<Shapes, 'active' | 'pick' | 'update' | 'chosen' | 'remove' | 'duplicate' | 'deselect' | 'combine' | 'canOrder' | 'order' | 'align' | 'setSeveral'>;
   pen: Pick<Pen, 'drawing' | 'setKind' | 'setSlides' | 'corner' | 'remove' | 'clean' | 'setCleanBrush' | 'finish' | 'release'> & {
     view: () => ReturnType<Pen['view']>; picked: () => ReturnType<Pen['picked']>; cleaning: () => ReturnType<Pen['cleaning']>;
   };
@@ -301,6 +301,19 @@ export function createToolOperators(): readonly AnyOperator<ToolOperatorContext>
       description: 'Puts copies of the selected shapes beside them.',
       when: (s) => s.shapes.chosen().length > 0,
       run: (s) => { void s.shapes.duplicate(); }
+    }),
+    localOperator({
+      id: 'shape.select',
+      label: 'Select shape',
+      description: 'Selects a shape by its layer and id, with the shape tool where no tool for shapes is chosen; adds puts it to the selected ones or takes it from them.',
+      params: z.object({ layerId: z.string(), id: z.string(), adds: z.boolean().optional() }),
+      run: (s, { layerId, id, adds }) => {
+        if (!s.shapes.active()) {
+          s.chooseTool('shape');
+        }
+
+        s.shapes.pick(layerId, id, adds);
+      }
     }),
     localOperator({
       id: 'shape.deselect',

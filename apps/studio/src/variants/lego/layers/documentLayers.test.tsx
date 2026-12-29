@@ -1259,6 +1259,7 @@ describe('layer handles across a delete and its undo', () => {
         previewAdjustment: vi.fn(),
         previewEffects: vi.fn(),
         brushColor: () => [0, 0, 0],
+        shapes: { chosen: () => [], select: vi.fn(), order: vi.fn() },
         layerProperties: created.services.properties,
         send,
         view: vi.fn(),
@@ -1415,6 +1416,7 @@ function seeded(layers = fourLayers, thumbnails: () => boolean = () => false, re
     previewAdjustment: vi.fn(),
     previewEffects: vi.fn(),
     brushColor: () => [0, 0, 0],
+    shapes: { chosen: () => [], select: vi.fn(), order: vi.fn() },
     thumbnails
   });
   const byName = (name: string) => drawing.state().layers.find((layer) => layer.name === name)?.id ?? '';

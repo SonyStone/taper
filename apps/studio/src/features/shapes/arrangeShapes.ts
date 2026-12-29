@@ -45,6 +45,23 @@ function steppedForward(shapes: readonly VectorShape[], chosen: ReadonlySet<stri
   return order;
 }
 
+/**
+ * `shapes`, bottom to top, with the `chosen` ones, in their order, right above or below the one called `target`.
+ * Undefined where nothing would move, and beside one of the chosen ones.
+ */
+export function movedBeside(
+  shapes: readonly VectorShape[], chosen: ReadonlySet<string>, target: string, side: 'above' | 'below'
+): readonly VectorShape[] | undefined {
+  const others = shapes.filter(({ id }) => !chosen.has(id));
+  const at = others.findIndex(({ id }) => id === target);
+  if (at < 0) {
+    return undefined;
+  }
+
+  const next = others.toSpliced(side === 'above' ? at + 1 : at, 0, ...shapes.filter(({ id }) => chosen.has(id)));
+  return next.some((shape, index) => shape !== shapes[index]) ? next : undefined;
+}
+
 /** How shapes are lined up: by a side or the middle of the box around all of them, or with even gaps from left to right or top to bottom. */
 export type Alignment = (typeof alignments)[number];
 export const alignments = ['left', 'center', 'right', 'top', 'middle', 'bottom', 'gaps-x', 'gaps-y'] as const;

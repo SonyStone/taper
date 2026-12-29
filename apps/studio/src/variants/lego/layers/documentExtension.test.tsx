@@ -278,6 +278,7 @@ function mount(nodes: DocumentNode[]) {
       previewAdjustment: preview,
       previewEffects,
       brushColor: () => [10, 20, 30],
+      shapes: { chosen: () => [], select: vi.fn(), order: vi.fn() },
       thumbnails: () => false,
       layerProperties: {
         bind: ((address: { layerId: string; field: keyof ReturnType<typeof properties.layer> }) =>

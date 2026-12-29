@@ -256,7 +256,7 @@ export function createTestServices() {
     fill: { update: vi.fn() },
     gradient: { fillSelection: vi.fn(), update: vi.fn() },
     shapes: {
-      update: vi.fn(), chosen: () => [], remove: vi.fn(), duplicate: vi.fn(), deselect: vi.fn(), combine: vi.fn(),
+      active: off, pick: vi.fn(), update: vi.fn(), chosen: () => [], remove: vi.fn(), duplicate: vi.fn(), deselect: vi.fn(), combine: vi.fn(),
       canOrder: () => false, order: vi.fn(), align: vi.fn(), setSeveral: vi.fn()
     },
     pencil: { setCuts: vi.fn() },
@@ -406,6 +406,7 @@ export function createTestServices() {
         library: { ...library, presets: () => [], resources: async () => ok([]) },
         quickShape: context.quickShape,
         layerPicker: { armed: off, find: async () => ok([]) },
+        shapes: { chosen: () => [] },
         colorPicker: { armed: off, sampleAt: async () => ok({ color: null }) },
         recentPresets: { recent: () => [] }
       },

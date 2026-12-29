@@ -7,7 +7,7 @@ import { createMemo, createSignal, createUniqueId, For, onCleanup, Show } from '
 import { boxPoint, isLine, lineEnds, type ShapeHandle } from './shapeDrag';
 import { boxMarks, flat, handles as handleMarks, heldOutline, markAccent, markEdge, outward, type DrawMarks } from '../canvas-marks';
 import type { Shapes } from './createShapes';
-import { PaintDefinition } from './PaintDefinition';
+import { PaintDefinition, paintName } from './PaintDefinition';
 import styles from './Shapes.module.css';
 
 /**
@@ -120,11 +120,6 @@ export function ShapeOverlay(props: {
       </Show>
     </svg>
   );
-}
-
-/** How an attribute names `paint`, a gradient by the `id` of its definition. */
-function paintName(paint: Paint | undefined, id: string): string | undefined {
-  return isGradient(paint) ? `url(#${id})` : paint;
 }
 
 /** The outline and handles of `shape`, at `scale` CSS pixels per document pixel. */

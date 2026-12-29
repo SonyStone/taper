@@ -199,6 +199,8 @@ export function createLegoServices(
       thumbnail: (id: string) => thumbnails?.thumbnail(id)?.src,
       /** The layers painted at a point of the canvas, in CSS pixels, topmost first; see `PaintEngine.layersAt`. */
       layersAt: session.tools.layerPicker.find,
+      /** The shapes selected on the canvas, bottom to top; none while a tool for something else is chosen. */
+      chosenShapes: session.tools.shapes.chosen,
       /** Small pictures of the drawing with a layer in other blend modes; see `PaintEngine.blendPictures`. */
       blendPictures: session.document.engine.blendPictures,
       /** Whether symmetry and frames can change: document commands are accepted. */
@@ -305,6 +307,7 @@ export type LegoSession = {
     library: Pick<PaintSession['tools']['library'], 'presets' | 'resources' | 'find'>;
     quickShape: Pick<PaintSession['tools']['quickShape'], 'settings'>;
     layerPicker: Pick<PaintSession['tools']['layerPicker'], 'armed' | 'find'>;
+    shapes: Pick<PaintSession['tools']['shapes'], 'chosen'>;
     colorPicker: Pick<PaintSession['tools']['colorPicker'], 'armed' | 'sampleAt'>;
     recentPresets: Pick<PaintSession['tools']['recentPresets'], 'recent'>;
   };

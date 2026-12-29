@@ -450,6 +450,11 @@ export function documentLayersModel(services: LegoServices, frame: PartBinding) 
       const { r, g, b } = hexToRgb(color.read());
       return [r, g, b];
     },
-    thumbnails: () => frame.mode !== 'preview'
+    thumbnails: () => frame.mode !== 'preview',
+    shapes: {
+      chosen: services.document.chosenShapes,
+      select: frame.command((shape) => void services.operators.dispatch('shape.select', shape, { source: 'part' })),
+      order: frame.command((order) => void services.operators.dispatch('shape.edit', { action: 'order', ...order }, { source: 'part' }))
+    }
   });
 }

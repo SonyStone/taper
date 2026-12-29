@@ -136,7 +136,7 @@ export function createCatalogueFixture() {
     fill: { update: () => {} },
     gradient: { fillSelection: () => ({ status: 'noop', reason: 'There is no selection to fill.' }), update: () => {} },
     shapes: {
-      update: () => {}, chosen: () => [], remove: () => undefined, duplicate: () => undefined, deselect: () => undefined,
+      active: off, pick: () => {}, update: () => {}, chosen: () => [], remove: () => undefined, duplicate: () => undefined, deselect: () => undefined,
       combine: async () => undefined, canOrder: off, order: () => undefined, align: () => undefined, setSeveral: () => {}
     },
     pencil: { setCuts: () => {} },
@@ -242,6 +242,7 @@ export function createCatalogueFixture() {
       library: catalogueLibrary,
       quickShape: context.quickShape,
       layerPicker: { armed: off, find: async () => ok([]) },
+      shapes: { chosen: () => [] },
       colorPicker: { armed: off, sampleAt: async () => ok({ color: null }) },
       recentPresets: { recent: () => presets.slice(0, 6).map((preset) => preset.id) }
     },

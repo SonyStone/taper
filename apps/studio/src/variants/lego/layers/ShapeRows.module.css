@@ -1,0 +1,78 @@
+/* The shapes under a layer: as low as a finger or a pen still hits, since there are often many. */
+.block {
+  position: relative;
+  flex: none;
+  width: 100%;
+}
+
+.row:is(button) {
+  position: absolute;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 0 6px 0 0;
+  border: 0;
+  background: transparent;
+  color: var(--lego-ink);
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+  touch-action: pan-y;
+
+  &:hover {
+    background: var(--lego-hover);
+  }
+
+  &[aria-pressed='true'] {
+    background: var(--lego-accent-soft);
+    color: var(--lego-accent-ink);
+  }
+
+  &[data-armed] {
+    background: var(--lego-hover);
+    box-shadow: var(--lego-shadow);
+  }
+
+  &[data-dragging] {
+    opacity: 0.45;
+  }
+}
+
+.picture {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--lego-r-badge);
+  background: repeating-conic-gradient(var(--lego-checker-a) 0 25%, var(--lego-checker-b) 0 50%) 0 / 8px 8px;
+}
+
+.name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Where a drag puts the shapes. */
+.drop {
+  position: absolute;
+  right: 0;
+  left: 0;
+  z-index: 1;
+  height: 3px;
+  margin-top: -1.5px;
+  background: var(--lego-accent);
+  pointer-events: none;
+}
+
+@container (max-width: 76px) {
+  .row:is(button) {
+    gap: 3px;
+    padding-right: 2px;
+    font-size: 9px;
+  }
+}

@@ -193,6 +193,7 @@ function mount(shapes: VectorShape[] = [], held = false, select = false) {
       layers,
       activeLayer: () => 'a',
       selectLayer: () => undefined,
+      toScreen: (point) => point, toDocument: (point) => point,
       scale: () => 1,
       canEdit: () => true,
       async commit(command): Promise<OperationSettlement> {

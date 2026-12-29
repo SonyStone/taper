@@ -45,6 +45,7 @@
     "@solidjs/web": "catalog:",
     "harfbuzzjs": "catalog:",
     "neverthrow": "catalog:",
+    "path-bool": "catalog:",
     "solid-js": "catalog:",
     "typegpu": "^0.11.4",
     "zod": "^4.4.3"

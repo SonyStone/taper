@@ -237,7 +237,9 @@ export function StageOverlays(props: {
       </Show>
       <Show when={placesShapes(session.tools.tool()) && !transform.active()}>
         <ShapeOverlay
-          shape={text.view() || pen.works() ? undefined : shapes.selected()}
+          shape={text.view() || pen.works() ? undefined : shapes.framed()}
+          members={shapes.chosen()}
+          box={shapes.box()}
           drawing={shapes.drawing()}
           toScreen={toScreen}
           toDocument={toDocument}

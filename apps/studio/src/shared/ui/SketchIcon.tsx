@@ -48,6 +48,11 @@ const paths = {
   shapeRect: 'M3 6h18v12H3Z',
   shapeEllipse: 'M12 6c5 0 9 2.7 9 6s-4 6-9 6-9-2.7-9-6 4-6 9-6Z',
   shapeLine: 'M5 19 19 5',
+  several: 'M3 3h11v11H3ZM17 10v11M11.5 15.5h11',
+  shapesUnite: 'M3 3h12v6h6v12H9v-6H3Z',
+  shapesSubtract: 'M3 3h12v6H9v6H3ZM19 9h2v2M21 15v2M21 19v2h-2M15 21h-2M9 21v-2',
+  shapesIntersect: 'M9 9h6v6H9ZM3 5V3h2M9 3h2M15 3v2M3 9v2M3 15h2M19 9h2v2M21 15v2M21 19v2h-2M15 21h-2M9 21v-2',
+  shapesExclude: 'M3 3h12v12H3ZM9 9h12v12H9Z',
   penCurve: 'M4 19C4 9 9 5 17 5M2 17h4v4H2ZM17 3h4v4h-4ZM8 5h6M6 5a1 1 0 1 0-2 0 1 1 0 0 0 2 0',
   nodeSharp: 'M4 20 10.5 8M13.5 8 20 20M9.5 4h5v5h-5Z',
   nodeCorner: 'M4 20c0-6 2-11 5.5-12.5M14.5 7.5C18 9 20 14 20 20M9.5 4h5v5h-5Z',
@@ -175,6 +180,10 @@ const paths = {
 /** The filled shapes some icons draw under their lines (see `SketchIcon`). */
 const solids = {
   adjust: 'M12 3a9 9 0 0 1 0 18Z',
+  shapesUnite: 'M3 3h12v6h6v12H9v-6H3Z',
+  shapesSubtract: 'M3 3h12v6H9v6H3Z',
+  shapesIntersect: 'M9 9h6v6H9Z',
+  shapesExclude: 'M3 3h12v6H9v6H3ZM15 9h6v12H9v-6h6Z',
   mask: 'M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z',
   alphaLock: checks,
   alphaUnlock: checks

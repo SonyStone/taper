@@ -1,4 +1,5 @@
 // The shape tool: shapes of vector layers, drawn, chosen and changed on the canvas.
+export { combinations, type Combination } from './combineShapes';
 export * from './createShapes';
 export * from './ShapeBar';
 export * from './ShapeOverlay';

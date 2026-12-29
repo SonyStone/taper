@@ -148,6 +148,8 @@ export function createSessionTools(options: {
     active: () => placesShapes(tool()),
     colors: () => ({ foreground: brush().color, background: brush().backgroundColor ?? '#ffffff' }),
     layers: () => vectorLayersOf(latest(engine.state)),
+    toScreen: (point) => worldToScreen(point, camera.current(), options.size()),
+    toDocument: (point) => screenToWorld(point, camera.current(), options.size()),
     activeLayer: () => latest(engine.state).activeId,
     selectLayer: options.selectLayer,
     scale: () => camera.current().zoom,

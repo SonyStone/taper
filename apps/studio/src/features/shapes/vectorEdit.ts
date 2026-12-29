@@ -6,7 +6,8 @@ import { z } from 'zod';
 
 /**
  * The engine half of the shape tool: changes the shapes of a vector layer and draws the tiles they reach anew, as one
- * undo step. `add` puts a shape on top of the active vector layer, or into a new one above where another layer is active.
+ * undo step. `add` puts a shape on top of the active vector layer, or into a new one above where another layer is active;
+ * `replace` puts shapes where the topmost of some others was, which go, or on top where there are none to go.
  * `preview` shows shapes changed without changing the drawing, until `put` keeps them or `cancel` drops them. Runs in the
  * drawing engine's realm.
  *
@@ -54,6 +55,14 @@ export const vectorEdit = defineDocumentEdit({
         context.preview.clear();
         return changed(layer, replaced(layer, command.shapes));
       }
+      case 'replace': {
+        const layer = shapedLayer(context, command.layerId);
+        const gone = new Set(command.ids);
+        const top = layer.shapes.findLastIndex(({ id }) => gone.has(id));
+        const place = top < 0 ? layer.shapes.length : top + 1;
+        const left = (shapes: readonly VectorShape[]) => shapes.filter(({ id }) => !gone.has(id));
+        return changed(layer, [...left(layer.shapes.slice(0, place)), ...command.shapes, ...left(layer.shapes.slice(place))]);
+      }
       case 'remove': {
         const layer = shapedLayer(context, command.layerId);
         const gone = new Set(command.ids);
@@ -72,6 +81,7 @@ export const vectorCommandSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('preview'), layerId: z.string(), shapes: z.array(vectorShapeSchema) }),
   z.object({ action: z.literal('cancel') }),
   z.object({ action: z.literal('put'), layerId: z.string(), shapes: z.array(vectorShapeSchema) }),
+  z.object({ action: z.literal('replace'), layerId: z.string(), ids: z.array(z.string()), shapes: z.array(vectorShapeSchema) }),
   z.object({ action: z.literal('remove'), layerId: z.string(), ids: z.array(z.string()) })
 ]);
 

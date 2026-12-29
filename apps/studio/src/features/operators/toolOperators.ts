@@ -9,7 +9,7 @@ import type { createFill } from '../fill';
 import type { createGradient } from '../gradient';
 import type { createSelection } from '../selection';
 import type { Pen } from '../pen';
-import { shapeKinds, vectorCommandSchema, vectorEdit, type Shapes } from '../shapes';
+import { combinations, shapeKinds, vectorCommandSchema, vectorEdit, type Shapes } from '../shapes';
 import { lineHeights, textAligns, textSizes, trackings, type Text } from '../text';
 import { settleEdit } from './operatorSettlement';
 import { defineDocumentOperator, defineLocalOperator, type AnyOperator } from './defineOperator';
@@ -23,7 +23,7 @@ export type ToolOperatorContext = {
   selectionAction: (action: SelectionAction, requestId: string) => Promise<OperationSettlement>;
   fill: Pick<ReturnType<typeof createFill>, 'update'>;
   gradient: Pick<ReturnType<typeof createGradient>, 'fillSelection' | 'update'>;
-  shapes: Pick<Shapes, 'update' | 'selected' | 'remove' | 'duplicate' | 'deselect'>;
+  shapes: Pick<Shapes, 'update' | 'chosen' | 'remove' | 'duplicate' | 'deselect' | 'combine' | 'setSeveral'>;
   pen: Pick<Pen, 'drawing' | 'setKind' | 'setSlides' | 'remove' | 'finish' | 'release'> & {
     view: () => ReturnType<Pen['view']>; picked: () => ReturnType<Pen['picked']>;
   };
@@ -155,22 +155,37 @@ export function createToolOperators(): readonly AnyOperator<ToolOperatorContext>
     localOperator({
       id: 'shape.delete',
       label: 'Delete shape',
-      description: 'Removes the selected shape.',
-      when: (s) => s.shapes.selected() !== undefined,
+      description: 'Removes the selected shapes.',
+      when: (s) => s.shapes.chosen().length > 0,
       run: (s) => { void s.shapes.remove(); }
     }),
     localOperator({
       id: 'shape.duplicate',
       label: 'Duplicate shape',
-      description: 'Puts a copy of the selected shape beside it.',
-      when: (s) => s.shapes.selected() !== undefined,
+      description: 'Puts copies of the selected shapes beside them.',
+      when: (s) => s.shapes.chosen().length > 0,
       run: (s) => { void s.shapes.duplicate(); }
     }),
     localOperator({
       id: 'shape.deselect',
       label: 'Deselect shape',
-      when: (s) => s.shapes.selected() !== undefined,
+      when: (s) => s.shapes.chosen().length > 0,
       run: (s) => { s.shapes.deselect(); }
+    }),
+    localOperator({
+      id: 'shape.combine',
+      label: 'Combine shapes',
+      description: 'Makes one shape of the selected ones: all of their area, the bottom one without the others, what all share, or what only one covers.',
+      params: z.object({ how: z.enum(combinations) }),
+      when: (s) => s.shapes.chosen().length > 1,
+      run: async (s, { how }) => { await s.shapes.combine(how); }
+    }),
+    localOperator({
+      id: 'shape.setSeveral',
+      label: 'Select several',
+      description: 'Has taps and boxes add to the selected shapes and points instead of replacing them, as Shift does.',
+      params: z.object({ on: z.boolean() }),
+      run: (s, { on }) => s.shapes.setSeveral(on)
     }),
 
     // Pen

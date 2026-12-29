@@ -5,6 +5,7 @@ import { FloatingBar, FloatingBarSeparator } from '../../shared/ui/FloatingBar';
 import { placeAtBottom } from '../../shared/ui/placeBeside';
 import { ScrubNumber } from '../../shared/ui/ScrubNumber';
 import { SketchIcon, type SketchIconName } from '../../shared/ui/SketchIcon';
+import { combinations, type Combination } from './combineShapes';
 import { maxLineWidth, shapeKinds, type ShapeLook, type ShapeSettings, type ShapeStyle } from './createShapes';
 import styles from './Shapes.module.css';
 
@@ -23,14 +24,18 @@ export function ShapeBar(props: {
   color: string;
   /** Whether there is a fill and a line to choose. */
   paints: boolean;
-  /** Whether a shape is selected that can be copied and deleted. */
-  selected: boolean;
+  /** How many shapes are selected, to be copied, deleted and, if several, combined. */
+  selected: number;
+  /** Whether taps add to what is selected; undefined where nothing is selected with taps. */
+  several?: boolean;
   /** The part of the canvas free of the board, in CSS pixels. */
   area: ViewSize & { left: number };
   onKind: (kind: ShapeSettings['kind']) => void;
   onStyle: (style: ShapeStyle) => void;
   /** Receives a style while it is dragged, and nothing once it is dropped. */
   onPreview: (style: ShapeStyle | undefined) => void;
+  onSeveral: (on: boolean) => void;
+  onCombine: (how: Combination) => void;
   onDuplicate: () => void;
   onRemove: () => void;
   children?: JSX.Element;
@@ -51,6 +56,17 @@ export function ShapeBar(props: {
             </button>
           )}
         </For>
+        <Show when={props.several !== undefined}>
+          <button
+            type="button"
+            aria-label="Select several"
+            title="Select several: taps add to what is selected, as with Shift"
+            aria-pressed={props.several ? 'true' : 'false'}
+            onClick={() => props.onSeveral(!props.several)}
+          >
+            <SketchIcon name="several" size={20} />
+          </button>
+        </Show>
         <FloatingBarSeparator />
       </Show>
       {props.children}
@@ -92,7 +108,17 @@ export function ShapeBar(props: {
           onChange={(radius) => props.onStyle({ radius })}
         />
       </Show>
-      <Show when={props.selected}>
+      <Show when={props.selected > 1}>
+        <FloatingBarSeparator />
+        <For each={combinations}>
+          {(how) => (
+            <button type="button" aria-label={combined[how].label} title={combined[how].title} onClick={() => props.onCombine(how)}>
+              <SketchIcon name={combined[how].icon} size={20} />
+            </button>
+          )}
+        </For>
+      </Show>
+      <Show when={props.selected > 0}>
         <FloatingBarSeparator />
         <button type="button" aria-label="Duplicate the shape" title="Duplicate" onClick={() => props.onDuplicate()}>
           <SketchIcon name="copy" size={20} />
@@ -175,8 +201,15 @@ function Length(props: {
   );
 }
 
+const combined: Record<Combination, { label: string; title: string; icon: SketchIconName }> = {
+  unite: { label: 'Unite', title: 'Unite: one shape of all of their area', icon: 'shapesUnite' },
+  subtract: { label: 'Subtract', title: 'Subtract: cut the upper shapes out of the lowest', icon: 'shapesSubtract' },
+  intersect: { label: 'Intersect', title: 'Intersect: keep what all of them cover', icon: 'shapesIntersect' },
+  exclude: { label: 'Exclude', title: 'Exclude: keep what only one of them covers', icon: 'shapesExclude' }
+};
+
 const kinds: Record<ShapeSettings['kind'], { label: string; title: string; icon: SketchIconName }> = {
-  select: { label: 'Select shapes', title: 'Select: press a shape to move it', icon: 'select' },
+  select: { label: 'Select shapes', title: 'Select: press a shape to move it, drag beside shapes to select those in a box', icon: 'select' },
   pen: { label: 'Pen', title: 'Pen: draw point by point, or change the points of the selected shape · P', icon: 'penCurve' },
   rect: { label: 'Rectangle', title: 'Rectangle: drag to draw, Shift for a square', icon: 'shapeRect' },
   ellipse: { label: 'Ellipse', title: 'Ellipse: drag to draw, Shift for a circle', icon: 'shapeEllipse' },

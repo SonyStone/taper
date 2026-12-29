@@ -15,6 +15,12 @@ export function heldOutline(points: readonly Point[], closed = true): CanvasMark
   return [{ ...line, color: markEdge, width: 3.5 }, { ...line, color: markAccent, width: 1.5 }];
 }
 
+/** The box that picks what lies in it. */
+export function boxMarks(corners: readonly Point[]): CanvasMark[] {
+  const line = { kind: 'line', points: flat(corners), closed: true } as const;
+  return [{ ...line, color: markEdge, width: 3 }, { ...line, dash: [5, 4], color: markAccent, width: 1.25 }];
+}
+
 /** Handles to drag, white with a line of the accent color. */
 export function handles(points: readonly Point[], look: { shape?: PointShape; size?: number; offset?: readonly [x: number, y: number] } = {}): CanvasMark {
   const { shape = 'square', size = 13, offset } = look;

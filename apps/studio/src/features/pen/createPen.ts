@@ -23,7 +23,7 @@ export function createPen(options: {
   /** The shape tool is active with the pen chosen. */
   active: () => boolean;
   shapes: Pick<Shapes,
-    'held' | 'selected' | 'find' | 'outlined' | 'select' | 'deselect' | 'show' | 'revert' | 'put' | 'add' | 'draw' | 'remove' | 'nextPaint'
+    'held' | 'selected' | 'find' | 'outlined' | 'select' | 'deselect' | 'show' | 'revert' | 'put' | 'add' | 'draw' | 'remove' | 'nextPaint' | 'several'
   > & { canvasAction: Pick<Shapes['canvasAction'], 'enabled'> };
   /** Where a pen or a mouse is over the drawing without pressing, if one is. */
   hovered: () => Point | undefined;
@@ -184,7 +184,7 @@ export function createPen(options: {
         const from = shiftKey && at?.tail && !hitAt(at, point, reach(), options.scale())
           ? onEighth(at.lines[at.tail.line]!.nodes[tailNode(at.lines, at.tail).node]!, point)
           : point;
-        contact = { from: point, node: from, at, hit: at && hitAt(at, point, reach(), options.scale()), adds: shiftKey, moved: false };
+        contact = { from: point, node: from, at, hit: at && hitAt(at, point, reach(), options.scale()), adds: shiftKey || shapes.several(), moved: false };
       },
       move(point: Point, { shiftKey }: { shiftKey: boolean }) {
         if (!contact) {

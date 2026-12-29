@@ -30,6 +30,8 @@ function mount(layers: VectorLayerView[] = [], held = false) {
       activeLayer: () => drawing().activeId,
       selectLayer: (activeId) => { setDrawing((state) => ({ ...state, activeId })); },
       scale: () => 2,
+      toScreen: ({ x, y }) => ({ x: x * 2, y: y * 2 }),
+      toDocument: ({ x, y }) => ({ x: x / 2, y: y / 2 }),
       canEdit: () => true,
       async commit(command): Promise<OperationSettlement> {
         commands.push(command);
@@ -77,6 +79,8 @@ function mount(layers: VectorLayerView[] = [], held = false) {
             : { activeId: 'new', layers: [...layers, { id: 'new', shapes: [command.shape] }] };
         case 'put':
           return change(command.layerId, (shapes) => shapes.map((shape) => command.shapes.find(({ id }) => id === shape.id) ?? shape));
+        case 'replace':
+          return change(command.layerId, (shapes) => [...shapes.filter(({ id }) => !command.ids.includes(id)), ...command.shapes]);
         case 'remove':
           return change(command.layerId, (shapes) => shapes.filter(({ id }) => !command.ids.includes(id)));
         default:
@@ -221,6 +225,74 @@ it('puts a copy on top and removes the selected shape', async () => {
   flush();
   expect(layers()[0]!.shapes.map(({ id }) => id)).toEqual(['one']);
   expect(shapes.selected()).toBeUndefined();
+});
+
+it('selects several with a box, Shift or the switch, and moves, colors, copies and deletes them together', async () => {
+  const { shapes, commands, drag, layers } = mount([{ id: 'a', shapes: [square('one', 0, 0), square('two', 40, 0), square('far', 200, 0)] }]);
+  shapes.update({ kind: 'select' });
+  flush();
+  const ids = () => shapes.chosen().map(({ id }) => id);
+  // The box reaches into both.
+  shapes.canvasAction.run({ x: 45, y: 30 });
+  shapes.canvasAction.move({ x: 15, y: 10 }, pen);
+  flush();
+  expect(shapes.box()).toHaveLength(4);
+  shapes.canvasAction.end(false);
+  flush();
+  expect([ids(), shapes.selected(), shapes.box()]).toEqual([['one', 'two'], undefined, undefined]);
+  expect(shapes.framed()?.geometry).toEqual({ kind: 'rect', width: 60, height: 20 });
+
+  await drag([10, 10], [15, 10]);
+  expect(layers()[0]!.shapes.map((shape) => corner(shape)!.x)).toEqual([5, 45, 200]);
+  await shapes.style({ fill: '#00ff00' });
+  expect(layers()[0]!.shapes.map(({ fill }) => fill)).toEqual(['#00ff00', '#00ff00', '#ff0000']);
+  expect(commands.map(({ action }) => action)).toEqual(['put', 'put']);
+
+  shapes.setSeveral(true);
+  flush();
+  await drag([10, 10]);
+  expect(ids()).toEqual(['two']);
+  await drag([210, 10]);
+  expect(ids()).toEqual(['two', 'far']);
+  await shapes.duplicate();
+  flush();
+  expect(layers()[0]!.shapes).toHaveLength(5);
+  expect(ids()).toHaveLength(2);
+  await shapes.remove();
+  flush();
+  expect(layers()[0]!.shapes.map(({ id }) => id)).toEqual(['one', 'two', 'far']);
+});
+
+it('resizes several by the box around them, their lines staying as wide', async () => {
+  const lined = { ...square('two', 40, 0), stroke: { color: '#000000', width: 3 } };
+  const { shapes, drag, layers } = mount([{ id: 'a', shapes: [square('one', 0, 0), lined] }]);
+  shapes.update({ kind: 'select' });
+  flush();
+  await drag([-5, 30], [70, -5]);
+  expect(shapes.chosen()).toHaveLength(2);
+  const handle = shapes.dragHandle({ x: 1, y: 1 }, { x: 60, y: 20 })!;
+  handle.move({ x: 120, y: 40 }, false);
+  flush();
+  expect(shapes.framed()?.geometry).toEqual({ kind: 'rect', width: 120, height: 40 });
+  handle.done(false);
+  await vi.waitFor(() => expect(layers()[0]!.shapes[1]).toMatchObject({
+    geometry: { width: 40, height: 40 }, matrix: [1, 0, 0, 1, 80, 0], stroke: { width: 3 }
+  }));
+});
+
+it('makes one shape of several, and says so where nothing would be left', async () => {
+  const { shapes, commands, drag, layers } = mount([{ id: 'a', shapes: [square('one', 0, 0), square('two', 10, 0), square('far', 200, 0)] }]);
+  shapes.update({ kind: 'select' });
+  flush();
+  await drag([-5, -5], [35, 25]);
+  await shapes.combine('unite');
+  flush();
+  expect(commands.at(-1)).toMatchObject({ action: 'replace', ids: ['one', 'two'] });
+  expect(shapes.selected()).toMatchObject({ geometry: { kind: 'path', subpaths: [{ closed: true, nodes: { length: 4 } }] } });
+
+  await drag([-5, -5], [205, 25]);
+  await expect(shapes.combine('intersect')).rejects.toThrow('Nothing would be left');
+  expect(layers()[0]!.shapes).toHaveLength(2);
 });
 
 it('finds shapes only on layers that show', () => {

@@ -255,7 +255,9 @@ export function createTestServices() {
     layerPicker: { cancel: vi.fn(), toggle: () => spies.pickLayer() },
     fill: { update: vi.fn() },
     gradient: { fillSelection: vi.fn(), update: vi.fn() },
-    shapes: { update: vi.fn(), selected: () => undefined, remove: vi.fn(), duplicate: vi.fn(), deselect: vi.fn() },
+    shapes: {
+      update: vi.fn(), chosen: () => [], remove: vi.fn(), duplicate: vi.fn(), deselect: vi.fn(), combine: vi.fn(), setSeveral: vi.fn()
+    },
     pen: {
       view: () => undefined, picked: () => undefined, drawing: () => false,
       setKind: vi.fn(), setSlides: vi.fn(), remove: vi.fn(), finish: vi.fn(), release: vi.fn()

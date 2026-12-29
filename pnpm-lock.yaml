@@ -78,6 +78,9 @@ catalogs:
     neverthrow:
       specifier: ^8.2.0
       version: 8.2.0
+    path-bool:
+      specifier: 1.0.5
+      version: 1.0.5
     solid-js:
       specifier: 2.0.5
       version: 2.0.5
@@ -237,6 +240,9 @@ importers:
       neverthrow:
         specifier: 'catalog:'
         version: 8.2.0
+      path-bool:
+        specifier: 'catalog:'
+        version: 1.0.5
       solid-js:
         specifier: 'catalog:'
         version: 2.0.5
@@ -2477,6 +2483,9 @@ packages:
     resolution: {integrity: sha512-w9UMqWwJxHNOvoNzSJ2oPF5wvYcvP7jUvYzhp67yEhTi17ZDBBC1z9pTdGuzjD+EFIqLSYRweZjqfiPzQ06Ebg==}
     engines: {node: '>= 0.4'}
 
+  gl-matrix@3.4.4:
+    resolution: {integrity: sha512-latSnyDNt/8zYUB6VIJ6PCh2jBjJX6gnDsoCZ7LyW7GkqrD51EWwa9qCoGixj8YqBtETQK/xY7OmpTF8xz1DdQ==}
+
   glob@11.1.0:
     resolution: {integrity: sha512-vuNwKSaKiqm7g0THUBu2x7ckSs3XJLXE+2ssL7/MfTGPLLcrJQ/4Uq1CjPTtO5cCIiRxqvN6Twy1qOwhL0Xjcw==}
     engines: {node: 20 || >=22}
@@ -2887,6 +2896,9 @@ packages:
 
   parse5@8.0.1:
     resolution: {integrity: sha512-z1e/HMG90obSGeidlli3hj7cbocou0/wa5HacvI3ASx34PecNjNQeaHNo5WIZpWofN9kgkqV1q5YvXe3F0FoPw==}
+
+  path-bool@1.0.5:
+    resolution: {integrity: sha512-HJ6WkELaTJvf6klSmUIi19UwoW4i84lV4ZteW+JmgoqmXc795fKMb0PTd6P7ZH2s7Ypfn+g8PSMe6ZXomztKig==}
 
   path-key@3.1.1:
     resolution: {integrity: sha512-ojmeN0qd+y0jszEtoY48r0Peq5dwMEkIlCOu6Q5f41lfkswXuKtYrhgoTpLnyIcHm24Uhqx+5Tqm2InSwLhE6Q==}
@@ -5427,6 +5439,8 @@ snapshots:
       es-errors: 1.3.0
       get-intrinsic: 1.3.0
 
+  gl-matrix@3.4.4: {}
+
   glob@11.1.0:
     dependencies:
       foreground-child: 3.3.1
@@ -5813,6 +5827,10 @@ snapshots:
   parse5@8.0.1:
     dependencies:
       entities: 8.0.0
+
+  path-bool@1.0.5:
+    dependencies:
+      gl-matrix: 3.4.4
 
   path-key@3.1.1: {}
 

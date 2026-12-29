@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import type { Point } from '@taperpaint/core/camera';
 import 'fake-indexeddb/auto';
 import { applyMatrix, type VectorShape } from '@taperpaint/core/vectorShapes';
 import { createRoot, createSignal, flush } from 'solid-js';
@@ -462,7 +463,7 @@ async function mount(answer?: Parameters<typeof serveFonts>[0], originals: Photo
       stop();
       document.body.replaceChildren();
     };
-    const common = { scale: () => 1, canEdit: () => true };
+    const common = { scale: () => 1, toScreen: (point: Point) => point, toDocument: (point: Point) => point, canEdit: () => true };
     const shapes = createShapes({
       ...common,
       active: () => tool() === 'text' || tool() === 'shape',

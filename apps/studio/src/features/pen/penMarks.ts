@@ -1,6 +1,6 @@
 import type { Point } from '@taperpaint/core/camera';
 import type { CanvasMark, PointShape } from '@taperpaint/core/canvasMarks';
-import { flat, markAccent, markEdge } from '../canvas-marks';
+import { boxMarks, flat, markAccent, markEdge } from '../canvas-marks';
 import type { PenView } from './createPen';
 import { curveCount, curveOf, kindOf, type PathLine } from './pathEdit';
 import { ghostHandles, shownHandles, tailNode, type Hit, type Handhold } from './pathHit';
@@ -37,10 +37,7 @@ export function penMarks(view: PenView, scale: number): CanvasMark[] {
     dot(dots(false, true), 'circle', 9, '#ffffff', markAccent),
     dot(dots(true, false), 'square', 11, markAccent, '#ffffff'),
     dot(dots(true, true), 'circle', 12, markAccent, '#ffffff'),
-    ...(box ? [
-      { kind: 'line', points: flat(box), closed: true, color: markEdge, width: 3 },
-      { kind: 'line', points: flat(box), closed: true, dash: [5, 4], color: markAccent, width: 1.25 }
-    ] satisfies CanvasMark[] : []),
+    ...(box ? boxMarks(box) : []),
     ...(hover ? hoverMarks(view, hover, scale) : []),
     ...(note ? [label(note.at, note.text)] : [])
   ].filter((mark) => mark.kind !== 'points' || mark.points.length > 0);

@@ -467,7 +467,7 @@ export function LegoStudio(
     const text = writing();
     return text && { ...text.shape, fill: text.look.fill ?? undefined };
   };
-  const nextIsText = () => session.tools.tool() === 'text' && !session.tools.shapes.selected();
+  const nextIsText = () => session.tools.tool() === 'text' && !session.tools.shapes.chosen().length;
   const rightInset = () => Math.max(0, session.host.size().width - canvasArea().left - canvasArea().width);
 
   /** The edge of the hand that does not hold the pen. */
@@ -629,8 +629,15 @@ export function LegoStudio(
                   kind={session.tools.tool() === 'shape' && !writing() ? session.tools.shapes.settings().kind : undefined}
                   look={session.tools.shapes.look(writtenShape())}
                   color={session.tools.current().color}
-                  paints={session.tools.tool() === 'shape' || !!writing() || !!session.tools.shapes.selected()}
-                  selected={!writing() && !!session.tools.shapes.selected()}
+                  paints={session.tools.tool() === 'shape' || !!writing() || session.tools.shapes.chosen().length > 0}
+                  selected={writing() ? 0 : session.tools.shapes.chosen().length}
+                  several={
+                    session.tools.shapes.settings().kind === 'select' || (session.tools.pen.works() && !session.tools.pen.drawing())
+                      ? session.tools.shapes.several()
+                      : undefined
+                  }
+                  onSeveral={(on) => void services.operators.dispatch('shape.setSeveral', { on }, { source: 'session' })}
+                  onCombine={(how) => void services.operators.dispatch('shape.combine', { how }, { source: 'session' })}
                   area={actionArea()}
                   onKind={(kind) => void services.operators.dispatch('shape.configure', { kind }, { source: 'session' })}
                   onStyle={(style) => void (writing() ? session.tools.text.paint(style) : session.tools.shapes.style(style))}

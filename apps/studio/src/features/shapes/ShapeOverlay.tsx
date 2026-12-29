@@ -3,7 +3,7 @@ import { filledParts, placedOutline, type VectorShape } from '@taperpaint/core/v
 import type { CanvasMark } from '@taperpaint/core/canvasMarks';
 import { createMemo, createSignal, For, onCleanup, Show } from 'solid-js';
 import { boxPoint, isLine, lineEnds, type ShapeHandle } from './shapeDrag';
-import { handles as handleMarks, heldOutline, markAccent, markEdge, outward, type DrawMarks } from '../canvas-marks';
+import { boxMarks, flat, handles as handleMarks, heldOutline, markAccent, markEdge, outward, type DrawMarks } from '../canvas-marks';
 import type { Shapes } from './createShapes';
 import styles from './Shapes.module.css';
 
@@ -14,8 +14,12 @@ import styles from './Shapes.module.css';
  * canvas shows the handles; what is here can be pressed.
  */
 export function ShapeOverlay(props: {
-  /** The selected shape, if any. */
+  /** The selected shape, if any, or a box around several. */
   shape: VectorShape | undefined;
+  /** The selected shapes, whose outlines show in a box around several. */
+  members: readonly VectorShape[];
+  /** The corners of the box that picks shapes. */
+  box: readonly Point[] | undefined;
   /** The shape being drawn. */
   drawing: VectorShape | undefined;
   /** Document point to CSS pixels of the canvas, and back. */
@@ -33,7 +37,11 @@ export function ShapeOverlay(props: {
   const [dragging, setDragging] = createSignal(false);
   onCleanup(() => release?.());
 
-  props.draw('shape', () => (props.drawing || !props.shape ? [] : shapeMarks(props.shape, props.scale)));
+  props.draw('shape', () => [
+    ...(!props.drawing && props.shape ? shapeMarks(props.shape, props.scale) : []),
+    ...(!props.drawing && props.shape && props.members.length > 1 ? props.members.flatMap(memberMarks) : []),
+    ...(props.box ? boxMarks(props.box) : [])
+  ]);
 
   const local = (event: PointerEvent) => {
     const box = svg.getBoundingClientRect();
@@ -121,6 +129,13 @@ function shapeMarks(shape: VectorShape, scale: number): CanvasMark[] {
     handleMarks([top], { shape: 'circle', size: 17, offset: turn }),
     handleMarks(boxHandles(shape, scale).map(at), { size: 15 })
   ];
+}
+
+/** The outline of one of several selected shapes. */
+function memberMarks(shape: VectorShape): CanvasMark[] {
+  return placedOutline(shape).filter(({ curves }) => curves.length).map(({ start, curves }) => ({
+    kind: 'curve', points: flat([start, ...curves.flat()]), color: markAccent, width: 1.25
+  }));
 }
 
 /**

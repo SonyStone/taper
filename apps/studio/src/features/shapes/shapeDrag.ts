@@ -1,6 +1,7 @@
+import { curvePoint } from '@taperpaint/core/bezier';
 import type { Point } from '@taperpaint/core/camera';
 import {
-  applyMatrix, geometryBox, invertMatrix, multiplyMatrix, placeShape,
+  applyMatrix, geometryBox, invertMatrix, multiplyMatrix, placedOutline, placeShape, shapeAt,
   type ShapeMatrix, type VectorShape
 } from '@taperpaint/core/vectorShapes';
 
@@ -85,6 +86,71 @@ export function dragShape(shape: VectorShape, handle: ShapeHandle, start: Point,
   return resized(shape, handle, start, end, even || shape.geometry.kind === 'text');
 }
 
+/** The upright box around the outlines of `shapes`, as a rectangle to drag. */
+export function boxAround(shapes: readonly VectorShape[]): VectorShape {
+  const boxes = shapes.map(({ geometry, matrix }) => {
+    const { left, top, right, bottom } = geometryBox(geometry);
+    const corners = [{ x: left, y: top }, { x: right, y: top }, { x: right, y: bottom }, { x: left, y: bottom }];
+    return corners.map((corner) => applyMatrix(matrix, corner));
+  }).flat();
+  const [xs, ys] = [boxes.map(({ x }) => x), boxes.map(({ y }) => y)];
+  const [left, top] = [Math.min(...xs), Math.min(...ys)];
+  return {
+    id: 'box', matrix: [1, 0, 0, 1, left, top], geometry: { kind: 'rect', width: Math.max(...xs) - left, height: Math.max(...ys) - top }
+  };
+}
+
+/** The matrix that takes what lies in the rectangle `from` along as that becomes `to`; a side without length has no scale. */
+export function turnOf(from: VectorShape, to: VectorShape): ShapeMatrix {
+  const [a, b] = [geometryBox(from.geometry), geometryBox(to.geometry)];
+  const scale = (before: number, after: number) => (before ? after / before : 1);
+  const grown = multiplyMatrix(to.matrix, [scale(a.right, b.right), 0, 0, scale(a.bottom, b.bottom), 0, 0]);
+  return multiplyMatrix(grown, invertMatrix(from.matrix)!);
+}
+
+/** Whether `shape` reaches into `box`, the corners of one that is upright on the screen. */
+export function touchesBox(shape: VectorShape, box: readonly Point[], toScreen: (point: Point) => Point): boolean {
+  const corners = box.map(toScreen);
+  const [xs, ys] = [corners.map(({ x }) => x), corners.map(({ y }) => y)];
+  const [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  // A box inside of a shape touches its paint only.
+  if (shapeAt([shape], box[0]!, 0)) {
+    return true;
+  }
+
+  return placedOutline(shape).some(({ start, curves }) => {
+    let from = start;
+    return curves.some(([out, into, to]) => {
+      const curve = [from, out, into, to].map(toScreen) as [Point, Point, Point, Point];
+      from = to;
+      let before = curve[0];
+      return Array.from({ length: boxSteps }, (_, step) => curvePoint(curve, (step + 1) / boxSteps)).some((point) => {
+        const crossed = crosses(before, point);
+        before = point;
+        return crossed;
+      });
+    });
+  });
+
+  /** Whether any of the line from `a` to `b` is in the box. */
+  function crosses(a: Point, b: Point) {
+    let [enters, leaves] = [0, 1];
+    for (const [at, by, least, most] of [[a.x, b.x - a.x, left, right], [a.y, b.y - a.y, top, bottom]] as const) {
+      if (!by) {
+        if (at < least || at > most) {
+          return false;
+        }
+      } else {
+        const [first, second] = [(least - at) / by, (most - at) / by];
+        enters = Math.max(enters, Math.min(first, second));
+        leaves = Math.min(leaves, Math.max(first, second));
+      }
+    }
+
+    return enters <= leaves;
+  }
+}
+
 function resized(
   shape: VectorShape, handle: { x: number; y: number }, start: Point, end: Point, even: boolean
 ): VectorShape {
@@ -127,3 +193,6 @@ function onEighth(from: Point, to: Point): Point {
   const along = (to.x - from.x) * Math.cos(angle) + (to.y - from.y) * Math.sin(angle);
   return { x: from.x + along * Math.cos(angle), y: from.y + along * Math.sin(angle) };
 }
+
+/** Straight lines a curve is taken for when a box is held against it. */
+const boxSteps = 24;

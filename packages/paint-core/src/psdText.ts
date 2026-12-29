@@ -1,5 +1,6 @@
 import type { PsdLayerEffect, PsdText, PsdTextRun } from '@taperpaint/psd';
 import { z } from 'zod';
+import { isGradient } from './vectorPaint';
 import { multiplyMatrix, shapeBounds, type ShapeMatrix, type TextGeometry, type VectorShape } from './vectorShapes';
 
 const finite = z.number().finite();
@@ -28,7 +29,7 @@ export function movePsdText(text: PsdText, matrix: ShapeMatrix): PsdText {
 /** What `shape` is as a type layer, with its line as a layer effect; undefined for what cannot be one. */
 export function toPsdText(shape: VectorShape): { text: PsdText; stroke?: LayerStroke } | undefined {
   const { geometry, matrix, fill, stroke } = shape;
-  if (geometry.kind !== 'text' || !geometry.typeset || !geometry.text || fill === undefined || geometry.spans?.some((span) => span.fill === null)) {
+  if (geometry.kind !== 'text' || !geometry.typeset || !geometry.text || fill === undefined || isGradient(fill) || isGradient(stroke?.color) || geometry.spans?.some((span) => span.fill === null)) {
     return undefined;
   }
 

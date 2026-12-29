@@ -1,7 +1,8 @@
 import { curvePoint } from '@taperpaint/core/bezier';
 import type { Point } from '@taperpaint/core/camera';
+import { gradientMatrix } from '@taperpaint/core/vectorPaint';
 import {
-  applyMatrix, geometryBox, invertMatrix, multiplyMatrix, placedOutline, placeShape, shapeAt,
+  applyMatrix, geometryBox, invertMatrix, movedShape, multiplyMatrix, placedOutline, placeShape, shapeAt,
   type ShapeMatrix, type VectorShape
 } from '@taperpaint/core/vectorShapes';
 
@@ -72,15 +73,19 @@ export function dragShape(shape: VectorShape, handle: ShapeHandle, start: Point,
     const turn: ShapeMatrix = [
       cos, sin, -sin, cos, center.x - cos * center.x + sin * center.y, center.y - sin * center.x - cos * center.y
     ];
-    return { ...shape, matrix: multiplyMatrix(turn, shape.matrix) };
+    return movedShape(shape, turn);
   }
 
   if ('end' in handle) {
-    const ends = lineEnds(shape);
+    const before = lineEnds(shape);
+    const ends: [Point, Point] = [...before];
     const fixed = ends[1 - handle.end]!;
     const moved = { x: ends[handle.end].x + end.x - start.x, y: ends[handle.end].y + end.y - start.y };
     ends[handle.end] = even ? onEighth(fixed, moved) : moved;
-    return { ...shape, ...drawnShape('line', ...ends) };
+    const back = invertMatrix(gradientMatrix(...before));
+    // A gradient along the line goes on running along it.
+    const along = back ? movedShape(shape, multiplyMatrix(gradientMatrix(...ends), back)) : shape;
+    return { ...along, ...drawnShape('line', ...ends) };
   }
 
   return resized(shape, handle, start, end, even || shape.geometry.kind === 'text');
@@ -187,7 +192,7 @@ function awayFromZero(scale: number, length: number) {
 }
 
 /** `to` turned about `from` to the nearest multiple of 45°. */
-function onEighth(from: Point, to: Point): Point {
+export function onEighth(from: Point, to: Point): Point {
   const step = Math.PI / 4;
   const angle = Math.round(Math.atan2(to.y - from.y, to.x - from.x) / step) * step;
   const along = (to.x - from.x) * Math.cos(angle) + (to.y - from.y) * Math.sin(angle);

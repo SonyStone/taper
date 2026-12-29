@@ -2,7 +2,8 @@ import { TILE_SIZE } from './brush';
 import { MAX_DOCUMENT_TILES } from './document';
 import { packTile, tileCoordinates, tileHasAlpha } from './tilePixels';
 import type { Point } from './camera';
-import { filledParts, miterLimit, placedOutline, shapeBounds, strokeBand, type Curves, type VectorShape } from './vectorShapes';
+import { channels, isGradient, type Paint } from './vectorPaint';
+import { filledParts, invertMatrix, miterLimit, placedOutline, shapeBounds, strokeBand, type Curves, type VectorShape } from './vectorShapes';
 
 /**
  * Paints vector shapes into tiles of premultiplied RGBA8, as a vector layer's pixels are made: smooth edges, one
@@ -12,11 +13,11 @@ export function createVectorPainter() {
   const context = tileContext();
   /** Where a shape that lets through is put together, so that its line does not show its fill. */
   let whole: OffscreenCanvasRenderingContext2D | undefined;
-  /** Where one paint of a shape is made hard. */
+  /** Where one paint of a shape is made hard, or gets its gradient. */
   let layer: OffscreenCanvasRenderingContext2D | undefined;
 
-  /** The outline of each shape that its line follows, that line where it has widths of its own, and what of it has which color. */
-  const paths = new WeakMap<VectorShape, { whole: Path2D; band?: Path2D; parts: { fill: string; path: Path2D }[] }>();
+  /** The outline of each shape that its line follows, that line where it has widths of its own, and what of it has which paint. */
+  const paths = new WeakMap<VectorShape, { whole: Path2D; band?: Path2D; parts: { fill: Paint; path: Path2D }[] }>();
 
   return {
     /** The tile at `key` with `shapes`, bottom to top, or undefined where none of them paints; `hard` as in `ShapeLook`. */
@@ -62,55 +63,75 @@ export function createVectorPainter() {
   };
 
   function paint(context: OffscreenCanvasRenderingContext2D, shape: VectorShape) {
-    const { whole, band, parts } = pathsOf(shape);
-    for (const { fill, path } of parts) {
-      context.fillStyle = fill;
-      context.fill(path);
-    }
-
-    if (shape.stroke) {
-      if (band) {
-        context.fillStyle = shape.stroke.color;
-        context.fill(band);
+    for (const { paint, draw } of stepsOf(shape)) {
+      if (isGradient(paint)) {
+        lay(context, paint, draw, false);
+      } else {
+        draw(context, paint);
       }
-
-      context.strokeStyle = shape.stroke.color;
-      context.lineWidth = shape.stroke.width;
-      context.lineCap = shape.stroke.cap ?? 'round';
-      context.lineJoin = shape.stroke.join ?? 'round';
-      context.stroke(whole);
     }
   }
 
   /** Paints `shape` with every pixel either covered or not, each of its paints decided for itself. */
   function paintHard(context: OffscreenCanvasRenderingContext2D, shape: VectorShape) {
-    const { fill: _, stroke: __, ...bare } = shape;
-    const steps: { shape: VectorShape; color: string }[] = [
-      ...filledParts(shape).map(({ fill, part }) => ({ shape: { ...bare, ...part, fill }, color: fill })),
-      ...(shape.stroke ? [{ shape: { ...bare, stroke: shape.stroke }, color: shape.stroke.color }] : [])
+    for (const { paint, draw } of stepsOf(shape)) {
+      lay(context, paint, draw, true);
+    }
+  }
+
+  /** What paints `shape`, bottom to top. */
+  function stepsOf(shape: VectorShape): { paint: Paint; draw: Draw }[] {
+    const { whole, band, parts } = pathsOf(shape);
+    const { stroke } = shape;
+    return [
+      ...parts.map(({ fill, path }) => ({
+        paint: fill,
+        draw(context: OffscreenCanvasRenderingContext2D, color: string) {
+          context.fillStyle = color;
+          context.fill(path);
+        }
+      })),
+      ...(stroke ? [{
+        paint: stroke.color,
+        draw(context: OffscreenCanvasRenderingContext2D, color: string) {
+          if (band) {
+            context.fillStyle = color;
+            context.fill(band);
+          }
+
+          context.strokeStyle = color;
+          context.lineWidth = stroke.width;
+          context.lineCap = stroke.cap ?? 'round';
+          context.lineJoin = stroke.join ?? 'round';
+          context.stroke(whole);
+        }
+      }] : [])
     ];
+  }
+
+  /** Lays what `draw` covers over `context` in `paint`, `hard` without shades along its edges. */
+  function lay(context: OffscreenCanvasRenderingContext2D, paint: Paint, draw: Draw, hard: boolean) {
     layer ??= tileContext();
-    for (const step of steps) {
-      layer.setTransform(1, 0, 0, 1, 0, 0);
-      layer.clearRect(0, 0, TILE_SIZE, TILE_SIZE);
-      layer.setTransform(context.getTransform());
-      paint(layer, step.shape);
+    layer.setTransform(1, 0, 0, 1, 0, 0);
+    layer.clearRect(0, 0, TILE_SIZE, TILE_SIZE);
+    layer.setTransform(context.getTransform());
+    draw(layer, '#000000');
+    if (hard) {
       const image = layer.getImageData(0, 0, TILE_SIZE, TILE_SIZE);
-      const color = parseInt(step.color.slice(1), 16);
-      for (let index = 0; index < image.data.length; index += 4) {
-        const covered = image.data[index + 3]! >= 128;
-        image.data[index] = covered ? color >> 16 : 0;
-        image.data[index + 1] = covered ? (color >> 8) & 255 : 0;
-        image.data[index + 2] = covered ? color & 255 : 0;
-        image.data[index + 3] = covered ? 255 : 0;
+      for (let index = 3; index < image.data.length; index += 4) {
+        image.data[index] = image.data[index]! >= 128 ? 255 : 0;
       }
 
       layer.putImageData(image, 0, 0);
-      const transform = context.getTransform();
-      context.setTransform(1, 0, 0, 1, 0, 0);
-      context.drawImage(layer.canvas, 0, 0);
-      context.setTransform(transform);
     }
+
+    layer.globalCompositeOperation = 'source-in';
+    fillWhole(layer, paint);
+    layer.globalCompositeOperation = 'source-over';
+    const transform = context.getTransform();
+    context.setTransform(1, 0, 0, 1, 0, 0);
+    context.drawImage(layer.canvas, 0, 0);
+    context.setTransform(transform);
   }
 
   function pathsOf(shape: VectorShape) {
@@ -127,6 +148,38 @@ export function createVectorPainter() {
 
     return own;
   }
+}
+
+/** Draws something in one color, where the transform of `context` has it. */
+type Draw = (context: OffscreenCanvasRenderingContext2D, color: string) => void;
+
+/** Paints all of a tile, whose place on the drawing `context` has as its transform. */
+function fillWhole(context: OffscreenCanvasRenderingContext2D, paint: Paint) {
+  const transform = context.getTransform();
+  context.setTransform(1, 0, 0, 1, 0, 0);
+  context.beginPath();
+  context.rect(0, 0, TILE_SIZE, TILE_SIZE);
+  if (!isGradient(paint)) {
+    context.fillStyle = paint;
+  } else if (invertMatrix(paint.matrix)) {
+    const { x, y } = paint.focus ?? { x: 0, y: 0 };
+    const gradient = paint.kind === 'linear' ? context.createLinearGradient(0, 0, 1, 0) : context.createRadialGradient(x, y, 0, 0, 0, 1);
+    paint.stops.forEach((stop) => gradient.addColorStop(stop.at, cssColor(stop)));
+    // The outline is where it was made, and the color lies as the transform of now has it.
+    context.setTransform(transform);
+    context.transform(...paint.matrix);
+    context.fillStyle = gradient;
+  } else {
+    // A gradient without length has only its end.
+    context.fillStyle = cssColor(paint.stops.at(-1)!);
+  }
+
+  context.fill();
+  context.setTransform(transform);
+}
+
+function cssColor({ color, alpha = 1 }: { color: string; alpha?: number }) {
+  return `rgb(${channels(color).join(' ')} / ${alpha})`;
 }
 
 /** Paints `shapes` as {@link createVectorPainter} does; see its `tile`. */

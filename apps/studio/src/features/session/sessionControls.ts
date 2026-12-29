@@ -17,7 +17,7 @@ export function toolControls(
   toolset: SessionTools, operators: Dispatcher
 ) {
   const {
-    uploads, mixer, brushAdjust, colorPicker, layerPicker, fill, gradient, shapes, pen, pencil, lineWidth, reshape, text, quickShape, recentPresets,
+    uploads, mixer, brushAdjust, colorPicker, layerPicker, fill, gradient, shapes, pen, pencil, lineWidth, reshape, shapeGradient, text, quickShape, recentPresets,
     canChangeBrush, selectionTool, paintsWithBrush, supportsSymmetry, masksWithBrush
   } = toolset;
 
@@ -53,6 +53,7 @@ export function toolControls(
     /** The pencil of the shape tool. */
     pencil: sessionView(pencil, 'view', 'cuts'),
     /** The line widths of the shape tool. */
+    shapeGradient: sessionView(shapeGradient, 'view', 'works', 'part', 'both', 'kind', 'picked', 'canRemove', 'setStop', 'revert'),
     lineWidth: sessionView(lineWidth, 'view', 'works', 'picked', 'oneSided', 'varies', 'setWidth', 'revert'),
     /** The reshaping of the shape tool. */
     reshape: sessionView(reshape, 'view'),

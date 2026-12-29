@@ -37,3 +37,17 @@ it('writes letters of several colors as paths under one line', () => {
   const written = writeSvg([{ ...layer, shapes: [text] }]);
   expect(written.match(/fill="[^"]+"/g)).toEqual(['fill="#111111"', 'fill="#333333"', 'fill="none"']);
 });
+
+it('writes gradients in plain numbers where they are neither slanted nor stretched, and under the transform of what they paint', () => {
+  const stops = [{ at: 0, color: '#ff0000' }, { at: 1, color: '#0000ff', alpha: 0.5 }];
+  const colors = '<stop offset="0" stop-color="#ff0000"/><stop offset="1" stop-color="#0000ff" stop-opacity="0.5"/>';
+  const gradients = (shape: VectorShape) => /<defs>(.*)<\/defs>/.exec(writeSvg([{ ...layer, shapes: [shape] }]))?.[1];
+  expect(gradients({ ...rect, fill: { kind: 'linear', matrix: [0, 40, -40, 0, 10, 5], stops } }))
+    .toBe(`<linearGradient id="gradient-1" gradientUnits="userSpaceOnUse" x1="10" y1="5" x2="10" y2="45">${colors}</linearGradient>`);
+  expect(gradients({ ...rect, fill: { kind: 'radial', matrix: [30, 0, 0, 10, 10, 5], focus: { x: 0.5, y: 0 }, stops } }))
+    .toBe(`<radialGradient id="gradient-1" gradientUnits="userSpaceOnUse" gradientTransform="matrix(30 0 0 10 10 5)" cx="0" cy="0" r="1" fx="0.5" fy="0">${colors}</radialGradient>`);
+  // A quarter turned box has its own space, where what runs down on the drawing runs to the right.
+  const turned = { ...rect, matrix: [0, 1, -1, 0, 50, 0] as VectorShape['matrix'], fill: { kind: 'linear' as const, matrix: [0, 40, -40, 0, 50, 0] as VectorShape['matrix'], stops } };
+  expect(gradients(turned)).toContain('x1="0" y1="0" x2="40" y2="0"');
+  expect(writeSvg([{ ...layer, shapes: [turned] }])).toContain('fill="url(#gradient-1)"');
+});

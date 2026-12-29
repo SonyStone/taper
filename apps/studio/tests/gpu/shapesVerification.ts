@@ -3,6 +3,7 @@ import { createDocument, type TileChange } from '@taperpaint/core/document';
 import { createPaintRenderer } from '@taperpaint/core/gpu/renderer';
 import { createShapesDraw, createShapesTarget } from '@taperpaint/core/testing/gpu/shapesDraw';
 import { unpackTile } from '@taperpaint/core/tilePixels';
+import { isGradient, type Paint } from '@taperpaint/core/vectorPaint';
 import { miterLimit, type VectorShape } from '@taperpaint/core/vectorShapes';
 import { createVectorPainter, pathData } from '@taperpaint/core/vectorTiles';
 import { tgpu } from 'typegpu';
@@ -11,7 +12,7 @@ import { addMask } from './layerMaskVerification';
 /**
  * Draws shapes from their curves and compares every pixel with a 2D canvas that draws the same paths under the same
  * camera: fills with holes, lines of each cap and join, see-through shapes, more of them than one round has room for and
- * edges without shades, at several zooms, turned and mirrored, and while the zoom changes. Then that a view shows a layer of them as an export shows
+ * edges without shades, gradients, at several zooms, turned and mirrored, and while the zoom changes. Then that a view shows a layer of them as an export shows
  * the pixels it has of them, with a mask and a layer clipped to it, also in the part of a frame that alone is drawn anew.
  */
 export async function verifyShapes(report: (message: string) => void) {
@@ -24,8 +25,6 @@ export async function verifyShapes(report: (message: string) => void) {
   const errors: string[] = [];
   device.addEventListener('uncapturederror', (event) => errors.push(event.error.message));
   const root = tgpu.initFromDevice({ device });
-  const wrong: string[] = [];
-  const all: string[] = []; const say = report; report = (m) => { all.push(m); say(m); };
   try {
     for (const [name, camera, density] of views) {
       for (const [what, shapes] of Object.entries(scenes)) {
@@ -46,10 +45,15 @@ export async function verifyShapes(report: (message: string) => void) {
         const corners = what === 'ends and corners' ? shapes.length : 0;
         assert(smooth.far <= corners && smooth.largest < 40, `${name}, ${what}: ${smooth.far} pixels are not covered as they should be`);
         assert(!hard.far, `${name}, ${what}: ${hard.far} pixels with hard edges are not as they should be`);
+        if (what === 'gradients') {
+          const inside = compared(await drawn(root, shapes, false, camera, density), painted(covers), (index) => onEdge(covers, index), 3);
+          assert(!inside.far, `${name}: ${inside.far} pixels of gradients have another color`);
+        }
       }
     }
 
     await verifyZoomSteps(root, report);
+    await verifyGradientPixels(root, report);
     // Every one of the sides to its left adds to a pixel, and nothing of that may stay where they are over.
     for (const [what, shape] of Object.entries(streaky)) {
       const wide = 2048;
@@ -66,10 +70,34 @@ export async function verifyShapes(report: (message: string) => void) {
     device.destroy();
   }
 
-  assert(!wrong.length, all.join("\n"));
   report('PASS: shapes cover what a canvas fills and strokes');
   await verifyLayers(report);
   report('ALL SHAPE CHECKS PASSED');
+}
+
+/** The pixels a layer has of gradients are those a view shows at their size. */
+async function verifyGradientPixels(root: ReturnType<typeof tgpu.initFromDevice>, report: (message: string) => void) {
+  const shapes = scenes.gradients!;
+  const camera: Camera = { x: 64, y: 64, zoom: 1, angle: 0, mirrored: false };
+  const covers = coversOf(shapes, camera, 1);
+  for (const hard of [false, true]) {
+    const shown = await drawn(root, shapes, hard, camera, 1);
+    const tile = unpackTile(createVectorPainter().tile(shapes, '0,0', hard)!);
+    const part = shown.map((_, index) => tile[Math.floor(index / 512) * 1024 + (index % 512)]!);
+    const { far, largest } = compared(shown, part, (index) => onEdge(covers, index), 3);
+    assert(!far, `${far} pixels of gradients are not as the view shows them, by up to ${largest}${hard ? ', with hard edges' : ''}`);
+  }
+
+  report('PASS: the pixels of gradients are as a view shows them');
+}
+
+/** Whether an edge of a shape is in a pixel or in one beside it. */
+function onEdge(covers: readonly Cover[], index: number) {
+  return covers.some(({ covered: { fill, line } }) => [fill, line].some((cover) => {
+    const across = Math.sqrt(cover.length);
+    const around = [-across, 0, across].flatMap((row) => [index + row - 1, index + row, index + row + 1]);
+    return around.some((beside) => cover[beside] !== undefined && cover[beside] !== cover[index]) || (cover[index]! > 0 && cover[index]! < 1);
+  }));
 }
 
 /** After a change of zoom a view without time to spare shows its shapes at once, and one of them anew with every frame. */
@@ -197,7 +225,24 @@ const scenes: Record<string, readonly VectorShape[]> = {
   // Each as large as the view and more, so that every one takes a round of its own.
   'large see-through shapes': ['#ff0000', '#00c000', '#0000ff'].map((fill, index): VectorShape => ({
     id: fill, matrix: at(index * 20, index * 30), geometry: { kind: 'ellipse', width: 230, height: 220 }, fill, opacity: 0.4, stroke: { color: '#000000', width: 6 }
-  }))
+  })),
+  gradients: [
+    {
+      id: 'across', matrix: at(10, 10), geometry: { kind: 'rect', width: 100, height: 60 }, stroke: { color: '#203040', width: 4 },
+      // Slanted, with a hard edge between two of its colors, and colors that end before the shape does.
+      fill: { kind: 'linear', matrix: [60, 20, -10, 40, 30, 20], stops: [{ at: 0, color: '#ff0000' }, { at: 0.4, color: '#ffff00' }, { at: 0.4, color: '#0040ff' }, { at: 1, color: '#00c060' }] }
+    },
+    {
+      id: 'around', matrix: [0.8, 0.6, -0.6, 0.8, 90, 60], geometry: { kind: 'ellipse', width: 110, height: 90 }, opacity: 0.7,
+      fill: { kind: 'radial', matrix: [50, 30, -20, 35, 110, 130], focus: { x: 0.5, y: -0.3 }, stops: [{ at: 0.1, color: '#ffffff' }, { at: 0.6, color: '#c02080', alpha: 0.6 }, { at: 1, color: '#101040' }] }
+    },
+    {
+      id: 'along', matrix: at(20, 130), geometry: { kind: 'path', subpaths: [{ closed: false, nodes: [{ x: 0, y: 60, out: { x: 40, y: 0 } }, { x: 120, y: 40, in: { x: 60, y: 90 } }] }] },
+      stroke: { width: 14, color: { kind: 'linear', matrix: [120, 0, 0, 120, 20, 130], stops: [{ at: 0, color: '#00a0ff' }, { at: 1, color: '#ff6000', alpha: 0.2 }] } }
+    },
+    // Without length there is only the end.
+    { id: 'flat', matrix: at(150, 10), geometry: { kind: 'rect', width: 60, height: 40 }, fill: { kind: 'linear', matrix: [0, 0, 0, 0, 170, 20], stops: [{ at: 0, color: '#ff0000' }, { at: 1, color: '#208040' }] } }
+  ]
 };
 
 /** Shapes on the left of the view with a hair far to the right, so that their bounds go there. */
@@ -254,7 +299,11 @@ async function readBack(device: GPUDevice, encoder: GPUCommandEncoder, texture: 
 }
 
 /** What a shape paints with and how much of each pixel that covers. */
-type Cover = Pick<VectorShape, 'fill' | 'stroke' | 'opacity'> & { covered: { fill: Float32Array; line: Float32Array } };
+type Cover = {
+  opacity: number | undefined; covered: { fill: Float32Array; line: Float32Array };
+  /** The color there, with straight alpha. */
+  colors: { fill: ArrayLike<number>; line: ArrayLike<number> };
+};
 
 /** How much of each pixel shapes cover by a 2D canvas, whose own shades are coarse, so it draws much larger and is averaged. */
 function coversOf(shapes: readonly VectorShape[], camera: Camera, density: number): Cover[] {
@@ -277,7 +326,7 @@ function coversOf(shapes: readonly VectorShape[], camera: Camera, density: numbe
     const { fill, stroke, opacity } = shape;
     const path = new Path2D(pathData(shape));
     return {
-      fill, stroke, opacity,
+      opacity, colors: { fill: colorsOf(fill), line: colorsOf(stroke?.color) },
       covered: {
         fill: covered(() => fill && context.fill(path)),
         line: covered(() => {
@@ -292,6 +341,31 @@ function coversOf(shapes: readonly VectorShape[], camera: Camera, density: numbe
       }
     };
   });
+
+  /** The colors a canvas of the size of the view has when it is all painted with `paint`. */
+  function colorsOf(paint: Paint | undefined): ArrayLike<number> {
+    const context = new OffscreenCanvas(width, height).getContext('2d')!;
+    context.beginPath();
+    context.rect(0, 0, width, height);
+    if (isGradient(paint)) {
+      const { x, y } = paint.focus ?? { x: 0, y: 0 };
+      const flat = !paint.matrix[0];
+      const style = paint.kind === 'linear' ? context.createLinearGradient(0, 0, 1, 0) : context.createRadialGradient(x, y, 0, 0, 0, 1);
+      paint.stops.forEach(({ at, color, alpha = 1 }) => style.addColorStop(at, color + Math.round(alpha * 255).toString(16).padStart(2, '0')));
+      if (!flat) {
+        // The outline is where it was made, and the gradient goes where the transform puts it.
+        context.setTransform(new DOMMatrix().scale(1 / finer).multiply(placed));
+        context.transform(...paint.matrix);
+      }
+
+      context.fillStyle = flat ? paint.stops.at(-1)!.color : style;
+    } else {
+      context.fillStyle = paint ?? 'transparent';
+    }
+
+    context.fill();
+    return context.getImageData(0, 0, width, height).data;
+  }
 
   /** How much of each pixel `draw` paints. */
   function covered(draw: () => void): Float32Array {
@@ -317,21 +391,18 @@ function coversOf(shapes: readonly VectorShape[], camera: Camera, density: numbe
 /** Those paints one over another, premultiplied. */
 function painted(covers: readonly Cover[]): Float32Array {
   const out = new Float32Array(covers[0]!.covered.fill.length * 4);
-  for (const { fill, stroke, opacity = 1, covered } of covers) {
+  for (const { opacity = 1, covered, colors } of covers) {
     for (let index = 0; index < out.length; index++) {
-      const lined = covered.line[index >> 2]!;
-      const filled = covered.fill[index >> 2]! * (1 - lined);
-      const own = (channelOf(stroke?.color, index % 4) * lined + channelOf(fill, index % 4) * filled) * opacity;
+      const alphas = [colors.line, colors.fill].map((color) => color[index | 3]! / 255) as [number, number];
+      const lined = covered.line[index >> 2]! * alphas[0];
+      const filled = covered.fill[index >> 2]! * alphas[1] * (1 - lined);
+      const channel = (color: ArrayLike<number>) => (index % 4 === 3 ? 255 : color[index]!);
+      const own = (channel(colors.line) * lined + channel(colors.fill) * filled) * opacity;
       out[index] = own + out[index]! * (1 - (lined + filled) * opacity);
     }
   }
 
   return out;
-}
-
-/** A channel of `color` from 0 to 255; that of its alpha is opaque. */
-function channelOf(color: string | undefined, channel: number) {
-  return color ? (channel === 3 ? 255 : parseInt(color.slice(1 + channel * 2, 3 + channel * 2), 16)) : 0;
 }
 
 /** Pixels of the large canvas along a side of one of the view. */

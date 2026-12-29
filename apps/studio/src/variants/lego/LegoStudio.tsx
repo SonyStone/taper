@@ -22,6 +22,7 @@ import { SelectionActions } from '../../features/selection';
 import { LineWidthControls } from '../../features/line-width';
 import { PencilControls } from '../../features/pencil';
 import { ReshapeControls } from '../../features/reshape';
+import { ShapeGradientControls } from '../../features/shape-gradient';
 import { ShapeBar } from '../../features/shapes';
 import { createKeyboardInset, isText, TextControls } from '../../features/text';
 import {
@@ -681,6 +682,23 @@ export function LegoStudio(
                       onWidth={(share) => void services.operators.dispatch('width.set', { share }, { source: 'session' })}
                       onPreview={(share) => void (share === undefined ? session.tools.lineWidth.revert() : session.tools.lineWidth.setWidth(share, false))}
                       onRemove={() => void services.operators.dispatch('width.delete', undefined, { source: 'session' })}
+                    />
+                  </Show>
+                  <Show when={session.tools.tool() === 'shape' && session.tools.shapes.settings().kind === 'gradient'}>
+                    <ShapeGradientControls
+                      works={session.tools.shapeGradient.works()}
+                      both={session.tools.shapeGradient.both()}
+                      part={session.tools.shapeGradient.part()}
+                      kind={session.tools.shapeGradient.kind()}
+                      picked={session.tools.shapeGradient.picked()}
+                      canRemove={session.tools.shapeGradient.canRemove()}
+                      color={session.tools.current().color}
+                      onPart={(part) => void services.operators.dispatch('shapeGradient.setPart', { part }, { source: 'session' })}
+                      onKind={(kind) => void services.operators.dispatch('shapeGradient.setKind', { kind }, { source: 'session' })}
+                      onReverse={() => void services.operators.dispatch('shapeGradient.reverse', undefined, { source: 'session' })}
+                      onStop={(patch) => void services.operators.dispatch('shapeGradient.setStop', patch, { source: 'session' })}
+                      onPreview={(alpha) => void (alpha === undefined ? session.tools.shapeGradient.revert() : session.tools.shapeGradient.setStop({ alpha }, false))}
+                      onRemove={() => void services.operators.dispatch('shapeGradient.delete', undefined, { source: 'session' })}
                     />
                   </Show>
                   <Show when={session.tools.reshape.view()}>

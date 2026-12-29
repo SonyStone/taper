@@ -1,13 +1,14 @@
 import { z } from 'zod';
 import { curvePoint } from './bezier';
 import type { Point } from './camera';
+import { applyMatrix, invertMatrix, multiplyMatrix, type ShapeMatrix } from './shapeMatrix';
 import { cornerKinds, lineCurves, lineParts } from './vectorCorners';
+import { colorSchema as color, isGradient, movedPaint, paintSchema, type Paint } from './vectorPaint';
 import { createLineWidths, lineBand, linePart, type LinePart, type WidthStop } from './vectorWidths';
 
 const finite = z.number().finite();
 const point = z.object({ x: finite, y: finite });
 const length = finite.min(0).max(1_000_000);
-const color = z.string().regex(/^#[0-9a-f]{6}$/i);
 
 /**
  * A point of a path. `in` and `out` are where its curves are pulled to, before and after it; the path is straight
@@ -122,13 +123,13 @@ export const vectorShapeSchema = z.object({
   /** `[a, b, c, d, e, f]`: the outline's (x, y) lies at (a x + c y + e, b x + d y + f) of the drawing. */
   matrix: z.tuple([finite, finite, finite, finite, finite, finite]),
   /** What the outline holds, by the nonzero rule; absent for a hollow shape. */
-  fill: color.optional(),
+  fill: paintSchema.optional(),
   /**
    * The line along the outline, half of its width on either side, in pixels of the drawing whatever `matrix` does. Its
    * ends and joins are round unless they say otherwise; a pointed join is cut where it would be longer than four widths.
    */
   stroke: z.object({
-    color, width: finite.positive().max(5_000), cap: z.enum(['butt', 'square']).optional(), join: z.enum(['miter', 'bevel']).optional()
+    color: paintSchema, width: finite.positive().max(5_000), cap: z.enum(['butt', 'square']).optional(), join: z.enum(['miter', 'bevel']).optional()
   }).optional(),
   /** How much the whole shape covers, its line over its fill; all of it by default. */
   opacity: finite.min(0).max(1).optional()
@@ -145,7 +146,7 @@ export type VectorGeometry = VectorShape['geometry'];
 export type TextGeometry = z.infer<typeof textSchema>;
 export type TextSpan = z.infer<typeof spanSchema>;
 export type VectorNode = z.infer<typeof nodeSchema>;
-export type ShapeMatrix = VectorShape['matrix'];
+export { applyMatrix, invertMatrix, multiplyMatrix, type ShapeMatrix };
 /** A rectangle along the axes; right and bottom are exclusive where it names pixels. */
 export type ShapeBounds = { left: number; top: number; right: number; bottom: number };
 
@@ -167,6 +168,11 @@ export function isSpacedText({ geometry }: VectorShape): boolean {
 /** Whether `shape` is text that looks different in places. */
 export function isMixedText({ geometry }: VectorShape): boolean {
   return geometry.kind === 'text' && !!geometry.spans?.length;
+}
+
+/** Whether `shape` is painted with a gradient. */
+export function hasGradient({ fill, stroke }: VectorShape): boolean {
+  return isGradient(fill) || isGradient(stroke?.color);
 }
 
 /** Whether `shape` has corners apart from their points, a line with ends or joins that are not round, or lets through. */
@@ -276,17 +282,17 @@ export function strokeBand(shape: VectorShape): { band: Point[][]; stroked: Curv
 const bands = new WeakMap<VectorShape, { band: Point[][]; stroked: Curves[] }>();
 
 /**
- * What `shape` fills and with which color, bottom to top: all of it in one, except for text whose letters differ. Its
+ * What `shape` fills and with which paint, bottom to top: all of it in one, except for text whose letters differ. Its
  * line goes around the whole shape, over all of these.
  */
-export function filledParts(shape: VectorShape): { fill: string; part: Pick<VectorShape, 'geometry' | 'matrix'> }[] {
+export function filledParts(shape: VectorShape): { fill: Paint; part: Pick<VectorShape, 'geometry' | 'matrix'> }[] {
   const { geometry, matrix, fill } = shape;
   if (geometry.kind !== 'text' || !geometry.tints?.length) {
     return fill === undefined ? [] : [{ fill, part: shape }];
   }
 
   const { tints, letters } = geometry;
-  const parts = new Map<string | null, TextGeometry['letters']>([[fill ?? null, []]]);
+  const parts = new Map<Paint | null, TextGeometry['letters']>([[fill ?? null, []]]);
   let next = 0;
   for (const [index, letter] of letters.entries()) {
     while (tints[next] && index >= tints[next]!.to) {
@@ -397,11 +403,14 @@ function withCorners(line: Subpath, growth: number): Subpath {
 }
 
 /**
- * `shape` with its outline lying where `matrix` puts it. The scale in it goes into the outline, so that the placement
+ * The shape with its outline lying where `matrix` puts it, and its gradients taken along. The scale in it goes into the outline, so that the placement
  * keeps only where the shape is and how it is turned; its line and its rounded corners stay as they are. Letters are
  * scaled by their height, and what they are stretched by beyond that stays in the placement.
  */
-export function placeShape(shape: VectorShape, [a, b, c, d, e, f]: ShapeMatrix): VectorShape {
+export function placeShape(before: VectorShape, matrix: ShapeMatrix): VectorShape {
+  const back = invertMatrix(before.matrix);
+  const shape = back ? withMovedPaint(before, multiplyMatrix(matrix, back)) : before;
+  const [a, b, c, d, e, f] = matrix;
   const high = Math.hypot(c, d);
   const wide = shape.geometry.kind === 'text' ? high : Math.hypot(a, b);
   return wide && high
@@ -411,33 +420,20 @@ export function placeShape(shape: VectorShape, [a, b, c, d, e, f]: ShapeMatrix):
 
 /** Moves `shape` over the drawing. */
 export function moveShapeBy(shape: VectorShape, dx: number, dy: number): VectorShape {
-  const [a, b, c, d, e, f] = shape.matrix;
-  return { ...shape, matrix: [a, b, c, d, e + dx, f + dy] };
+  return movedShape(shape, [1, 0, 0, 1, dx, dy]);
 }
 
-/** `first` applied after `then`. */
-export function multiplyMatrix(first: ShapeMatrix, then: ShapeMatrix): ShapeMatrix {
-  const [a, b, c, d, e, f] = first;
-  const [g, h, i, j, k, l] = then;
-  return [a * g + c * h, b * g + d * h, a * i + c * j, b * i + d * j, a * k + c * l + e, b * k + d * l + f];
+/** `shape` as `by`, which only moves, turns and mirrors, moves the drawing under it. */
+export function movedShape(shape: VectorShape, by: ShapeMatrix): VectorShape {
+  return { ...withMovedPaint(shape, by), matrix: multiplyMatrix(by, shape.matrix) };
 }
 
-/** Where `matrix` puts `point`. */
-export function applyMatrix([a, b, c, d, e, f]: ShapeMatrix, { x, y }: Point): Point {
-  return { x: a * x + c * y + e, y: b * x + d * y + f };
-}
-
-/** The matrix that takes back `matrix`, or undefined for one that flattens everything onto a line. */
-export function invertMatrix([a, b, c, d, e, f]: ShapeMatrix): ShapeMatrix | undefined {
-  const determinant = a * d - b * c;
-  if (!determinant) {
-    return undefined;
-  }
-
-  return [
-    d / determinant, -b / determinant, -c / determinant, a / determinant,
-    (c * f - d * e) / determinant, (b * e - a * f) / determinant
-  ];
+function withMovedPaint(shape: VectorShape, by: ShapeMatrix): VectorShape {
+  const { fill, stroke } = shape;
+  return {
+    ...shape, ...(isGradient(fill) && { fill: movedPaint(fill, by) }),
+    ...(stroke && isGradient(stroke.color) && { stroke: { ...stroke, color: movedPaint(stroke.color, by) } })
+  };
 }
 
 function scaled(geometry: VectorGeometry, wide: number, high: number): VectorGeometry {

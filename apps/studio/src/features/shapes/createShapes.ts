@@ -2,6 +2,7 @@ import type { Point } from '@taperpaint/core/camera';
 import { nodeShows } from '@taperpaint/core/document';
 import type { OperationSettlement } from '@taperpaint/core/operations/document';
 import { moveShapeBy, multiplyMatrix, placeShape, shapeAt, type VectorShape } from '@taperpaint/core/vectorShapes';
+import type { Paint } from '@taperpaint/core/vectorPaint';
 import { maxStabilizerLevel } from '@taperpaint/core/strokeSettings';
 import { createMemo, createSignal } from 'solid-js';
 import { createStoredSettings } from '../../shared/createStoredSettings';
@@ -16,9 +17,8 @@ import type { VectorCommand } from './vectorEdit';
  * vector layer or on a new one, and selects it; a tap selects the shape under it, on any vector layer. A drag that
  * starts on a selected shape moves what is selected, and with `select` chosen a drag takes hold of any shape, or beside
  * them picks those that its box touches. Several shapes are of one layer; Shift or `several` puts more to them.
- * With `pen`, `pencil`, `width` or `reshape` chosen the contacts are theirs, see `createPen`, `createPencil`, `createLineWidth` and `createReshape`.
- * Touch keeps
- * navigating. Text among the shapes is changed as they are, but written by the text tool. Changes show at once and are kept, as one undo step, when the drag ends; a cancelled drag changes nothing.
+ * With `pen`, `pencil`, `width`, `reshape` or `gradient` chosen the contacts are theirs, see `createPen`, `createPencil`, `createLineWidth`,
+ * `createReshape` and `createShapeGradient`. Touch keeps navigating. Text among the shapes is changed as they are, but written by the text tool. Changes show at once and are kept, as one undo step, when the drag ends; a cancelled drag changes nothing.
  * Must be created within a Solid owner.
  */
 export function createShapes(options: {
@@ -106,7 +106,7 @@ export function createShapes(options: {
       }
 
       const { kind, width, radius } = settings();
-      const { fill, stroke } = paint(kind === 'select' || kind === 'width' || kind === 'reshape' ? 'rect' : kind === 'pencil' ? 'pen' : kind);
+      const { fill, stroke } = paint(kind === 'select' || kind === 'width' || kind === 'reshape' || kind === 'gradient' ? 'rect' : kind === 'pencil' ? 'pen' : kind);
       return { kind, fill, stroke: stroke?.color, width, radius, opacity: 1 };
     },
     deselect: () => setSelection(undefined),
@@ -263,7 +263,7 @@ export function createShapes(options: {
         } else if (kind === 'select') {
           contact.box = boxOf(start, point);
           setBox(contact.box);
-        } else if (kind !== 'pen' && kind !== 'pencil' && kind !== 'width' && kind !== 'reshape') {
+        } else if (kind !== 'pen' && kind !== 'pencil' && kind !== 'width' && kind !== 'reshape' && kind !== 'gradient') {
           contact.drawn = newShape(contact.drawn?.id ?? crypto.randomUUID(), kind, start, point, shiftKey);
           setDrawing(contact.drawn);
         }
@@ -495,9 +495,10 @@ export function vectorLayersOf({ nodes }: {
 export type ShapeSettings = {
   /**
    * What a drag draws; `select` draws nothing and takes hold of the shapes there are, `pen` works on their points,
-   * `pencil` draws lines by hand, `width` makes lines wider and thinner on their way and `reshape` pushes outlines.
+   * `pencil` draws lines by hand, `width` makes lines wider and thinner on their way, `reshape` pushes outlines and
+   * `gradient` has colors run into each other.
    */
-  kind: ShapeKind | 'select' | 'pen' | 'pencil' | 'width' | 'reshape';
+  kind: ShapeKind | 'select' | 'pen' | 'pencil' | 'width' | 'reshape' | 'gradient';
   filled: boolean;
   stroked: boolean;
   /** The same for what the pen and the pencil draw, which is lines more often than areas. */
@@ -518,8 +519,8 @@ export type ShapeSettings = {
 /** What the tool's bar shows; see `look` of {@link createShapes}. */
 export type ShapeLook = {
   kind: ShapeSettings['kind'] | 'path' | 'text';
-  fill: string | undefined;
-  stroke: string | undefined;
+  fill: Paint | undefined;
+  stroke: Paint | undefined;
   width: number;
   radius: number;
   /** From 0 to 1. */
@@ -530,10 +531,10 @@ export type ShapeLook = {
 export type ShapeStyle = { fill?: string | null; stroke?: string | null; width?: number; radius?: number; opacity?: number };
 
 /** What the tool can do, in the order the bar lists it. */
-export const shapeKinds = ['select', 'pen', 'pencil', 'width', 'reshape', 'rect', 'ellipse', 'line'] as const satisfies readonly ShapeSettings['kind'][];
+export const shapeKinds = ['select', 'pen', 'pencil', 'width', 'reshape', 'gradient', 'rect', 'ellipse', 'line'] as const satisfies readonly ShapeSettings['kind'][];
 
 /** The kinds that work on the selected shape. */
-const keepsSelection: ReadonlySet<ShapeSettings['kind']> = new Set(['select', 'pen', 'width', 'reshape']);
+const keepsSelection: ReadonlySet<ShapeSettings['kind']> = new Set(['select', 'pen', 'width', 'reshape', 'gradient']);
 
 /** A shape and the layer it is on. */
 export type PlacedShape = { layerId: string; shape: VectorShape };

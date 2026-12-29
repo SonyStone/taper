@@ -169,14 +169,15 @@ describe('vector layers', () => {
     ['spaced letters', { ...written, tracking: 0.1 }, 13],
     ['an opacity', { ...written, opacity: 0.5 }, 14],
     ['a changing width', { kind: 'path', subpaths: [{ closed: false, nodes: [{ x: 0, y: 0 }, { x: 9, y: 0 }], widths: [{ at: 0.5, left: 0, right: 2 }] }] }, 15],
-    ['a round corner', { kind: 'path', subpaths: [{ closed: true, nodes: [{ x: 0, y: 0, corner: { radius: 3, kind: 'cut' } }, { x: 9, y: 0 }, { x: 9, y: 9 }] }] }, 14]
+    ['a round corner', { kind: 'path', subpaths: [{ closed: true, nodes: [{ x: 0, y: 0, corner: { radius: 3, kind: 'cut' } }, { x: 9, y: 0 }, { x: 9, y: 9 }] }] }, 14],
+    ['a gradient', { ...written, fill: { kind: 'linear', matrix: [9, 0, 0, 9, 0, 0], stops: [{ at: 0, color: '#ff0000' }, { at: 1, color: '#0000ff', alpha: 0.5 }] } }, 17]
   ])('are saved in a format of their own once there is %s, which builds without it refuse', async (_what, geometry, version) => {
     const document = createDocument();
-    document.commit([change('vector', 1)], layer('vector', [rect({}), { ...text({}), ...splitOpacity(geometry) }]));
+    document.commit([change('vector', 1)], layer('vector', [rect({}), { ...text({}), ...splitPaint(geometry) }]));
     const saved = snapshotDocument(document.nodes, document.activeId, defaultCamera());
     expect(saved.version).toBe(version);
     const file = await writePaintFile(saved, async (data) => data as Uint8Array);
-    expect((await readPaintFile(file)).nodes.find(({ id }) => id === 'vector')).toMatchObject({ shapes: [{}, splitOpacity(geometry)] });
+    expect((await readPaintFile(file)).nodes.find(({ id }) => id === 'vector')).toMatchObject({ shapes: [{}, splitPaint(geometry)] });
   });
 
   it('show their curves or their pixels, with smooth edges or hard ones, as one step that files keep', async () => {
@@ -277,7 +278,7 @@ function hashed(document: ReturnType<typeof createDocument>) {
 }
 
 /** A geometry of the table above, and the opacity of the shape where it names one. */
-function splitOpacity(row: object) {
-  const { opacity, ...geometry } = row as { opacity?: number };
-  return { geometry: geometry as VectorShape['geometry'], ...(opacity === undefined ? {} : { opacity }) };
+function splitPaint(row: object) {
+  const { opacity, fill, ...geometry } = row as Pick<VectorShape, 'opacity' | 'fill'>;
+  return { geometry: geometry as VectorShape['geometry'], ...(opacity === undefined ? {} : { opacity }), ...(fill === undefined ? {} : { fill }) };
 }

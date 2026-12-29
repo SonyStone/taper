@@ -63,6 +63,7 @@ export function createSessionCanvasRouter(actions: {
   pen: CanvasAction;
   pencil: CanvasAction;
   lineWidth: CanvasAction;
+  shapeGradient: CanvasAction;
   reshape: CanvasAction;
   shape: CanvasAction;
 }, active: () => ReadonlySet<ActiveModal>) {
@@ -133,6 +134,11 @@ export function createSessionCanvasRouter(actions: {
       action: admitted(actions.reshape, { modal: 'edit' })
     },
     {
+      id: 'shape-gradient',
+      priority: 'the gradients of the shape tool paint shapes where the tool would move and draw them',
+      action: admitted(actions.shapeGradient, { modal: 'edit' })
+    },
+    {
       id: 'shape',
       priority: 'shape drags and taps claim non-Alt pen/mouse contacts while the shape tool is active',
       action: admitted(actions.shape, { modal: 'edit' })
@@ -164,6 +170,7 @@ export type SessionCanvasRouteId =
   | 'pencil'
   | 'line-width'
   | 'reshape'
+  | 'shape-gradient'
   | 'shape';
 
 /**
@@ -181,7 +188,7 @@ export function createCanvasInput(options: {
   localUndo: Pick<LocalUndo, 'canvasAction'>;
   toolset: Pick<
     SessionTools,
-    'uploads' | 'colorPicker' | 'layerPicker' | 'hiddenLayer' | 'mixer' | 'fill' | 'gradient' | 'shapes' | 'pen' | 'pencil' | 'lineWidth' | 'reshape' | 'text' | 'brushAdjust' | 'quickShape'
+    'uploads' | 'colorPicker' | 'layerPicker' | 'hiddenLayer' | 'mixer' | 'fill' | 'gradient' | 'shapes' | 'pen' | 'pencil' | 'lineWidth' | 'reshape' | 'shapeGradient' | 'text' | 'brushAdjust' | 'quickShape'
   >;
   guards: Pick<DeviceGuards, 'warmup' | 'inkTrail'>;
   developer: Pick<ReturnType<typeof createDeveloperSettings>, 'showPenCursor' | 'markRawReceived' | 'predictStrokes'>;
@@ -275,6 +282,7 @@ export function createCanvasInput(options: {
         pen: toolset.pen.canvasAction,
         pencil: toolset.pencil.canvasAction,
         lineWidth: toolset.lineWidth.canvasAction,
+        shapeGradient: toolset.shapeGradient.canvasAction,
         reshape: toolset.reshape.canvasAction,
         shape: toolset.shapes.canvasAction
       }, editGate.active),

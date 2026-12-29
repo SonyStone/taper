@@ -1,5 +1,6 @@
 import type { Point } from '../camera';
 import { shapeContours } from '../vectorContours';
+import { channels, isGradient, type Gradient, type Paint } from '../vectorPaint';
 import type { VectorShape } from '../vectorShapes';
 
 /**
@@ -12,9 +13,9 @@ export type ShapeItem = {
   top: number;
   cell: number;
   margin: number;
-  /** Premultiplied, transparent for none. */
-  fill: Rgba;
-  line: Rgba;
+  /** A premultiplied color, transparent for none, or a gradient. */
+  fill: ItemPaint;
+  line: ItemPaint;
   opacity: number;
   /** {@link cellInts} numbers for each run of cells, from the top row down; see `CellData` of `createShapesDraw`. */
   cells: Uint32Array;
@@ -22,6 +23,7 @@ export type ShapeItem = {
   sides: Uint32Array;
 };
 type Rgba = readonly [number, number, number, number];
+export type ItemPaint = Rgba | Gradient;
 
 /** Numbers of a run of cells in {@link ShapeItem}. */
 export const cellInts = 8;
@@ -41,16 +43,16 @@ export function shapeCells(shape: VectorShape, level: number): readonly ShapeIte
   // In the farthest view a pixel is four times as large, and contours that lie in each other must not both cover a part of one.
   const { fills, line } = shapeContours(shape, precision * pixel, 4 * Math.SQRT2 * pixel);
   const { opacity = 1 } = shape;
-  const parts = fills.map(({ color, contours }): Part => ({ fill: contours, line: noContours, fillColor: rgba(color), lineColor: none }));
+  const parts = fills.map(({ color, contours }): Part => ({ fill: contours, line: noContours, fillPaint: painted(color), linePaint: none }));
   if (line) {
     // A line lies over the last of the fills, and lets through together with it.
-    const last = parts.pop() ?? { fill: noContours, fillColor: none };
-    parts.push({ ...last, line: line.contours, lineColor: rgba(line.color) });
+    const last = parts.pop() ?? { fill: noContours, fillPaint: none };
+    parts.push({ ...last, line: line.contours, linePaint: painted(line.color) });
   }
 
-  const items = parts.flatMap(({ fill, line, fillColor, lineColor }) => {
+  const items = parts.flatMap(({ fill, line, fillPaint, linePaint }) => {
     const grid = gridOf(fill, line, pixel);
-    return grid ? [{ ...grid, fill: fillColor, line: lineColor, opacity }] : [];
+    return grid ? [{ ...grid, fill: fillPaint, line: linePaint, opacity }] : [];
   });
   // Two views, such as the canvas and a small picture of it, ask for the same shape at levels of their own.
   made.set(shape, [{ level, items }, ...(known ?? [])].slice(0, 2));
@@ -66,7 +68,7 @@ export function keptCells(shape: VectorShape, level: number): { level: number; i
 /** Shapes never change, and a drag of one leaves the others of its layer as they are. */
 const made = new WeakMap<VectorShape, { level: number; items: readonly ShapeItem[] }[]>();
 
-type Part = { fill: Contours; line: Contours; fillColor: Rgba; lineColor: Rgba };
+type Part = { fill: Contours; line: Contours; fillPaint: ItemPaint; linePaint: ItemPaint };
 type Contours = readonly (readonly Point[])[];
 const noContours: Contours = [];
 
@@ -267,8 +269,8 @@ function packed(filled: CellSides, lined: CellSides, columns: number, rows: numb
   return { cells: Uint32Array.from(cells), sides: Uint32Array.from(sides) };
 }
 
-function rgba(color: string): Rgba {
-  return [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16) / 255).concat(1) as unknown as Rgba;
+function painted(paint: Paint): ItemPaint {
+  return isGradient(paint) ? paint : (channels(paint).map((channel) => channel / 255).concat(1) as unknown as Rgba);
 }
 
 const none: Rgba = [0, 0, 0, 0];

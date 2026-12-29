@@ -1,4 +1,5 @@
-import { filledParts, miterLimit, shapeBounds, strokeBand, type VectorGeometry, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { isGradient, movedPaint, type Gradient, type Paint } from '@taperpaint/core/vectorPaint';
+import { filledParts, invertMatrix, miterLimit, shapeBounds, strokeBand, type VectorGeometry, type VectorShape } from '@taperpaint/core/vectorShapes';
 import { outlineData, pathData } from '@taperpaint/core/vectorTiles';
 
 /** A layer of shapes to write, bottom to top; `blend` is one of the drawing's blend modes. */
@@ -14,44 +15,60 @@ export function writeSvg(
   layers: readonly SvgLayer[], area?: { left: number; top: number; width: number; height: number }, bands: ReadonlyMap<VectorShape, VectorGeometry> = new Map()
 ): string {
   const { left, top, width, height } = area ?? around(layers.flatMap(({ shapes }) => shapes));
+  const gradients: string[] = [];
   const groups = layers.map(({ name, opacity, blend, shapes }) => element('g', {
     id: name || undefined, opacity: opacity < 1 ? number(opacity) : undefined,
     style: cssBlends.has(blend) ? `mix-blend-mode:${blend}` : undefined
-  }, shapes.map((shape) => shapeElement(shape, bands.get(shape))).join('')));
+  }, shapes.map((shape) => shapeElement(shape, paintName, bands.get(shape))).join('')));
   return `${element('svg', {
     xmlns: 'http://www.w3.org/2000/svg', width: number(width), height: number(height),
     viewBox: [left, top, width, height].map(number).join(' ')
-  }, groups.join(''))}\n`;
+  }, `${gradients.length ? element('defs', {}, gradients.join('')) : ''}${groups.join('')}`)}\n`;
+
+  /** How an attribute names `paint`; a gradient is defined for that. */
+  function paintName(paint: Paint): string {
+    if (!isGradient(paint)) {
+      return paint;
+    }
+
+    const id = `gradient-${gradients.length + 1}`;
+    gradients.push(gradientElement(id, paint));
+    return `url(#${id})`;
+  }
 }
 
-function shapeElement(shape: VectorShape, band?: VectorGeometry): string {
+function shapeElement(shape: VectorShape, paintName: (paint: Paint) => string, band?: VectorGeometry): string {
   const { geometry, matrix, stroke } = shape;
   const opacity = shape.opacity === undefined ? undefined : number(shape.opacity);
-  const line = stroke && {
-    stroke: stroke.color, 'stroke-width': number(stroke.width),
-    'stroke-linecap': stroke.cap ?? 'round', 'stroke-linejoin': stroke.join ?? 'round',
-    'stroke-miterlimit': stroke.join === 'miter' ? number(miterLimit) : undefined
-  };
+  const line = (paint: Paint) => ({
+    stroke: paintName(paint), 'stroke-width': number(stroke!.width),
+    'stroke-linecap': stroke!.cap ?? 'round', 'stroke-linejoin': stroke!.join ?? 'round',
+    'stroke-miterlimit': stroke!.join === 'miter' ? number(miterLimit) : undefined
+  });
   if (band && stroke) {
     const lines = strokeBand(shape)!.stroked;
     return element('g', { opacity }, [
-      ...(shape.fill ? [element('path', { d: rounded(pathData(shape)), fill: shape.fill })] : []),
-      element('path', { d: rounded(pathData({ geometry: band, matrix: [1, 0, 0, 1, 0, 0] })), fill: stroke.color }),
-      ...(lines.length ? [element('path', { d: rounded(outlineData(lines)), fill: 'none', ...line })] : [])
+      ...(shape.fill ? [element('path', { d: rounded(pathData(shape)), fill: paintName(shape.fill) })] : []),
+      element('path', { d: rounded(pathData({ geometry: band, matrix: [1, 0, 0, 1, 0, 0] })), fill: paintName(stroke.color) }),
+      ...(lines.length ? [element('path', { d: rounded(outlineData(lines)), fill: 'none', ...line(stroke.color) })] : [])
     ].join(''));
   }
 
   const parts = filledParts(shape);
   if (parts.length > 1 || (parts[0] && parts[0].fill !== shape.fill)) {
     return element('g', { opacity }, [
-      ...parts.map(({ fill, part }) => element('path', { d: rounded(pathData(part)), fill })),
-      ...(line ? [element('path', { d: rounded(pathData(shape)), fill: 'none', ...line })] : [])
+      ...parts.map(({ fill, part }) => element('path', { d: rounded(pathData(part)), fill: paintName(fill) })),
+      ...(stroke ? [element('path', { d: rounded(pathData(shape)), fill: 'none', ...line(stroke.color) })] : [])
     ].join(''));
   }
 
-  const paint = { fill: shape.fill ?? 'none', ...line, opacity };
+  /** The paint of an element whose own transform is `placed`, which its gradients are under as well. */
+  const paint = (placed?: VectorShape['matrix']) => {
+    const here = (paint: Paint) => (placed ? movedPaint(paint, invertMatrix(placed)!) : paint);
+    return { fill: shape.fill ? paintName(here(shape.fill)) : 'none', ...(stroke && line(here(stroke.color))), opacity };
+  };
   if (geometry.kind === 'path' || geometry.kind === 'text' || !isTurn(matrix)) {
-    return element('path', { d: rounded(pathData(shape)), ...paint });
+    return element('path', { d: rounded(pathData(shape)), ...paint() });
   }
 
   const [a, b, c, d, e, f] = matrix;
@@ -62,11 +79,38 @@ function shapeElement(shape: VectorShape, band?: VectorGeometry): string {
   return geometry.kind === 'rect'
     ? element('rect', {
         x: number(x), y: number(y), width: number(width), height: number(height),
-        rx: geometry.radius ? number(Math.min(geometry.radius, width / 2, height / 2)) : undefined, transform, ...paint
+        rx: geometry.radius ? number(Math.min(geometry.radius, width / 2, height / 2)) : undefined, transform, ...paint(straight ? undefined : matrix)
       })
     : element('ellipse', {
-        cx: number(x + width / 2), cy: number(y + height / 2), rx: number(width / 2), ry: number(height / 2), transform, ...paint
+        cx: number(x + width / 2), cy: number(y + height / 2), rx: number(width / 2), ry: number(height / 2), transform,
+        ...paint(straight ? undefined : matrix)
       });
+}
+
+/** `gradient` in the units of the shapes; one that is neither slanted nor stretched has its ends in plain numbers. */
+function gradientElement(id: string, { kind, matrix, focus = { x: 0, y: 0 }, stops }: Gradient): string {
+  const [a, b, c, d, x, y] = matrix;
+  const length = Math.hypot(a, b);
+  const upright = Math.abs(a * c + b * d) <= 1e-6 * length * Math.hypot(c, d);
+  const plain = upright && (kind === 'linear' || (Math.abs(Math.hypot(c, d) - length) <= 1e-6 * length && !focus.x && !focus.y));
+  const shared = {
+    id, gradientUnits: 'userSpaceOnUse',
+    // It is multiplied by coordinates of thousands of pixels.
+    gradientTransform: plain ? undefined : `matrix(${matrix.map((value) => String(Number(value.toPrecision(9)))).join(' ')})`
+  };
+  const colors = stops.map(({ at, color, alpha }) => element('stop', {
+    offset: number(at), 'stop-color': color, 'stop-opacity': alpha === undefined ? undefined : number(alpha)
+  })).join('');
+  if (kind === 'linear') {
+    const [x1, y1, x2, y2] = plain ? [x, y, x + a, y + b] : [0, 0, 1, 0];
+    return element('linearGradient', { ...shared, x1: number(x1), y1: number(y1), x2: number(x2), y2: number(y2) }, colors);
+  }
+
+  return element('radialGradient', {
+    ...shared, ...(plain
+      ? { cx: number(x), cy: number(y), r: number(length) }
+      : { cx: '0', cy: '0', r: '1', fx: number(focus.x), fy: number(focus.y) })
+  }, colors);
 }
 
 /** Whether `matrix` only turns, mirrors and moves, so that a line keeps its width under it. */

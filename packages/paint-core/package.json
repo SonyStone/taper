@@ -101,6 +101,7 @@
     "./tilePixels": "./src/tilePixels.ts",
     "./psdText": "./src/psdText.ts",
     "./vectorCorners": "./src/vectorCorners.ts",
+    "./vectorPaint": "./src/vectorPaint.ts",
     "./vectorShapes": "./src/vectorShapes.ts",
     "./vectorTiles": "./src/vectorTiles.ts",
     "./vectorWidths": "./src/vectorWidths.ts",

@@ -1,5 +1,6 @@
 import { curvePoint, nearestOnCurve, splitCurve, type Curve } from '@taperpaint/core/bezier';
 import type { Point } from '@taperpaint/core/camera';
+import { samePaint } from '@taperpaint/core/vectorPaint';
 import { placedLines, type VectorNode, type VectorShape } from '@taperpaint/core/vectorShapes';
 import { createLineWidths, joinedStops, linePart, movedStops, turnedStops, type LinePart, type LineWidths, type WidthStop } from '@taperpaint/core/vectorWidths';
 import { loadGeometry } from '@taperpaint/geometry';
@@ -391,7 +392,7 @@ function join(runs: Run[]) {
 
 /** Whether two shapes are painted the same, so that a line of both would look as they do. */
 function alike(a: VectorShape, b: VectorShape) {
-  return a.fill === b.fill && a.opacity === b.opacity && a.stroke!.color === b.stroke!.color && a.stroke!.width === b.stroke!.width &&
+  return samePaint(a.fill, b.fill) && a.opacity === b.opacity && samePaint(a.stroke!.color, b.stroke!.color) && a.stroke!.width === b.stroke!.width &&
     a.stroke!.cap === b.stroke!.cap && a.stroke!.join === b.stroke!.join;
 }
 

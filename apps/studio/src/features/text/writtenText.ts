@@ -1,8 +1,9 @@
 import type { Point } from '@taperpaint/core/camera';
+import type { Paint } from '@taperpaint/core/vectorPaint';
 import { applyMatrix, invertMatrix, multiplyMatrix, type TextGeometry, type VectorShape } from '@taperpaint/core/vectorShapes';
 import { weightOf, type Fonts } from '../fonts';
 import { layoutText, sourceOf, type TextLayout, type TextSource } from './textLayout';
-import { clearSpans, stretches, styleSpans, type SpanStyle, type TextRange } from './textSpans';
+import { clearSpans, stretches, styleSpans, type SpanStyle, type TextRange, type WholeStyle } from './textSpans';
 
 /** A shape that is text. */
 export type TextShape = VectorShape & { geometry: TextGeometry };
@@ -70,7 +71,7 @@ export function inOneColor({ geometry, ...shape }: TextShape): TextShape {
  * How the letters of `shape` in `range` look, or what stands at an empty one. Of different ones it is the first that
  * counts; they are bold, italic, underlined or struck through if all of them are.
  */
-export function lookOf(shape: TextShape, { start, end }: TextRange): TextStyle & { fill: string | null } {
+export function lookOf(shape: TextShape, { start, end }: TextRange): TextStyle & { fill: Paint | null } {
   const whole = wholeStyle(shape);
   const parts = stretches(shape.geometry.spans, { start, end: Math.max(end, start + 1) }).map(({ style }) => ({ ...whole, ...style }));
   const [first] = parts;
@@ -83,7 +84,7 @@ export function lookOf(shape: TextShape, { start, end }: TextRange): TextStyle &
 }
 
 /** What stretches of `shape` differ from. */
-export function wholeStyle({ geometry, fill }: TextShape): Required<SpanStyle> & { weight: number; italic: boolean; underline: boolean; strike: boolean; font: string; size: number; tracking: number; fill: string | null } {
+export function wholeStyle({ geometry, fill }: TextShape): WholeStyle {
   const { font, size, italic, underline, strike, tracking = 0 } = geometry;
   return { font, size, weight: weightOf(geometry), italic: !!italic, underline: !!underline, strike: !!strike, tracking, fill: fill ?? null };
 }

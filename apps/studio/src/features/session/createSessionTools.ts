@@ -25,6 +25,7 @@ import type { LocalUndo } from '../local-undo';
 import { createQuickShape } from '../quickshape';
 import type { Selection } from '../selection';
 import { createLineWidth } from '../line-width';
+import { createShapeGradient } from '../shape-gradient';
 import { createPen } from '../pen';
 import { createPencil } from '../pencil';
 import { createReshape } from '../reshape';
@@ -215,6 +216,15 @@ export function createSessionTools(options: {
     canEdit: options.canStartEdit
   });
 
+  const shapeGradient = createShapeGradient({
+    active: () => tool() === 'shape' && shapes.settings().kind === 'gradient',
+    shapes,
+    colors: () => ({ foreground: brush().color, background: brush().backgroundColor ?? '#ffffff' }),
+    hovered,
+    scale: () => camera.camera().zoom,
+    canEdit: options.canStartEdit
+  });
+
   const fonts = createFonts({ onError: options.onError });
   const text = createText({
     fonts,
@@ -269,6 +279,7 @@ export function createSessionTools(options: {
     pen,
     pencil,
     lineWidth,
+    shapeGradient,
     reshape,
     fonts,
     text,

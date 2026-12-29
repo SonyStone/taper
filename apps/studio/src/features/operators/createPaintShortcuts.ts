@@ -104,6 +104,12 @@ export const paintKeymap: readonly ShortcutBinding[] = [
   { match: ({ event }) => event.key === 'Enter', operator: 'session.confirm' },
   {
     match: ({ key }) => key === 'delete' || key === 'backspace',
+    operator: 'shapeGradient.delete',
+    preventDefault: true,
+    requireEnabled: true
+  },
+  {
+    match: ({ key }) => key === 'delete' || key === 'backspace',
     operator: 'width.delete',
     preventDefault: true,
     requireEnabled: true
@@ -159,6 +165,7 @@ export const paintKeymap: readonly ShortcutBinding[] = [
   { match: ({ plain, key }) => plain && key === 'b', operator: 'tool.choose', params: { tool: 'brush' }, lends: true },
   { match: ({ plain, key }) => plain && key === 'e', operator: 'tool.choose', params: { tool: 'eraser' }, lends: true },
   { match: ({ plain, key }) => plain && key === 'l', operator: 'tool.choose', params: { tool: 'lasso' }, lends: true },
+  { match: ({ plain, event, key }) => plain && event.shiftKey && key === 'g', operator: 'tool.chooseShapeGradient' },
   { match: ({ plain, key }) => plain && key === 'g', operator: 'tool.choose', params: { tool: 'fill' }, lends: true },
   { match: ({ plain, key }) => plain && key === 'u', operator: 'tool.choose', params: { tool: 'shape' }, lends: true },
   // Nor lent: a path is more than one stroke.
@@ -189,6 +196,7 @@ export const paintKeymap: readonly ShortcutBinding[] = [
   },
   // As Clip Studio's transparent color.
   { match: ({ plain, event, key }) => plain && !event.repeat && key === 'c', operator: 'color.setClear', lends: true },
+  { match: ({ event }) => event.key === 'Escape', operator: 'shapeGradient.release', requireEnabled: true },
   { match: ({ event }) => event.key === 'Escape', operator: 'width.release', requireEnabled: true },
   { match: ({ event }) => event.key === 'Escape', operator: 'pen.release', requireEnabled: true },
   { match: ({ event }) => event.key === 'Escape', operator: 'shape.deselect', requireEnabled: true },

@@ -1,6 +1,7 @@
 import type { Point } from '@taperpaint/core/camera';
 import type { PsdOrigin } from '@taperpaint/core/document';
 import { operationFailed, type OperationSettlement } from '@taperpaint/core/operations/document';
+import type { Paint } from '@taperpaint/core/vectorPaint';
 import { applyMatrix, invertMatrix, shapeAt, type VectorShape } from '@taperpaint/core/vectorShapes';
 import { errorMessage } from '@taperpaint/solid-gpu/errors';
 import { createEventListener } from '@solid-primitives/event-listener';
@@ -735,7 +736,7 @@ export type TextView = {
   layout: TextLayout;
   selection: TextSelection;
   /** How the selected letters look, or those typed next. */
-  look: TextStyle & { fill: string | null };
+  look: TextStyle & { fill: Paint | null };
 };
 
 /** The look of the next text, which the tool remembers. */

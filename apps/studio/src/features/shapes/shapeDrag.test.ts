@@ -1,3 +1,4 @@
+import { gradientEnds, gradientMatrix, type Gradient } from '@taperpaint/core/vectorPaint';
 import { geometryBox, type ShapeMatrix, type VectorShape } from '@taperpaint/core/vectorShapes';
 import { describe, expect, it } from 'vitest';
 import { boxPoint, dragShape, drawnShape, isLine, lineEnds } from './shapeDrag';
@@ -98,5 +99,12 @@ describe('dragShape', () => {
     near(lineEnds(after)[0], 20, 30);
     near(lineEnds(after)[1], 50, 40);
     expect(after.stroke).toEqual(line.stroke);
+
+    // A gradient that ran all along the line does so still.
+    const color: Gradient = { kind: 'linear', matrix: gradientMatrix(...lineEnds(line)), stops: [{ at: 0, color: '#ff0000' }, { at: 1, color: '#0000ff' }] };
+    const shaded = dragShape({ ...line, stroke: { ...line.stroke, color } }, { end: 0 }, { x: 12, y: 10 }, { x: 22, y: 30 });
+    const { start, end } = gradientEnds(shaded.stroke!.color as Gradient);
+    near(start, 20, 30);
+    near(end, 50, 40);
   });
 });

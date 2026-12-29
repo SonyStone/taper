@@ -11,6 +11,7 @@ import type { createSelection } from '../selection';
 import { maxStabilizerLevel } from '@taperpaint/core/strokeSettings';
 import { cornerKinds } from '@taperpaint/core/vectorCorners';
 import { maxShare, type LineWidth } from '../line-width';
+import type { ShapeGradient } from '../shape-gradient';
 import type { Pen } from '../pen';
 import type { Pencil } from '../pencil';
 import { combinations, reaches, shapeKinds, vectorCommandSchema, vectorEdit, type Shapes } from '../shapes';
@@ -32,6 +33,7 @@ export type ToolOperatorContext = {
     view: () => ReturnType<Pen['view']>; picked: () => ReturnType<Pen['picked']>; cleaning: () => ReturnType<Pen['cleaning']>;
   };
   pencil: Pick<Pencil, 'setCuts'>;
+  shapeGradient: Pick<ShapeGradient, 'works' | 'kind' | 'picked' | 'canRemove' | 'setPart' | 'setKind' | 'reverse' | 'setStop' | 'remove' | 'release'>;
   lineWidth: Pick<LineWidth, 'works' | 'picked' | 'setOneSided' | 'setWidth' | 'remove' | 'release' | 'shape'>;
   text: Pick<Text, 'style'>;
   runEdit: (command: Extract<PaintCommand, { type: 'edit' }>, requestId: string) => Promise<OperationSettlement>;
@@ -170,6 +172,58 @@ export function createToolOperators(): readonly AnyOperator<ToolOperatorContext>
         s.shapes.update({ kind: 'reshape' });
         s.chooseTool('shape');
       }
+    }),
+
+    localOperator({
+      id: 'tool.chooseShapeGradient',
+      label: 'Gradient on a shape',
+      category: 'tool',
+      description: 'Switches to the shape tool with its gradients, which paint the selected shape with colors that run into each other.',
+      run: (s) => {
+        s.shapes.update({ kind: 'gradient' });
+        s.chooseTool('shape');
+      }
+    }),
+    localOperator({
+      id: 'shapeGradient.setPart',
+      label: 'Gradient on fill or line',
+      description: 'Has the gradient tool of shapes work on the fill or on the line of a shape that has both.',
+      params: z.object({ part: z.enum(['fill', 'line']) }),
+      run: (s, { part }) => s.shapeGradient.setPart(part)
+    }),
+    localOperator({
+      id: 'shapeGradient.setKind',
+      label: 'Give the shape a gradient',
+      description: 'Paints the selected shape with a gradient from one side to the other, or from the middle outwards, or changes the one it has to that.',
+      params: z.object({ kind: z.enum(['linear', 'radial']) }),
+      when: (s) => s.shapeGradient.works(),
+      run: (s, { kind }) => s.shapeGradient.setKind(kind)
+    }),
+    localOperator({
+      id: 'shapeGradient.reverse',
+      label: 'Reverse the gradient',
+      when: (s) => s.shapeGradient.kind() !== undefined,
+      run: (s) => s.shapeGradient.reverse()
+    }),
+    localOperator({
+      id: 'shapeGradient.setStop',
+      label: 'Set the color here',
+      description: 'Gives the picked color of the gradient another color or opacity.',
+      params: z.object({ color: z.string().regex(/^#[0-9a-f]{6}$/i).optional(), alpha: z.number().min(0).max(1).optional() }),
+      when: (s) => s.shapeGradient.picked() !== undefined,
+      run: (s, patch) => s.shapeGradient.setStop(patch)
+    }),
+    localOperator({
+      id: 'shapeGradient.delete',
+      label: 'Delete the color here',
+      when: (s) => s.shapeGradient.canRemove(),
+      run: (s) => s.shapeGradient.remove()
+    }),
+    localOperator({
+      id: 'shapeGradient.release',
+      label: 'Let go of the color',
+      when: (s) => s.shapeGradient.picked() !== undefined,
+      run: (s) => s.shapeGradient.release()
     }),
 
     // Selection

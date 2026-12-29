@@ -140,6 +140,10 @@ export function createCatalogueFixture() {
       combine: async () => undefined, setSeveral: () => {}
     },
     pencil: { setCuts: () => {} },
+    shapeGradient: {
+      works: off, kind: () => undefined, picked: () => undefined, canRemove: off, setPart: () => {}, setKind: () => {},
+      reverse: () => {}, setStop: () => {}, remove: () => {}, release: () => {}
+    },
     lineWidth: {
       works: off, picked: () => undefined, setOneSided: () => {}, setWidth: () => {}, remove: () => {}, release: () => {}, shape: () => {}
     },

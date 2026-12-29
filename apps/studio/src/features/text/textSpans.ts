@@ -1,7 +1,10 @@
+import type { Paint } from '@taperpaint/core/vectorPaint';
 import type { TextSpan } from '@taperpaint/core/vectorShapes';
 
 /** What a stretch of text has of its own, in place of the look of the whole; see `TextSpan`. */
 export type SpanStyle = Omit<TextSpan, 'start' | 'end'>;
+/** What the whole text has for each of those; a gradient is only for all of it. */
+export type WholeStyle = Required<Omit<SpanStyle, 'fill'>> & { fill: Paint | null };
 /** A stretch of text, from one offset up to another. */
 export type TextRange = { start: number; end: number };
 
@@ -16,7 +19,7 @@ export function styleAt(spans: readonly TextSpan[] | undefined, offset: number):
  * longer a difference.
  */
 export function styleSpans(
-  spans: readonly TextSpan[] | undefined, range: TextRange, patch: SpanStyle, whole: Required<SpanStyle>
+  spans: readonly TextSpan[] | undefined, range: TextRange, patch: SpanStyle, whole: WholeStyle
 ): TextSpan[] {
   const pieces = split(spans ?? [], range).map(({ start, end, ...style }) => (
     start >= range.start && end <= range.end ? { start, end, ...style, ...patch } : { start, end, ...style }
@@ -25,7 +28,7 @@ export function styleSpans(
 }
 
 /** What of `style` is not as in the whole text. */
-export function differences(style: SpanStyle, whole: Required<SpanStyle>): SpanStyle {
+export function differences(style: SpanStyle, whole: WholeStyle): SpanStyle {
   return Object.fromEntries(Object.entries(style).filter(([key, value]) => value !== undefined && value !== whole[key as keyof SpanStyle]));
 }
 

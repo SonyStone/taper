@@ -1,11 +1,12 @@
 import type { Point } from '@taperpaint/core/camera';
-import { multiplyMatrix, transformShape, type VectorGeometry, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { gradientMatrix, movedPaint, type Gradient, type Paint } from '@taperpaint/core/vectorPaint';
+import { invertMatrix, multiplyMatrix, transformShape, type ShapeMatrix, type VectorGeometry, type VectorShape } from '@taperpaint/core/vectorShapes';
 import { evenOddArea, withSmooth } from '../shapes';
 import { readPathData, type SvgLine } from './pathData';
 
 /**
  * The shapes of an SVG file, bottom to top, at one pixel per pixel of its own size, and that size. `missing` names what
- * of the file shapes cannot show, for the user: images and text are left out, and a gradient becomes its first color. Throws for a file that is no SVG.
+ * of the file shapes cannot show, for the user: images, patterns and text are left out. Throws for a file that is no SVG.
  *
  * The browser itself lays the file out, in a frame that runs no scripts and loads nothing, so styles, inherited
  * attributes and transforms count as they do on a page.
@@ -85,8 +86,8 @@ export async function readSvg(text: string): Promise<{ shapes: VectorShape[]; wi
       const { geometry, x, y } = found;
       const placement = multiplyMatrix([matrix.a, matrix.b, matrix.c, matrix.d, matrix.e - left, matrix.f - top], [1, 0, 0, 1, x, y]);
       const width = parseFloat(style.strokeWidth);
-      const inside = colorOf(style.fill, Number(style.fillOpacity));
-      const line = width > 0 ? colorOf(style.stroke, Number(style.strokeOpacity)) : undefined;
+      const inside = paintOf(style.fill, Number(style.fillOpacity), element);
+      const line = width > 0 ? paintOf(style.stroke, Number(style.strokeOpacity), element) : undefined;
       const color = line?.color;
       if (line && style.strokeDasharray !== 'none') {
         missing.add('dashes');
@@ -96,8 +97,10 @@ export async function readSvg(text: string): Promise<{ shapes: VectorShape[]; wi
         missing.add('markers');
       }
 
+      /** A gradient in the space of the geometry, which its placement takes along. */
+      const local = (paint: Paint) => movedPaint(paint, [1, 0, 0, 1, -x, -y]);
       const stroke = color && {
-        color, width, ...(style.strokeLinecap !== 'round' && { cap: style.strokeLinecap as 'butt' | 'square' }),
+        color: local(color), width, ...(style.strokeLinecap !== 'round' && { cap: style.strokeLinecap as 'butt' | 'square' }),
         ...(style.strokeLinejoin !== 'round' && { join: style.strokeLinejoin === 'bevel' ? 'bevel' as const : 'miter' as const })
       };
       const make = (geometry: VectorGeometry, paint: Pick<VectorShape, 'fill' | 'stroke'>, covers: number) => {
@@ -108,7 +111,7 @@ export async function readSvg(text: string): Promise<{ shapes: VectorShape[]; wi
       if (!inside || !line || !stroke || (!evenOdd && inside.alpha === 1 && line.alpha === 1)) {
         // Shapes fill by the nonzero rule, so the area by the other one gets an outline of its own.
         const area = evenOdd && inside ? await evenOddArea(geometry) : geometry;
-        const paint = { ...(inside && { fill: inside.color }), ...(stroke && { stroke }) };
+        const paint = { ...(inside && { fill: local(inside.color) }), ...(stroke && { stroke }) };
         return area && (inside || stroke) ? [make(area, paint, (inside ?? line)!.alpha)] : [];
       }
 
@@ -118,25 +121,35 @@ export async function readSvg(text: string): Promise<{ shapes: VectorShape[]; wi
         missing.add('groups that let through as one');
       }
 
-      return [...(area ? [make(area, { fill: inside.color }, inside.alpha)] : []), make(geometry, { stroke }, line.alpha)];
+      return [...(area ? [make(area, { fill: local(inside.color) }, inside.alpha)] : []), make(geometry, { stroke }, line.alpha)];
     }
 
-    /** `paint` as a shape has it and how much it covers, or undefined for none. */
+    /** `paint` as a shape has it, a gradient in the space of `element`, and how much it covers, or undefined for none. */
+    function paintOf(paint: string, opacity: number, element: SVGGeometryElement): { color: Paint; alpha: number } | undefined {
+      const reference = /^url\("?#([^")]+)"?\)\s*(.*)$/.exec(paint);
+      if (!reference) {
+        return colorOf(paint, opacity);
+      }
+
+      const server = root.getElementById(reference[1]!);
+      if (server && (isSvg(server, 'linearGradient') || isSvg(server, 'radialGradient'))) {
+        const gradient = opacity ? gradientOf(server as SVGGradientElement, element) : undefined;
+        return gradient && ('stops' in gradient ? { color: gradient, alpha: opacity } : { color: gradient.color, alpha: gradient.alpha * opacity });
+      }
+
+      if (server) {
+        missing.add('patterns');
+      }
+
+      // What is named after it is for when it is not there.
+      return reference[2] ? colorOf(reference[2], opacity) : undefined;
+    }
+
+    /** `paint` as a color and how much it covers, or undefined for none. */
     function colorOf(paint: string, opacity: number): { color: string; alpha: number } | undefined {
-      const reference = /^url\("?#([^")]+)"?\)/.exec(paint)?.[1];
-      if (reference !== undefined) {
-        missing.add('gradients and patterns');
-        const stop = firstStop(root.getElementById(reference));
-        return stop && colorOf(view.getComputedStyle(stop).stopColor, opacity);
-      }
-
       const channels = paint.match(/^rgba?\(([^)]+)\)$/)?.[1]?.split(/[\s,/]+/).map(Number);
-      if (!channels) {
-        return undefined;
-      }
-
-      const alpha = (channels[3] ?? 1) * opacity;
-      if (!alpha) {
+      const alpha = (channels?.[3] ?? 1) * opacity;
+      if (!channels || !alpha) {
         return undefined;
       }
 
@@ -144,16 +157,82 @@ export async function readSvg(text: string): Promise<{ shapes: VectorShape[]; wi
       return { color, alpha };
     }
 
-    /** The first color of a gradient, which may have its stops in another one. */
-    function firstStop(gradient: Element | null): Element | undefined {
-      for (let at = gradient, hops = 0; at && hops < 10; hops++) {
-        const stop = at.querySelector('stop');
-        if (stop) {
-          return stop;
+    /**
+     * What `server` paints `element` with, in the space of that: a gradient, a color where it has only one, or undefined
+     * for nothing. What it does not say itself comes from the gradients it names, one after another.
+     */
+    function gradientOf(server: SVGGradientElement, element: SVGGeometryElement): Gradient | { color: string; alpha: number } | undefined {
+      const chain: Element[] = [];
+      for (let at: Element | undefined = server; at && !chain.includes(at); at = target(root, at)) {
+        chain.push(at);
+      }
+
+      const named = (name: string) => chain.find((at) => at.hasAttribute(name)) as SVGGradientElement | undefined;
+      let last = 0;
+      const stops = [...(chain.find((at) => at.querySelector(':scope > stop'))?.querySelectorAll<SVGStopElement>(':scope > stop') ?? [])].map((stop) => {
+        const { stopColor, stopOpacity } = view.getComputedStyle(stop);
+        const { color, alpha } = colorOf(stopColor, Number(stopOpacity)) ?? { color: opaque(stopColor), alpha: 0 };
+        // The page has it in single precision, which makes 0.2 a longer number than was written.
+        last = Math.max(last, Math.min(1, Number(stop.offset.baseVal.toFixed(6))));
+        return { at: last, color, ...(alpha < 1 && { alpha }) };
+      });
+      if (!stops.length) {
+        return undefined;
+      }
+
+      const end = { alpha: 1, ...stops.at(-1)! };
+      if (stops.length === 1) {
+        return end;
+      }
+
+      const spread = named('spreadMethod')?.spreadMethod.baseVal;
+      if (spread === SVGGradientElement.SVG_SPREADMETHOD_REFLECT || spread === SVGGradientElement.SVG_SPREADMETHOD_REPEAT) {
+        missing.add('repeating gradients');
+      }
+
+      const boxed = named('gradientUnits')?.gradientUnits.baseVal !== SVGUnitTypes.SVG_UNIT_TYPE_USERSPACEONUSE;
+      const box = element.getBBox();
+      if (boxed && (!box.width || !box.height)) {
+        return undefined;
+      }
+
+      const length = (name: string, otherwise: number) => {
+        const given = named(name) as unknown as Record<string, SVGAnimatedLength> | undefined;
+        const value = given?.[name]?.baseVal;
+        if (!value) {
+          return otherwise;
         }
 
-        at = target(root, at) ?? null;
+        return boxed && value.unitType === SVGLength.SVG_LENGTHTYPE_PERCENTAGE ? value.valueInSpecifiedUnits / 100 : value.value;
+      };
+      // Without units of its own a length is a share of the view the element is in.
+      const { width: viewWidth, height: viewHeight } = boxed ? { width: 1, height: 1 } : viewOf(element);
+      const list = named('gradientTransform')?.gradientTransform.baseVal.consolidate()?.matrix;
+      const own: ShapeMatrix = list ? [list.a, list.b, list.c, list.d, list.e, list.f] : [1, 0, 0, 1, 0, 0];
+      const units: ShapeMatrix = boxed ? [box.width, 0, 0, box.height, box.x, box.y] : [1, 0, 0, 1, 0, 0];
+      const placed = (matrix: ShapeMatrix) => multiplyMatrix(multiplyMatrix(units, own), matrix);
+      if (isSvg(server, 'linearGradient')) {
+        const start = { x: length('x1', 0), y: length('y1', 0) };
+        const matrix = placed(gradientMatrix(start, { x: length('x2', viewWidth), y: length('y2', 0) }));
+        return invertMatrix(matrix) ? { kind: 'linear', stops, matrix } : end;
       }
+
+      const radius = length('r', boxed ? 0.5 : Math.hypot(viewWidth, viewHeight) / Math.SQRT2 / 2);
+      const center = { x: length('cx', viewWidth / 2), y: length('cy', viewHeight / 2) };
+      const matrix = placed([radius, 0, 0, radius, center.x, center.y]);
+      if (!invertMatrix(matrix)) {
+        return end;
+      }
+
+      if (length('fr', 0) > 0) {
+        missing.add('gradients that begin at a circle');
+      }
+
+      const focus = { x: (length('fx', center.x) - center.x) / radius, y: (length('fy', center.y) - center.y) / radius };
+      const off = Math.hypot(focus.x, focus.y);
+      // One on the edge or beyond it is taken to be just within, as files from before that was allowed mean it.
+      const within = off >= maxFocus ? maxFocus / off : 1;
+      return { kind: 'radial', stops, matrix, ...(off > 1e-6 && { focus: { x: focus.x * within, y: focus.y * within } }) };
     }
   } finally {
     page.remove();
@@ -248,6 +327,19 @@ function target(root: SVGSVGElement, element: Element): Element | undefined {
   return href?.startsWith('#') ? (root.getElementById(href.slice(1)) ?? undefined) : undefined;
 }
 
+/** The size of the view that shares of its own size are of. */
+function viewOf(element: SVGGeometryElement): { width: number; height: number } {
+  const view = element.viewportElement as SVGSVGElement | null;
+  const { width, height } = view?.viewBox.baseVal ?? { width: 0, height: 0 };
+  return width && height ? { width, height } : { width: view?.width.baseVal.value ?? 0, height: view?.height.baseVal.value ?? 0 };
+}
+
+/** The color of `paint` without how much it covers. */
+function opaque(paint: string) {
+  const channels = paint.match(/[\d.]+/g)?.slice(0, 3).map(Number) ?? [];
+  return `#${[0, 1, 2].map((index) => Math.round(channels[index] ?? 0).toString(16).padStart(2, '0')).join('')}`;
+}
+
 /** What `element` draws, and where that has its (0, 0); undefined for nothing. */
 function geometryOf(element: SVGGeometryElement): { geometry: VectorGeometry; x: number; y: number } | undefined {
   const length = (name: string) => (element as unknown as Record<string, SVGAnimatedLength>)[name]!.baseVal.value;
@@ -302,6 +394,8 @@ const hidden = new Set([
   'defs', 'symbol', 'clipPath', 'mask', 'pattern', 'marker', 'linearGradient', 'radialGradient', 'filter', 'style', 'script', 'title', 'desc',
   'metadata', 'foreignObject', 'animate', 'animateTransform', 'animateMotion', 'set', 'view'
 ]);
+/** How far from the middle of its circle a gradient may start, as a share of its radius. */
+const maxFocus = 0.99;
 /** Parts within parts that are followed, and parts in all, so that a small file cannot grow without end. */
 const maxNesting = 12;
 const maxUses = 5_000;

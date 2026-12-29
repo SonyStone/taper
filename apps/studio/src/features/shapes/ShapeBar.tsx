@@ -1,4 +1,5 @@
 import type { ViewSize } from '@taperpaint/core/camera';
+import { channels, isGradient, type Gradient, type Paint } from '@taperpaint/core/vectorPaint';
 import type { JSX } from '@solidjs/web';
 import { createMemo, For, Show } from 'solid-js';
 import { FloatingBar, FloatingBarSeparator } from '../../shared/ui/FloatingBar';
@@ -44,6 +45,9 @@ export function ShapeBar(props: {
 }) {
   /** The shape a drag draws, or drew last. */
   const drawn = createMemo<DrawnKind>((before) => drawnKinds.find((kind) => kind === props.kind) ?? before ?? 'rect');
+
+  /** Colors of a gradient have an opacity of their own, which is easily taken for that of the shape. */
+  const shades = () => props.kind === 'gradient';
 
   return (
     <FloatingBar ref={props.ref} label={props.label ?? 'Shapes'} wrap placement={placeAtBottom(props.area)}>
@@ -125,7 +129,7 @@ export function ShapeBar(props: {
           onChange={(width) => props.onStyle({ width })}
         />
       </Show>
-      <Show when={props.selected > 0}>
+      <Show when={props.selected > 0 && !shades()}>
         <span class={styles.length} title="Opacity of the shape">
           <ScrubNumber
             label="Shape opacity"
@@ -139,7 +143,7 @@ export function ShapeBar(props: {
           />
         </span>
       </Show>
-      <Show when={props.look.kind === 'rect'}>
+      <Show when={props.look.kind === 'rect' && !shades()}>
         <Length
           label="Corner radius"
           icon="corner"
@@ -186,13 +190,13 @@ export function ShapeBar(props: {
 function PaintButton(props: {
   name: 'Fill' | 'Line';
   hollow?: boolean;
-  shown: string | undefined;
+  shown: Paint | undefined;
   color: string;
   /** The shape has no other paint, and would vanish without this one. */
   only: boolean;
   onChange: (color: string | null) => void;
 }) {
-  const removes = () => props.shown?.toLowerCase() === props.color.toLowerCase();
+  const removes = () => typeof props.shown === 'string' && props.shown.toLowerCase() === props.color.toLowerCase();
   const title = () => {
     if (!props.shown) {
       return `${props.name}: none. Press to add it in the current color`;
@@ -219,10 +223,17 @@ function PaintButton(props: {
         class={styles.swatch}
         data-hollow={props.hollow ? '' : undefined}
         data-none={props.shown ? undefined : ''}
-        style={{ '--paint': props.shown ?? 'transparent' }}
+        data-gradient={isGradient(props.shown) ? '' : undefined}
+        style={{ '--paint': isGradient(props.shown) ? swatchOf(props.shown) : (props.shown ?? 'transparent') }}
       />
     </button>
   );
+}
+
+/** The colors of a gradient from left to right, or from the middle outwards. */
+function swatchOf({ kind, stops }: Gradient): string {
+  const colors = stops.map(({ at, color, alpha = 1 }) => `rgb(${channels(color).join(' ')} / ${alpha}) ${at * 100}%`).join(', ');
+  return kind === 'radial' ? `radial-gradient(circle, ${colors})` : `linear-gradient(to right, ${colors})`;
 }
 
 function Length(props: {
@@ -269,6 +280,7 @@ const kinds: Record<ShapeSettings['kind'], { label: string; title: string; icon:
   pencil: { label: 'Pencil', title: 'Pencil: draw a line by hand, which becomes a clean one · N', icon: 'pencil' },
   width: { label: 'Line widths', title: 'Line widths: drag away from the line to make it wider there · Shift+W', icon: 'widthLine' },
   reshape: { label: 'Reshape', title: 'Reshape: push the outline of a shape by hand · R', icon: 'reshape' },
+  gradient: { label: 'Gradient', title: 'Gradient: drag over a shape to paint it with colors that run into each other · Shift+G', icon: 'gradientHandles' },
   rect: { label: 'Rectangle', title: 'Rectangle: drag to draw, Shift for a square', icon: 'shapeRect' },
   ellipse: { label: 'Ellipse', title: 'Ellipse: drag to draw, Shift for a circle', icon: 'shapeEllipse' },
   line: { label: 'Line', title: 'Line: drag to draw, Shift for straight ones', icon: 'shapeLine' }

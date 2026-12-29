@@ -1,8 +1,9 @@
 import { d, std, tgpu, type TgpuRoot } from 'typegpu';
 import { worldToScreen, type Camera, type ViewSize } from '../camera';
-import { shapeBounds, type VectorShape } from '../vectorShapes';
+import { channels, type Gradient } from '../vectorPaint';
+import { invertMatrix, multiplyMatrix, shapeBounds, type VectorShape } from '../vectorShapes';
 import type { DirtyRegion as Region } from './dirtyRegion';
-import { cellInts, keptCells, shapeCells, type ShapeItem } from './shapeCells';
+import { cellInts, keptCells, shapeCells, type ItemPaint, type ShapeItem } from './shapeCells';
 
 /**
  * Draws the shapes of vector layers for the view that shows them, from their curves and as sharp as its pixels are, in
@@ -107,11 +108,11 @@ export function createShapesTarget(root: TgpuRoot, width: number, height: number
     let complete = true;
     /** Where the buffers have the items they were given since they were last filled anew, and how far those go. */
     let places = new Map<ShapeItem, PlacedItem>();
-    let used = { cells: 0, sides: 0 };
+    let used: Room = { cells: 0, sides: 0, shades: 0 };
     /** The items as the shader reads them, and the same numbers as whole ones. */
     let table = new Float32Array();
     let counts = new Uint32Array();
-    let buffers: { cells: ReturnType<typeof createCells>; sides: ReturnType<typeof createSides>; table: ReturnType<typeof createTable> } | undefined;
+    let buffers: { cells: ReturnType<typeof createCells>; sides: ReturnType<typeof createSides>; shades: ReturnType<typeof createShades>; table: ReturnType<typeof createTable> } | undefined;
     let group: ReturnType<typeof createGroup> | undefined;
 
     return {
@@ -159,7 +160,8 @@ export function createShapesTarget(root: TgpuRoot, width: number, height: number
       const room = needed(added);
       if (
         !buffers || places.size + added.length > buffers.table.dataType.elementCount ||
-        used.cells + room.cells > buffers.cells.dataType.elementCount || used.sides + room.sides > buffers.sides.dataType.elementCount
+        used.cells + room.cells > buffers.cells.dataType.elementCount || used.sides + room.sides > buffers.sides.dataType.elementCount ||
+        used.shades + room.shades > buffers.shades.dataType.elementCount
       ) {
         release();
         const all = needed(next);
@@ -169,7 +171,7 @@ export function createShapesTarget(root: TgpuRoot, width: number, height: number
         }
 
         const more = (count: number) => Math.ceil(count * 1.5) + 64;
-        buffers = { cells: createCells(more(all.cells)), sides: createSides(more(all.sides)), table: createTable(more(next.length)) };
+        buffers = { cells: createCells(more(all.cells)), sides: createSides(more(all.sides)), shades: createShades(more(all.shades)), table: createTable(more(next.length)) };
         table = new Float32Array(more(next.length) * itemFloats);
         counts = new Uint32Array(table.buffer);
         write(next, all);
@@ -182,13 +184,15 @@ export function createShapesTarget(root: TgpuRoot, width: number, height: number
 
     function needed(items: readonly ShapeItem[]) {
       return {
-        cells: items.reduce((sum, { cells }) => sum + cells.length / cellInts, 0), sides: items.reduce((sum, { sides }) => sum + sides.length / 2, 0)
+        cells: items.reduce((sum, { cells }) => sum + cells.length / cellInts, 0), sides: items.reduce((sum, { sides }) => sum + sides.length / 2, 0),
+        shades: items.reduce((sum, { fill, line }) => sum + shadesOf(fill) + shadesOf(line), 0)
       };
     }
 
-    /** Writes `added`, which have `room` cells and sides, behind the items the buffers have. */
-    function write(added: readonly ShapeItem[], room: { cells: number; sides: number }) {
+    /** Writes `added`, which have `room` cells, sides and shades, behind the items the buffers have. */
+    function write(added: readonly ShapeItem[], room: Room) {
       const [cells, sides] = [new Uint32Array(room.cells * cellInts), new Uint32Array(room.sides * 2)];
+      const shades: number[] = [];
       let [cell, side] = [0, 0];
       for (const item of added) {
         const count = item.cells.length / cellInts;
@@ -198,14 +202,24 @@ export function createShapesTarget(root: TgpuRoot, width: number, height: number
           cells[at * cellInts + 2] = places.size;
         }
 
-        places.set(item, { item, index: places.size, first: used.cells + cell, count, firstSide: used.sides + side });
+        const [fillShade, lineShade] = [item.fill, item.line].map((paint) => {
+          if (!('stops' in paint)) {
+            return 0;
+          }
+
+          const first = used.shades + shades.length / 4;
+          shades.push(...shadeNumbers(paint, item));
+          return first + 1;
+        }) as [number, number];
+        places.set(item, { item, index: places.size, first: used.cells + cell, count, firstSide: used.sides + side, fillShade, lineShade });
         cell += count;
         side += item.sides.length / 2;
       }
 
       device.queue.writeBuffer(root.unwrap(buffers!.cells), used.cells * cellInts * 4, cells);
       device.queue.writeBuffer(root.unwrap(buffers!.sides), used.sides * 8, sides);
-      used = { cells: used.cells + room.cells, sides: used.sides + room.sides };
+      device.queue.writeBuffer(root.unwrap(buffers!.shades), used.shades * 16, new Float32Array(shades));
+      used = { cells: used.cells + room.cells, sides: used.sides + room.sides, shades: used.shades + room.shades };
     }
 
     function release() {
@@ -215,11 +229,11 @@ export function createShapesTarget(root: TgpuRoot, width: number, height: number
 
       [buffers, group] = [undefined, undefined];
       places = new Map();
-      used = { cells: 0, sides: 0 };
+      used = { cells: 0, sides: 0, shades: 0 };
     }
 
     function createGroup() {
-      return root.createBindGroup(itemsLayout, { items: buffers!.table, sides: buffers!.sides });
+      return root.createBindGroup(itemsLayout, { items: buffers!.table, sides: buffers!.sides, shades: buffers!.shades });
     }
   }
 
@@ -231,6 +245,10 @@ export function createShapesTarget(root: TgpuRoot, width: number, height: number
     return root.createBuffer(d.arrayOf(d.vec2u, count)).$usage('storage');
   }
 
+  function createShades(count: number) {
+    return root.createBuffer(d.arrayOf(d.vec4f, count)).$usage('storage');
+  }
+
   function createTable(count: number) {
     return root.createBuffer(d.arrayOf(ItemData, count)).$usage('storage');
   }
@@ -238,8 +256,30 @@ export function createShapesTarget(root: TgpuRoot, width: number, height: number
 
 export type ShapesTarget = ReturnType<typeof createShapesTarget>;
 
-/** Where the buffers of a layer have an item: its place in the table, its cells and its sides. */
-type PlacedItem = { item: ShapeItem; index: number; first: number; count: number; firstSide: number };
+/** How many cells, sides and quadruples of numbers of gradients the buffers of a layer have. */
+type Room = { cells: number; sides: number; shades: number };
+
+/**
+ * Where the buffers of a layer have an item: its place in the table, its cells and its sides, and one more than where
+ * the gradients of its fill and its line begin, or 0 for a color.
+ */
+type PlacedItem = { item: ShapeItem; index: number; first: number; count: number; firstSide: number; fillShade: number; lineShade: number };
+
+/** How many quadruples {@link shadeNumbers} makes of `paint`. */
+function shadesOf(paint: ItemPaint) {
+  return 'stops' in paint ? 3 + 2 * paint.stops.length : 0;
+}
+
+/** A gradient on the grid of an item as `shadeAt` reads it: where it lies, its shape, and its stops. */
+function shadeNumbers({ kind, stops, matrix, focus = { x: 0, y: 0 } }: Gradient, { left, top, cell }: ShapeItem): number[] {
+  const back = invertMatrix(matrix);
+  // One without length has only its end.
+  const [a, b, c, e, x, y] = back ? multiplyMatrix(back, [cell, 0, 0, cell, left, top]) : [0, 0, 0, 0, 1, 0];
+  return [
+    a, b, c, e, x, y, focus.x, focus.y, stops.length, kind === 'radial' ? 1 : 0, 0, 0,
+    ...stops.flatMap(({ at, color, alpha = 1 }) => [...channels(color).map((channel) => channel / 255), alpha, at, 0, 0, 0])
+  ];
+}
 
 /** What placing shapes needs to know of a view that draws `region` of its `width` x `height` pixels. */
 function viewOf(camera: Camera, size: ViewSize, width: number, height: number, region: Region) {
@@ -278,7 +318,7 @@ function placeItems(
   const { axes, scale } = view;
   const { table, counts } = layer.table();
   const runs: { first: number; count: number }[] = [];
-  for (const { item, index, first, count, firstSide } of layer.items()) {
+  for (const { item, index, first, count, firstSide, fillShade, lineShade } of layer.items()) {
     const { left, top, cell, margin } = item;
     const last = runs.at(-1);
     if (last && last.first + last.count === first) {
@@ -296,12 +336,18 @@ function placeItems(
     const at = index * itemFloats;
     table.set([
       ...axes.map((axis) => axis * cell), e / area, -b / area, -c / area, a / area, x, y, 2 / view.width, 2 / view.height,
-      cell / square, margin / square, half, 0, ...item.fill, ...item.line, item.opacity, hard ? 1 : 0, view.turned ? 1 : 0, 0
+      cell / square, margin / square, half, 0, ...colorOf(item.fill), ...colorOf(item.line), item.opacity, hard ? 1 : 0, view.turned ? 1 : 0, 0
     ], at);
     counts[at + 15] = firstSide;
+    counts.set([fillShade, lineShade], at + 28);
   }
 
   return runs;
+}
+
+/** What a gradient has in place of its color is not used. */
+function colorOf(paint: ItemPaint) {
+  return 'stops' in paint ? [0, 0, 0, 0] : paint;
 }
 
 /** The level of cells for a view that shows a document pixel with `pixels` of its own. */
@@ -330,11 +376,14 @@ const ItemData = d.struct({
   fill: d.vec4f,
   line: d.vec4f,
   /** Its opacity, whether its edges have no shades, and whether the view is turned. */
-  look: d.vec4f
+  look: d.vec4f,
+  /** One more than where the gradients of its fill and its line begin, or 0 for a color. */
+  shades: d.vec2u
 });
-const itemFloats = 28;
+const itemFloats = 32;
 const itemsLayout = tgpu.bindGroupLayout({
-  items: { storage: d.arrayOf(ItemData), access: 'readonly' }, sides: { storage: d.arrayOf(d.vec2u), access: 'readonly' }
+  items: { storage: d.arrayOf(ItemData), access: 'readonly' }, sides: { storage: d.arrayOf(d.vec2u), access: 'readonly' },
+  shades: { storage: d.arrayOf(d.vec4f), access: 'readonly' }
 });
 
 /** A run of cells; the numbers `packed` of `shapeCells` writes. */
@@ -361,7 +410,7 @@ export const cellVertex = tgpu.vertexFn({
     item: d.interpolate('flat', d.u32),
     sides: d.interpolate('flat', d.vec4u),
     turns: d.interpolate('flat', d.vec2f),
-    /** What a pixel gets that no side is near. */
+    /** What a pixel gets that no side is near; less than nothing for a gradient, which each pixel looks up. */
     plain: d.interpolate('flat', d.vec4f)
   }
 })((input) => {
@@ -372,6 +421,7 @@ export const cellVertex = tgpu.vertexFn({
   const out = item.look.z * std.length(item.back.xy);
   const corner = std.add(std.mul(side, d.vec2f(d.f32(input.length), 1)), std.mul(std.sub(std.mul(side, 2), 1), out));
   const cell = std.add(d.vec2f(input.place), corner);
+  const shaded = item.shades.x + item.shades.y > 0;
   const pixel = std.add(item.place.xy, std.add(std.mul(item.axes.xy, cell.x), std.mul(item.axes.zw, cell.y)));
   return {
     position: d.vec4f(pixel.x * item.place.z - 1, 1 - pixel.y * item.place.w, 0, 1),
@@ -380,17 +430,42 @@ export const cellVertex = tgpu.vertexFn({
     item: input.item,
     sides: d.vec4u(input.sides.x + item.firstSide, input.sides.y, input.sides.z + item.firstSide, input.sides.w),
     turns: d.vec2f(input.turns),
-    plain: paint(input.item, std.min(std.abs(d.vec2f(input.turns)), d.vec2f(1)))
+    plain: std.select(over(item.fill, item.line, std.min(std.abs(d.vec2f(input.turns)), d.vec2f(1)), item.look.x), d.vec4f(-1), shaded)
   };
 });
 
-/** The fill of an item under its line, each as far as it covers the pixel. */
-const paint = tgpu.fn([d.u32, d.vec2f], d.vec4f)((index, cover) => {
+/** A fill under a line, each as far as it covers the pixel. */
+const over = tgpu.fn([d.vec4f, d.vec4f, d.vec2f, d.f32], d.vec4f)((below, above, cover, opacity) => {
   'use gpu';
-  const item = itemsLayout.$.items[index]!;
-  const line = std.mul(item.line, cover.y);
-  const fill = std.mul(item.fill, cover.x * (1 - line.w));
-  return std.mul(std.add(line, fill), item.look.x);
+  const line = std.mul(above, cover.y);
+  const fill = std.mul(below, cover.x * (1 - line.w));
+  return std.mul(std.add(line, fill), opacity);
+});
+
+/** The premultiplied color at a place on the grid, in cells, of the gradient that `shadeNumbers` wrote at `first`. */
+const shadeAt = tgpu.fn([d.u32, d.vec2f], d.vec4f)((first, cell) => {
+  'use gpu';
+  const axes = itemsLayout.$.shades[first]!;
+  const place = itemsLayout.$.shades[first + 1]!;
+  const kind = itemsLayout.$.shades[first + 2]!;
+  const at = std.add(std.add(std.mul(axes.xy, cell.x), std.mul(axes.zw, cell.y)), place.xy);
+  // A radial one is made of circles that grow from its focus until they are the whole one.
+  const from = std.sub(at, place.zw);
+  const along = std.dot(from, place.zw);
+  const room = 1 - std.dot(place.zw, place.zw);
+  const out = (along + std.sqrt(along * along + room * std.dot(from, from))) / room;
+  const t = std.select(at.x, out, kind.y > 0.5);
+  let color = d.vec4f(itemsLayout.$.shades[first + 3]!);
+  for (let stop = d.u32(1); stop < d.u32(kind.x); stop++) {
+    const before = itemsLayout.$.shades[first + 2 + 2 * stop]!.x;
+    const next = itemsLayout.$.shades[first + 4 + 2 * stop]!.x;
+    if (t >= before) {
+      const share = std.select(d.f32(1), (t - before) / std.max(next - before, 1e-9), t < next);
+      color = std.mix(itemsLayout.$.shades[first + 1 + 2 * stop]!, itemsLayout.$.shades[first + 3 + 2 * stop]!, share);
+    }
+  }
+
+  return d.vec4f(std.mul(color.xyz, color.w), color.w);
 });
 
 /** What a value that runs evenly from less than nothing over one adds up to when it is kept between the two. */
@@ -439,15 +514,15 @@ export const cellFragment = tgpu.fragmentFn({
   'use gpu';
   // Most of what is painted is inside of a shape.
   const sides = input.sides.y + input.sides.w;
-  if (sides === 0 && input.run.z > 0) {
+  if (sides === 0 && input.run.z > 0 && input.plain.w >= 0) {
     return input.plain;
   }
 
   const item = itemsLayout.$.items[input.item]!;
+  const pixel = std.sub(input.position.xy, item.place.xy);
+  const cell = std.add(std.mul(item.back.xy, pixel.x), std.mul(item.back.zw, pixel.y));
   let at = d.vec2f(input.at);
   if (input.run.z < 0) {
-    const pixel = std.sub(input.position.xy, item.place.xy);
-    const cell = std.add(std.mul(item.back.xy, pixel.x), std.mul(item.back.zw, pixel.y));
     const within = std.sub(cell, input.run.xy);
     if (within.x < 0 || within.y < 0 || within.x >= -input.run.z || within.y >= 1) {
       return d.vec4f(0);
@@ -460,5 +535,17 @@ export const cellFragment = tgpu.fragmentFn({
     covered(input.sides.x, input.sides.y, input.turns.x, at, item.square.z),
     covered(input.sides.z, input.sides.w, input.turns.y, at, item.square.z)
   );
-  return paint(input.item, std.select(soft, std.step(d.vec2f(0.5), soft), item.look.y > 0.5));
+  const cover = std.select(soft, std.step(d.vec2f(0.5), soft), item.look.y > 0.5);
+  // A gradient is looked up only where it shows.
+  let line = d.vec4f(item.line);
+  if (item.shades.y > 0 && cover.y > 0) {
+    line = shadeAt(item.shades.y - 1, cell);
+  }
+
+  let fill = d.vec4f(item.fill);
+  if (item.shades.x > 0 && cover.x * (1 - line.w * cover.y) > 0) {
+    fill = shadeAt(item.shades.x - 1, cell);
+  }
+
+  return over(fill, line, cover, item.look.x);
 });

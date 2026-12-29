@@ -1,5 +1,6 @@
 import { curvePoint, type Curve } from './bezier';
 import type { Point } from './camera';
+import type { Paint } from './vectorPaint';
 import { filledParts, placedLines, placedOutline, type VectorShape } from './vectorShapes';
 import { createLineWidths, lineBand } from './vectorWidths';
 
@@ -7,7 +8,7 @@ import { createLineWidths, lineBand } from './vectorWidths';
  * What a shape paints, as contours of straight sides to fill by the nonzero rule, no farther than `precision` document
  * pixels from its curves: its fills, bottom to top, and its line over all of them. `inset` as in {@link lineBand}.
  */
-export type ShapeContours = { fills: { color: string; contours: Point[][] }[]; line?: { color: string; contours: Point[][] } };
+export type ShapeContours = { fills: { color: Paint; contours: Point[][] }[]; line?: { color: Paint; contours: Point[][] } };
 
 export function shapeContours(shape: VectorShape, precision: number, inset?: number): ShapeContours {
   const { stroke } = shape;

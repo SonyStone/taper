@@ -1,11 +1,13 @@
 import type { Point } from '@taperpaint/core/camera';
 import { filledParts, hasOwnWidths, placedOutline, strokeBand, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { isGradient, type Paint } from '@taperpaint/core/vectorPaint';
 import { bandData } from '@taperpaint/core/vectorTiles';
 import type { CanvasMark } from '@taperpaint/core/canvasMarks';
-import { createMemo, createSignal, For, onCleanup, Show } from 'solid-js';
+import { createMemo, createSignal, createUniqueId, For, onCleanup, Show } from 'solid-js';
 import { boxPoint, isLine, lineEnds, type ShapeHandle } from './shapeDrag';
 import { boxMarks, flat, handles as handleMarks, heldOutline, markAccent, markEdge, outward, type DrawMarks } from '../canvas-marks';
 import type { Shapes } from './createShapes';
+import { PaintDefinition } from './PaintDefinition';
 import styles from './Shapes.module.css';
 
 /**
@@ -36,6 +38,7 @@ export function ShapeOverlay(props: {
   /** Removes the window listeners of the drag in progress. */
   let release: (() => void) | undefined;
   const [dragging, setDragging] = createSignal(false);
+  const [fillId, lineId] = [createUniqueId(), createUniqueId()];
   onCleanup(() => release?.());
 
   props.draw('shape', () => [
@@ -90,13 +93,17 @@ export function ShapeOverlay(props: {
       <Show when={props.drawing}>
         {(shape) => (
           <g opacity={shape().opacity}>
-            <For each={filledParts(shape())}>{({ fill, part }) => <path d={screenPath(part, props.toScreen)} fill={fill} />}</For>
-            <Show when={strokeBand(shape())}>{(line) => <path d={bandPath(line().band, props.toScreen)} fill={shape().stroke?.color} />}</Show>
+            <PaintDefinition id={fillId} paint={shape().fill} toScreen={props.toScreen} />
+            <PaintDefinition id={lineId} paint={shape().stroke?.color} toScreen={props.toScreen} />
+            <For each={filledParts(shape())}>{({ fill, part }) => <path d={screenPath(part, props.toScreen)} fill={paintName(fill, fillId)} />}</For>
+            <Show when={strokeBand(shape())}>
+              {(line) => <path d={bandPath(line().band, props.toScreen)} fill={paintName(shape().stroke?.color, lineId)} />}
+            </Show>
             <path
               data-drawing
               d={screenPath(shape(), props.toScreen)}
               fill="none"
-              stroke={hasOwnWidths(shape()) ? undefined : shape().stroke?.color}
+              stroke={hasOwnWidths(shape()) ? undefined : paintName(shape().stroke?.color, lineId)}
               stroke-width={(shape().stroke?.width ?? 0) * props.scale}
               stroke-linecap={shape().stroke?.cap ?? 'round'}
               stroke-linejoin={shape().stroke?.join ?? 'round'}
@@ -113,6 +120,11 @@ export function ShapeOverlay(props: {
       </Show>
     </svg>
   );
+}
+
+/** How an attribute names `paint`, a gradient by the `id` of its definition. */
+function paintName(paint: Paint | undefined, id: string): string | undefined {
+  return isGradient(paint) ? `url(#${id})` : paint;
 }
 
 /** The outline and handles of `shape`, at `scale` CSS pixels per document pixel. */

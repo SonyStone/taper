@@ -33,3 +33,20 @@ export const rendererToolState = z
 
 /** Structured-cloneable tool state, retained only while replacing a renderer. */
 export type RendererToolState = z.infer<typeof rendererToolState>;
+
+/**
+ * The paint a Mixer Brush had on it when a stroke began, for painting that stroke again: how much was left, and what the
+ * two wells held, as one color or as pictures of `startSide` pixels a side, premultiplied RGBA8, the reservoir's first.
+ */
+export type MixerStart = {
+  remaining: number;
+  /** The color of the whole reservoir, premultiplied; absent where the picture has it. */
+  reservoir?: readonly [number, number, number, number] | undefined;
+  /** Nothing was picked up yet. */
+  clean?: true | undefined;
+  /** Needed unless the reservoir is of one color and nothing was picked up. */
+  wells?: Uint8Array | undefined;
+};
+
+/** The side of the pictures in `MixerStart`. The wells hold soft color, which loses little by it. */
+export const startSide = 64;

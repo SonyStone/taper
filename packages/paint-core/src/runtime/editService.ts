@@ -563,7 +563,8 @@ async function runEdit(runtime: EditRuntime, command: Command<'edit'>, op: EditT
     hideFloating(restored.length > 0);
     // Floating pixels that stay over their own commit, as a stamped copy's do, wait for its pixels the same way.
     const stamped = committed && interaction !== undefined && edits.floating !== undefined;
-    if ((previewed.length && restored.length) || stamped) {
+    // Without a commit the drawing's own tiles load in place of the preview, which stays until they have too.
+    if (previewed.length || stamped) {
       runtime.frame.renderer.holdPresented();
     }
 
@@ -769,6 +770,7 @@ function dropPreview(runtime: PreviewRuntime) {
   edits.tilePreview = undefined;
   if (tiles.length) {
     runtime.frame.renderer?.restore(tiles, document.layers);
+    runtime.frame.renderer?.holdPresented();
   }
 
   runtime.frame.renderer?.redraw(shapes);

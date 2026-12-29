@@ -1,3 +1,4 @@
+import type { MixerStart } from '@taperpaint/abr-paint/gpu/toolState';
 import type { SampledFlag, TgpuRoot, TgpuTexture } from 'typegpu';
 import type { Brush } from '../brush';
 import type { Point } from '../camera';
@@ -85,6 +86,8 @@ type SolverRetouch = {
   snapshot(): Promise<ToolState>;
   /** Validates and restores a handoff before accepting new strokes. */
   restore(input: unknown): void;
+  /** The paint the latest Mixer stroke began with, until the next one does; undefined for that of a brush just chosen. */
+  mixerStart(): Promise<MixerStart | undefined>;
   /** Loads or clears the foreground paint held by an idle tool. */
   mixerCommand(action: 'load' | 'clean', key: string, color: string, settings: MixerSettings): void;
   /** Samples the document at a point into the tool's paint supply. */

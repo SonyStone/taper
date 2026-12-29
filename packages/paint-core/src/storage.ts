@@ -128,8 +128,7 @@ export function snapshotDocument(
   const dashed = nodes.some((node) => node.kind !== 'group' && node.shapes?.some(hasDashes));
   const looked = nodes.some((node) => node.kind !== 'group' && node.shapeLook);
   const brushed = nodes.some((node) => node.kind !== 'group' && node.strokes);
-  const used = new Set(nodes.flatMap((node) => (node.kind !== 'group' && node.strokes ? node.shapes! : [])).flatMap(({ stroke }) => stroke?.brush?.images ?? []));
-  const images = [...brushImages].filter(([id]) => used.has(id)).map(([id, image]) => ({ id, ...image }));
+  const images = [...brushImages].map(([id, image]) => ({ id, ...image }));
   const shaded = nodes.some((node) => node.kind !== 'group' && node.shapes?.some(hasGradient));
   return {
     version: (dashed ? 19 : brushed ? 18 : shaded ? 17 : looked ? 16 : tapered ? 15 : finished ? 14 : spaced ? 13 : mixed ? 12 : lettered ? 11 : written ? 10 : drawn ? 9 : framed ? 8 : blendsAnew ? 7 : masked ? 6 : clipsToFolder ? 5 : 4) as 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19,

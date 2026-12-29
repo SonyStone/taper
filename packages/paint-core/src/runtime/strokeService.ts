@@ -14,7 +14,7 @@ import { isSelected } from '../selectionMask';
 import { withPrediction } from '../strokePrediction';
 import { canonicalJson } from '../documentFeatures';
 import { createReplacementProcessor } from '../strokeProcessors';
-import { lineBrushRefusal, type LineBrushSettings } from '../vectorBrush';
+import { isMixer, lineBrushRefusal, type LineBrushSettings } from '../vectorBrush';
 import { maxShapes, multiplyMatrix, type VectorShape } from '../vectorShapes';
 import type { Command, RuntimeContext } from './context';
 import { paintTarget } from './paintTarget';
@@ -22,7 +22,7 @@ import type { EditInterrupt } from '../operations/modalPolicy';
 import type { EditTransaction } from './transactions';
 import { compileStrokeContact, snapshotStrokeBrush, type StrokeExecutionPlan } from './strokeExecutionPlan';
 import { markUnsaved } from './storageService';
-import { keepBrushImages, paintStrokes } from './strokeLayerService';
+import { keepBrushImages, latestMixerStart, paintStrokes } from './strokeLayerService';
 import { publishCommit } from './drawingState';
 import type { RuntimeInitialState } from './middleware';
 import type { RuntimeState, StrokeState } from './runtimeState';
@@ -166,7 +166,8 @@ function openStroke(
   const { contact, session } = compileStrokeContact({
     ...inputs, target: Object.freeze(target), documentRevision: document.revision,
     brush: snapshotStrokeBrush(brush), engineId, processorId, features: Object.freeze(Object.fromEntries(features))
-  }, { layer, layers: document.layers, historySource: document.historySourceLayer(layer.id) },
+  // A stroke that is kept takes nothing from other layers, which change without it.
+  }, { layer, layers: layer.strokes ? [layer] : document.layers, historySource: document.historySourceLayer(layer.id) },
   engine, raw ? createReplacementProcessor() : withPrediction(processor(brush, inputs.view.zoom), () => strokeState.prediction),
   decorated, (clip) => renderer.clipStroke(clip), resources.open());
   strokeState.strokeContact = contact;
@@ -320,14 +321,15 @@ async function finishStroke(runtime: FinishRuntime, op: EditTransaction, reason:
     const { received, strokeContact } = strokeState;
     const before = document.latestHistoryId;
     const strokes = strokeContact?.plan.target.type === 'pixels' && document.activeLayer?.strokes;
-    const { changes, content } = strokes ? await keepStroke(runtime) : { changes: await strokeState.strokeSession.finish(), content: undefined };
+    const { changes, content, painted } = strokes
+      ? await keepStroke(runtime) : { changes: await strokeState.strokeSession.finish(), content: undefined, painted: [] };
     document.commit(changes, undefined, content);
     strokeState.latest = received && strokeContact && {
       ...received, plan: strokeContact.plan, replaced: strokeState.strokeReplaced, before,
       step: changes.length || content ? document.latestHistoryId : undefined
     };
     if (strokes) {
-      runtime.frame.renderer.restore(changes, document.layers);
+      runtime.frame.renderer.restore([...changes, ...painted], document.layers);
       // What the pen painted shows until the stroke as it is kept has loaded.
       runtime.frame.renderer.holdPresented();
     }
@@ -379,11 +381,18 @@ async function keepStroke(runtime: FinishRuntime) {
     return caughtUp.length ? { samples: caughtUp } : packet;
   });
   path.push({ samples: processor.finish() });
-  const images = plan.resourceIds.filter((id) => runtime.resources.has(id));
-  const drawn = penStroke(path, brush, { images, seed, ...(layer.alphaLock && { keepsAlpha: true }) }, allocateId());
-  stroke.strokeSession!.cancel();
+  // A Mixer Brush keeps what its stroke left on it, which only a finished one does.
+  const spent = isMixer(brush);
+  const painted = spent ? await stroke.strokeSession!.finish() : [];
+  const { mixer, images: wells } = spent ? await latestMixerStart(runtime, `wells:${allocateId()}`) : { images: [] };
+  const images = [...plan.resourceIds.filter((id) => runtime.resources.has(id)), ...wells];
+  const drawn = penStroke(path, brush, { images, seed, ...(layer.alphaLock && { keepsAlpha: true }), ...(mixer && { mixer }) }, allocateId());
+  if (!spent) {
+    stroke.strokeSession!.cancel();
+  }
+
   if (!drawn) {
-    return { changes: [], content: undefined };
+    return { changes: [], content: undefined, painted };
   }
 
   drawn.stroke.brush.settings = sharedSettings(layer.shapes!, drawn.stroke.brush.settings);
@@ -396,7 +405,7 @@ async function keepStroke(runtime: FinishRuntime) {
     const before = layer.tiles.get(key);
     return before || after ? [{ layerId: layer.id, key, before, after }] : [];
   });
-  return { changes, content: { layerId: layer.id, shapes } };
+  return { changes, content: { layerId: layer.id, shapes }, painted };
 }
 
 /** The most strokes that one contact can become, with its copies in a mandala. */
@@ -508,7 +517,7 @@ export async function brushCommand(runtime: BrushCommandRuntime, command: Comman
     if (!engine?.command) {
       throw new Error(`Brush engine "${id}" does not support commands.`);
     }
-    const layer = paintTarget(document);
+    const layer = paintTarget(document, { reads: !!document.activeLayer?.strokes });
     const scope = resources.open();
     try {
       await engine.command({

@@ -47,7 +47,7 @@ function setup(stored = ['tip', 'dual']) {
 }
 
 it('offers the brush in use and those before it, without the ones whose strokes cannot be kept', () => {
-  expect(setup().brushes.choices()).toEqual([{ id: 'round', name: 'Round' }, { id: 'chalk', name: 'Chalk' }, { id: 'eraser', name: 'Eraser' }]);
+  expect(setup().brushes.choices()).toEqual([{ id: 'round', name: 'Round' }, { id: 'smudge', name: 'Smudge' }, { id: 'chalk', name: 'Chalk' }, { id: 'eraser', name: 'Eraser' }]);
 });
 
 it('takes the brush in use as it is now, and another one as its preset has it, with its images in the engine', async () => {

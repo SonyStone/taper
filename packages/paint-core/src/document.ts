@@ -1182,10 +1182,18 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
     },
     /**
      * The images of the brushes that strokes of the drawing are painted with, by the ids the strokes name them with.
-     * Those that no stroke names any more stay for undo, and go when the drawing is opened again.
+     * Those that no stroke names any more stay until {@link neededBrushImages} leaves them out.
      */
     get brushImages(): ReadonlyMap<string, BrushImage> {
       return brushImages;
+    },
+    /** Those that strokes of the drawing name, or of a state that undo or redo brings back, for a checkpoint. */
+    neededBrushImages(): ReadonlyMap<string, BrushImage> {
+      const lists = new Set([nodes, ...[...undo, ...redo].flatMap(({ before, after }) => [before, after])]
+        .flatMap((nodes) => nodes.flatMap((node) => (node.kind !== 'group' && node.strokes ? [node.shapes!] : []))));
+      const strokes = new Set([...lists].flatMap((shapes) => shapes));
+      const named = new Set([...strokes].flatMap(({ stroke }) => stroke?.brush?.images ?? []));
+      return new Map([...brushImages].filter(([id]) => named.has(id)));
     },
     /** Adds `images` to those. It is no step of its own: the strokes that need them are. */
     keepBrushImages(images: ReadonlyMap<string, BrushImage>) {

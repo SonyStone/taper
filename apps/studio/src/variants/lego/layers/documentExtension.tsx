@@ -177,7 +177,7 @@ export function createDocumentExtension(
         },
         body: () => (
           <div class={styles.originPage}>
-            <p>What you paint here with a brush or an eraser stays a stroke. The Shapes tool moves strokes, changes their course and width, and gives them another brush.</p>
+            <p>What you paint, erase or smudge here stays a stroke. The Shapes tool moves strokes, changes their course and width, and gives them another brush.</p>
             <p>Turned into pixels they are painted on as on any other layer.</p>
           </div>
         ),

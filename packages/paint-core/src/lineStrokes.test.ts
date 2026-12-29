@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { defaultBrush, type Sample } from './brush';
 import { isBrushStroke, lineStrokes as strokesOf, penStroke, withoutStaleTrace, type BrushStroke } from './lineStrokes';
 import { readTrace, writeTrace, type PenInput } from './penTrace';
-import { lineBrushRefusal, lineBrushSchema, type LineBrush } from './vectorBrush';
+import { brushReads, lineBrushRefusal, lineBrushSchema, type LineBrush } from './vectorBrush';
 import { moveShapeBy, movedShape, shapeBounds, transformShape, vectorShapeSchema, type VectorShape } from './vectorShapes';
 
 const { color: _color, size: _size, ...settings } = defaultBrush();
@@ -132,13 +132,14 @@ it('covers what its brush painted, and takes that along when it is moved', () =>
   expect(transformShape(shape, [2, 0, 0, 2, 0, 0]).stroke!.brush!.painted).toBeUndefined();
 });
 
-it('is a line in one color with settings of a brush, and no tool that works on the paint under it', () => {
+it('is a line in one color with settings of a brush, of any but those that bring back an earlier state', () => {
   const plain = stroke([straight]);
   expect(lineBrushSchema.safeParse({ ...brush, settings: { flow: 1 } }).success).toBe(false);
   expect([plain, { ...plain, fill: '#ffffff' }, { ...plain, opacity: 0.5 }, { ...plain, stroke: { color: '#000000', width: 2 } }].map(isBrushStroke)).toEqual([true, false, false, false]);
   const abr = (type: string, more = {}) => ({ engine: { id: 'abr', settings: { values: { tool: { type, ...more } } } } });
   expect([settings, abr('PbTl'), abr('PcTl'), abr('ErTl')].map((tool) => lineBrushRefusal(tool))).toEqual(Array(4).fill(undefined));
-  expect(lineBrushRefusal(abr('SmTl'))).toMatch(/^Smudge cannot be kept/);
+  expect(['SmTl', 'MixB', 'BlTl', 'ShTl'].map((type) => [lineBrushRefusal(abr(type)), brushReads(abr(type))])).toEqual([[undefined, 'smear'], [undefined, 'smear'], [undefined, 'filter'], [undefined, 'filter']]);
+  expect([brushReads(settings), brushReads(abr('ErTl'))]).toEqual([undefined, undefined]);
   expect([lineBrushRefusal(abr('ErTl', { eraseToHistory: true })), lineBrushRefusal(abr('ErTl'), true)]).toEqual(Array(2).fill(expect.stringMatching(/^Erase to History/)));
   expect(lineBrushRefusal(abr('ErTl', { eraserMode: 3 }))).toMatch(/^The Block eraser/);
 });

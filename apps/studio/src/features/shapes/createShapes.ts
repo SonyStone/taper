@@ -765,9 +765,13 @@ export function styledShape({ fill, stroke, opacity = 1, ...shape }: VectorShape
   };
 }
 
-/** `brush` for one stroke, which has random parts of its own, and all else that `before` says of how it was drawn. */
+/**
+ * `brush` for one stroke, which has random parts of its own, and all else that `before` says of how it was drawn but the
+ * paint that was on that brush.
+ */
 function withSeed({ size: _, ...brush }: StrokeBrush, before?: LineBrush): LineBrush {
-  return { ...before, ...brush, seed: before?.seed ?? crypto.getRandomValues(new Uint32Array(1))[0]! };
+  const { mixer: _mixer, ...drawn } = before ?? {};
+  return { ...drawn, ...brush, seed: before?.seed ?? crypto.getRandomValues(new Uint32Array(1))[0]! };
 }
 
 /** `shape` with only its edge to press. */

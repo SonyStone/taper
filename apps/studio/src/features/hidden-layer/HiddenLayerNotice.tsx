@@ -45,7 +45,7 @@ export function HiddenLayerNotice(props: {
           <span role="status">“{props.name}” holds shapes. Turn them into pixels to paint here, or use another layer.</span>
         </Match>
         <Match when={props.strokes}>
-          <span role="status">“{props.name}” holds strokes, which only brushes and erasers paint. Turn them into pixels to fill here, or use another layer.</span>
+          <span role="status">“{props.name}” holds strokes, which only brushes paint. Turn them into pixels to fill here, or use another layer.</span>
         </Match>
         <Match when={props.hiddenFolder}>
           {(folder) => (

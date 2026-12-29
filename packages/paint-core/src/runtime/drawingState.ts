@@ -15,12 +15,12 @@ export function replaceDocument({ document, modules }: Pick<RuntimeState, 'docum
 
 /** Captures the current drawing and camera for persistence, export or replay. */
 export function snapshot({ document, view }: {
-  document: Pick<RuntimeState['document'], 'nodes' | 'activeId' | 'features' | 'linearBlending' | 'psdIdentity' | 'activeTarget' | 'psdSource' | 'brushImages'>;
+  document: Pick<RuntimeState['document'], 'nodes' | 'activeId' | 'features' | 'linearBlending' | 'psdIdentity' | 'activeTarget' | 'psdSource' | 'neededBrushImages'>;
   view: Pick<RuntimeState['view'], 'camera'>;
 }) {
   return snapshotDocument(
     document.nodes, document.activeId, view.camera, document.features, document.linearBlending(),
-    document.psdIdentity(), document.activeTarget.type === 'mask', document.psdSource, document.brushImages
+    document.psdIdentity(), document.activeTarget.type === 'mask', document.psdSource, document.neededBrushImages()
   );
 }
 

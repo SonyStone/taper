@@ -4,13 +4,14 @@ import { record } from './protocol/predicates';
 import { validBrush } from './protocol/validBrush';
 
 const finite = z.number().finite();
+const channel = z.number().min(0).max(1);
 
 /** What a brush has besides its color and its size, which are those of the line it paints. */
 export type LineBrushSettings = Omit<Brush, 'color' | 'size'>;
 
 /**
  * The brush that paints a line of a layer of strokes, as if a pen had gone along it. An eraser takes away what the
- * strokes under it painted.
+ * strokes under it painted, and a tool that smears or blurs changes it.
  */
 export const lineBrushSchema = z.object({
   /** What the brush was called where it was chosen from a list; a stroke drawn by hand does not say. */
@@ -32,6 +33,15 @@ export const lineBrushSchema = z.object({
   /** It colors what the strokes under it painted and leaves the rest clear, as drawn on a layer with locked alpha. */
   keepsAlpha: z.literal(true).optional(),
   /**
+   * The paint a Mixer Brush had on it as the stroke began, where that was not what a brush just chosen has: how much was
+   * left, the color of all of it, whether nothing was picked up yet, and where more than that is needed the image of its
+   * two wells, one under the other, which is among `images`; see `MixerStart`.
+   */
+  mixer: z.object({
+    remaining: z.number().min(0).max(1), reservoir: z.tuple([channel, channel, channel, channel]).optional(), clean: z.literal(true).optional(),
+    wells: z.string().min(1).max(512).optional()
+  }).optional(),
+  /**
    * The box around what its marks reach on the drawing, which the engine fills in as it paints the line. A line that was
    * changed since still has the one from before.
    */
@@ -40,24 +50,36 @@ export const lineBrushSchema = z.object({
 
 export type LineBrush = z.infer<typeof lineBrushSchema>;
 
+/** The options of the Photoshop tool that `brush` is, if it is one. */
+function toolOf(brush: Pick<Brush, 'engine'>): Record<string, unknown> | undefined {
+  const values = brush.engine?.id === 'abr' && record(brush.engine.settings) ? brush.engine.settings.values : undefined;
+  return record(values) && record(values.tool) ? values.tool : undefined;
+}
+
+/**
+ * What `brush` takes from the paint under it: `smear` for Smudge and the Mixer Brush, which carry it along, and `filter`
+ * for Blur and Sharpen, which change it in place; undefined for one that only paints or erases.
+ */
+export function brushReads(brush: Pick<Brush, 'engine'>): 'smear' | 'filter' | undefined {
+  const type = toolOf(brush)?.type;
+  return type === 'SmTl' || type === 'MixB' ? 'smear' : type === 'BlTl' || type === 'ShTl' ? 'filter' : undefined;
+}
+
+/** Whether `brush` is a Mixer Brush, which goes on with the paint that strokes before left on it. */
+export function isMixer(brush: Pick<Brush, 'engine'>): boolean {
+  return toolOf(brush)?.type === 'MixB';
+}
+
 /**
  * Why `brush` cannot paint a stroke that is kept and painted anew, or undefined where it can. `held` says that Alt is
  * held, which has an eraser bring back what was there before.
  */
 export function lineBrushRefusal(brush: Pick<Brush, 'engine'>, held = false): string | undefined {
-  const values = brush.engine?.id === 'abr' && record(brush.engine.settings) ? brush.engine.settings.values : undefined;
-  const tool = record(values) && record(values.tool) ? values.tool : undefined;
+  const tool = toolOf(brush);
   if (tool?.type === 'ErTl' && (tool.eraseToHistory || held)) {
     return 'Erase to History cannot be kept as a stroke. Use a brush or an eraser, or a layer of pixels.';
   }
 
-  if (tool?.type === 'ErTl' && tool.eraserMode === 3) {
-    return 'The Block eraser cannot be kept as a stroke. Use another eraser, or a layer of pixels.';
-  }
-
-  const name = typeof tool?.type === 'string' ? retouching[tool.type] : undefined;
-  return name && `${name} cannot be kept as a stroke yet. Use a brush or an eraser, or a layer of pixels.`;
+  return tool?.type === 'ErTl' && tool.eraserMode === 3
+    ? 'The Block eraser cannot be kept as a stroke. Use another eraser, or a layer of pixels.' : undefined;
 }
-
-/** Tools that change the paint under them, by type, with their names. */
-const retouching: Record<string, string> = { SmTl: 'Smudge', MixB: 'The Mixer Brush', BlTl: 'Blur', ShTl: 'Sharpen' };

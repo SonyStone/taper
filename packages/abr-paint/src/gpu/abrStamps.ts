@@ -10,6 +10,7 @@ import { usesPencilCoverage } from '@taperpaint/abr-brush/pencil';
 import type { createTipRasterGpu } from '@taperpaint/abr-brush/tipRasterGpu';
 import { d, type TgpuRoot, type TgpuTexture } from 'typegpu';
 import type { Dab } from '../input';
+import type { MixerStart } from './toolState';
 import type { BrushResource } from '../resources';
 import {
   abrStampLayout,
@@ -94,6 +95,11 @@ export type AbrRasterSettings<Layer = unknown> = {
     autoClean: boolean;
     allLayers: boolean;
     layers: readonly Layer[];
+    /**
+     * For a stroke that is painted again, the paint it began with, or null for that of a brush that was just chosen. The
+     * paint of the brush in hand is left alone then.
+     */
+    start?: MixerStart | null;
   };
 };
 

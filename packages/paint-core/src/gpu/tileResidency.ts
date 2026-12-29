@@ -175,7 +175,7 @@ export function createTileResidency(
     },
     /** How many tiles may be kept, which leaves the others enough to work with. */
     get keepLimit() {
-      return Math.floor(residentLimit / 2);
+      return Math.floor((options.cacheTiles ?? MAX_RESIDENT_TILES) / 2);
     },
 
     /** Whether sampling tools currently borrow shared scratch instead of per-tile scratch. */
@@ -229,8 +229,7 @@ export function createTileResidency(
         }
 
         samplingScratch.length = 0;
-        const victims = [...cache].sort((a, b) => a[1].used - b[1].used);
-        for (const [id, tile] of victims.slice(0, Math.max(0, cache.size - residentLimit))) {
+        for (const [id, tile] of evictionVictims(cache, Math.max(0, cache.size - residentLimit), kept)) {
           destroyTile(tile);
           cache.delete(id);
         }

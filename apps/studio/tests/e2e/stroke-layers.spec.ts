@@ -122,7 +122,7 @@ test('the tools for lines work on strokes, and those that need pixels say that t
   await expect(fill).toHaveAttribute('title', 'Fill does not work on a layer of strokes');
   await dispatch(paint, 'tool.choose', { tool: 'fill' });
   await page.mouse.click(570, 400);
-  await expect(page.getByText('holds strokes, which only brushes and erasers paint')).toBeVisible();
+  await expect(page.getByText('holds strokes, which only brushes paint')).toBeVisible();
 
   // On a layer of shapes nothing is painted at all.
   await dispatch(paint, 'layer.add');
@@ -133,7 +133,7 @@ test('the tools for lines work on strokes, and those that need pixels say that t
   await expect(eraser).toHaveAttribute('title', 'Eraser does not work on a layer of shapes');
 });
 
-test('a stroke stays in view in every frame as the pen lifts and while it is dragged', async ({ paint }) => {
+test('a stroke stays in view in every frame as the pen lifts, while it is dragged and once that is given up', async ({ paint }) => {
   const { page } = paint;
   const { mouse } = page;
   await paint.goto();
@@ -176,6 +176,16 @@ test('a stroke stays in view in every frame as the pen lifts and while it is dra
 
   await mouse.up();
   await paint.waitSettled();
+  // What a drag showed goes, and the stroke of the drawing is there at once.
+  const [stroke] = await strokes(paint);
+  const layerId = await page.evaluate(() => window.__paintDebug!.getState().activeId);
+  for (let round = 1; round < 6; round++) {
+    await dispatch(paint, 'shape.edit', { action: 'preview', layerId, shapes: [{ ...stroke!, matrix: [1, 0, 0, 1, stroke!.matrix[4] + round, 0] }] });
+    await dispatch(paint, 'shape.edit', { action: 'cancel' });
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+  }
+
+  await paint.waitSettled();
   const seen = await page.evaluate(() => (window as unknown as { seen: number[] }).seen);
   expect(seen.length).toBeGreaterThan(30);
   // The dark paint, never the pale paper under it.
@@ -198,11 +208,11 @@ async function strokes({ page }: PaintPage) {
 }
 
 /** The pixels of the active layer where the scribble is. */
-async function layerPixels({ page }: PaintPage) {
-  const data = await page.evaluate(async () => {
+async function layerPixels({ page }: PaintPage, y = -250) {
+  const data = await page.evaluate(async (y) => {
     const debug = window.__paintDebug!;
-    return (await debug.readLayerPixels(debug.getState().activeId, { x: -250, y: -250, width: 360, height: 250 })).data;
-  });
+    return (await debug.readLayerPixels(debug.getState().activeId, { x: -250, y, width: 360, height: 250 })).data;
+  }, y);
   return Buffer.from(data, 'base64');
 }
 
@@ -231,4 +241,83 @@ async function drag(paint: PaintPage, from: [number, number], to: [number, numbe
 
 function dispatch({ page }: PaintPage, id: string, params?: unknown) {
   return page.evaluate(([id, params]) => window.__paintDebug!.dispatch(id as string, params), [id, params] as const);
+}
+
+for (const [name, id] of [['Smudge', 'builtin:smudge'], ['Blur', 'builtin:blur'], ['Sharpen', 'builtin:sharpen'], ['the Mixer Brush', 'builtin:mixer']] as const) {
+  test(`${name} changes the strokes under it as pixels, and again once those are changed`, async ({ paint }) => {
+    const { page } = paint;
+    await paint.goto();
+    await twoColors(paint, id);
+    const pixels = await layerPixels(paint);
+    await dispatch(paint, 'layer.setVisibility', { id: 'layer-1', visible: false });
+    await dispatch(paint, 'layer.addStrokes');
+    await twoColors(paint, id);
+    const drawn = await layerPixels(paint);
+    expect(difference(drawn, pixels)).toBeLessThan(0.05);
+    const plain = (await strokes(paint)).slice(0, 2);
+    expect(await strokes(paint)).toHaveLength(3);
+
+    // The lower stroke goes away and comes back, and what goes over it is painted anew each time.
+    const layerId = await page.evaluate(() => window.__paintDebug!.getState().activeId);
+    const [red] = plain;
+    await dispatch(paint, 'shape.edit', { action: 'put', layerId, shapes: [{ ...red!, matrix: [1, 0, 0, 1, 0, 120] }] });
+    await paint.waitSettled();
+    const moved = await layerPixels(paint);
+    expect(difference(moved, drawn)).toBeGreaterThan(1);
+    await dispatch(paint, 'shape.edit', { action: 'put', layerId, shapes: [red] });
+    await paint.waitSettled();
+    expect(difference(await layerPixels(paint), drawn)).toBe(0);
+    // The same after the drawing was opened again, which starts from nothing it remembers.
+    await page.reload();
+    await paint.waitSettled();
+    await dispatch(paint, 'shape.edit', { action: 'put', layerId, shapes: [{ ...red!, matrix: [1, 0, 0, 1, 0, 120] }] });
+    await paint.waitSettled();
+    expect(difference(await layerPixels(paint), moved)).toBe(0);
+    await dispatch(paint, 'shape.edit', { action: 'remove', layerId, ids: [(await strokes(paint)).at(-1)!.id] });
+    await dispatch(paint, 'shape.edit', { action: 'put', layerId, shapes: [red] });
+    await paint.waitSettled();
+    expect(difference(await layerPixels(paint), drawn)).toBeGreaterThan(0.01);
+  });
+}
+
+test('a stroke of the Mixer Brush keeps the paint that was on the brush, picked up from the drawing', async ({ paint }) => {
+  const { page } = paint;
+  await paint.goto();
+  await twoColors(paint, 'builtin:mixer');
+  // Red and blue at once, which no color stands for.
+  await dispatch(paint, 'mixer.pick');
+  await page.mouse.click(445, 192);
+  await paint.waitSettled();
+  await dispatch(paint, 'layer.addStrokes');
+  await paint.waitSettled();
+  await drag(paint, [420, 320], [560, 320]);
+  const drawn = await layerPixels(paint, -120);
+  const both = Array.from({ length: drawn.length / 4 }, (_, index) => index * 4).filter((at) => drawn[at]! > 100 && drawn[at + 2]! > 50);
+  expect(both.length).toBeGreaterThan(500);
+  const [stroke] = await strokes(paint);
+  expect(stroke!.stroke!.brush).toMatchObject({ mixer: { wells: expect.stringMatching(/^wells:/) }, images: expect.arrayContaining([expect.stringMatching(/^wells:/)]) });
+
+  // Painted again after the drawing was opened anew and the brush holds other paint, it is the same.
+  await page.reload();
+  await paint.waitSettled();
+  const layerId = await page.evaluate(() => window.__paintDebug!.getState().activeId);
+  await dispatch(paint, 'shape.edit', { action: 'put', layerId, shapes: [{ ...stroke!, matrix: [1, 0, 0, 1, 40, 0] }] });
+  await dispatch(paint, 'shape.edit', { action: 'put', layerId, shapes: [stroke] });
+  await paint.waitSettled();
+  expect(difference(await layerPixels(paint, -120), drawn)).toBe(0);
+});
+
+/** A red and a blue stroke, and one of the preset `id` across both. */
+async function twoColors(paint: PaintPage, id: string) {
+  await dispatch(paint, 'brush.choosePreset', { id: 'builtin:soft-round' });
+  await dispatch(paint, 'brush.setSize', { size: 60 });
+  for (const [color, y] of [['#ff0000', 170], ['#0000ff', 220]] as const) {
+    await dispatch(paint, 'color.set', { color });
+    await paint.waitSettled();
+    await drag(paint, [420, y], [700, y]);
+  }
+
+  await dispatch(paint, 'brush.choosePreset', { id });
+  await paint.waitSettled();
+  await drag(paint, [470, 130], [640, 260]);
 }

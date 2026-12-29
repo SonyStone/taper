@@ -4,7 +4,7 @@ import { common, d, std, tgpu, type TgpuRoot } from 'typegpu';
 import type { createCanvasPickup } from './canvasPickup';
 import { commandBatch } from './commandBatch';
 import { commandSlots } from './commandSlots';
-import type { RendererToolState } from './toolState';
+import { startSide, type MixerStart, type RendererToolState } from './toolState';
 
 /** Device-owned reservoir and pickup wells. Current paint survives strokes until load/clean or preset replacement.
  * Cancellation restores both wells and remaining paint. A step's consumers must be submitted, or encoded in the
@@ -60,6 +60,7 @@ export function createMixerWells(root: TgpuRoot) {
   let settings: { load: number; autoFill: boolean; autoClean: boolean } | undefined;
   let active = false;
   let snapshotBytes = 0;
+  let small: ReturnType<typeof createShrink> | undefined;
   const fill = () => {
     remaining = settings!.load;
     copy(loadedPaint, reservoirs[front]!);
@@ -86,6 +87,27 @@ export function createMixerWells(root: TgpuRoot) {
     const encoder = root.device.createCommandEncoder();
     encoder.copyTextureToTexture({ texture: root.unwrap(from) }, { texture: root.unwrap(to) }, [256, 256]);
     root.device.queue.submit([encoder.finish()]);
+  };
+  /** `wells` as `MixerStart` has them. */
+  const pictures = async (wells: readonly ReturnType<typeof texture>[]) => {
+    small ??= createShrink(root);
+    const target = root.createTexture({ size: [startSide, startSide], format: 'rgba8unorm' }).$usage('render');
+    const staging = root.device.createBuffer({ size: wells.length * startBytes, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    try {
+      const encoder = root.device.createCommandEncoder();
+      wells.forEach((well, index) => {
+        const pass = encoder.beginRenderPass({ colorAttachments: [{ view: root.unwrap(target).createView(), loadOp: 'clear', storeOp: 'store' }] });
+        small!.with(pass).with(root.createBindGroup(LoadLayout, { image: well, sampler })).draw(3);
+        pass.end();
+        encoder.copyTextureToBuffer({ texture: root.unwrap(target) }, { buffer: staging, offset: index * startBytes, bytesPerRow: startSide * 4 }, [startSide, startSide]);
+      });
+      root.device.queue.submit([encoder.finish()]);
+      await staging.mapAsync(GPUMapMode.READ);
+      return new Uint8Array(staging.getMappedRange()).slice();
+    } finally {
+      staging.destroy();
+      target.destroy();
+    }
   };
   return {
     /** Copies idle wells once for a renderer handoff; regular autosave never reads these pixels.
@@ -226,6 +248,69 @@ export function createMixerWells(root: TgpuRoot) {
       copy(pickups[front]!, savedPickup);
       active = true;
     },
+    /**
+     * Begins a stroke that is painted again, with the paint it had then, or without `start` as a brush that was just
+     * chosen. What the wells hold from strokes before does not matter.
+     */
+    beginAgain(nextKey: string, nextColor: string, next: NonNullable<typeof settings>, start: MixerStart | null) {
+      key = undefined;
+      this.begin(nextKey, nextColor, next);
+      if (!start) {
+        return;
+      }
+
+      remaining = start.remaining;
+      reservoirUniform = start.reservoir;
+      pickupClear = !!start.clean;
+      if (start.reservoir) {
+        const [r, g, b, a] = start.reservoir;
+        clear(reservoirs[front]!, { r, g, b, a });
+      }
+
+      for (const [index, well, needed] of [[0, reservoirs[front]!, !start.reservoir], [1, pickups[front]!, !start.clean]] as const) {
+        if (!needed) {
+          continue;
+        }
+
+        if (!start.wells) {
+          throw new Error('The paint that a Mixer Brush began with is missing.');
+        }
+
+        const picture = root.createTexture({ size: [startSide, startSide], format: 'rgba8unorm' }).$usage('sampled');
+        root.device.queue.writeTexture(
+          { texture: root.unwrap(picture) },
+          start.wells.slice(index * startBytes, (index + 1) * startBytes), { bytesPerRow: startSide * 4 }, [startSide, startSide]
+        );
+        const encoder = root.device.createCommandEncoder();
+        const pass = encoder.beginRenderPass({ colorAttachments: [{ view: root.unwrap(well).createView(), loadOp: 'clear', storeOp: 'store' }] });
+        load.with(pass).with(root.createBindGroup(LoadLayout, { image: picture, sampler })).draw(3);
+        pass.end();
+        root.device.queue.submit([encoder.finish()]);
+        picture.destroy();
+      }
+    },
+    /**
+     * What the wells held when the latest stroke began, until the next one does; undefined where that is what a brush
+     * that was just chosen has.
+     */
+    async start(): Promise<MixerStart | undefined> {
+      if (!settings) {
+        return undefined;
+      }
+
+      const blender = settings.autoClean && !settings.autoFill;
+      const rgb = previewColor(color);
+      const fresh = blender ? [0, 0, 0, 0] : [rgb[0], rgb[1], rgb[2], 1];
+      const [left, reservoir, clean] = [savedRemaining, savedReservoirUniform, savedPickupClear];
+      if (clean && left === (blender ? 0 : settings.load) && reservoir?.every((channel, index) => channel === fresh[index])) {
+        return undefined;
+      }
+
+      return {
+        remaining: left, ...(reservoir && { reservoir }), ...(clean && { clean }),
+        ...(!(reservoir && clean) && { wells: await pictures([savedReservoir, savedPickup]) })
+      };
+    },
     /** Uniform premultiplied color when the reservoir is solid and pickup is empty; dry steps keep wells invariant. */
     uniformDryColor: () => (pickupClear ? reservoirUniform : undefined),
     /** Advances reservoir depletion for one compute-stepped dab without encoding render passes. */
@@ -338,6 +423,12 @@ export function createMixerWells(root: TgpuRoot) {
     }
   };
 }
+const startBytes = startSide * startSide * 4;
+
+function createShrink(root: TgpuRoot) {
+  return root.createRenderPipeline({ vertex: common.fullScreenTriangle, fragment: shrinkWell, targets: { format: 'rgba8unorm' } });
+}
+
 /** Callers may pass a larger raster configuration; retain only owned well settings, never document layers. */
 function loadSettings(next: NonNullable<RendererToolState['mixer']>['settings']) {
   return { load: next.load, autoFill: next.autoFill, autoClean: next.autoClean };
@@ -396,4 +487,17 @@ const LoadLayout = tgpu.bindGroupLayout({ image: { texture: d.texture2d() }, sam
 const loadPaint = tgpu.fragmentFn({ in: { position: d.builtin.position }, out: d.vec4f })((input) => {
   'use gpu';
   return std.textureSample(LoadLayout.$.image, LoadLayout.$.sampler, std.div(input.position.xy, 256));
+});
+/** Every pixel of a `MixerStart` picture is the mean of the 4×4 of the well it stands for. */
+const shrinkWell = tgpu.fragmentFn({ in: { position: d.builtin.position }, out: d.vec4f })((input) => {
+  'use gpu';
+  const corner = std.mul(std.floor(input.position.xy), 256 / startSide);
+  let sum = d.vec4f(0);
+  // Between four pixels each of the samples is their mean.
+  for (let index = d.u32(0); index < 4; index++) {
+    const at = std.add(corner, d.vec2f(1 + 2 * d.f32(index & 1), 1 + 2 * d.f32(index >> 1)));
+    sum = std.add(sum, std.textureSampleLevel(LoadLayout.$.image, LoadLayout.$.sampler, std.div(at, 256), 0));
+  }
+
+  return std.mul(sum, 0.25);
 });

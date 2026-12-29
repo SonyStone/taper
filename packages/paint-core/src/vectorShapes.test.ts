@@ -200,7 +200,7 @@ describe('vector layers', () => {
     document.commit([change(id, 1)], undefined, { layerId: id, shapes: [line] });
     expect(document.layers.at(-1)).toMatchObject({ shapes: [line], strokes: true });
 
-    const saved = snapshotDocument(document.nodes, id, defaultCamera(), {}, true, undefined, false, undefined, document.brushImages);
+    const saved = snapshotDocument(document.nodes, id, defaultCamera(), {}, true, undefined, false, undefined, document.neededBrushImages());
     expect([saved.version, saved.brushImages?.map((image) => image.id)]).toEqual([18, ['tip']]);
     expect([...savedTiles(saved)]).toHaveLength(3);
     for (const { nodes, brushImages } of [decodeDocument(encodeDocument(saved)), await readPaintFile(await writePaintFile(saved, async (data) => data as Uint8Array))]) {
@@ -211,7 +211,12 @@ describe('vector layers', () => {
     // Painted over by something else, or turned into pixels, it is a layer of those.
     document.changeLayer({ type: 'rasterize', id });
     expect(document.layers.at(-1)).not.toHaveProperty('strokes');
-    expect(snapshotDocument(document.nodes, id, defaultCamera(), {}, true, undefined, false, undefined, document.brushImages)).not.toHaveProperty('brushImages');
+    // Undo brings the strokes back, and their images are kept for that.
+    expect([...document.neededBrushImages().keys()]).toEqual(['tip']);
+    document.undo();
+    expect(document.layers.at(-1)).toMatchObject({ shapes: [line], strokes: true });
+    document.replace(document.nodes.slice(0, 1), document.nodes[0]!.id, true, undefined, false, {}, undefined, document.brushImages);
+    expect(document.neededBrushImages().size).toBe(0);
   });
 
   it('show their curves or their pixels, with smooth edges or hard ones, as one step that files keep', async () => {

@@ -69,6 +69,9 @@ export function createAbrRetouch<Layer extends PickupLayer>(
   let smudgeSecondary: Dab[] = [];
   let canvasFilter: ReturnType<typeof createCanvasFilter> | undefined;
   let mixerWells: ReturnType<typeof createMixerWells> | undefined;
+  /** The wells of strokes that are painted again, and those of the stroke under way. */
+  let againWells: ReturnType<typeof createMixerWells> | undefined;
+  let wells: ReturnType<typeof createMixerWells> | undefined;
   let smudgePickup: ReturnType<typeof createSmudgePickup> | undefined;
   let compute: ReturnType<typeof createRetouchCompute<Layer>> | undefined;
   let useCompute = false;
@@ -89,7 +92,14 @@ export function createAbrRetouch<Layer extends PickupLayer>(
       smudgePickup?.reset();
       compute?.resetStroke();
       useCompute = false;
-      if (mixer) (mixerWells ??= createMixerWells(root)).begin(mixer.key, color, mixer);
+      if (mixer && mixer.start !== undefined) {
+        wells = againWells ??= createMixerWells(root);
+        wells.beginAgain(mixer.key, color, mixer, mixer.start);
+      } else if (mixer) {
+        wells = mixerWells ??= createMixerWells(root);
+        wells.begin(mixer.key, color, mixer);
+      }
+
       if (host.compute && shared && options.batchSmudgePasses !== false && (mixer || smudge)) {
         const tool = mixer ?? smudge!;
         if (canRunRetouchCompute(host.compute, mixer ? 'mixer' : 'smudge', tool.layers, tool.allLayers, tool.pickupScale)) {
@@ -106,7 +116,7 @@ export function createAbrRetouch<Layer extends PickupLayer>(
         if (!smudgeSecondary.length && dabs.every((dab) => !dab.abr?.secondary)) {
           const batchDabs = options.batchSmudgeDabs !== false;
           const consumed = mixer
-            ? await compute.paintMixer(dabs, mixer, mixerWells!, smudgeState, batchDabs, options.onPaintProgress)
+            ? await compute.paintMixer(dabs, mixer, wells!, smudgeState, batchDabs, options.onPaintProgress)
             : await compute.paintSmudge(dabs, smudge!, color, smudgeState, batchDabs, options.onPaintProgress);
           if (consumed >= dabs.length) {
             return;
@@ -117,7 +127,7 @@ export function createAbrRetouch<Layer extends PickupLayer>(
         } else {
           await compute.flushDirtyTiles(true);
           if (mixer) {
-            compute.syncWellsToTextures(mixerWells!);
+            compute.syncWellsToTextures(wells!);
           }
 
           useCompute = false;
@@ -185,7 +195,7 @@ export function createAbrRetouch<Layer extends PickupLayer>(
               continue;
             }
             const patch = mixer
-              ? mixerWells!.step(
+              ? wells!.step(
                   canvas,
                   dab.abr?.mixing?.wet ?? mixer.wet,
                   dab.abr?.mixing?.mix ?? mixer.mix,
@@ -259,10 +269,10 @@ export function createAbrRetouch<Layer extends PickupLayer>(
       try {
         if (mixer) {
           if (!mixer.autoClean) {
-            compute?.syncWellsToTextures(mixerWells!);
+            compute?.syncWellsToTextures(wells!);
           }
 
-          mixerWells!.finish();
+          wells!.finish();
         }
       } finally {
         clearGesture();
@@ -273,11 +283,13 @@ export function createAbrRetouch<Layer extends PickupLayer>(
      */
     cancel() {
       try {
-        mixerWells?.cancel();
+        wells?.cancel();
       } finally {
         clearGesture();
       }
     },
+    /** The paint the latest stroke of the Mixer Brush in hand began with; see `start` of its wells. */
+    mixerStart: async () => mixerWells?.start(),
     /** Captures device-independent tool paint between gestures, never during document autosave. */
     async snapshot(): Promise<RendererToolState> {
       return { version: 1, mixer: await mixerWells?.snapshot() };
@@ -308,12 +320,13 @@ export function createAbrRetouch<Layer extends PickupLayer>(
     },
     /** Owned GPU scratch/reservoir bytes; host pickup textures and destination tiles are excluded. */
     bytes() {
-      return (canvasFilter?.bytes() ?? 0) + (mixerWells?.bytes ?? 0) + (smudgePickup?.bytes() ?? 0) + (compute?.bytes() ?? 0);
+      return (canvasFilter?.bytes() ?? 0) + (mixerWells?.bytes ?? 0) + (againWells?.bytes ?? 0) + (smudgePickup?.bytes() ?? 0) + (compute?.bytes() ?? 0);
     },
     /** Releases device resources after pending paint operations finish. */
     destroy() {
       mixerWells?.destroy();
-      mixerWells = undefined;
+      againWells?.destroy();
+      mixerWells = againWells = undefined;
       smudgePickup?.destroy();
       smudgePickup = undefined;
       canvasFilter?.destroy();
@@ -334,6 +347,7 @@ export function createAbrRetouch<Layer extends PickupLayer>(
     smudge = undefined;
     filter = undefined;
     mixer = undefined;
+    wells = undefined;
   }
 
   /** Keep each source halo unchanged until every dependent tile has read it. Outputs stay GPU-owned. */

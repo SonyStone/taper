@@ -349,6 +349,8 @@ async function assemblePaintRenderer(
     mixerCommand(action: MixerCommand[0], key: MixerCommand[1], color: MixerCommand[2], settings: MixerCommand[3]) {
       retouch?.mixerCommand(action, key, color, settings);
     },
+    /** The paint the latest Mixer stroke began with, until the next one does; see `MixerStart`. */
+    mixerStart: async () => retouch?.mixerStart(),
     /** Loads a single document pixel or a brush-sized color patch; presentation/background pixels are excluded. */
     async loadMixerFromCanvas(load: Parameters<NonNullable<typeof retouch>['loadMixerFromCanvas']>[0]) {
       if (stroke.current) {

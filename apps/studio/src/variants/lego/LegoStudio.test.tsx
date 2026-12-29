@@ -435,8 +435,8 @@ it('switches workspaces from the Workspace part’s list, which names the active
   flush();
   const list = document.querySelector<HTMLElement>('[role="listbox"][aria-label="Workspaces"]')!;
   const options = [...list.querySelectorAll<HTMLElement>('[role="option"]')];
-  expect(options.map((option) => option.textContent)).toEqual(['Photoshop-like', 'Procreate-like', 'Custom']);
-  expect(options[2]!.getAttribute('aria-selected')).toBe('true');
+  expect(options.map((option) => option.textContent)).toEqual(['Photoshop-like', 'Procreate-like', 'Zen', 'Custom']);
+  expect(options[3]!.getAttribute('aria-selected')).toBe('true');
 
   options[1]!.click();
   flush();

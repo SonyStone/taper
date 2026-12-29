@@ -423,6 +423,7 @@ it('maps every LEGO action/layer part kind and every Paint shortcut to registere
     'action:options': ['studio.openOptions'],
     'action:fullscreen': ['view.toggleFullscreen'],
     'action:zen': ['studio.toggleZen'],
+    'action:pen-menu': ['studio.togglePenMenu', 'color.setClear'],
     'action:zoom': ['camera.resetZoom'],
     'action:rotation': ['camera.resetRotation'],
     'action:quickshape': ['quickShape.toggle'],

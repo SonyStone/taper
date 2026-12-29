@@ -4,7 +4,7 @@ import type { CatalogTarget } from './PartsTray';
 
 /**
  * The LEGO studio's UI state after `event`: which layout mode the board is in, which modal dialogs are open in
- * browser top-layer order, the open swatch panel and popup, the pen menu and Zen mode.
+ * browser top-layer order, the open swatch panel and popup, and the pen menu.
  * Pure: returns `state` itself when the event changes nothing, so a caller can tell a handled event by identity.
  *
  * Rules:
@@ -14,16 +14,14 @@ import type { CatalogTarget } from './PartsTray';
  * - Interface and the gallery close the popup as they open.
  * - The brush panel turns its pages in one place. Its settings and its Pen page stay while the drawing and the board are
  *   used, until Done, Escape or their own control, and so does its library once it is kept (`keepBrushPanel`); else the
- *   library goes with a press beside it. Zen mode, a workspace switch and edit mode close the panel, as they close the
+ *   library goes with a press beside it. A workspace switch and edit mode close the panel, as they close the
  *   popup. Leaving the Pen page drops its measurement.
  * - A workspace switch closes the popup and the swatch panel, keeping edit mode and Menu.
  * - Entering or leaving edit mode closes the popup, the swatch panel and Menu.
  * - The pen menu opens with nothing else over the board but the brush panel, and closes with a change of edit mode, a
- *   workspace switch and, while the board is used, any modal opening. Editing from Zen mode starts with its plate out.
- * - Zen mode hides the board, so it closes what is open over it, and leaves edit mode; edit mode shows the board and
- *   gives the drawing back to Zen mode when it ends.
+ *   workspace switch and, while the board is used, any modal opening.
  * - `closeTopmost` (Escape and Back) closes the topmost modal, else the popup, else the swatch panel, else the pen menu,
- *   else edit mode. It never ends Zen mode: Escape is pressed to cancel work on the drawing.
+ *   else edit mode.
  */
 export function reduceLegoUi(state: LegoUi, event: LegoUiEvent): LegoUi {
   switch (event.type) {
@@ -103,9 +101,6 @@ export function reduceLegoUi(state: LegoUi, event: LegoUiEvent): LegoUi {
     case 'closePenMenu':
       return withoutPenMenu(state);
 
-    case 'toggleZen':
-      return { ...withoutPenMenu(setLayout(state, 'live')), zen: !state.zen };
-
     case 'closeTopmost':
       return closeTopmost(state);
   }
@@ -121,8 +116,6 @@ export type LegoUi = {
   openPanel: string | undefined;
   /** Where the pen menu was called, in board pixels, while it is open; in edit mode it lies in its own place. */
   penMenu: Point | undefined;
-  /** Zen mode: the board is hidden and only the pen menu shows, where it is called. */
-  zen: boolean;
   /** The popup over the board and the rectangle of the part it opened from. */
   popup: LegoPopup | undefined;
   /** The brush panel's page while it is open, and what called it; see `BrushPanel`. */
@@ -190,7 +183,6 @@ export type LegoUiEvent =
   /** Calls the pen menu to `at`, in board pixels, puts the open one away, or goes back to it from its folder. */
   | { type: 'togglePenMenu'; at: Point }
   | { type: 'closePenMenu' }
-  | { type: 'toggleZen' }
   /** Escape or Back: closes the topmost thing open, or nothing. */
   | { type: 'closeTopmost' };
 
@@ -210,7 +202,6 @@ export const initialLegoUi: LegoUi = {
   modals: [],
   openPanel: undefined,
   penMenu: undefined,
-  zen: false,
   popup: undefined,
   brushPanel: undefined
 };
@@ -280,14 +271,14 @@ function withoutPenMenu(state: LegoUi): LegoUi {
   return state.penMenu === undefined ? state : { ...state, penMenu: undefined };
 }
 
-/** Edit transitions close the popup, the swatch panel and Menu, and the pen menu unless Zen mode shows it. */
+/** Edit transitions close the popup, the swatch panel, Menu and the pen menu. */
 function setLayout(state: LegoUi, layout: LegoUi['layout']): LegoUi {
   const cleared = closeModal(withoutBrushPanel(withoutPanel(withoutPopup(state))), 'catalog');
   if (cleared.layout === layout) {
     return cleared;
   }
 
-  return { ...cleared, layout, penMenu: layout === 'editing' && state.zen ? { x: 0, y: 0 } : undefined };
+  return { ...cleared, layout, penMenu: undefined };
 }
 
 /** Shows the brush panel's page `next` where the panel stands, else beside what called it. */

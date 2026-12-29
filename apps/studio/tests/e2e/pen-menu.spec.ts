@@ -126,7 +126,7 @@ test('a drag with the right button slides a value, and gives it back when it goe
   await expect.poll(layerOpacity).toBe(1);
 });
 
-test('Zen mode hides the board, works from the pen menu, and gives the board back', async ({ paint }) => {
+test('the Zen workspace has only the button of the pen menu, works from it, and Tab goes back', async ({ paint }) => {
   await paint.goto();
   const { page } = paint;
   const board = page.locator('[data-panel]');
@@ -134,7 +134,8 @@ test('Zen mode hides the board, works from the pen menu, and gives the board bac
 
   await page.mouse.move(at.x, at.y);
   await page.keyboard.press('Tab');
-  await expect(board).toHaveCount(0);
+  await expect(page.locator('[data-panel="ps-tools"]')).toHaveCount(0);
+  await expect(board).toHaveCount(1);
   await anchor.click();
   await expect(page.locator('[data-pen-menu]')).toBeVisible();
 
@@ -150,11 +151,11 @@ test('Zen mode hides the board, works from the pen menu, and gives the board bac
   await page.locator('[data-part="pen-color"]').getByRole('button').click();
   await expect(page.locator('[data-panel="pen-color-panel"]')).toBeVisible();
 
-  // Escape cancels what is open and never brings the board back; Tab does.
+  // Escape cancels what is open and never leaves the workspace; Tab does.
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
-  await expect(board).toHaveCount(0);
+  await expect(board).toHaveCount(1);
   await page.keyboard.press('Tab');
   await expect(page.locator('[data-panel="ps-tools"]')).toBeVisible();
   await expect(anchor).toHaveCount(0);

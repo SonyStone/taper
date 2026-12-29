@@ -41,7 +41,7 @@ test('a screenshot shared from another app opens beside the drawing, and goes ba
   expect((await state(paint)).layers).toHaveLength(3);
 });
 
-test('File → Open takes a picture without replacing the drawing, and Zen mode keeps its bar', async ({ paint }) => {
+test('File → Open takes a picture without replacing the drawing, and Zen keeps its bar', async ({ paint }) => {
   await paint.goto();
   const { page } = paint;
   await stroke(paint, { x: 500, y: 360 }, { x: 620, y: 380 });

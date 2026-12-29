@@ -128,7 +128,7 @@ test('a picture that leads a row is as high as the row and starts at its edge, a
   await expect.poll(() => tiles(opened(page).getByRole('option'))).toEqual({ count: 27, spare: 0 });
   await start(paint, {}, partsBoard);
   await press('workspace')(page);
-  await expect.poll(() => pictures(opened(page).getByRole('option'), 'svg')).toEqual({ count: 3, spare: [] });
+  await expect.poll(() => pictures(opened(page).getByRole('option'), 'svg')).toEqual({ count: 4, spare: [] });
 });
 
 test('every blend mode shows the drawing in it, and leaves the drawing alone', async ({ paint }) => {

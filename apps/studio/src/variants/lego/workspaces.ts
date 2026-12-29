@@ -11,10 +11,11 @@ import { swatchPanelParts } from './swatchPanelParts';
 /**
  * Workspaces: named boards the user switches between, each kept and edited on its own. Two are built in and look like
  * programs people know, so a first visit shows a familiar layout rather than a pile of parts: Photoshop-like and
- * Procreate-like. The third, Custom, is the user's own board, the one LEGO kept before workspaces existed. Edits to a
+ * Procreate-like. Zen starts with nothing on the drawing but the button that calls the pen menu, and `toggleZen` goes
+ * there and back. The last, Custom, is the user's own board, the one LEGO kept before workspaces existed. Edits to a
  * built-in are kept apart from Custom and from each other, and resetting a built-in brings back its original.
  *
- * Every built-in includes the Options part (`action:options`), the way into Menu and so to the other
+ * Every built-in but Zen includes the Options part (`action:options`), the way into Menu and so to the other
  * workspaces; nothing on the board is permanent, and a Back with nothing open opens that menu as well.
  *
  * Beside them the user keeps workspaces of their own: `saveAs` copies the shown board under a name, and from then on the
@@ -60,7 +61,7 @@ export function createWorkspaces(
   const activeNow = () => store.read((s) => s.active);
   let envelope = choice.envelope;
   /** Keeps the record with `changes` on the device; what cannot be kept lasts until the page closes, and is reported. */
-  const keep = (changes: { active?: WorkspaceId; saved?: readonly SavedWorkspace[]; removed?: readonly string[] }) => {
+  const keep = (changes: { active?: WorkspaceId; before?: WorkspaceId; saved?: readonly SavedWorkspace[]; removed?: readonly string[] }) => {
     const { saved, ...rest } = changes;
     const next = {
       ...envelope,
@@ -145,6 +146,17 @@ export function createWorkspaces(
       if (id !== activeNow() && [...workspaceList, ...savedNow()].some((workspace) => workspace.id === id)) {
         show(id);
       }
+    },
+    /** Shows Zen, or from there the workspace it was called over; the first built-in where that one is gone. */
+    toggleZen() {
+      const active = activeNow();
+      if (active !== 'zen') {
+        show('zen', { before: active });
+        return;
+      }
+
+      const before = [...workspaceList, ...savedNow()].find(({ id }) => id !== 'zen' && id === envelope.before);
+      show(before?.id ?? workspaceList[0].id);
     },
     /** Restores workspace `id`'s original board: a built-in's as shipped, Custom's as a first visit had it. */
     reset: (id: WorkspaceId) => boardOf(id).reset(),
@@ -259,7 +271,7 @@ export type Workspaces = ReturnType<typeof createWorkspaces>;
  */
 export type WorkspaceControls = Pick<
   Workspaces,
-  'list' | 'active' | 'boardOf' | 'edited' | 'switchTo' | 'reset' | 'saveAs' | 'rename' | 'remove' | 'restore'
+  'list' | 'active' | 'boardOf' | 'edited' | 'switchTo' | 'toggleZen' | 'reset' | 'saveAs' | 'rename' | 'remove' | 'restore'
 > & {
   /** The view's size, which the miniatures draw the boards at. */
   view: () => { width: number; height: number };
@@ -274,7 +286,7 @@ export type WorkspaceControls = Pick<
  * the eraser, the fill and the gradient, Smudge, the local undo where Photoshop has its History Brush, the pipette, symmetry, text and shapes); along the top the options strip, starting with the file commands, then the brush's own options as
  * Photoshop's options bar has them (the brush library, Brush settings, then size and opacity as numbers that a drag
  * scrubs, as Photoshop's fields are) with undo and redo; the view's
- * zoom, rotation, full screen, Zen mode, the frames and the perspective guide at the bottom left, where Photoshop shows the zoom; and on the right edge, docked, the
+ * zoom, rotation, full screen, Zen, the frames and the perspective guide at the bottom left, where Photoshop shows the zoom; and on the right edge, docked, the
  * color (fore/back, the clear color, hex and a picker) over the active layer's blend mode and opacity and the layers in their wide tree look, which take every row left. The right
  * column is six cells wide, so the tree has its 160 px from a 24 px cell up. Free panels lie at fractions of the view's
  * corners, so they keep their corners as the view turns; the top strip has room between the docked columns of an
@@ -415,10 +427,19 @@ export const procreateBoard: Board = {
   ]
 };
 
+/**
+ * Nothing on the drawing but a button for the free hand that calls the pen menu, for pens without a side button. A
+ * workspace like any other: the panels kept open on it stay, and it is arranged in Edit layout.
+ */
+export const zenBoard: Board = {
+  panels: [{ id: 'zen-menu', at: { x: 0, y: 0.6 }, parts: [part('zen-pen-menu', 'action:pen-menu', 0, 0, 1, 2)] }]
+};
+
 /** The workspaces in the order the lists offer them; `short` is the name where the full one does not fit. */
 export const workspaceList = [
   { id: 'photoshop', name: 'Photoshop-like', short: 'Photoshop', board: photoshopBoard },
   { id: 'procreate', name: 'Procreate-like', short: 'Procreate', board: procreateBoard },
+  { id: 'zen', name: 'Zen', short: 'Zen', board: zenBoard },
   { id: 'custom', name: 'Custom', short: 'Custom', board: defaultBoard }
 ] as const satisfies readonly { id: string; name: string; short: string; board: Board }[];
 

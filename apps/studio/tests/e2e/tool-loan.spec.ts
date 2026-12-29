@@ -36,11 +36,11 @@ test('a part held by a finger lends its tool to the strokes drawn meanwhile', as
   await expect(clear).toHaveAttribute('aria-pressed', 'false');
 });
 
-test('in Zen mode the edge button held by the free hand erases, and tapped calls the menu', async ({ paint }) => {
+test('in Zen the Pen menu button held by the free hand erases, and tapped calls the menu', async ({ paint }) => {
   await paint.goto();
   const { page } = paint;
   const finger = await touch(page);
-  const paintsClear = () => page.locator('[data-side] span[class*="clearColor"]').count();
+  const paintsClear = () => page.locator('[data-part-kind="action:pen-menu"] span[class*="clearColor"]').count();
   await page.keyboard.press('Tab');
   const box = (await page.getByRole('button', { name: 'Pen menu' }).boundingBox())!;
   const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };

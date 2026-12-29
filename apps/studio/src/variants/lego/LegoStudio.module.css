@@ -1203,37 +1203,24 @@ a.editButton {
   outline-offset: -2px;
 }
 
-/* All Zen mode leaves on the drawing: a button at the free hand's edge that calls the pen menu. */
+/* The button that calls the pen menu: the tool in use over the color it paints with (see `penMenuPart`). */
 .penAnchor {
-  position: absolute;
-  top: 62%;
-  z-index: 1;
-  display: grid;
-  place-items: center;
-  width: var(--lego-hit-size);
-  height: calc(var(--lego-hit-size) + 8px);
-  padding: 0 0 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  height: 100%;
+  padding: 0;
   border: 0;
-  background: var(--lego-plate);
-  color: var(--lego-plate-ink);
+  background: none;
+  color: inherit;
   cursor: pointer;
-  pointer-events: auto;
-
-  &[data-side='left'] {
-    left: 0;
-    border-radius: 0 var(--lego-r-plate) var(--lego-r-plate) 0;
-  }
-
-  &[data-side='right'] {
-    right: 0;
-    border-radius: var(--lego-r-plate) 0 0 var(--lego-r-plate);
-  }
 }
 
 .penAnchorColor {
-  position: absolute;
-  bottom: 8px;
-  width: 20px;
+  width: min(20px, 70%);
   height: 5px;
   border-radius: 2px;
 }

@@ -189,10 +189,10 @@ test('a long list of layers opens at the active one and follows a layer chosen b
   await page.keyboard.press('Escape');
   await expect(page.locator('[data-pen-menu]')).toHaveCount(0);
 
-  // In Zen mode the list only comes with the menu.
+  // In Zen the list only comes with the menu.
   await page.mouse.move(at.x, at.y);
   await page.keyboard.press('Tab');
-  await expect(page.locator('[data-panel]')).toHaveCount(0);
+  await expect(page.locator('[data-panel="ps-panels"]')).toHaveCount(0);
   await page.mouse.click(at.x, at.y, { button: 'right' });
   await page.locator('[data-part="pen-layers"]').getByRole('button').first().click();
   await expect.poll(() => shows(ids[0]!)).toBe(true);

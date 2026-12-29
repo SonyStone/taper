@@ -50,11 +50,8 @@ export function createLegoServices(
     openCatalog?: (target: CatalogTarget) => void;
     editLayout?: () => void;
     exitEdit?: () => void;
-    /** Whether the board is hidden for Zen mode; reactive. */
-    zen?: () => boolean;
     /** Where over the drawing the open pen menu was called, in CSS pixels of the canvas; reactive. */
     penPoint?: () => Point | undefined;
-    toggleZen?: () => void;
     togglePenMenu?: () => void;
     /** Shows the gallery; absent without one. */
     openGallery?: () => void;
@@ -98,7 +95,7 @@ export function createLegoServices(
       openCatalog: options.openCatalog ?? (() => {}),
       editLayout: options.editLayout ?? (() => {}),
       exitEdit: options.exitEdit ?? (() => {}),
-      toggleZen: options.toggleZen,
+      toggleZen: options.workspaces?.toggleZen,
       togglePenMenu: options.togglePenMenu,
       openGallery: options.openGallery,
       setCell: options.setCell,
@@ -249,8 +246,11 @@ export function createLegoServices(
       luminance: options.luminance ?? (() => defaultLuminance),
       accent: options.accent ?? (() => defaultAccent),
       corners: options.corners ?? (() => defaultCorners),
-      zen: options.zen ?? (() => false),
+      /** Whether the Zen workspace is shown. */
+      zen: () => options.workspaces?.active() === 'zen',
       penPoint: options.penPoint ?? (() => undefined),
+      /** Lends the brush for as long as a button is held; see `createToolLoan`. */
+      borrowTool: (drawing?: PointerEvent) => session.commands.borrowTool?.(drawing),
       workspaces: options.workspaces,
       onBoard: options.onBoard,
       placePart: options.placePart,
@@ -312,7 +312,9 @@ export type LegoSession = {
     camera: { camera: () => Point };
     transform: Pick<PaintSession['canvas']['transform'], 'active'>;
   };
-  commands: Pick<PaintSession['commands'], 'operators' | 'properties'>;
+  commands: Pick<PaintSession['commands'], 'operators' | 'properties'> &
+    /** Without it a held Pen menu button lends no tool. */
+    Partial<Pick<PaintSession['commands'], 'borrowTool'>>;
 };
 
 /** The inferred capabilities keep their contracts tied to the session and feature factories. */

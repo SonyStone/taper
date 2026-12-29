@@ -69,8 +69,6 @@ export type BoardInteractionOptions = {
   penMenu?: () => Point | undefined;
   onClosePenMenu?: () => void;
 
-  /** Whether the board is hidden while it is used; a part carried in from elsewhere shows it. */
-  zen?: () => boolean;
   onCloseCatalog: () => void;
 };
 
@@ -96,8 +94,7 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
   }
 
   const shown = options.board.board;
-  /** Every panel in its place, those Zen mode hides included, so that a part lands clear of them. */
-  const laidOut = createMemo(() =>
+  const visible = createMemo(() =>
     visiblePanels(
       grid.pitch(),
       shown(),
@@ -111,7 +108,7 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
   const chain = createMemo(() => openChain(shown(), options.openPanel()));
   const scene = (): Scene => ({
     board: options.board.latest(),
-    entries: laidOut(),
+    entries: visible(),
     view: view(),
     pitch: grid.pitch(),
     editing: options.editing()
@@ -127,9 +124,6 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
   });
   const [drag, setDrag] = createSignal<Gesture>();
   const previewDrag = createMemo(() => (drag()?.carried ? drag() : undefined));
-  const visible = createMemo(() =>
-    options.zen?.() && !options.editing() && !previewDrag() ? laidOut().filter((entry) => entry.called) : laidOut()
-  );
   const band = createMemo(() => {
     const d = previewDrag();
     return d?.type === 'select' ? bandRect(d.start, d.point) : undefined;
@@ -506,7 +500,7 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
       }
 
       const point = local(e);
-      const away = Math.min(...laidOut().filter((entry) => entry.called).map(({ frame }) => distanceTo(point, frame.rect)));
+      const away = Math.min(...visible().filter((entry) => entry.called).map(({ frame }) => distanceTo(point, frame.rect)));
       const over = e.target instanceof Element && e.target.closest('[data-keeps-panel], [data-pen-menu]');
       entered ||= away === 0;
 
@@ -644,7 +638,7 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
 
   function freeSpot(span: Span) {
     const { width, height } = grid.room(span);
-    const occupied = laidOut().flatMap((e) => e.frame.regions);
+    const occupied = visible().flatMap((e) => e.frame.regions);
     const v = view();
 
     for (let top = grid.pitch(); top + height < v.height; top += grid.pitch()) {

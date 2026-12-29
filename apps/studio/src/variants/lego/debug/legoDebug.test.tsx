@@ -275,7 +275,7 @@ describe('getUiState snapshot after real interactions', () => {
 
     expect(state.workspace.id).toBe('photoshop');
     expect(state.workspace.name).toBe('Photoshop-like');
-    expect(state.workspace.available.map((entry) => entry.id)).toEqual(['photoshop', 'procreate', 'custom']);
+    expect(state.workspace.available.map((entry) => entry.id)).toEqual(['photoshop', 'procreate', 'zen', 'custom']);
     expect(state.editing).toBe(false);
     expect(state.board.cellSize).toBe(32);
     expect(state.board.cellGap).toBe(4);

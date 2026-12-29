@@ -235,7 +235,7 @@ export const actionParts = [
     }),
     View: FolderButtonPart
   }),
-  action('zen', 'view', 'Zen mode', 'zen', (s, f) => ({
+  action('zen', 'view', 'Zen', 'zen', (s, f) => ({
     get active() {
       return s.workspace.zen();
     },

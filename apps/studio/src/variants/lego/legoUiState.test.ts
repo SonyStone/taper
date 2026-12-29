@@ -207,23 +207,11 @@ it('calls the pen menu over a clear board and puts it away with edit mode, a mod
     { type: 'closeTopmost' },
     { type: 'enterEdit' },
     { type: 'switchWorkspace' },
-    { type: 'toggleBrushPanel', page: 'settings' },
-    { type: 'toggleZen' }
+    { type: 'toggleBrushPanel', page: 'settings' }
   ];
   for (const event of closing) {
     expect(reduceLegoUi(called, event).penMenu, event.type).toBeUndefined();
   }
-});
-
-it('keeps Zen mode through Escape and edit mode, and leaves edit mode for it', () => {
-  const zen = reduceLegoUi(initialLegoUi, { type: 'toggleZen' });
-  expect(zen.zen).toBe(true);
-  expect(reduceLegoUi(zen, { type: 'closeTopmost' })).toBe(zen);
-
-  const editing = reduceLegoUi(zen, { type: 'enterEdit' });
-  expect(reduceLegoUi(editing, { type: 'exitEdit' })).toEqual(zen);
-  expect(reduceLegoUi({ ...editing, zen: false }, { type: 'toggleZen' })).toMatchObject({ layout: 'live', zen: true });
-  expect(reduceLegoUi(zen, { type: 'toggleZen' })).toEqual(initialLegoUi);
 });
 
 describe('the brush panel', () => {
@@ -249,9 +237,8 @@ describe('the brush panel', () => {
     expect(coversDrawing(run(settings, { type: 'toggleBrushPanel', page: 'library' }))).toBe(false);
   });
 
-  it('closes with Escape after a popup, and with Zen mode, edit mode and a workspace switch', () => {
+  it('closes with Escape after a popup, and with edit mode and a workspace switch', () => {
     const opened = ui({ brushPanel: { page: 'settings', anchor } });
-    expect(run(opened, { type: 'toggleZen' }).brushPanel).toBeUndefined();
     const covered = { ...opened, popup };
     expect(run(covered, { type: 'closeTopmost' })).toEqual(opened);
     expect(run(covered, { type: 'closeTopmost' }, { type: 'closeTopmost' })).toEqual(ui());

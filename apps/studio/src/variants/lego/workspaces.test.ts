@@ -8,7 +8,15 @@ import { createGrid } from './grid';
 import { partDefinition, partStretch } from './parts';
 import { penMenuBoard, withoutPenMenu } from './penMenu';
 import { visiblePanels } from './windows';
-import { choiceKey, createWorkspaces, photoshopBoard, procreateBoard, workspaceKey, workspaceList } from './workspaces';
+import {
+  choiceKey,
+  createWorkspaces,
+  photoshopBoard,
+  procreateBoard,
+  workspaceKey,
+  workspaceList,
+  zenBoard
+} from './workspaces';
 
 const boardStorageName = settingsStorageName(settingsKeys.workspace.board);
 
@@ -54,6 +62,34 @@ describe('storage', () => {
       expect(make(() => !coarse).active()).toBe(first);
     }
   );
+
+  it('goes to Zen and back to the workspace it was called over, also after a reload', () => {
+    const workspaces = make(() => false);
+    workspaces.switchTo('procreate');
+    workspaces.toggleZen();
+    expect(withoutPenMenu(workspaces.board.latest())).toEqual(zenBoard);
+    const arranged = withPanel(zenBoard, 'mine');
+    workspaces.board.set(arranged);
+
+    const reloaded = make(() => false);
+    expect(reloaded.active()).toBe('zen');
+    reloaded.toggleZen();
+    flush();
+    expect(reloaded.active()).toBe('procreate');
+    reloaded.toggleZen();
+    flush();
+    expect(plain(withoutPenMenu(reloaded.board.board()))).toEqual(arranged);
+  });
+
+  it('leaves Zen for the first workspace when the one before it is gone', () => {
+    const workspaces = make(() => false);
+    const mine = workspaces.saveAs('Mine');
+    workspaces.toggleZen();
+    workspaces.remove(mine);
+    workspaces.toggleZen();
+    flush();
+    expect(workspaces.active()).toBe('photoshop');
+  });
 
   it('keeps each workspace’s edits apart, across switches and reloads', () => {
     const workspaces = make(() => false);
@@ -191,7 +227,7 @@ describe('saved workspaces', () => {
     expect(workspaces.active()).toBe(id);
     expect(workspaces.boardOf('photoshop')).toEqual(mine);
     expect(workspaces.edited(id)).toBe(false);
-    expect(workspaces.list().map(({ name }) => name)).toEqual(['Photoshop-like', 'Procreate-like', 'Custom', 'My workspace']);
+    expect(workspaces.list().map(({ name }) => name)).toEqual(['Photoshop-like', 'Procreate-like', 'Zen', 'Custom', 'My workspace']);
 
     const second = workspaces.saveAs();
     flush();
@@ -201,7 +237,7 @@ describe('saved workspaces', () => {
 
     const reloaded = make(() => true);
     expect(reloaded.active()).toBe(second);
-    expect(reloaded.list().slice(3).map(({ name }) => name)).toEqual(['My workspace', 'Inking']);
+    expect(reloaded.list().slice(workspaceList.length).map(({ name }) => name)).toEqual(['My workspace', 'Inking']);
     expect(plain(reloaded.boardOf(id))).toEqual(withPanel(mine, 'later'));
   });
 
@@ -221,7 +257,7 @@ describe('saved workspaces', () => {
     workspaces.restore(id);
     flush();
     expect(workspaces.active()).toBe(id);
-    expect(workspaces.list().slice(3).map(({ name }) => name)).toEqual(['Inking', 'Color']);
+    expect(workspaces.list().slice(workspaceList.length).map(({ name }) => name)).toEqual(['Inking', 'Color']);
 
     workspaces.remove(id);
     flush();
@@ -229,7 +265,7 @@ describe('saved workspaces', () => {
     const stored = settingsStorageName(workspaceKey(id));
     expect(localStorage.getItem(stored)).not.toBeNull();
     const reloaded = make(() => false);
-    expect(reloaded.list()).toHaveLength(4);
+    expect(reloaded.list()).toHaveLength(workspaceList.length + 1);
     expect(localStorage.getItem(stored)).toBeNull();
     expect(localStorage.getItem(settingsStorageName(workspaceKey(other)))).not.toBeNull();
     expect(JSON.parse(localStorage.getItem(choiceStorageName)!)).not.toHaveProperty('removed');
@@ -242,7 +278,7 @@ describe('saved workspaces', () => {
     );
     const workspaces = make(() => false);
     expect(workspaces.active()).toBe('saved-a');
-    expect(workspaces.list()).toHaveLength(4);
+    expect(workspaces.list()).toHaveLength(workspaceList.length + 1);
   });
 });
 
@@ -276,6 +312,7 @@ describe('built-in boards', () => {
     expect(workspaceList.map((workspace) => [workspace.id, workspace.board])).toEqual([
       ['photoshop', photoshopBoard],
       ['procreate', procreateBoard],
+      ['zen', zenBoard],
       ['custom', defaultBoard]
     ]);
   });

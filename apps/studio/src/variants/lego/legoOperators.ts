@@ -6,7 +6,7 @@ import type { WorkspaceControls, WorkspaceId } from './workspaces';
 
 /** Workspace identifier schema matching `WorkspaceId`: one of `workspaceList` or a workspace the user saved. */
 export const workspaceIdSchema = z.union([
-  z.enum(['photoshop', 'procreate', 'custom']),
+  z.enum(['photoshop', 'procreate', 'zen', 'custom']),
   z.templateLiteral(['saved-', z.string().min(1)])
 ]);
 
@@ -103,9 +103,9 @@ function defineLegoOperators<Context>(actions: () => LegoHostActions): readonly 
     defineOperator<Context>({
       id: 'studio.toggleZen',
       scope: 'view',
-      label: 'Zen mode',
+      label: 'Zen',
       category: 'studio',
-      description: 'Hides the board and leaves the drawing with the pen menu, or shows the board again.',
+      description: 'Shows the Zen workspace, which starts with nothing but the pen menu, or the one it was called over.',
       when: () => actions().toggleZen !== undefined,
       run: () => actions().toggleZen?.()
     }),

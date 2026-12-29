@@ -56,8 +56,6 @@ export function BoardView(props: {
   onClosePenMenu?: () => void;
   /** Shows or hides the pen menu's plate while the layout is edited. */
   onEditPenMenu?: () => void;
-  /** Hides the board while it is used; the pen menu still shows. */
-  zen?: boolean;
   /** Positions a popup at anchor. Only its opening control is exempt from outside-press dismissal. */
   onPopup: (anchor: Element, popup: Popup, control?: Element | null) => void;
   /** Where the control that opens the Menu lies, in client pixels. */
@@ -76,7 +74,6 @@ export function BoardView(props: {
     onOpenPanel: (owner) => props.onOpenPanel(owner),
     penMenu: () => props.penMenu,
     onClosePenMenu: () => props.onClosePenMenu?.(),
-    zen: () => props.zen ?? false,
     onCloseCatalog: () => props.onCloseCatalog()
   });
 

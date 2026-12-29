@@ -15,6 +15,7 @@ import { framesPart } from './parts/frames';
 import { layerParts } from './parts/layers';
 import { gridSizePart, uiBrightnessPart } from './parts/options';
 import { presetPart, recentBrushParts } from './parts/presets';
+import { penMenuPart } from './parts/penMenuButton';
 import { penPressureKind, pressureCurvePart } from './parts/pressureCurve';
 import { sizeGridPart } from './parts/sizeGrid';
 import { brushValueParts, valueParts } from './parts/values';
@@ -23,7 +24,7 @@ import { workspacePart } from './parts/workspace';
 /**
  * The box catalogue. Studio-only schema definitions resolve separately; all bindings remain inert until mounted. The
  * pen's pressure curve follows Pressure calibration, the action that opens the same curve's window, and the Workspace
- * switch follows Options, the menu that also lists the workspaces.
+ * switch follows Options, the menu that also lists the workspaces; the Pen menu button follows Zen, which starts with it.
  */
 export const partDefinitions: readonly PartDefinition[] = [
   ...actionParts.flatMap((part): PartDefinition[] =>
@@ -33,7 +34,9 @@ export const partDefinitions: readonly PartDefinition[] = [
         ? [part, workspacePart]
         : part.kind === 'action:rotation'
           ? [part, framesPart]
-          : [part]
+          : part.kind === 'action:zen'
+            ? [part, penMenuPart]
+            : [part]
   ),
   ...colorParts,
   ...valueParts,

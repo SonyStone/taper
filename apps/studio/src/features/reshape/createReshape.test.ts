@@ -63,6 +63,34 @@ it('rubs a line thicker and thinner, and smooths with Shift', async () => {
   expect(commands()).toEqual(['put', 'put', 'put']);
 });
 
+it('turns the outline as a clock hand goes for a drag to the right, on a mirrored drawing too', async () => {
+  // The square lies up and to the left of its corner: what turns it by a quarter puts it to the right of that, or under it.
+  for (const [way, right, under] of [[1, true, false], [-1, false, true]] as const) {
+    const { tool, drag, shape, commands } = mount({}, ({ x, y }) => ({ x: x * way, y }));
+    tool.setKind('twirl');
+    flush();
+    await drag([200, 200], [200 + 60 * way, 200]);
+    expect([covers(shape('a'), 207, 193), covers(shape('a'), 193, 207), covers(shape('a'), 193, 193)]).toEqual([right, under, false]);
+    expect(commands()).toEqual(['put']);
+    dispose!();
+  }
+});
+
+it('blows the outline up for a drag to the right and draws it together to the left, the brush staying where it was pressed', async () => {
+  const { tool, drag, shape } = mount();
+  tool.setKind('pinch');
+  flush();
+  tool.canvasAction.run({ x: 180, y: 100 });
+  tool.canvasAction.move({ x: 240, y: 100 });
+  flush();
+  expect(tool.view()?.circle).toEqual({ x: 180, y: 100 });
+  tool.canvasAction.end(false);
+  await settled();
+  expect(covers(shape('a'), 212, 100)).toBe(true);
+  await drag([180, 100], [60, 100]);
+  expect(covers(shape('a'), 202, 100)).toBe(false);
+});
+
 it('leaves a shape without a line alone where lines are thickened', async () => {
   const { tool, drag, commands } = mount();
   tool.setKind('widen');
@@ -74,7 +102,7 @@ it('leaves a shape without a line alone where lines are thickened', async () => 
 const covers = (shape: VectorShape, x: number, y: number) => !!shapeAt([shape], { x, y }, 0);
 
 /** The tool over two squares, the first of them selected, in a drawing that keeps every change at once. */
-function mount(look: Partial<VectorShape> = {}) {
+function mount(look: Partial<VectorShape> = {}, toScreen = (point: { x: number; y: number }) => point) {
   const [layers, setLayers] = createSignal<readonly VectorLayerView[]>([{ id: 'layer', shapes: [{ ...square('a', 0), ...look }, square('b', 400)] }]);
   const [pointer, setPointer] = createSignal<{ x: number; y: number }>();
   const commands: VectorCommand[] = [];
@@ -94,7 +122,7 @@ function mount(look: Partial<VectorShape> = {}) {
       },
       async preview() {}
     });
-    return { shapes, tool: createReshape({ active: () => true, shapes, hovered: pointer, scale: () => 1, canEdit: () => true }) };
+    return { shapes, tool: createReshape({ active: () => true, shapes, hovered: pointer, toScreen, scale: () => 1, canEdit: () => true }) };
   });
   shapes.update({ kind: 'reshape', reach: 60 });
   void shapes.select({ layerId: 'layer', shape: layers()[0]!.shapes[0]! });

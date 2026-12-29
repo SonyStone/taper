@@ -72,10 +72,16 @@ export function fitCurves(points: readonly Point[], out: Point, into: Point, tol
 export type FittedCurve = { curve: Curve; from: number; to: number };
 
 function halved(points: readonly Point[], out: Point, into: Point, tolerance: number, start: number): FittedCurve[] {
-  const curve = fitCurve(thinned(points), out, into);
-  const { index, distance } = farthest(points, curve);
-  if (points.length < 4 || (distance <= tolerance && !strays(curve, points))) {
-    return [{ curve, from: start, to: start + points.length - 1 }];
+  let index = points.length >> 1;
+  // One curve hardly goes along so many points, and where it does the parts of it are made one again.
+  if (points.length <= mostAtOnce) {
+    const curve = fitCurve(thinned(points), out, into);
+    const { index: worst, distance } = farthest(points, curve);
+    if (points.length < 4 || (distance <= tolerance && !strays(curve, points))) {
+      return [{ curve, from: start, to: start + points.length - 1 }];
+    }
+
+    index = worst;
   }
 
   // The two parts go on into each other through the point that was missed most.
@@ -219,6 +225,8 @@ function place({ x, y }: Point): Point {
 
 /** Steps to either side over which the direction of a stroke is taken, so that a shaking hand makes no corners. */
 const reach = 6;
+/** Points that are tried as one curve at first. */
+const mostAtOnce = 400;
 /** Straight lines that a curve is taken for when points are held against it. */
 const waySteps = 64;
 /** The turn over that way that is a corner, in radians. */

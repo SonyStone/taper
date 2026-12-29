@@ -1,5 +1,4 @@
 import type { Point } from '@taperpaint/core/camera';
-import { fitCurves } from '@taperpaint/core/pathFit';
 import { alongCurve } from '@taperpaint/core/vectorWidths';
 import { evenCurve } from '../pen';
 import type { Push, SampledLine } from './pushLines';
@@ -19,8 +18,6 @@ export function smoothedLine({ line, curves }: SampledLine): Rub {
   const count = points.length;
   const at = (index: number) => (closed ? ((index % count) + count) % count : index);
   const place = (curve: number, step: number) => at(starts[curve]! + step);
-  /** The points of each curve where they are, a new list only for one that changed. */
-  const own: Point[][] = curves.map((before) => [...before]);
   const known = (index: number) => closed || (index >= 0 && index < count);
 
   return {
@@ -42,16 +39,11 @@ export function smoothedLine({ line, curves }: SampledLine): Rub {
         moved.add(index);
         return { x: to('x'), y: to('y') };
       });
-      const changed = next.map((point, index) => point !== points[index]);
       next.forEach((point, index) => { points[index] = point; });
-      own.forEach((before, curve) => {
-        if (before.some((_, step) => changed[place(curve, step)])) {
-          own[curve] = before.map((_, step) => points[place(curve, step)]!);
-        }
-      });
     },
     touched: () => moved.size > 0,
     result(tolerance: number, rough = false) {
+      const own = curves.map((before, curve) => before.map((_, step) => points[place(curve, step)]!));
       const goes = own.map((_, curve) => curves[curve]!.some((_, step) => moved.has(place(curve, step))));
       const isBend = (index: number) => {
         if (nodes[index]!.smooth) {
@@ -68,7 +60,7 @@ export function smoothedLine({ line, curves }: SampledLine): Rub {
         return -(a.x * b.x + a.y * b.y) < Math.cos(bend);
       };
       return remakeLine({
-        line, curves: own, goes, isBend, ...(rough && { rough: { fit } }),
+        line, curves: own, goes, isBend, rough,
         along(curve, end) {
           const index = (curve + end) % nodes.length;
           if (!moved.has(place(curve, end ? own[curve]!.length - 1 : 0))) {
@@ -145,19 +137,6 @@ export function smoothedLine({ line, curves }: SampledLine): Rub {
     return Math.min(length, most);
   }
 }
-
-/** The curves through the same points, known as long as those are. */
-const fitted = new WeakMap<readonly Point[], { out: Point; into: Point; curves: ReturnType<typeof fitCurves> }>();
-const fit: typeof fitCurves = (points, out, into, tolerance) => {
-  const known = fitted.get(points);
-  if (known && known.out.x === out.x && known.out.y === out.y && known.into.x === into.x && known.into.y === into.y) {
-    return known.curves;
-  }
-
-  const curves = fitCurves(points, out, into, tolerance);
-  fitted.set(points, { out, into, curves });
-  return curves;
-};
 
 /** The unit vector from an end of a curve through `points` into it, as a parabola through the three there has it. */
 function into(points: readonly Point[], end: 0 | 1): Point {

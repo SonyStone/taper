@@ -179,7 +179,7 @@ export function createToolOperators(): readonly AnyOperator<ToolOperatorContext>
     localOperator({
       id: 'reshape.setKind',
       label: 'What the reshaping brush does',
-      description: 'Has the brush of the reshaping push outlines along, smooth them, or make lines thicker or thinner where it rubs them.',
+      description: 'Has the brush of the reshaping push outlines along, twirl or pinch them around the press, smooth them, or make lines thicker or thinner where it rubs them.',
       params: z.object({ kind: z.enum(reshapeKinds) }),
       run: (s, { kind }) => s.reshape.setKind(kind)
     }),

@@ -4,10 +4,13 @@ import type { Push, SampledLine } from './pushLines';
 import { smoothedLine } from './smoothLines';
 import { widenedLine } from './widenLines';
 
-/** What the brush of the reshaping does to a line: pushes it along, or changes it more the longer it is rubbed. */
-export type RubKind = Exclude<ReshapeKind, 'push'>;
+/**
+ * What the brush of the reshaping does to a line: pushes it along, turns or pinches it around the press as far as the drag
+ * goes to a side, or changes it more the longer it is rubbed.
+ */
 export type ReshapeKind = (typeof reshapeKinds)[number];
-export const reshapeKinds = ['push', 'smooth', 'widen', 'thin'] as const;
+export const reshapeKinds = ['push', 'twirl', 'pinch', 'smooth', 'widen', 'thin'] as const;
+export type RubKind = Extract<ReshapeKind, 'smooth' | 'widen' | 'thin'>;
 
 /** A line that is being rubbed. */
 export type Rub = {

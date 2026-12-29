@@ -63,51 +63,72 @@ export function nearestOnCurve(curve: Curve, to: Point): { t: number; point: Poi
  */
 export function fitCurve(points: readonly Point[], out: Point, into: Point): Curve {
   const [start, end] = [points[0]!, points.at(-1)!];
-  let along = shares(points);
-  let curve = leastSquares(points, along, out, into);
-  for (let round = 0; round < fitRounds; round++) {
-    along = along.map((t, index) => nearer(curve, points[index]!, t));
-    curve = leastSquares(points, along, out, into);
-  }
-
-  return [start, curve[1], curve[2], end];
-}
-
-/** How far along the way through `points` each of them lies, from 0 to 1. */
-function shares(points: readonly Point[]): number[] {
-  const lengths = [0];
-  for (let index = 1; index < points.length; index++) {
-    lengths.push(lengths[index - 1]! + distanceBetween(points[index - 1]!, points[index]!));
-  }
-
-  const whole = lengths.at(-1)! || 1;
-  return lengths.map((length) => length / whole);
-}
-
-function leastSquares(points: readonly Point[], along: readonly number[], out: Point, into: Point): Curve {
-  const [start, end] = [points[0]!, points.at(-1)!];
-  let [c00, c01, c11, x0, x1] = [0, 0, 0, 0, 0];
-  points.forEach((point, index) => {
-    const t = along[index]!;
-    const s = 1 - t;
-    const [b0, b1, b2, b3] = [s * s * s, 3 * s * s * t, 3 * s * t * t, t * t * t];
-    const [a0, a1] = [{ x: out.x * b1, y: out.y * b1 }, { x: into.x * b2, y: into.y * b2 }];
-    const rest = {
-      x: point.x - start.x * (b0 + b1) - end.x * (b2 + b3),
-      y: point.y - start.y * (b0 + b1) - end.y * (b2 + b3)
-    };
-    c00 += dot(a0, a0);
-    c01 += dot(a0, a1);
-    c11 += dot(a1, a1);
-    x0 += dot(a0, rest);
-    x1 += dot(a1, rest);
+  const count = points.length;
+  // This runs thousands of times while an outline is dragged, so nothing in it makes objects.
+  const [xs, ys] = [new Float64Array(count), new Float64Array(count)];
+  points.forEach(({ x, y }, index) => {
+    xs[index] = x;
+    ys[index] = y;
   });
-  const determinant = c00 * c11 - c01 * c01;
+  const along = shares(xs, ys);
   const chord = distanceBetween(start, end);
-  let [pull, push] = determinant ? [(x0 * c11 - x1 * c01) / determinant, (c00 * x1 - c01 * x0) / determinant] : [0, 0];
-  // Points that say nothing about the pull, or ask for one backwards, get that of an even curve.
-  if (!(pull > chord * 1e-6) || !(push > chord * 1e-6)) {
-    [pull, push] = [chord / 3, chord / 3];
+  let pull = 0;
+  let push = 0;
+  const solve = () => {
+    let [c00, c01, c11, x0, x1] = [0, 0, 0, 0, 0];
+    const [square, across, back] = [out.x * out.x + out.y * out.y, out.x * into.x + out.y * into.y, into.x * into.x + into.y * into.y];
+    for (let index = 0; index < count; index++) {
+      const t = along[index]!;
+      const s = 1 - t;
+      const b1 = 3 * s * s * t;
+      const b2 = 3 * s * t * t;
+      const [first, second] = [s * s * s + b1, b2 + t * t * t];
+      const x = xs[index]! - start.x * first - end.x * second;
+      const y = ys[index]! - start.y * first - end.y * second;
+      c00 += square * b1 * b1;
+      c01 += across * b1 * b2;
+      c11 += back * b2 * b2;
+      x0 += (out.x * x + out.y * y) * b1;
+      x1 += (into.x * x + into.y * y) * b2;
+    }
+
+    const determinant = c00 * c11 - c01 * c01;
+    pull = determinant ? (x0 * c11 - x1 * c01) / determinant : 0;
+    push = determinant ? (c00 * x1 - c01 * x0) / determinant : 0;
+    // Points that say nothing about the pull, or ask for one backwards, get that of an even curve.
+    if (!(pull > chord * 1e-6) || !(push > chord * 1e-6)) {
+      pull = chord / 3;
+      push = chord / 3;
+    }
+  };
+
+  solve();
+  for (let round = 0, change = 1; round < fitRounds && change > settled; round++) {
+    // Each place along the curve moves by one step of Newton's method to where that is nearer to its point.
+    const [p1x, p1y, p2x, p2y] = [start.x + out.x * pull, start.y + out.y * pull, end.x + into.x * push, end.y + into.y * push];
+    change = 0;
+    for (let index = 0; index < count; index++) {
+      const t = along[index]!;
+      const s = 1 - t;
+      const w0 = s * s * s;
+      const w1 = 3 * s * s * t;
+      const w2 = 3 * s * t * t;
+      const w3 = t * t * t;
+      const offX = w0 * start.x + w1 * p1x + w2 * p2x + w3 * end.x - xs[index]!;
+      const offY = w0 * start.y + w1 * p1y + w2 * p2y + w3 * end.y - ys[index]!;
+      const slopeX = 3 * (s * s * (p1x - start.x) + 2 * s * t * (p2x - p1x) + t * t * (end.x - p2x));
+      const slopeY = 3 * (s * s * (p1y - start.y) + 2 * s * t * (p2y - p1y) + t * t * (end.y - p2y));
+      const bendX = 6 * (s * (p2x - 2 * p1x + start.x) + t * (end.x - 2 * p2x + p1x));
+      const bendY = 6 * (s * (p2y - 2 * p1y + start.y) + t * (end.y - 2 * p2y + p1y));
+      const steepness = slopeX * slopeX + slopeY * slopeY + offX * bendX + offY * bendY;
+      if (steepness > 0) {
+        const next = Math.min(1, Math.max(0, t - (offX * slopeX + offY * slopeY) / steepness));
+        change = Math.max(change, Math.abs(next - t));
+        along[index] = next;
+      }
+    }
+
+    solve();
   }
 
   return [
@@ -115,26 +136,19 @@ function leastSquares(points: readonly Point[], along: readonly number[], out: P
   ];
 }
 
-/** `t` moved by one step of Newton's method to where `curve` is nearer to `point`. */
-function nearer(curve: Curve, point: Point, t: number): number {
-  const [p0, p1, p2, p3] = curve;
-  const s = 1 - t;
-  const at = curvePoint(curve, t);
-  const slope = (axis: 'x' | 'y') =>
-    3 * (s * s * (p1[axis] - p0[axis]) + 2 * s * t * (p2[axis] - p1[axis]) + t * t * (p3[axis] - p2[axis]));
-  const bend = (axis: 'x' | 'y') => 6 * (s * (p2[axis] - 2 * p1[axis] + p0[axis]) + t * (p3[axis] - 2 * p2[axis] + p1[axis]));
-  const off = { x: at.x - point.x, y: at.y - point.y };
-  const [first, second] = [{ x: slope('x'), y: slope('y') }, { x: bend('x'), y: bend('y') }];
-  const steepness = dot(first, first) + dot(off, second);
-  return steepness > 0 ? Math.min(1, Math.max(0, t - dot(off, first) / steepness)) : t;
+/** How far along the way through the points each of them lies, from 0 to 1. */
+function shares(xs: Float64Array, ys: Float64Array): Float64Array {
+  const lengths = new Float64Array(xs.length);
+  for (let index = 1; index < xs.length; index++) {
+    lengths[index] = lengths[index - 1]! + Math.hypot(xs[index]! - xs[index - 1]!, ys[index]! - ys[index - 1]!);
+  }
+
+  const whole = lengths.at(-1)! || 1;
+  return lengths.map((length) => length / whole);
 }
 
 function mix(a: Point, b: Point, t: number): Point {
   return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
-}
-
-function dot(a: Point, b: Point) {
-  return a.x * b.x + a.y * b.y;
 }
 
 function distanceBetween(a: Point, b: Point) {
@@ -145,3 +159,5 @@ function distanceBetween(a: Point, b: Point) {
 const searchSteps = 32;
 /** Each round brings the curve nearer by a part of what is missing; it is well under a pixel after these. */
 const fitRounds = 32;
+/** A change of the places along a curve, as shares of it, after which no round brings it nearer. */
+const settled = 1e-6;

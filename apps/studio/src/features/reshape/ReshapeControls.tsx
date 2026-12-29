@@ -37,6 +37,8 @@ export function ReshapeControls(props: { kind: ReshapeKind; reach: number; onKin
 
 const kinds: Record<ReshapeKind, { label: string; title: string; icon: SketchIconName }> = {
   push: { label: 'Push', title: 'Push the outline along · with Shift smooth it', icon: 'reshape' },
+  twirl: { label: 'Twirl', title: 'Twirl: press and drag to a side to turn the outline that way · with Shift smooth it', icon: 'twirl' },
+  pinch: { label: 'Pinch', title: 'Pinch: press and drag to the left to draw the outline together, to the right to blow it up · with Shift smooth it', icon: 'pinch' },
   smooth: { label: 'Smooth', title: 'Smooth the outline: rub over dents and corners', icon: 'smoothing' },
   widen: { label: 'Thicken the line', title: 'Thicken the line where it is rubbed · with Shift thin it', icon: 'lineThicker' },
   thin: { label: 'Thin the line', title: 'Thin the line where it is rubbed · with Shift thicken it', icon: 'lineThinner' }

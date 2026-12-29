@@ -220,6 +220,7 @@ export function createSessionTools(options: {
     active: () => tool() === 'shape' && shapes.settings().kind === 'reshape',
     shapes,
     hovered,
+    toScreen: (point) => worldToScreen(point, camera.current(), options.size()),
     scale: () => camera.camera().zoom,
     canEdit: options.canStartEdit
   });

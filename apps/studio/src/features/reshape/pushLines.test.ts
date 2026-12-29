@@ -3,7 +3,7 @@ import type { Point } from '@taperpaint/core/camera';
 import { alongCurve } from '@taperpaint/core/vectorWidths';
 import { expect, it } from 'vitest';
 import { curveCount, evenCurve, openPath, type PathLine } from '../pen';
-import { heldStretches, holdLines, pushLine, sampleLines } from './pushLines';
+import { heldStretches, holdLines, pinchLine, pushLine, sampleLines, twirlLine } from './pushLines';
 
 const square: PathLine = { closed: true, nodes: [{ x: 0, y: 0 }, { x: 200, y: 0 }, { x: 200, y: 200 }, { x: 0, y: 200 }] };
 const circle = openPath({ id: 'c', geometry: { kind: 'ellipse', width: 200, height: 200 }, matrix: [1, 0, 0, 1, 0, 0] })!.lines[0]!;
@@ -70,6 +70,46 @@ it('changes nothing where the push does not reach, and does not gather points as
   }
 
   expect(line.nodes.length).toBeLessThan(20);
+});
+
+it('twirls a line around the middle, which keeps every point as far from it as it was', () => {
+  const line: PathLine = { closed: false, nodes: [{ x: -100, y: 0 }, { x: 100, y: 0 }] };
+  const [held] = holdLines(sampleLines([line], 1), { center: { x: 0, y: 0 }, radius: 60 }, -1);
+  const twirled = twirlLine(held!, Math.PI, tolerance);
+  // Half way out it is (1 − ¼)² of half a turn.
+  const angle = Math.PI * 0.5625;
+  expect(off(twirled, { x: 30 * Math.cos(angle), y: 30 * Math.sin(angle) })).toBeLessThan(tolerance * 2);
+  expect(off(twirled, { x: 70, y: 0 })).toBeLessThan(tolerance);
+  expect(twirled.nodes.length).toBeLessThan(16);
+  expect(twirlLine(held!, 0, tolerance)).toBe(line);
+});
+
+it('pinches and blows up without folding a line over itself, however much', () => {
+  const line: PathLine = { closed: false, nodes: [{ x: 0, y: 0 }, { x: 100, y: 0 }] };
+  const [held] = holdLines(sampleLines([line], 1), { center: { x: 0, y: 0 }, radius: 60 }, -1);
+  for (const amount of [-2, -0.5, 0.5, 2]) {
+    const pinched = pinchLine(held!, amount, tolerance);
+    const places = Array.from({ length: curveCount(pinched) }, (_, index) => Array.from({ length: 20 }, (_, step) => curvePoint(evenCurve(pinched, index), step / 20).x)).flat();
+    expect(places.every((x, index) => !index || x >= places[index - 1]! - 1e-6)).toBe(true);
+  }
+
+  const [ring] = holdLines(sampleLines([circle], 2), { center: { x: 100, y: 100 }, radius: 200 }, -1);
+  const radius = (amount: number) => 100 - off(pinchLine(ring!, amount, tolerance), { x: 100, y: 0 }) * Math.sign(-amount);
+  expect(radius(0.3)).toBeGreaterThan(115);
+  expect(radius(-0.3)).toBeLessThan(88);
+});
+
+it('shows a line during the drag as it is kept after it', () => {
+  const [held] = holdLines(sampleLines([square], 1), { center: { x: 190, y: 100 }, radius: 80 }, -1);
+  for (const remake of [
+    (rough: boolean) => pushLine(held!, { x: 30, y: 10 }, tolerance, rough), (rough: boolean) => twirlLine(held!, 3, tolerance, rough),
+    (rough: boolean) => pinchLine(held!, 1.2, tolerance, rough)
+  ]) {
+    const [shown, kept] = [remake(true), remake(false)];
+    const points = Array.from({ length: curveCount(kept) }, (_, index) => Array.from({ length: 10 }, (_, step) => curvePoint(evenCurve(kept, index), step / 10))).flat();
+    expect(Math.max(...points.map((point) => off(shown, point)))).toBeLessThan(2 * tolerance);
+    expect(kept.nodes.length).toBeLessThan(shown.nodes.length / 2);
+  }
 });
 
 it('leaves the widths of a line where they were on it', () => {

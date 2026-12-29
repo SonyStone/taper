@@ -55,6 +55,28 @@ test('a brush smooths an outline and thickens its line where it rubs them', asyn
   expect(await inkAt(paint, 690, 320)).toBe(0);
 });
 
+test('the brush twirls and blows up what is around the press', async ({ paint }) => {
+  const { page } = paint;
+  await paint.goto();
+  await dispatch(paint, 'shape.configure', { kind: 'rect', filled: true, stroked: false, radius: 0, reach: 80 });
+  await page.keyboard.press('u');
+  await drag(paint, [440, 180], [680, 420]);
+  await page.keyboard.press('r');
+  const choose = async (name: string) => {
+    await page.getByRole('toolbar', { name: 'Shapes' }).getByRole('button', { name: 'What the brush does' }).click();
+    await page.getByRole('menuitemradio', { name }).click();
+  };
+  await choose('Twirl');
+  await drag(paint, [680, 420], [760, 420]);
+  // The corner is turned by a quarter, so that the paint beside it lies above on the right.
+  expect([await inkAt(paint, 690, 410), await inkAt(paint, 670, 410), await inkAt(paint, 450, 190)]).toEqual([255, 0, 255]);
+  await dispatch(paint, 'history.undo');
+  await paint.waitSettled();
+  await choose('Pinch');
+  await drag(paint, [650, 300], [730, 300]);
+  expect([await inkAt(paint, 692, 300), await inkAt(paint, 692, 200)]).toEqual([255, 0]);
+});
+
 async function drag(paint: PaintPage, from: [number, number], to: [number, number]) {
   const { mouse } = paint.page;
   await mouse.move(...from);

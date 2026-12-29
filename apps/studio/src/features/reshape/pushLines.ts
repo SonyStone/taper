@@ -65,23 +65,55 @@ export function heldStretches(lines: readonly HeldLine[]): Point[][] {
   });
 }
 
+/** `held` pushed by `by`, as far as each point goes along; `rough` as in `MovedLine`. */
+export function pushLine(held: HeldLine, by: Point, tolerance: number, rough = false): PathLine {
+  return !by.x && !by.y ? held.line : warpLine(held, (point, weight) => ({ x: point.x + by.x * weight, y: point.y + by.y * weight }), tolerance, rough);
+}
+
+/** `held` turned around the middle of the push by `angle` radians, and by less the farther out. */
+export function twirlLine(held: HeldLine, angle: number, tolerance: number, rough = false): PathLine {
+  const { center } = held.push;
+  return !angle ? held.line : warpLine(held, (point, weight) => {
+    const [cos, sin, x, y] = [Math.cos(angle * weight), Math.sin(angle * weight), point.x - center.x, point.y - center.y];
+    return { x: center.x + x * cos - y * sin, y: center.y + x * sin + y * cos };
+  }, tolerance, rough);
+}
+
+/** `held` drawn together around the middle of the push for `amount` below nothing, and blown up from it above that. */
+export function pinchLine(held: HeldLine, amount: number, tolerance: number, rough = false): PathLine {
+  const { center, radius } = held.push;
+  // In one go what is blown up much would pass what lies farther out; in small steps it never does.
+  const steps = Math.ceil(Math.abs(amount) / 0.25);
+  return !amount ? held.line : warpLine(held, (point) => {
+    let [x, y] = [point.x - center.x, point.y - center.y];
+    for (let step = 0; step < steps; step++) {
+      const share = (x * x + y * y) / radius ** 2;
+      const grown = Math.exp((amount / steps) * (share < 1 ? (1 - share) ** 2 : 0));
+      [x, y] = [x * grown, y * grown];
+    }
+
+    return { x: center.x + x, y: center.y + y };
+  }, tolerance, rough);
+}
+
 /**
- * `held` pushed by `by`. Curves that go along are made anew, with as few points as follow the push within `tolerance`:
- * bends stay the points they are, and smooth points come and go. The rest of the line is as it was.
+ * `held` with its points where `warp` puts them, which gets how far each goes along and leaves those that do not. Curves
+ * that go along are made anew, with as few points as follow within `tolerance`: bends stay the points they are, and
+ * smooth points come and go. The rest of the line is as it was.
  */
-export function pushLine(held: HeldLine, by: Point, tolerance: number): PathLine {
+function warpLine(held: HeldLine, warp: (point: Point, weight: number) => Point, tolerance: number, rough: boolean): PathLine {
   const { line, curves, weights, push } = held;
   const goes = weights.map((own) => own.some((weight) => weight > 0));
-  if (!goes.some((one) => one) || (!by.x && !by.y)) {
+  if (!goes.some((one) => one)) {
     return line;
   }
 
-  const moved = (point: Point, weight: number) => ({ x: point.x + by.x * weight, y: point.y + by.y * weight });
-  const pushed = (point: Point) => {
+  const moved = (point: Point, weight: number) => (weight > 0 ? warp(point, weight) : { x: point.x, y: point.y });
+  const warped = (point: Point) => {
     const share = ((point.x - push.center.x) ** 2 + (point.y - push.center.y) ** 2) / push.radius ** 2;
     return moved(point, share < 1 ? (1 - share) ** 2 : 0);
   };
-  /** The way the pushed line leaves the place `t` of a curve. */
+  /** The way the warped line leaves the place `t` of a curve. */
   const along = (curve: number, t: 0 | 1, held: boolean): Point => {
     const own = evenCurve(line, curve);
     const way = alongCurve(own, t);
@@ -92,13 +124,13 @@ export function pushLine(held: HeldLine, by: Point, tolerance: number): PathLine
     }
 
     const small = push.radius * 1e-3;
-    const [a, b] = [pushed(at), pushed({ x: at.x + way.x * small * sign, y: at.y + way.y * small * sign })];
+    const [a, b] = [warped(at), warped({ x: at.x + way.x * small * sign, y: at.y + way.y * small * sign })];
     const length = away(a, b);
     return length > 1e-12 ? { x: (b.x - a.x) / length, y: (b.y - a.y) / length } : { x: way.x * sign, y: way.y * sign };
   };
 
   return remakeLine({
-    line, goes, isBend: (index) => !line.nodes[index]!.smooth,
+    line, goes, rough, isBend: (index) => !line.nodes[index]!.smooth,
     curves: curves.map((points, curve) => points.map((point, place) => moved(point, weights[curve]![place]!))),
     along: (curve, end) => along(curve, end, weights[curve]!.at(end ? -1 : 0)! > 0),
     node(index) {

@@ -1,5 +1,5 @@
 import type { Point } from '@taperpaint/core/camera';
-import { fitCurves } from '@taperpaint/core/pathFit';
+import { fitCurves, type FittedCurve } from '@taperpaint/core/pathFit';
 import type { VectorNode } from '@taperpaint/core/vectorShapes';
 import { movedStops } from '@taperpaint/core/vectorWidths';
 import { isStraight, type PathLine } from '../pen';
@@ -17,8 +17,8 @@ export type MovedLine = {
   along: (curve: number, end: 0 | 1) => Point;
   /** A point of the line where it is now, without handles. */
   node: (index: number) => VectorNode;
-  /** Makes each curve anew by itself, so that a line of which little changed since is soon made again, but keeps all of its points. */
-  rough?: { fit: typeof fitCurves };
+  /** Leads many short curves through the points in place of few that are looked for, which takes no time to speak of. */
+  rough?: boolean;
 };
 
 /**
@@ -57,7 +57,7 @@ export function remakeLine({ line, curves, goes, isBend, along, node, rough }: M
     const points = run.length === 1 ? curves[curve]! : run.flatMap((own, index) => curves[own]!.slice(index ? 1 : 0));
     const straight = run.length === 1 && isStraight(line, curve) && points.every((point) => offLine(point, points[0]!, points.at(-1)!) < tolerance / 4);
     const base = result.length - 1;
-    const made = straight ? undefined : (rough?.fit ?? fitCurves)(points, along(curve, 0), along(last, 1), tolerance);
+    const made = straight ? undefined : (rough ? throughPoints : fitCurves)(points, along(curve, 0), along(last, 1), tolerance);
     const lengths = [0];
     points.slice(1).forEach((point, index) => lengths.push(lengths[index]! + away(points[index]!, point)));
     let offset = 0;
@@ -98,6 +98,27 @@ export function remakeLine({ line, curves, goes, isBend, along, node, rough }: M
       return places.get(curve)!(at - curve);
     }) })
   };
+}
+
+/** Curves through every few of `points`, without a bend between them. The first leaves along `out` and the last arrives from along `into`. */
+function throughPoints(points: readonly Point[], out: Point, into: Point): FittedCurve[] {
+  const last = points.length - 1;
+  const count = Math.max(1, Math.round(last / 4));
+  /** How far the points go on from one to the next at a place of them. */
+  const pace = (index: number, way: Point | undefined): Point => {
+    const [a, b] = [points[Math.max(0, index - 1)]!, points[Math.min(last, index + 1)]!];
+    const [x, y] = [(b.x - a.x) / (index && index < last ? 2 : 1), (b.y - a.y) / (index && index < last ? 2 : 1)];
+    const length = Math.hypot(x, y);
+    return way ? { x: way.x * length, y: way.y * length } : { x, y };
+  };
+  const ends = Array.from({ length: count + 1 }, (_, index) => Math.round((index * last) / count));
+  const paces = ends.map((at, index) => pace(at, index === 0 ? out : index === count ? { x: -into.x, y: -into.y } : undefined));
+  return ends.slice(1).map((to, index) => {
+    const from = ends[index]!;
+    const [start, end, share] = [points[from]!, points[to]!, (to - from) / 3];
+    const [a, b] = [paces[index]!, paces[index + 1]!];
+    return { from, to, curve: [start, { x: start.x + a.x * share, y: start.y + a.y * share }, { x: end.x - b.x * share, y: end.y - b.y * share }, end] };
+  });
 }
 
 function offLine(point: Point, from: Point, to: Point): number {

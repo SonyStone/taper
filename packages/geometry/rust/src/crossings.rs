@@ -158,8 +158,10 @@ impl Arc {
             return None;
         }
 
+        // An end of the curve may lie on it, a rounding beyond it.
         let [low, high] = [-1.0, 1.0].map(|side| (sum + side * apart.sqrt()) / 2.0);
-        (low >= 0.0 && high <= 1.0 && !(low < 1e-9 && high > 1.0 - 1e-9)).then_some((low, high))
+        let within = low >= -1e-9 && high <= 1.0 + 1e-9 && !(low < 1e-9 && high > 1.0 - 1e-9);
+        within.then_some((low.max(0.0), high.min(1.0)))
     }
 }
 
@@ -201,12 +203,14 @@ fn meet(one: &Arc, other: &Arc) -> Vec<(f64, f64)> {
     found
 }
 
-/// Adds `place` unless the curves do not part between it and one that was found already.
+/// Adds `place` unless the curves do not part between it and one that was found already, on the way along either: one of
+/// them may come through the same point of the other twice.
 fn add(found: &mut Vec<(f64, f64)>, one: &Arc, other: &Arc, place: (f64, f64)) {
     // Places that are not even, as those of curves that cross often may be.
-    let together =
-        |at: f64| [0.23, 0.5, 0.81].iter().all(|share| other.nearest(one.curve.eval(at + (place.0 - at) * share)).1 <= (2.0 * CLOSE).powi(2));
-    if !found.iter().any(|(at, _)| together(*at)) {
+    let along = |curve: &Arc, beside: &Arc, from: f64, to: f64| {
+        [0.23, 0.5, 0.81].iter().all(|share| beside.nearest(curve.curve.eval(from + (to - from) * share)).1 <= (2.0 * CLOSE).powi(2))
+    };
+    if !found.iter().any(|(at, there)| along(one, other, *at, place.0) && along(other, one, *there, place.1)) {
         found.push(place);
     }
 }

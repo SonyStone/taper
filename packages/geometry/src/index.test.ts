@@ -178,6 +178,17 @@ it('finds where curves cross, touch, and cross themselves', async () => {
   const [touch, ...more] = crossings([side([0, 0, 0, 40, 80, 40, 80, 0]), side([0, 30, 100, 30])]);
   expect(more).toEqual([]);
   expect(touch).toEqual({ one: 0, at: expect.closeTo(0.5, 2), other: 1, there: expect.closeTo(0.4, 2) });
+  // A curve goes past its own end on a line and back to it, and meets the line there both times, whichever is named first.
+  const [upright, hook] = [side([75, 25, 75, 25, 75, 100, 75, 100]), side([100, 0, 100, 0, 50, 100, 75, 50])];
+  const twice = [expect.closeTo(0.558, 3), 1];
+  expect(crossings([upright, hook]).map(({ there }) => there).sort()).toEqual(twice);
+  expect(crossings([hook, upright]).map(({ at }) => at).sort()).toEqual(twice);
+  // The loop from above that ends where it crosses itself.
+  const loop = side([0, 0, 200, 100, -100, 100, 100, 0]);
+  const [{ there: end } = { there: NaN }] = crossings([loop]);
+  const [a, b, c] = [mix(loop[0], loop[1], end), mix(loop[1], loop[2], end), mix(loop[2], loop[3], end)];
+  const [d, e] = [mix(a, b, end), mix(b, c, end)];
+  expect(crossings([[loop[0], a, d, mix(d, e, end)]])).toEqual([{ one: 0, at: expect.closeTo(0.127, 3), other: 0, there: expect.closeTo(1, 6) }]);
   expect(crossingsWith(side([0, 10, 100, 10]), [side([0, 0, 100, 0]), side([20, 0, 20, 100])])).toEqual([{ one: 0, at: expect.closeTo(0.2), other: 1, there: expect.closeTo(0.1) }]);
 });
 

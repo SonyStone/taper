@@ -1,6 +1,6 @@
 import { defineDocumentEdit, type DocumentEditContext, type DocumentEditResult } from '@taperpaint/core/composition/documentEdit';
 import { drawsShapes, type Layer, type TileChange } from '@taperpaint/core/document';
-import { vectorShapeSchema, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { maxShapes, vectorShapeSchema, type VectorShape } from '@taperpaint/core/vectorShapes';
 import { redrawnTiles } from '@taperpaint/core/vectorTiles';
 import { z } from 'zod';
 
@@ -10,6 +10,7 @@ import { z } from 'zod';
  * `add-layer` puts shapes into a new layer above the active one, whatever that is;
  * `replace` puts shapes where the topmost of some others was, which go, or on top where there are none to go; one
  * that keeps its id keeps its place. `order` puts all shapes of a layer in the order of `ids`, bottom to top.
+ * `split` puts several shapes in the place of each of some others.
  * `look` changes how a layer shows its shapes (see `ShapeLook`). `preview` shows shapes changed without changing the
  * drawing, until `put` keeps them or `cancel` drops them. Runs in the drawing engine's realm.
  *
@@ -100,6 +101,16 @@ export const vectorEdit = defineDocumentEdit({
 
         return changed(layer, next);
       }
+      case 'split': {
+        const layer = shapedLayer(context, command.layerId);
+        const parts = new Map(command.parts.map(({ id, shapes }) => [id, shapes]));
+        const next = layer.shapes.flatMap((shape) => parts.get(shape.id) ?? [shape]);
+        if (next.length > maxShapes) {
+          throw new Error('A layer has room for 5,000 shapes. Choose fewer at a time.');
+        }
+
+        return changed(layer, next);
+      }
       case 'remove': {
         const layer = shapedLayer(context, command.layerId);
         const gone = new Set(command.ids);
@@ -121,6 +132,10 @@ export const vectorCommandSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('put'), layerId: z.string(), shapes: z.array(vectorShapeSchema) }),
   z.object({ action: z.literal('replace'), layerId: z.string(), ids: z.array(z.string()), shapes: z.array(vectorShapeSchema) }),
   z.object({ action: z.literal('order'), layerId: z.string(), ids: z.array(z.string()).max(5_000) }),
+  z.object({
+    action: z.literal('split'), layerId: z.string(),
+    parts: z.array(z.object({ id: z.string(), shapes: z.array(vectorShapeSchema) })).min(1).max(maxShapes)
+  }),
   z.object({ action: z.literal('look'), layerId: z.string(), pixels: z.boolean(), hard: z.boolean() }),
   z.object({ action: z.literal('remove'), layerId: z.string(), ids: z.array(z.string()) })
 ]);

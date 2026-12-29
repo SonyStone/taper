@@ -135,8 +135,11 @@ export const vectorShapeSchema = z.object({
   opacity: finite.min(0).max(1).optional()
 });
 
+/** How many shapes a layer has room for. */
+export const maxShapes = 5_000;
+
 /** The shapes of a vector layer, bottom to top. */
-export const vectorShapesSchema = z.array(vectorShapeSchema).max(5_000).refine(
+export const vectorShapesSchema = z.array(vectorShapeSchema).max(maxShapes).refine(
   (shapes) => new Set(shapes.map(({ id }) => id)).size === shapes.length,
   { message: 'Two shapes have the same id.' }
 );

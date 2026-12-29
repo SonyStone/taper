@@ -67,6 +67,7 @@ const paths = {
   shapesBottom: 'M3 21h18M5 4h5v13H5ZM14 10h5v7h-5Z',
   gapsAcross: 'M3 3v18M21 3v18M9 7h6v10H9Z',
   gapsDown: 'M3 3h18M3 21h18M7 9h10v6H7Z',
+  outlines: 'M4 15C4 8 9 4 16 4M9 20c0-7 4-11 11-11M4 15l5 5M16 4l4 5M2.5 13.5h3v3h-3ZM7.5 18.5h3v3h-3Z',
   smoothing: 'M2 15c2-8 4-8 5-3s3 5 5-1 5-7 10-4',
   widthLine: 'M2 12c4-1 6-6 10-6s6 5 10 6c-4 1-6 6-10 6S6 13 2 12ZM12 3v18',
   widthTaper: 'M2 12c5-1 6-5 10-5s5 4 10 5c-5 1-6 5-10 5S7 13 2 12Z',

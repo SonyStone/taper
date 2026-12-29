@@ -14,7 +14,7 @@ import { maxShare, type LineWidth } from '../line-width';
 import type { ShapeGradient } from '../shape-gradient';
 import type { Pen } from '../pen';
 import type { Pencil } from '../pencil';
-import { alignedAtLeast, alignments, combinations, orderSteps, reaches, shapeKinds, vectorCommandSchema, vectorEdit, type Shapes } from '../shapes';
+import { alignedAtLeast, alignments, combinations, orderSteps, outlinedParts, reaches, shapeKinds, vectorCommandSchema, vectorEdit, type Shapes } from '../shapes';
 import { lineHeights, textAligns, textSizes, trackings, type Text } from '../text';
 import { settleEdit } from './operatorSettlement';
 import { defineDocumentOperator, defineLocalOperator, type AnyOperator } from './defineOperator';
@@ -28,7 +28,7 @@ export type ToolOperatorContext = {
   selectionAction: (action: SelectionAction, requestId: string) => Promise<OperationSettlement>;
   fill: Pick<ReturnType<typeof createFill>, 'update'>;
   gradient: Pick<ReturnType<typeof createGradient>, 'fillSelection' | 'update'>;
-  shapes: Pick<Shapes, 'active' | 'pick' | 'update' | 'chosen' | 'remove' | 'duplicate' | 'deselect' | 'combine' | 'canOrder' | 'order' | 'align' | 'setSeveral'>;
+  shapes: Pick<Shapes, 'active' | 'pick' | 'update' | 'chosen' | 'remove' | 'duplicate' | 'deselect' | 'combine' | 'canOrder' | 'order' | 'align' | 'setSeveral' | 'canOutline' | 'outline'>;
   pen: Pick<Pen, 'drawing' | 'setKind' | 'setSlides' | 'corner' | 'remove' | 'clean' | 'setCleanBrush' | 'finish' | 'release'> & {
     view: () => ReturnType<Pen['view']>; picked: () => ReturnType<Pen['picked']>; cleaning: () => ReturnType<Pen['cleaning']>;
   };
@@ -344,6 +344,21 @@ export function createToolOperators(): readonly AnyOperator<ToolOperatorContext>
       params: z.object({ how: z.enum(alignments) }),
       when: (s, params) => s.shapes.chosen().length >= alignedAtLeast(params?.how ?? 'left'),
       run: (s, { how }) => { void s.shapes.align(how); }
+    }),
+    localOperator({
+      id: 'shape.makePaths',
+      label: 'Make paths',
+      description: 'Makes a path of each letter of the selected text, or of the area of the selected shapes\u2019 lines, which look the same and can be changed point by point.',
+      params: z.object({ of: z.enum(outlinedParts) }),
+      when: (s, params) => (params ? s.shapes.canOutline(params.of) : outlinedParts.some((what) => s.shapes.canOutline(what))),
+      run: async (s, { of }) => {
+        const settled = await s.shapes.outline(of);
+        // The letters are no text any more, and are changed with the tool of shapes.
+        if (of === 'letters' && settled?.status === 'committed') {
+          s.shapes.update({ kind: 'select' });
+          s.chooseTool('shape');
+        }
+      }
     }),
     localOperator({
       id: 'shape.setSeveral',

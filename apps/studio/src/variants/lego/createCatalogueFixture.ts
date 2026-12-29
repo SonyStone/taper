@@ -137,7 +137,7 @@ export function createCatalogueFixture() {
     gradient: { fillSelection: () => ({ status: 'noop', reason: 'There is no selection to fill.' }), update: () => {} },
     shapes: {
       active: off, pick: () => {}, update: () => {}, chosen: () => [], remove: () => undefined, duplicate: () => undefined, deselect: () => undefined,
-      combine: async () => undefined, canOrder: off, order: () => undefined, align: () => undefined, setSeveral: () => {}
+      combine: async () => undefined, canOrder: off, order: () => undefined, align: () => undefined, setSeveral: () => {}, canOutline: off, outline: async () => undefined
     },
     pencil: { setCuts: () => {} },
     shapeGradient: {

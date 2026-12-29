@@ -662,6 +662,8 @@ export function LegoStudio(
                       void (style ? session.tools.shapes.style(style, false) : session.tools.shapes.revert());
                     }
                   }}
+                  canOutline={session.tools.shapes.canOutline}
+                  onOutline={(of) => void services.operators.dispatch('shape.makePaths', { of }, { source: 'session' })}
                   onDuplicate={() => void services.operators.dispatch('shape.duplicate', undefined, { source: 'session' })}
                   onRemove={() => void services.operators.dispatch('shape.delete', undefined, { source: 'session' })}
                 >

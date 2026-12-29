@@ -3,6 +3,8 @@ import { outline, placedOutline, type Curves, type VectorGeometry, type VectorNo
 import { fitPath } from '@taperpaint/core/pathFit';
 import { loadGeometry, type Contour } from '@taperpaint/geometry';
 
+export type { Contour };
+
 /** What becomes of shapes that lie over each other: all of their area, the bottom one without the others, what all share, or what an odd number of them covers. */
 export type Combination = (typeof combinations)[number];
 export const combinations = ['unite', 'subtract', 'intersect', 'exclude'] as const;
@@ -17,6 +19,19 @@ export async function combineShapes(shapes: readonly VectorShape[], how: Combina
   return shapeOf(combine(shapes.map(placedOutline), how), shapes.at(how === 'subtract' ? 0 : -1)!);
 }
 
+/** `shape` without the area of `over`, undefined where nothing of it is left. */
+export async function cutArea(shape: VectorShape, over: VectorShape): Promise<VectorShape | undefined> {
+  const { combine } = await loadGeometry();
+  return shapeOf(combine([placedOutline(shape), placedOutline(over)], 'subtract'), shape);
+}
+
+/** The outline of all that `areas` cover together, each contours to fill by the nonzero rule; undefined for nothing. */
+export async function unitedArea(areas: readonly (readonly Contour[])[]): Promise<PathGeometry | undefined> {
+  const { combine } = await loadGeometry();
+  const subpaths = combine(areas, 'unite').map(lineOf);
+  return subpaths.length ? { kind: 'path', subpaths } : undefined;
+}
+
 /** The outline of what `geometry` fills by the even-odd rule, for shapes, which fill by the nonzero one; undefined for nothing. */
 export async function evenOddArea(geometry: VectorGeometry): Promise<VectorGeometry | undefined> {
   const { combine } = await loadGeometry();
@@ -28,7 +43,7 @@ export async function evenOddArea(geometry: VectorGeometry): Promise<VectorGeome
  * The outline of a line of varying width, from the contours of `strokeBand`: one path without what they have over each
  * other, with curves in place of their short straight sides.
  */
-export async function bandArea(band: readonly (readonly Point[])[]): Promise<VectorGeometry | undefined> {
+export async function bandArea(band: readonly (readonly Point[])[]): Promise<PathGeometry | undefined> {
   const { combine } = await loadGeometry();
   const contours = band.filter((points) => points.length).map(([start, ...points]): Contour => ({ start: start!, curves: points.map((point, index) => [points[index - 1] ?? start!, point, point]) }));
   const subpaths = combine([contours], 'unite').map(lineOf)
@@ -36,23 +51,31 @@ export async function bandArea(band: readonly (readonly Point[])[]): Promise<Vec
   return subpaths.length ? { kind: 'path', subpaths } : undefined;
 }
 
+type PathGeometry = Extract<VectorGeometry, { kind: 'path' }>;
+
 /** How far the outline of a line may lie from its contours, in pixels: as much as those from the line. */
 const bandTolerance = 0.15;
 
 /** `areas` as one path with the paint of `painted`. */
 function shapeOf(areas: readonly Contour[], { fill, stroke, opacity }: VectorShape): VectorShape | undefined {
   const subpaths = areas.map(lineOf);
-  if (!subpaths.length) {
-    return undefined;
-  }
+  return subpaths.length
+    ? {
+        ...areaPath({ kind: 'path', subpaths }), id: crypto.randomUUID(), ...(fill && { fill }), ...(stroke && { stroke }),
+        ...(opacity !== undefined && { opacity })
+      }
+    : undefined;
+}
 
+/** A path that lies on the drawing as one whose own space starts at its upper left corner. */
+export function areaPath({ subpaths }: PathGeometry): Pick<VectorShape, 'geometry' | 'matrix'> {
   const [x, y] = [
     subpaths.reduce((least, { nodes }) => nodes.reduce((least, node) => Math.min(least, node.x), least), Infinity),
     subpaths.reduce((least, { nodes }) => nodes.reduce((least, node) => Math.min(least, node.y), least), Infinity)
   ];
   const local = (point: Point): Point => ({ x: point.x - x, y: point.y - y });
   return {
-    id: crypto.randomUUID(), matrix: [1, 0, 0, 1, x, y], ...(fill && { fill }), ...(stroke && { stroke }), ...(opacity !== undefined && { opacity }),
+    matrix: [1, 0, 0, 1, x, y],
     geometry: {
       kind: 'path',
       subpaths: subpaths.map(({ closed, nodes }) => ({
@@ -64,7 +87,7 @@ function shapeOf(areas: readonly Contour[], { fill, stroke, opacity }: VectorSha
 }
 
 /** `contour` as a closed line of points. */
-function lineOf({ start, curves }: Contour): { closed: true; nodes: VectorNode[] } {
+export function lineOf({ start, curves }: Contour): { closed: true; nodes: VectorNode[] } {
   // The last curve ends at the first point.
   const nodes = [start, ...curves.slice(0, -1).map(([, , end]) => end)];
   return {

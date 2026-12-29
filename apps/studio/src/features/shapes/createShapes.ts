@@ -9,6 +9,7 @@ import { createStoredSettings } from '../../shared/createStoredSettings';
 import { jsonSetting, settingsKeys } from '../../shared/settings/settingsStore';
 import { aligned, orderSteps, reordered, type Alignment, type OrderStep } from './arrangeShapes';
 import { combineShapes, type Combination } from './combineShapes';
+import { canOutline, outlined, type Outlined } from './outlineShapes';
 import { boxAround, dragShape, drawnShape, freeHandle, isLine, touchesBox, turnOf, type ShapeHandle, type ShapeKind } from './shapeDrag';
 import { boxPlaces, snapLines, snapped, type SnapGuide } from './snapShapes';
 import type { VectorCommand } from './vectorEdit';
@@ -239,6 +240,24 @@ export function createShapes(options: {
       }
 
       return replace(at.layerId, at.shapes.map(({ id }) => id), [shape]);
+    },
+    /** Whether any of the selected shapes has letters or a line to make paths of. */
+    canOutline: (what: Outlined) => !!chosen()?.shapes.some((shape) => canOutline(shape, what)),
+    /** Makes paths of the letters or the lines of the selected shapes, each where it was, and selects all that comes of them. */
+    async outline(what: Outlined): Promise<OperationSettlement | undefined> {
+      const at = heldAll();
+      const parts = await Promise.all((at?.shapes ?? []).map(async (shape) => ({ id: shape.id, shapes: canOutline(shape, what) ? await outlined(shape, what) : [shape] })));
+      // Shapes that changed while the outlines were made would be put back as they were.
+      if (!parts.length || !options.canEdit() || heldAll()?.shapes.some((shape, index) => shape !== at!.shapes[index])) {
+        return undefined;
+      }
+
+      const settled = await options.commit({ action: 'split', layerId: at!.layerId, parts });
+      if (settled.status === 'committed') {
+        setSelection({ layerId: at!.layerId, ids: parts.flatMap(({ shapes }) => shapes.map(({ id }) => id)) });
+      }
+
+      return settled;
     },
     /** A drag of a handle of the selected shape, or of the box around several, in document points; `done` keeps or drops the change. */
     dragHandle(handle: ShapeHandle, start: Point) {

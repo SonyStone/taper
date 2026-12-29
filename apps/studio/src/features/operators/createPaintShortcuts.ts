@@ -100,6 +100,14 @@ export const paintKeymap: readonly ShortcutBinding[] = [
     operator: 'layer.duplicate',
     preventDefault: true
   },
+  // As Illustrator's Create Outlines.
+  {
+    match: ({ modifier, event, key }) => modifier && !event.altKey && !event.repeat && event.shiftKey && key === 'o',
+    operator: 'shape.makePaths',
+    params: { of: 'letters' },
+    preventDefault: true,
+    requireEnabled: true
+  },
   { match: ({ event }) => event.key === 'Enter', operator: 'pen.finish', requireEnabled: true },
   { match: ({ event }) => event.key === 'Enter', operator: 'session.confirm' },
   {

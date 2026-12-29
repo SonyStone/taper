@@ -8,6 +8,7 @@ import { placeAtBottom } from '../../shared/ui/placeBeside';
 import { ScrubNumber } from '../../shared/ui/ScrubNumber';
 import { SketchIcon, type SketchIconName } from '../../shared/ui/SketchIcon';
 import { alignedAtLeast, alignments, orderSteps, type Alignment, type OrderStep } from './arrangeShapes';
+import { outlinedParts, type Outlined } from './outlineShapes';
 import { combinations, type Combination } from './combineShapes';
 import { maxLineWidth, shapeKinds, type ShapeLook, type ShapeSettings, type ShapeStyle } from './createShapes';
 import styles from './Shapes.module.css';
@@ -47,6 +48,9 @@ export function ShapeBar(props: {
   /** Whether shapes snap to others. */
   snaps: boolean;
   onSnaps: (on: boolean) => void;
+  /** Whether the selected shapes have letters or lines to make paths of. */
+  canOutline: (what: Outlined) => boolean;
+  onOutline: (what: Outlined) => void;
   onDuplicate: () => void;
   onRemove: () => void;
   children?: JSX.Element;
@@ -174,6 +178,26 @@ export function ShapeBar(props: {
                   label={combined[how].label}
                   onClick={() => {
                     props.onCombine(how);
+                    close();
+                  }}
+                />
+              )}
+            </For>
+          )}
+        </Flyout>
+      </Show>
+      <Show when={props.selected > 0 && outlinedParts.some((what) => props.canOutline(what))}>
+        <Flyout label="Make paths" title="Make paths of letters or lines, to change their outlines" face={<SketchIcon name="outlines" size={20} />}>
+          {(close) => (
+            <For each={outlinedParts}>
+              {(what) => (
+                <FlyoutItem
+                  icon={paths[what].icon}
+                  label={paths[what].label}
+                  shortcut={paths[what].shortcut}
+                  disabled={!props.canOutline(what)}
+                  onClick={() => {
+                    props.onOutline(what);
                     close();
                   }}
                 />
@@ -343,6 +367,11 @@ const alignmentRows = [
   { label: 'Side to side', has: (how: Alignment) => ['left', 'center', 'right', 'gaps-x'].includes(how) },
   { label: 'Top to bottom', has: (how: Alignment) => ['top', 'middle', 'bottom', 'gaps-y'].includes(how) }
 ];
+
+const paths: Record<Outlined, { label: string; shortcut?: string; icon: SketchIconName }> = {
+  letters: { label: 'Letters to paths', shortcut: 'Ctrl+Shift+O', icon: 'text' },
+  line: { label: 'Line to a filled path', icon: 'outlines' }
+};
 
 /** What a drag from corner to corner or end to end draws. */
 const drawnKinds = ['rect', 'ellipse', 'line'] as const satisfies readonly ShapeSettings['kind'][];

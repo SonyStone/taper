@@ -1,0 +1,207 @@
+/* Outranks the floating bar's button rule, which makes squares. */
+.trigger.trigger:is(button) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: auto;
+  max-width: 168px;
+  padding: 0 10px;
+  font: inherit;
+  font-weight: 600;
+}
+
+.current {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.missing {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  corner-shape: round;
+  background: #b45309;
+  color: #fff;
+  font: 700 12px/16px system-ui, sans-serif;
+  text-align: center;
+}
+
+.spinner {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  corner-shape: round;
+  animation: turn 0.8s linear infinite;
+}
+
+@keyframes turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+/* The browser centers a popover by default; `placePopover` sets its corner instead. */
+.panel {
+  composes: surface from '../../shared/ui/FloatingSurface.module.css';
+  --panel-pad: 8px;
+
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+  width: min(360px, calc(100dvw - 16px));
+  max-height: calc(100dvh - 16px);
+  padding: var(--panel-pad);
+  overflow: hidden;
+  font: inherit;
+  font-size: var(--panel-text, 13px);
+
+  &:popover-open {
+    display: flex;
+  }
+
+  button {
+    border: 0;
+    border-radius: var(--panel-radius, 8px);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+
+    &:hover:not([data-pointer='touch'] *, [data-hover-stale] *) {
+      background: var(--bar-hover, rgb(0 0 0 / 6%));
+    }
+
+    &[aria-pressed='true'] {
+      background: var(--bar-active, #dcebf7);
+      color: var(--bar-active-ink, #175c85);
+    }
+  }
+}
+
+.search,
+.filters select {
+  min-width: 0;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--panel-radius, 8px);
+  background: var(--raised);
+  color: inherit;
+  font: inherit;
+}
+
+.search {
+  flex: none;
+}
+
+.filters {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 4px;
+
+  button {
+    height: 32px;
+    padding: 0 9px;
+  }
+
+  select {
+    flex: 1 1 130px;
+    height: 32px;
+    padding: 0 4px;
+  }
+}
+
+.list {
+  flex: 0 1 auto;
+  min-height: 80px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  border-block: 1px solid var(--line);
+}
+
+/* Rows and headings are of one height, `rowHeight` in FontPicker.tsx. */
+.heading,
+.row {
+  height: 40px;
+}
+
+.heading {
+  margin: 0;
+  padding: 16px 8px 0;
+  color: var(--muted);
+  font-size: var(--panel-small, 11px);
+  font-weight: 600;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+
+  &[data-marked] .choice {
+    background: var(--bar-hover, rgb(0 0 0 / 6%));
+  }
+}
+
+.choice:is(button) {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  height: 40px;
+  padding: 0 8px;
+  text-align: left;
+
+  span:first-child {
+    overflow: hidden;
+    font-size: 18px;
+    line-height: 36px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.remove:is(button) {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  color: var(--muted);
+}
+
+.nothing,
+.trouble {
+  margin: 0;
+  padding: 8px;
+}
+
+.trouble {
+  flex: none;
+  color: #b91c1c;
+}
+
+.foot {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 4px;
+
+  button {
+    flex: 1;
+    height: 36px;
+    padding: 0 10px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+}

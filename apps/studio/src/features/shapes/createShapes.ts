@@ -109,6 +109,19 @@ export function createShapes(options: {
     held,
     /** The topmost shape under a point, those of the active layer first. */
     under: (point: Point) => shapeUnder(point, pressReach / options.scale()),
+    /** The shape called `id` as the drawing has it, or is about to, wherever it is. */
+    find(id: string): PlacedShape | undefined {
+      if (kept?.shape.id === id) {
+        return kept;
+      }
+
+      for (const layer of options.layers()) {
+        const shape = layer.shapes.find((shape) => shape.id === id);
+        if (shape) {
+          return { layerId: layer.id, shape };
+        }
+      }
+    },
     /** Selects a shape and makes its layer active; resolves once that is so. */
     select,
     /** Shows a change of a shape without keeping it. */

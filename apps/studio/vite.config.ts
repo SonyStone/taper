@@ -59,6 +59,8 @@ export default defineConfig(({ command }) => ({
       }
     })
   ],
+  // It finds its WASM beside its own file, which the dev server's bundling would move it away from.
+  optimizeDeps: { exclude: ['harfbuzzjs'] },
   server: {
     host: '0.0.0.0',
     headers: isolationHeaders(),

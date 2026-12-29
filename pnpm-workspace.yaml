@@ -15,6 +15,7 @@ catalog:
   '@solid-primitives/page-utilities': 3.0.0
   '@solid-primitives/resize-observer': 4.1.0
   '@solid-primitives/timer': 2.0.0
+  '@solid-primitives/virtual': 1.2.0
   '@solidjs/meta': 2.0.0
   '@solidjs/router': 2.0.1
   '@solidjs/h': 2.0.3
@@ -26,6 +27,7 @@ catalog:
   bun-types: 1.4.2
   fake-indexeddb: ^6.2.5
   fflate: 0.8.2
+  harfbuzzjs: 1.6.4
   jsonc-parser: 3.3.1
   jsdom: ^29.1.1
   neverthrow: ^8.2.0

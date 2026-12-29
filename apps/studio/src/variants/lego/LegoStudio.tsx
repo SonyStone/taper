@@ -643,9 +643,12 @@ export function LegoStudio(
                   <Show when={writing() || isText(session.tools.shapes.selected()) || nextIsText()}>
                     <TextControls
                       look={session.tools.text.look()}
+                      fonts={session.tools.fonts}
                       ready={session.tools.text.ready()}
+                      awaited={session.tools.text.awaited()}
                       onStyle={(style) => void services.operators.dispatch('text.configure', style, { source: 'session' })}
                       onPreview={(style) => session.tools.text.style(style, false)}
+                      onFontsClosed={() => session.tools.text.editor.focus()}
                     />
                   </Show>
                 </ShapeBar>

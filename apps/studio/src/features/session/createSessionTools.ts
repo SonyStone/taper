@@ -25,6 +25,7 @@ import type { LocalUndo } from '../local-undo';
 import { createQuickShape } from '../quickshape';
 import type { Selection } from '../selection';
 import { createShapes, vectorEdit, vectorLayersOf, type VectorCommand } from '../shapes';
+import { createFonts } from '../fonts';
 import { createText } from '../text';
 import type { Transform } from '../transform';
 import type { EditGate } from './createEditGate';
@@ -156,7 +157,9 @@ export function createSessionTools(options: {
     reflow: (shape, handle, start, end) => text.reflow(shape, handle, start, end)
   });
 
+  const fonts = createFonts({ onError: options.onError });
   const text = createText({
+    fonts,
     active: () => tool() === 'text',
     tool,
     shapes,
@@ -204,6 +207,7 @@ export function createSessionTools(options: {
     fill,
     gradient,
     shapes,
+    fonts,
     text,
     hiddenLayer,
     quickShape,

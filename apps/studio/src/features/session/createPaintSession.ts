@@ -3,6 +3,7 @@ import type { Point } from '@taperpaint/core/camera';
 import { errorMessage } from '@taperpaint/solid-gpu/errors';
 import { createSignal, latest, onCleanup } from 'solid-js';
 import { brushError, engineError, type PaintError } from '../../shared/errors';
+import { placesShapes } from '../../shared/paintTools';
 import { clearAbrBrush } from '../abr';
 import { clearRoundBrush, createBrushSettingsEditor, createBrushTools } from '../brush';
 import { createBrushLibrary, createBrushStorage } from '../brush-library';
@@ -226,6 +227,21 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
     place: async (file) => {
       const id = (await pictures.viewIsEmpty()) ? 'file.openPicture' : 'file.placeImage';
       void operators.dispatch(id, { file }, { source: 'session' });
+    },
+    // A font is brought to be written with.
+    addFonts: async (files) => {
+      try {
+        const [font] = await toolset.fonts.add(files);
+        if (font) {
+          if (!placesShapes(tools.tool())) {
+            await operators.dispatch('tool.choose', { tool: 'text' }, { source: 'session' });
+          }
+
+          await operators.dispatch('text.configure', { font }, { source: 'session' });
+        }
+      } catch (cause) {
+        setError(engineError('failed', errorMessage(cause), cause));
+      }
     }
   });
   return {

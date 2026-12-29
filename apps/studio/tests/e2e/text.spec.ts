@@ -102,7 +102,7 @@ test('what is typed is kept by the next tool, a new layer and a new drawing, and
 async function start(paint: PaintPage) {
   await paint.goto();
   await paint.page.keyboard.press('t');
-  await expect(paint.page.getByLabel('Font')).toBeEnabled();
+  await expect(paint.page.getByRole('button', { name: 'Font: Sans' })).toHaveAttribute('aria-busy', 'false');
 }
 
 async function drag({ page: { mouse } }: PaintPage, from: { x: number; y: number }, to: { x: number; y: number }) {

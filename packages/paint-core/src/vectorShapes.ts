@@ -18,12 +18,15 @@ const textSchema = z.object({
   kind: z.literal('text'),
   /** What was typed; lines end with `\n`. */
   text: z.string().max(20_000),
-  font: z.enum(['sans', 'serif', 'mono']),
+  /** The family of its letters: `sans`, `serif` or `mono` for one that comes with the text tool, or else its name. */
+  font: z.string().min(1).max(200),
   /** Size of the letters, their em. The lines are `lineHeight` times that apart. */
   size: finite.positive().max(100_000),
   lineHeight: finite.positive().max(10),
   align: z.enum(['left', 'center', 'right']),
   bold: z.boolean().optional(),
+  /** How heavy the letters are, from 1 to 1000, where that is neither 400 nor the 700 of `bold`. */
+  weight: z.number().int().min(1).max(1000).optional(),
   italic: z.boolean().optional(),
   underline: z.boolean().optional(),
   strike: z.boolean().optional(),
@@ -79,6 +82,11 @@ export type VectorNode = z.infer<typeof nodeSchema>;
 export type ShapeMatrix = VectorShape['matrix'];
 /** A rectangle along the axes; right and bottom are exclusive where it names pixels. */
 export type ShapeBounds = { left: number; top: number; right: number; bottom: number };
+
+/** Whether `shape` is text that a build which knows three families in two weights would refuse. */
+export function hasOwnFont({ geometry }: VectorShape): boolean {
+  return geometry.kind === 'text' && (!['sans', 'serif', 'mono'].includes(geometry.font) || geometry.weight !== undefined);
+}
 
 /** An outline piece: where it starts, then cubic curves, each as two control points and an end. */
 export type Curves = { start: Point; curves: [Point, Point, Point][]; closed: boolean };

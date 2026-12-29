@@ -46,8 +46,10 @@ export function toolControls(
     gradient: sessionView(gradient, 'settings', 'preview'),
     /** The shape tool; a shape's changes are kept by the session's commands. */
     shapes: sessionView(shapes, 'settings', 'look', 'selected', 'drawing', 'dragHandle', 'style', 'revert'),
+    /** The fonts of this device, of the computer and of the free catalogue. */
+    fonts: toolset.fonts,
     /** The text tool; see `createText`. */
-    text: sessionView(text, 'settings', 'ready', 'view', 'frame', 'look', 'editor', 'style', 'paint'),
+    text: sessionView(text, 'settings', 'ready', 'awaited', 'view', 'frame', 'look', 'editor', 'style', 'paint'),
     quickShape: sessionView(quickShape, 'settings', 'hint'),
     /** Captures a reversible tool preview for the command palette. */
     rememberTools: toolset.rememberTools,

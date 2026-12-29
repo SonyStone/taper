@@ -1,16 +1,17 @@
 // @vitest-environment jsdom
+import 'fake-indexeddb/auto';
 import { applyMatrix, type VectorShape } from '@taperpaint/core/vectorShapes';
 import { createRoot, createSignal, flush } from 'solid-js';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { createFonts, type Fonts } from '../fonts';
+import { circleFont, serveFonts, stretchFont } from '../../shared/testing/testFonts';
 import { createShapes, type VectorCommand, type VectorLayerView } from '../shapes';
 import { createText, type Text } from './createText';
-import { readTypefaces } from './readTypefaces';
 
 let dispose: (() => void) | undefined;
 beforeEach(() => localStorage.clear());
 afterEach(() => dispose?.());
 
-const typefaces = readTypefaces();
 const pen = { shiftKey: false, altKey: false, pressure: 1 };
 
 it('writes where a tap was, in one step of the drawing, and removes text that ends up empty', async () => {
@@ -198,13 +199,99 @@ it('opens the selected text with a tap of the shape tool, which only selects it 
   expect(text.view()?.shape.geometry.text).toBe('Раз');
 });
 
+it('writes in a font of the user, at any of its weights, and Bold takes the place of those', async () => {
+  const { text, fonts, tap, type, layers, errors } = await mount();
+  await fonts.add([fileOf('stretch.ttf', stretchFont), fileOf('circle.otf', circleFont)]);
+  tap(0, 0);
+  type('AA');
+  text.style({ font: 'Stretch', weight: 500 });
+  // The font is read first, and the text stays as it was until then.
+  expect(text.view()!.shape.geometry.font).toBe('sans');
+  await settledOn(() => text.look().font, 'Stretch');
+  expect(text.view()!.shape.geometry).toMatchObject({ font: 'Stretch', weight: 500, width: 0.8 * 2 * 48 });
+  text.style({ bold: true });
+  await settledOn(() => text.look().bold, true);
+  expect(text.view()!.shape.geometry).toMatchObject({ font: 'Stretch', bold: true });
+  expect(text.view()!.shape.geometry).not.toHaveProperty('weight');
+  // Of two fonts chosen one after the other the last one counts.
+  text.style({ font: 'Circle' });
+  text.style({ font: 'serif' });
+  await settledOn(() => text.look().font, 'serif');
+  // Text that was done with before its font came gets it all the same.
+  text.style({ font: 'Circle' });
+  await text.finish();
+  await vi.waitFor(() => {
+    flush();
+    expect(layers()[0]!.shapes[0]!.geometry).toMatchObject({ font: 'Circle', text: 'AA', width: 2 * 48 });
+  });
+  expect(errors).toEqual([]);
+});
+
+it('leaves text in a font that is not here as it is, says so, and writes on once the font came', async () => {
+  const { text, shapes, fonts, tap, type, layers, errors } = await mount();
+  await fonts.add([fileOf('stretch.ttf', stretchFont)]);
+  tap(0, 0);
+  type('A');
+  text.style({ font: 'Stretch' });
+  await settledOn(() => text.look().font, 'Stretch');
+  await text.finish();
+  flush();
+  await fonts.remove('Stretch');
+  const before = layers()[0]!.shapes[0];
+  shapes.deselect();
+  flush();
+  tap(5, 0);
+  await vi.waitFor(() => expect(errors).toHaveLength(1));
+  expect(errors[0]).toMatch(/Stretch/);
+  flush();
+  expect(text.view()).toBeUndefined();
+  expect(text.ready()).toBe(false);
+  expect(layers()[0]!.shapes[0]).toBe(before);
+  // Its paint needs no font.
+  text.paint({ fill: '#abcdef' });
+  await settledOn(() => layers()[0]!.shapes[0]!.fill, '#abcdef');
+
+  await fonts.add([fileOf('stretch.ttf', stretchFont)]);
+  tap(5, 0);
+  await settledOn(() => text.view()?.shape.geometry.font, 'Stretch');
+  type('A');
+  expect(text.view()!.shape.geometry.text).toBe('AA');
+});
+
+it('fills in letters that no font here has, in the text being written, and asks for each once', async () => {
+  const asked: string[] = [];
+  const { text, tap, type, errors } = await mount((url) => {
+    asked.push(url);
+    return kanaFont(url);
+  });
+  tap(0, 0);
+  type('あ');
+  const square = text.view()!.shape.geometry.width;
+  await settledOn(() => text.view()!.shape.geometry.width !== square, true);
+  expect(text.view()!.shape.geometry.width).toBeCloseTo(0.6 * 48);
+  expect(text.view()!.selection.focus).toBe(1);
+  const before = asked.length;
+  type('あ');
+  expect(text.view()!.shape.geometry.width).toBeCloseTo(1.2 * 48);
+  expect(asked).toHaveLength(before);
+
+  // Offline the square stays, with one word about it.
+  type('ก');
+  await vi.waitFor(() => expect(errors).toHaveLength(1));
+  type('กก');
+  await text.finish();
+  expect(errors).toHaveLength(1);
+});
+
 /** Both tools over a drawing that keeps every change at once, and the textarea they write with. */
-async function mount() {
+async function mount(answer?: Parameters<typeof serveFonts>[0]) {
   const [layers, setLayers] = createSignal<readonly VectorLayerView[]>([]);
   const [tool, setTool] = createSignal('text');
   const commands: VectorCommand[] = [];
   let refused = false;
   let text!: Text;
+  let fonts!: Fonts;
+  const errors: string[] = [];
   const shapes = createRoot((stop) => {
     dispose = () => {
       stop();
@@ -232,9 +319,10 @@ async function mount() {
       press: (held, point) => text.press(held, point),
       reflow: (...drag) => text.reflow(...drag)
     });
+    fonts = createFonts({ storage: `fonts-${crypto.randomUUID()}`, fetch: serveFonts(answer), onError: ({ message }) => errors.push(message) });
     text = createText({
       ...common, active: () => tool() === 'text', tool, shapes, color: () => '#112233',
-      load: async () => typefaces, onError: (error) => { throw error; }
+      fonts, onError: ({ message }) => errors.push(message)
     });
     return shapes;
   });
@@ -262,7 +350,7 @@ async function mount() {
     flush();
   };
   return {
-    text, shapes, commands, layers, drag,
+    text, shapes, fonts, errors, commands, layers, drag,
     /** Whether the drawing takes no changes. */
     refuse: (on: boolean) => {
       refused = on;
@@ -281,6 +369,30 @@ async function mount() {
     },
     written: () => layers()[0]!.shapes.map(({ geometry }) => geometry.kind === 'text' && geometry.text)
   };
+}
+
+async function settledOn<T>(read: () => T, value: T) {
+  await vi.waitFor(() => {
+    flush();
+    expect(read()).toBe(value);
+  });
+}
+
+function fileOf(name: string, bytes: Uint8Array<ArrayBuffer>): File {
+  // jsdom's files cannot be read as bytes.
+  return Object.assign(new File([], name), { arrayBuffer: async () => bytes.slice().buffer });
+}
+
+/** An internet with a Japanese font, and one with nothing of use. */
+function kanaFont(url: string) {
+  if (/\/(?:noto-sans-jp|inter)$/.test(url)) {
+    return {
+      family: 'Kana', weights: [400], styles: ['normal'], unicodeRange: { '[7]': url.endsWith('jp') ? 'U+3041-3096' : 'U+0100' },
+      variants: { 400: { normal: { 7: { url: { ttf: 'https://files.test/7-400-normal.ttf' } } } } }
+    };
+  }
+
+  return url === 'https://files.test/7-400-normal.ttf' ? stretchFont : undefined;
 }
 
 function applied(shapes: readonly VectorShape[], command: VectorCommand): readonly VectorShape[] {

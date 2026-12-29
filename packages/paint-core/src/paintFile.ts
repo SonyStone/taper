@@ -5,14 +5,15 @@ import { compressTile, restoreTile } from './tileCodec';
 import { packTile, TILE_BYTES, unpackTile, type TileData } from './tilePixels';
 
 /**
- * Portable binary drawing, version 5 to 11: the drawing's tiles, each stored once however many layers share it and
+ * Portable binary drawing, version 5 to 12: the drawing's tiles, each stored once however many layers share it and
  * compressed by `compressTile`, then the metadata with an index of the tiles, then a trailer locating the metadata.
  * The metadata of version 5 is a version 4 document (`SavedDocument`), that of version 6 a version 5 one, written for
  * a drawing with a layer clipped to a folder, and that of version 7 a version 6 one, written for a drawing with a
  * mask (see `SavedDocument`): its `layers` are the layer tree's nodes, raster layers listing their tiles by index and
  * folders listing none, and a node's `mask` listing its coverage tiles the same way. Version 8
  * holds a version 7 document, whose `psdSource` lists its pieces as tiles too, and version 9 a version 8 one, written
- * for a drawing with frames, and version 10 a version 9 one, for a drawing with vector layers, and version 11 a version 10 one, for one with text. Version 4 files had the same layout with
+ * for a drawing with frames, and version 10 a version 9 one, for a drawing with vector layers, version 11 a version 10 one, for one with
+ * text, and version 12 a version 11 one, for one with text in other fonts. Version 4 files had the same layout with
  * a flat list of raster layers. Builds refuse the versions after their own. Tiles are read one at a
  * time through `read`; each Blob part holds one tile, so no whole-document buffer is built.
  */
@@ -21,8 +22,8 @@ export async function writePaintFile(
   read: (data: TileData) => Promise<Uint8Array>,
   maxBytes = Infinity
 ): Promise<Blob> {
-  const version = (snapshot.version + 1) as 5 | 6 | 7 | 8 | 9 | 10 | 11;
-  const magic = { 5: MAGIC_V5, 6: MAGIC_V6, 7: MAGIC_V7, 8: MAGIC_V8, 9: MAGIC_V9, 10: MAGIC_V10, 11: MAGIC_V11 }[version];
+  const version = (snapshot.version + 1) as 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12;
+  const magic = { 5: MAGIC_V5, 6: MAGIC_V6, 7: MAGIC_V7, 8: MAGIC_V8, 9: MAGIC_V9, 10: MAGIC_V10, 11: MAGIC_V11, 12: MAGIC_V12 }[version];
   const parts: BlobPart[] = [magic];
   const index: { offset: number; length: number; byteLength: number }[] = [];
   /** Index entries by tile version: a stored reference's id, or the packed pixels themselves. */
@@ -112,7 +113,8 @@ export async function readPaintFile(
     [8, MAGIC_V8],
     [9, MAGIC_V9],
     [10, MAGIC_V10],
-    [11, MAGIC_V11]
+    [11, MAGIC_V11],
+    [12, MAGIC_V12]
   ] as const) {
     if (magic.every((byte, index) => prefix[index] === byte)) {
       return readIndexed(file, version, capture);
@@ -147,11 +149,11 @@ export async function readPaintFile(
 }
 
 /**
- * Reads a version 4 to 11 drawing: the trailer, the metadata and its tile index, then each indexed tile once. Version
+ * Reads a version 4 to 12 drawing: the trailer, the metadata and its tile index, then each indexed tile once. Version
  * 4 metadata is a flat version 3 document, version 5 a version 4 one with folders, version 6 a version 5 one and
- * so on up to version 11, a version 10 one. A tile is validated as the plane that lists it, pixels or coverage.
+ * so on up to version 12, a version 11 one. A tile is validated as the plane that lists it, pixels or coverage.
  */
-async function readIndexed(file: Blob, version: 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11, capture: (pixels: Uint8Array) => Promise<TileData>) {
+async function readIndexed(file: Blob, version: 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12, capture: (pixels: Uint8Array) => Promise<TileData>) {
   if (file.size < MAGIC_V4.byteLength + TRAILER_BYTES) throw new Error('Truncated drawing.');
   const trailer = new DataView(await file.slice(file.size - TRAILER_BYTES).arrayBuffer());
   const end = new Uint8Array(trailer.buffer, 12, 4);
@@ -261,12 +263,12 @@ function createRangeReader(file: Blob, limit: number) {
 const indexedTiles = z.array(z.object({ key: z.string(), tile: z.number().int().nonnegative() }));
 
 /**
- * The version 4 to 11 tile index and the layers' references into it; the rest is validated by `restoreDocument`. A
+ * The version 4 to 12 tile index and the layers' references into it; the rest is validated by `restoreDocument`. A
  * folder has no `tiles`.
  */
 const indexSchema = z
   .object({
-    version: z.union([z.literal(4), z.literal(5), z.literal(6), z.literal(7), z.literal(8), z.literal(9), z.literal(10), z.literal(11)]),
+    version: z.union([z.literal(4), z.literal(5), z.literal(6), z.literal(7), z.literal(8), z.literal(9), z.literal(10), z.literal(11), z.literal(12)]),
     psdSource: z.object({ pieces: z.array(z.number().int().nonnegative()) }).optional(),
     tiles: z.array(
       z.object({
@@ -302,6 +304,7 @@ const MAGIC_V8 = new TextEncoder().encode('PAINT8\r\n');
 const MAGIC_V9 = new TextEncoder().encode('PAINT9\r\n');
 const MAGIC_V10 = new TextEncoder().encode('PAINT10\n');
 const MAGIC_V11 = new TextEncoder().encode('PAINT11\n');
+const MAGIC_V12 = new TextEncoder().encode('PAINT12\n');
 /** The metadata's offset (64 bits), its length (32 bits), then this end marker. */
 const TRAILER_MAGIC = new TextEncoder().encode('P4IX');
 const TRAILER_BYTES = 16;

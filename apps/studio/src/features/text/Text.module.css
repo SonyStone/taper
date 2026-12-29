@@ -50,7 +50,7 @@
   pointer-events: none;
 }
 
-.font.font:is(select) {
+.weight.weight:is(select) {
   height: 32px;
   padding: 0 4px;
   border: 1px solid var(--bar-line, var(--line, rgb(0 0 0 / 0.14)));

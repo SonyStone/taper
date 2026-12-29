@@ -1,34 +1,54 @@
-import { For } from 'solid-js';
+import { For, Show } from 'solid-js';
 import { FloatingBarSeparator } from '../../shared/ui/FloatingBar';
 import { ScrubNumber } from '../../shared/ui/ScrubNumber';
 import { SketchIcon, type SketchIconName } from '../../shared/ui/SketchIcon';
-import { lineHeights, textAligns, textFonts, textSizes, type TextStyle } from './createText';
-import type { TextFont } from './typefaces';
+import { FontPicker, weightOf, type Fonts } from '../fonts';
+import { lineHeights, textAligns, textSizes, type TextStyle } from './createText';
 import styles from './Text.module.css';
 
 /** How text looks, as buttons and fields of a floating bar: of the text being written, or the selected or the next one. */
 export function TextControls(props: {
   look: TextStyle;
-  /** The fonts are loaded. */
+  fonts: Fonts;
+  /** Text can be written in the font of `look`. */
   ready: boolean;
+  /** The name of the font that is being brought. */
+  awaited: string | undefined;
   onStyle: (style: Partial<TextStyle>) => void;
   /** Receives a style while it is dragged, and nothing once it is dropped. */
   onPreview: (style: Partial<TextStyle> | undefined) => void;
+  /** The list of fonts closed, and the keyboard may go back to the text. */
+  onFontsClosed: () => void;
 }) {
+  /** Pressing Bold would change nothing. A font that is not here may have what it takes. */
+  const plainOnly = () => weights().length > 0 && weights().every((weight) => weight < 600);
+  const has = (style: 'bold' | 'italic' | 'underline' | 'strike') => (style === 'bold' ? weightOf(props.look) >= 600 : props.look[style]);
+  const weights = () => props.fonts.device().find(({ name }) => name === props.look.font)?.weights ?? [];
+
   return (
     <>
-      <select
-        class={styles.font}
-        aria-label="Font"
-        title="Font"
-        disabled={!props.ready}
-        value={props.look.font}
-        onChange={(event) => props.onStyle({ font: event.currentTarget.value as TextFont })}
-      >
-        <For each={textFonts}>
-          {(font) => <option value={font} selected={props.look.font === font}>{fontNames[font]}</option>}
-        </For>
-      </select>
+      <FontPicker
+        fonts={props.fonts}
+        font={props.look.font}
+        awaited={props.awaited}
+        ready={props.ready}
+        onPick={(font) => props.onStyle({ font })}
+        onClose={props.onFontsClosed}
+      />
+      {/* What Bold does not reach. */}
+      <Show when={weights().some((weight) => weight !== 400 && weight !== 700)}>
+        <select
+          class={styles.weight}
+          aria-label="Weight"
+          title="Weight"
+          value={String(weightOf(props.look))}
+          onChange={(event) => props.onStyle({ weight: Number(event.currentTarget.value) })}
+        >
+          <For each={weights()}>
+            {(weight) => <option value={weight} selected={weightOf(props.look) === weight}>{weightNames[weight] ?? weight}</option>}
+          </For>
+        </select>
+      </Show>
       <Value
         label="Text size"
         unit="px"
@@ -51,10 +71,11 @@ export function TextControls(props: {
           <button
             type="button"
             aria-label={letterNames[style].label}
-            title={letterNames[style].label}
-            aria-pressed={props.look[style] ? 'true' : 'false'}
+            title={style === 'bold' && plainOnly() ? 'This font has no bold letters' : letterNames[style].label}
+            disabled={style === 'bold' && plainOnly() && !has('bold')}
+            aria-pressed={has(style) ? 'true' : 'false'}
             onMouseDown={keepFocus}
-            onClick={() => props.onStyle({ [style]: !props.look[style] })}
+            onClick={() => props.onStyle({ [style]: !has(style) })}
           >
             <span class={styles.letter} data-style={style} aria-hidden="true">{letterNames[style].letter}</span>
           </button>
@@ -113,7 +134,9 @@ function keepFocus(event: MouseEvent) {
   event.preventDefault();
 }
 
-const fontNames: Record<TextFont, string> = { sans: 'Sans', serif: 'Serif', mono: 'Mono' };
+const weightNames: Record<number, string> = {
+  100: 'Thin', 200: 'Extra light', 300: 'Light', 400: 'Regular', 500: 'Medium', 600: 'Semibold', 700: 'Bold', 800: 'Extra bold', 900: 'Black'
+};
 
 const letterNames = {
   bold: { label: 'Bold', letter: 'B' },

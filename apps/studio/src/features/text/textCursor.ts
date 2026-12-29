@@ -1,6 +1,5 @@
 import type { Point } from '@taperpaint/core/camera';
 import type { TextLayout, TextLine } from './textLayout';
-import { characters, measureText } from './typefaces';
 
 /** Where the caret is. The place where a line wraps is the end of one line and the start of the next. */
 export type Cursor = {
@@ -12,46 +11,39 @@ export type Cursor = {
 };
 
 type Box = { x: number; y: number; width: number; height: number };
-type Layout = Pick<TextLayout, 'lines' | 'font'>;
+type Layout = Pick<TextLayout, 'lines' | 'space'>;
 
 /** The place between two characters nearest to `point`, on the first or last line for one above or below the text. */
-export function cursorAt({ lines, font }: Layout, { x, y }: Point): Cursor {
+export function cursorAt({ lines }: Layout, { x, y }: Point): Cursor {
   const [first] = lines;
   const index = Math.floor((y - first!.y) / first!.height);
   const line = lines[Math.max(0, Math.min(lines.length - 1, index))]!;
-  let focus = line.start;
-  let left = line.x;
-  for (const character of characters(line.text)) {
-    const advance = measureText(character, font);
-    if (x < left + advance / 2) {
-      break;
-    }
-
-    left += advance;
-    focus += character.length;
-  }
-
+  const past = line.stops.findIndex((stop, at) => {
+    const next = line.stops[at + 1];
+    return !next || x - line.x < (stop.x + next.x) / 2;
+  });
+  const focus = line.stops[past]!.offset;
   return { focus, upstream: focus === line.end };
 }
 
 /** Where the caret stands: its x, and the top and the height of its line. */
 export function caretPlace(layout: Layout, { focus, upstream }: Cursor): Omit<Box, 'width'> {
   const line = layout.lines[lineIndex(layout.lines, focus, upstream)]!;
-  return { x: advanceTo(line, layout, focus), y: line.y, height: line.height };
+  return { x: advanceTo(line, focus), y: line.y, height: line.height };
 }
 
 /** The boxes behind the text from `anchor` to `focus`, one per line; a line break in it shows as wide as a space. */
 export function selectionBoxes(layout: Layout, anchor: number, focus: number): Box[] {
   const [from, to] = [Math.min(anchor, focus), Math.max(anchor, focus)];
-  const { lines, font } = layout;
+  const { lines, space } = layout;
   return lines.flatMap((line, index) => {
     if (from === to || line.start >= to || line.end < from) {
       return [];
     }
 
-    const x = advanceTo(line, layout, from);
+    const x = advanceTo(line, from);
     const breaks = to > line.end && (lines[index + 1]?.start ?? 0) > line.end;
-    const width = advanceTo(line, layout, to) - x + (breaks ? measureText(' ', font) : 0);
+    const width = advanceTo(line, to) - x + (breaks ? space : 0);
     return width > 0 ? [{ x, y: line.y, width, height: line.height }] : [];
   });
 }
@@ -60,7 +52,7 @@ export function selectionBoxes(layout: Layout, anchor: number, focus: number): B
 export function verticalCursor(layout: Layout, cursor: Cursor, direction: -1 | 1): Cursor {
   const { lines } = layout;
   const index = lineIndex(lines, cursor.focus, cursor.upstream);
-  const preferredX = cursor.preferredX ?? advanceTo(lines[index]!, layout, cursor.focus);
+  const preferredX = cursor.preferredX ?? advanceTo(lines[index]!, cursor.focus);
   const target = lines[index + direction];
   return target
     ? { ...cursorAt(layout, { x: preferredX, y: target.y + target.height / 2 }), preferredX }
@@ -108,6 +100,6 @@ function lineIndex(lines: readonly TextLine[], offset: number, upstream = false)
   return !upstream && lines[index + 1]?.start === offset ? index + 1 : index;
 }
 
-function advanceTo(line: TextLine, { font }: Layout, offset: number): number {
-  return offset >= line.end ? line.x + line.width : line.x + measureText(line.text.slice(0, Math.max(0, offset - line.start)), font);
+function advanceTo(line: TextLine, offset: number): number {
+  return line.x + (line.stops.findLast((stop) => stop.offset <= offset) ?? line.stops[0]!).x;
 }

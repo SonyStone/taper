@@ -34,7 +34,8 @@ function setup(canPlace: () => boolean) {
     dispose = stop;
     createImagePlacement({
       canPlace,
-      place: send
+      place: send,
+      addFonts: () => undefined
     });
   });
   return { send };

@@ -9,7 +9,7 @@ import type { createFill } from '../fill';
 import type { createGradient } from '../gradient';
 import type { createSelection } from '../selection';
 import { shapeKinds, vectorCommandSchema, vectorEdit, type Shapes } from '../shapes';
-import { lineHeights, textAligns, textFonts, textSizes, type Text } from '../text';
+import { lineHeights, textAligns, textSizes, type Text } from '../text';
 import { settleEdit } from './operatorSettlement';
 import { defineDocumentOperator, defineLocalOperator, type AnyOperator } from './defineOperator';
 
@@ -163,7 +163,7 @@ export function createToolOperators(): readonly AnyOperator<ToolOperatorContext>
       label: 'Configure text',
       description: 'Chooses how the text being written, the selected text and the next text look.',
       params: z.object({
-        font: z.enum(textFonts), size: z.number().min(textSizes.min).max(textSizes.max),
+        font: z.string().min(1).max(200), weight: z.number().int().min(1).max(1000), size: z.number().min(textSizes.min).max(textSizes.max),
         lineHeight: z.number().min(lineHeights.min).max(lineHeights.max), align: z.enum(textAligns),
         bold: z.boolean(), italic: z.boolean(), underline: z.boolean(), strike: z.boolean()
       }).partial(),

@@ -22,7 +22,7 @@ import {
 import { coverageTile, unpackMaskTile, type LayerMask } from './layerMask';
 import { blendsWithClipped, clipBases, MAX_FOLDERS, orderLayerTree } from './layerTree';
 import { packTile, unpackTile, type TileData, type TileReference } from './tilePixels';
-import { vectorShapesSchema } from './vectorShapes';
+import { hasOwnFont, vectorShapesSchema } from './vectorShapes';
 
 /**
  * Versioned on-disk format. Tile pixels remain premultiplied; no lossy image conversion occurs. Versions 1 and 2 are
@@ -55,6 +55,9 @@ import { vectorShapesSchema } from './vectorShapes';
  * older build would show it alike, but save it without them.
  *
  * Version 10 has the shape of version 9 with text among the shapes, written only for a drawing with some.
+ *
+ * Version 11 has the shape of version 10 with text in other fonts and weights (see `hasOwnFont`), written only for a
+ * drawing with some.
  */
 export type SavedDocument = ReturnType<typeof snapshotDocument>;
 
@@ -92,8 +95,9 @@ export function snapshotDocument(
   const framed = nodes.some((node) => node.kind === 'group' && node.frame);
   const drawn = nodes.some((node) => node.kind !== 'group' && node.shapes);
   const written = nodes.some((node) => node.kind !== 'group' && node.shapes?.some(({ geometry }) => geometry.kind === 'text'));
+  const lettered = nodes.some((node) => node.kind !== 'group' && node.shapes?.some(hasOwnFont));
   return {
-    version: (written ? 10 : drawn ? 9 : framed ? 8 : blendsAnew ? 7 : masked ? 6 : clipsToFolder ? 5 : 4) as 4 | 5 | 6 | 7 | 8 | 9 | 10,
+    version: (lettered ? 11 : written ? 10 : drawn ? 9 : framed ? 8 : blendsAnew ? 7 : masked ? 6 : clipsToFolder ? 5 : 4) as 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11,
     ...(psdIdentity ? { psdIdentity: structuredClone(psdIdentity) } : {}),
     tileSize: TILE_SIZE,
     activeId,
@@ -606,7 +610,7 @@ const savedSchema = z.union([
   }),
   z.object({
     ...savedFields,
-    version: z.union([z.literal(6), z.literal(7), z.literal(8), z.literal(9), z.literal(10)]),
+    version: z.union([z.literal(6), z.literal(7), z.literal(8), z.literal(9), z.literal(10), z.literal(11)]),
     activeMask: z.boolean().optional(),
     psdSource: z
       .object({

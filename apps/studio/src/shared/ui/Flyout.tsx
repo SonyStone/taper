@@ -3,6 +3,7 @@ import type { JSX } from '@solidjs/web';
 import { createUniqueId, onCleanup } from 'solid-js';
 import styles from './Flyout.module.css';
 import { PanelHeader } from './PanelHeader';
+import { placePopover } from './placePopover';
 import { SketchIcon, type SketchIconName } from './SketchIcon';
 
 /**
@@ -58,18 +59,7 @@ export function Flyout(props: {
     }
   };
   /** Places the menu below the button, centered on it, or above it when it does not fit below; inside the window. */
-  const place = () => {
-    const anchor = button.getBoundingClientRect();
-    const { width, height } = menu.getBoundingClientRect();
-    const below = anchor.bottom + gap;
-    const top = below + height <= window.innerHeight - margin ? below : Math.max(margin, anchor.top - gap - height);
-    const left = Math.min(
-      window.innerWidth - margin - width,
-      Math.max(margin, anchor.left + anchor.width / 2 - width / 2)
-    );
-    menu.style.top = `${top}px`;
-    menu.style.left = `${left}px`;
-  };
+  const place = () => placePopover(button, menu);
   /** The enabled item under a client point, if any, among this menu's. */
   const itemAt = (x: number, y: number) => {
     const item = document.elementFromPoint(x, y)?.closest<HTMLButtonElement>('[role^="menuitem"]');
@@ -235,10 +225,6 @@ export function FlyoutItem(props: {
     </button>
   );
 }
-
-/** CSS pixels between the button and its menu, and kept clear at the window's edges. */
-const gap = 6;
-const margin = 8;
 
 /** A hovering pointer opens the menu after resting this long, and closes it this long after leaving it. */
 const hoverOpenMs = 180;

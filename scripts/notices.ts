@@ -24,6 +24,7 @@ const files = [
   'licenses/chroma-js.txt',
   'packages/chroma/io/cmyk/LittleCMS-LICENSE.txt',
   'packages/paint-core/src/assets/sRGB.icc.LICENSE.txt',
+  'licenses/harfbuzz.txt',
   'licenses/fonts/Inter-OFL.txt',
   'licenses/fonts/BoardSerif-OFL.txt',
   'licenses/fonts/BoardMono-OFL.txt',

@@ -130,13 +130,17 @@ describe('vector layers', () => {
     expect(document.node('vector')).not.toHaveProperty('shapes');
   });
 
-  it('are saved in a format of their own once there is text, which builds without it refuse', async () => {
+  it.each([
+    ['text', written, 10],
+    ['another font', { ...written, font: 'Roboto' }, 11],
+    ['another weight', { ...written, weight: 900 }, 11]
+  ])('are saved in a format of their own once there is %s, which builds without it refuse', async (_what, geometry, version) => {
     const document = createDocument();
-    document.commit([change('vector', 1)], layer('vector', [rect({}), text({})]));
+    document.commit([change('vector', 1)], layer('vector', [rect({}), text({ geometry })]));
     const saved = snapshotDocument(document.nodes, document.activeId, defaultCamera());
-    expect(saved.version).toBe(10);
+    expect(saved.version).toBe(version);
     const file = await writePaintFile(saved, async (data) => data as Uint8Array);
-    expect((await readPaintFile(file)).nodes.find(({ id }) => id === 'vector')).toMatchObject({ shapes: [{}, text({})] });
+    expect((await readPaintFile(file)).nodes.find(({ id }) => id === 'vector')).toMatchObject({ shapes: [{}, { geometry }] });
   });
 
   it('go along with the frame they are in', () => {

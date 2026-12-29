@@ -1,7 +1,7 @@
 import type { Point } from '@taperpaint/core/camera';
 import { applyMatrix, invertMatrix, multiplyMatrix, type TextGeometry, type VectorShape } from '@taperpaint/core/vectorShapes';
+import type { Typeface } from '../fonts';
 import { layoutText, sourceOf, type TextLayout, type TextSource } from './textLayout';
-import type { Typefaces } from './typefaces';
 
 /** A shape that is text. */
 export type TextShape = VectorShape & { geometry: TextGeometry };
@@ -11,9 +11,9 @@ export function isText(shape: VectorShape | undefined): shape is TextShape {
 }
 
 /** `shape` with what `patch` changes, set anew. The side its lines are aligned to, or their middle, stays in place. */
-export function rewrite(shape: TextShape, patch: Partial<TextSource>, typefaces: Typefaces): { shape: TextShape; layout: TextLayout } {
+export function rewrite(shape: TextShape, patch: Partial<TextSource>, typeface: Typeface): { shape: TextShape; layout: TextLayout } {
   const { geometry } = shape;
-  const layout = layoutText({ ...sourceOf(geometry), ...patch }, typefaces);
+  const layout = layoutText({ ...sourceOf(geometry), ...patch }, typeface);
   const share = { left: 0, center: 0.5, right: 1 }[geometry.align];
   return { shape: { ...shape, geometry: layout.geometry, matrix: shifted(shape, (geometry.width - layout.geometry.width) * share) }, layout };
 }
@@ -22,7 +22,7 @@ export function rewrite(shape: TextShape, patch: Partial<TextSource>, typefaces:
  * `shape` after a drag of its left or right side, -1 or 1, from `start` to `end` on the drawing: its lines break to
  * fit between the two sides from then on.
  */
-export function resizeLines(shape: TextShape, side: -1 | 1, start: Point, end: Point, typefaces: Typefaces): TextShape {
+export function resizeLines(shape: TextShape, side: -1 | 1, start: Point, end: Point, typeface: Typeface): TextShape {
   const back = invertMatrix(shape.matrix);
   if (!back) {
     return shape;
@@ -30,7 +30,7 @@ export function resizeLines(shape: TextShape, side: -1 | 1, start: Point, end: P
 
   const { geometry } = shape;
   const width = Math.max(geometry.size, geometry.width + side * (applyMatrix(back, end).x - applyMatrix(back, start).x));
-  const { geometry: next } = layoutText({ ...sourceOf(geometry), wraps: true, width }, typefaces);
+  const { geometry: next } = layoutText({ ...sourceOf(geometry), wraps: true, width }, typeface);
   return { ...shape, geometry: next, matrix: side < 0 ? shifted(shape, geometry.width - width) : shape.matrix };
 }
 

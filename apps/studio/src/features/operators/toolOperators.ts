@@ -272,7 +272,7 @@ export function createToolOperators(): readonly AnyOperator<ToolOperatorContext>
       label: 'Configure shapes',
       description: 'Chooses what the shape tool draws and how the next shape looks.',
       params: z.object({
-        kind: z.enum(shapeKinds), filled: z.boolean(), stroked: z.boolean(), penFilled: z.boolean(), penStroked: z.boolean(),
+        kind: z.enum(shapeKinds), snaps: z.boolean(), filled: z.boolean(), stroked: z.boolean(), penFilled: z.boolean(), penStroked: z.boolean(),
         width: z.number(), radius: z.number(), smoothing: z.number().int().min(0).max(maxStabilizerLevel), pressure: z.boolean(),
         reach: z.number().min(reaches.min).max(reaches.max)
       }).partial(),

@@ -244,6 +244,7 @@ export function StageOverlays(props: {
           shape={text.view() || pen.works() || pencil.view() || lineWidth.works() || reshape.view() || shapeGradient.works() ? undefined : shapes.framed()}
           members={shapes.chosen()}
           box={shapes.box()}
+          guides={shapes.guides()}
           drawing={shapes.drawing()}
           toScreen={toScreen}
           toDocument={toDocument}

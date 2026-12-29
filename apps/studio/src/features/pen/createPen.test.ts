@@ -312,7 +312,7 @@ function mount(shapes: VectorShape[] = [], held = false, select = false) {
       selectLayer: () => undefined,
       toScreen: (point) => point, toDocument: (point) => point,
       scale: () => 1,
-      canEdit: () => true,
+      view: () => ({ left: -1000, top: -1000, right: 1000, bottom: 1000 }), frames: () => [], canEdit: () => true,
       async commit(command): Promise<OperationSettlement> {
         commands.push(command);
         await new Promise<void>((resolve) => (held ? void waiting.push(resolve) : resolve()));

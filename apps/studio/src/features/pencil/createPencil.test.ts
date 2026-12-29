@@ -137,7 +137,7 @@ function mount() {
     dispose = stop;
     const tool = createShapes({
       active: () => true, colors: () => ({ foreground: '#112233', background: '#ffffff' }), layers, activeLayer: () => 'a',
-      selectLayer: () => undefined, toScreen: (point) => point, toDocument: (point) => point, scale: () => 1, canEdit: () => true,
+      selectLayer: () => undefined, toScreen: (point) => point, toDocument: (point) => point, scale: () => 1, view: () => ({ left: -1000, top: -1000, right: 1000, bottom: 1000 }), frames: () => [], canEdit: () => true,
       async commit(command): Promise<OperationSettlement> {
         commands.push(command);
         setLayers(([layer]) => [{ id: 'a', shapes: applied(layer!.shapes, command) }]);

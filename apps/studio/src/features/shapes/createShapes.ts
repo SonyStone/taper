@@ -1,7 +1,7 @@
 import type { Point } from '@taperpaint/core/camera';
 import { nodeShows } from '@taperpaint/core/document';
 import type { OperationSettlement } from '@taperpaint/core/operations/document';
-import { moveShapeBy, multiplyMatrix, placeShape, shapeAt, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { moveShapeBy, multiplyMatrix, outlineBounds, placeShape, shapeAt, type ShapeBounds, type VectorShape } from '@taperpaint/core/vectorShapes';
 import type { Paint } from '@taperpaint/core/vectorPaint';
 import { maxStabilizerLevel } from '@taperpaint/core/strokeSettings';
 import { createMemo, createSignal } from 'solid-js';
@@ -9,7 +9,8 @@ import { createStoredSettings } from '../../shared/createStoredSettings';
 import { jsonSetting, settingsKeys } from '../../shared/settings/settingsStore';
 import { aligned, orderSteps, reordered, type Alignment, type OrderStep } from './arrangeShapes';
 import { combineShapes, type Combination } from './combineShapes';
-import { boxAround, dragShape, drawnShape, isLine, touchesBox, turnOf, type ShapeHandle, type ShapeKind } from './shapeDrag';
+import { boxAround, dragShape, drawnShape, freeHandle, isLine, touchesBox, turnOf, type ShapeHandle, type ShapeKind } from './shapeDrag';
+import { boxPlaces, snapLines, snapped, type SnapGuide } from './snapShapes';
 import type { VectorCommand } from './vectorEdit';
 
 /**
@@ -20,6 +21,8 @@ import type { VectorCommand } from './vectorEdit';
  * them picks those that its box touches. Several shapes are of one layer; Shift or `several` puts more to them.
  * With `pen`, `pencil`, `width`, `reshape` or `gradient` chosen the contacts are theirs, see `createPen`, `createPencil`, `createLineWidth`,
  * `createReshape` and `createShapeGradient`. Touch keeps navigating. Text among the shapes is changed as they are, but written by the text tool. Changes show at once and are kept, as one undo step, when the drag ends; a cancelled drag changes nothing.
+ * What is moved, resized or drawn snaps to the sides and middles of the other shapes and the frames in view, unless the
+ * settings say otherwise.
  * Must be created within a Solid owner.
  */
 export function createShapes(options: {
@@ -36,6 +39,9 @@ export function createShapes(options: {
   /** Document point to CSS pixels of the canvas, and back. */
   toScreen: (point: Point) => Point;
   toDocument: (point: Point) => Point;
+  /** The box on the drawing around what the canvas shows of it, and the frames there are, which shapes snap to too. */
+  view: () => ShapeBounds;
+  frames: () => readonly ShapeBounds[];
   /** Whether a shape can be changed now: the engine accepts edits and no stroke or other edit runs. */
   canEdit: () => boolean;
   /** Changes the drawing, as one undo step. */
@@ -57,6 +63,8 @@ export function createShapes(options: {
   const [box, setBox] = createSignal<readonly Point[]>();
   /** A shape being drawn, until it is on its layer. */
   const [drawing, setDrawing] = createSignal<VectorShape>();
+  /** Where what is dragged is lined up with others. */
+  const [guides, setGuides] = createSignal<readonly SnapGuide[]>([]);
   let contact: Contact | undefined;
   /** The latest change on its way into the drawing, which the next one starts from. */
   let kept: PlacedShapes | undefined;
@@ -106,6 +114,7 @@ export function createShapes(options: {
     setSeveral(on: boolean) {
       setSeveral(on);
     },
+    guides,
     /** A shape being drawn, to show over the canvas. */
     drawing,
     /** The colors, the line and the corners the bar shows: those of `shape`, the topmost selected one, or of the next one drawn. */
@@ -241,8 +250,13 @@ export function createShapes(options: {
       const [first, ...others] = at.shapes;
       const around = others.length ? boxAround(at.shapes) : undefined;
       let change: (PlacedShapes & { box?: VectorShape }) | undefined;
+      const free = freeHandle(around ?? first!, handle);
+      const snap = free ? snapping(at.shapes) : noSnap;
       return {
-        move(point: Point, even: boolean) {
+        move(to: Point, even: boolean) {
+          // Even sides leave a handle one way to go, which no line would be on.
+          const by = free && !even ? snap({ x: free.point.x + to.x - start.x, y: free.point.y + to.y - start.y }, free.axes) : noSnap();
+          const point = movedPoint(to, by);
           if (around) {
             const box = dragShape(around, handle, start, point, even);
             const matrix = turnOf(around, box);
@@ -255,6 +269,7 @@ export function createShapes(options: {
           showAll(change);
         },
         done(cancelled: boolean) {
+          setGuides([]);
           if (change) {
             void (cancelled ? revert() : putAll({ layerId: change.layerId, shapes: change.shapes }));
           }
@@ -295,13 +310,21 @@ export function createShapes(options: {
 
         const { kind } = currentSettings();
         if (at) {
-          contact.change = { ...at, shapes: at.shapes.map((shape) => moveShapeBy(shape, point.x - start.x, point.y - start.y)) };
+          contact.snap ??= snapping(at.shapes);
+          contact.around ??= boundsOf(at.shapes);
+          const { left, top, right, bottom } = contact.around;
+          const [dx, dy] = [point.x - start.x, point.y - start.y];
+          const by = contact.snap({ left: left + dx, top: top + dy, right: right + dx, bottom: bottom + dy });
+          contact.change = { ...at, shapes: at.shapes.map((shape) => moveShapeBy(shape, dx + by.x, dy + by.y)) };
           showAll(contact.change);
         } else if (kind === 'select') {
           contact.box = boxOf(start, point);
           setBox(contact.box);
         } else if (kind !== 'pen' && kind !== 'pencil' && kind !== 'width' && kind !== 'reshape' && kind !== 'gradient') {
-          contact.drawn = newShape(contact.drawn?.id ?? crypto.randomUUID(), kind, start, point, shiftKey);
+          contact.snap ??= snapping([]);
+          contact.from ??= movedPoint(start, contact.snap(start));
+          const end = movedPoint(point, shiftKey ? noSnap() : contact.snap(point));
+          contact.drawn = newShape(contact.drawn?.id ?? crypto.randomUUID(), kind, contact.from, end, shiftKey);
           setDrawing(contact.drawn);
         }
       },
@@ -309,6 +332,7 @@ export function createShapes(options: {
         const ended = contact;
         contact = undefined;
         setBox(undefined);
+        setGuides([]);
         if (!ended) {
           return;
         }
@@ -369,6 +393,34 @@ export function createShapes(options: {
   /** The same for one selected shape. */
   function held(): PlacedShape | undefined {
     return only(heldAll());
+  }
+
+  /**
+   * What a drag of `held` snaps with: called with where a point or a box would be, it says how far to move that and
+   * shows the lines it is on then. The lines are those of the drawing as the drag starts.
+   */
+  function snapping(held: readonly VectorShape[]): Snap {
+    if (!currentSettings().snaps) {
+      return noSnap;
+    }
+
+    const ids = new Set(held.map(({ id }) => id));
+    const view = options.view();
+    const others = options.layers().flatMap(({ shapes }) => shapes.filter(({ id }) => !ids.has(id)).map(outlineBounds));
+    const lines = snapLines([...options.frames(), ...others].filter(({ left, top, right, bottom }) =>
+      left <= view.right && right >= view.left && top <= view.bottom && bottom >= view.top));
+    return (what, axes = { x: true, y: true }) => {
+      const box = 'left' in what ? what : { left: what.x, top: what.y, right: what.x, bottom: what.y };
+      const places = 'left' in what ? boxPlaces(what) : { x: [what.x], y: [what.y] };
+      const { by, guides } = snapped({ x: axes.x ? places.x : [], y: axes.y ? places.y : [] }, box, lines, snapReach / options.scale());
+      setGuides(guides);
+      return by;
+    };
+  }
+
+  function noSnap(): Point {
+    setGuides([]);
+    return { x: 0, y: 0 };
   }
 
   /** The box from one point to another, upright on the screen. */
@@ -538,6 +590,8 @@ export type ShapeSettings = {
   kind: ShapeKind | 'select' | 'pen' | 'pencil' | 'width' | 'reshape' | 'gradient';
   filled: boolean;
   stroked: boolean;
+  /** Whether what is moved, resized or drawn snaps to other shapes and frames. */
+  snaps: boolean;
   /** The same for what the pen and the pencil draw, which is lines more often than areas. */
   penFilled: boolean;
   penStroked: boolean;
@@ -585,7 +639,23 @@ type PlacedShapes = { layerId: string; shapes: readonly VectorShape[] };
 type Contact = {
   start: Point; held: PlacedShapes | undefined; again: boolean; adds: boolean; moved: boolean;
   change?: PlacedShapes; drawn?: VectorShape; box?: readonly Point[];
+  /** What it snaps with, the box around what it holds, and where the shape it draws starts. */
+  snap?: Snap; around?: ShapeBounds; from?: Point;
 };
+
+/** How far to move a point or a box, on the `axes` it can go along, for it to be in line with others. */
+type Snap = (what: Point | ShapeBounds, axes?: { x: boolean; y: boolean }) => Point;
+
+function movedPoint(point: Point, by: Point): Point {
+  return { x: point.x + by.x, y: point.y + by.y };
+}
+
+/** The box around the outlines of `shapes`. */
+function boundsOf(shapes: readonly VectorShape[]): ShapeBounds {
+  return shapes.map(outlineBounds).reduce((a, b) => ({
+    left: Math.min(a.left, b.left), top: Math.min(a.top, b.top), right: Math.max(a.right, b.right), bottom: Math.max(a.bottom, b.bottom)
+  }));
+}
 
 function only(all: PlacedShapes | undefined): PlacedShape | undefined {
   return all?.shapes.length === 1 ? { layerId: all.layerId, shape: all.shapes[0]! } : undefined;
@@ -612,13 +682,15 @@ function hollow({ fill: _, ...shape }: VectorShape): VectorShape {
 
 /** How far beside a shape a press still takes it, in CSS pixels. */
 const pressReach = 6;
+/** From how far something snaps, in CSS pixels. */
+const snapReach = 6;
 /** How far a contact moves before it is a drag, in CSS pixels. */
 const tapSlop = 4;
 /** How far from a shape its copy lies, in CSS pixels. */
 const duplicateOffset = 16;
 
 const defaultSettings: ShapeSettings = {
-  kind: 'rect', filled: true, stroked: false, penFilled: false, penStroked: true, width: 8, radius: 0, smoothing: 10, pressure: true, reach: 90
+  kind: 'rect', snaps: true, filled: true, stroked: false, penFilled: false, penStroked: true, width: 8, radius: 0, smoothing: 10, pressure: true, reach: 90
 };
 
 /** Stored settings, with defaults for missing or invalid values. */
@@ -626,12 +698,13 @@ function readSettings(parsed: unknown): ShapeSettings {
   const stored = parsed as Partial<Record<keyof ShapeSettings, unknown>>;
   const length = (value: unknown, least: number, otherwise: number) =>
     typeof value === 'number' && value >= least && value <= maxLineWidth ? value : otherwise;
-  const flag = (key: 'filled' | 'stroked' | 'penFilled' | 'penStroked' | 'pressure') => {
+  const flag = (key: 'filled' | 'stroked' | 'penFilled' | 'penStroked' | 'pressure' | 'snaps') => {
     const value = stored[key];
     return typeof value === 'boolean' ? value : defaultSettings[key];
   };
   return {
     kind: shapeKinds.find((kind) => kind === stored.kind) ?? defaultSettings.kind,
+    snaps: flag('snaps'),
     filled: flag('filled'),
     stroked: flag('stroked'),
     penFilled: flag('penFilled'),

@@ -118,7 +118,7 @@ function mount(shape: VectorShape) {
     dispose = stop;
     const shapes = createShapes({
       active: () => true, colors, layers, activeLayer: () => 'a',
-      selectLayer: () => undefined, toScreen: (point) => point, toDocument: (point) => point, scale: () => 1, canEdit: () => true,
+      selectLayer: () => undefined, toScreen: (point) => point, toDocument: (point) => point, scale: () => 1, view: () => ({ left: -1000, top: -1000, right: 1000, bottom: 1000 }), frames: () => [], canEdit: () => true,
       async commit(command): Promise<OperationSettlement> {
         commands.push(command);
         if (command.action === 'put') {

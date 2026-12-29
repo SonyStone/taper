@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import type { OperationSettlement } from '@taperpaint/core/operations/document';
-import { applyMatrix, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { applyMatrix, type ShapeBounds, type VectorShape } from '@taperpaint/core/vectorShapes';
 import { createRoot, createSignal, flush } from 'solid-js';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { orderSteps } from './arrangeShapes';
@@ -14,7 +14,7 @@ afterEach(() => dispose?.());
 const pen = { shiftKey: false, altKey: false, pressure: 1 };
 
 /** The tool over a drawing that keeps every change at once, or once `settle` is called with `held`. */
-function mount(layers: VectorLayerView[] = [], held = false) {
+function mount(layers: VectorLayerView[] = [], held = false, frames: ShapeBounds[] = []) {
   const [drawing, setDrawing] = createSignal<{ layers: readonly VectorLayerView[]; activeId: string }>({
     layers, activeId: layers.at(-1)?.id ?? 'pixels'
   });
@@ -33,6 +33,8 @@ function mount(layers: VectorLayerView[] = [], held = false) {
       scale: () => 2,
       toScreen: ({ x, y }) => ({ x: x * 2, y: y * 2 }),
       toDocument: ({ x, y }) => ({ x: x / 2, y: y / 2 }),
+      view: () => ({ left: -500, top: -500, right: 500, bottom: 500 }),
+      frames: () => frames,
       canEdit: () => true,
       async commit(command): Promise<OperationSettlement> {
         commands.push(command);
@@ -121,11 +123,11 @@ it('selects with a tap, also on another layer, moves the selected shape and lets
   ]);
   await drag([10, 10]);
   expect(shapes.selected()?.id).toBe('one');
-  await drag([10, 10], [15, 12]);
+  await drag([10, 10], [15, 50]);
   expect(commands).toHaveLength(1);
-  expect(corner(layers()[0]!.shapes[0])).toEqual({ x: 5, y: 2 });
+  expect(corner(layers()[0]!.shapes[0])).toEqual({ x: 5, y: 40 });
   expect(shapes.selected()?.id).toBe('one');
-  await drag([60, 60]);
+  await drag([60, 90]);
   expect(shapes.selected()).toBeUndefined();
   expect(commands).toHaveLength(1);
 });
@@ -296,6 +298,41 @@ it('makes one shape of several, and says so where nothing would be left', async 
   await drag([-5, -5], [205, 25]);
   await expect(shapes.combine('intersect')).rejects.toThrow('Nothing would be left');
   expect(layers()[0]!.shapes).toHaveLength(2);
+});
+
+it('snaps what is moved, resized and drawn to other shapes and frames, unless told not to', async () => {
+  const { shapes, drag, layers } = mount([{ id: 'a', shapes: [square('one', 0, 0), square('two', 100, 50)] }], false, [{ left: 0, top: 0, right: 300, bottom: 200 }]);
+  shapes.update({ kind: 'select' });
+  flush();
+  const [one, two] = [0, 1].map((index) => () => corner(layers()[0]!.shapes[index])) as [() => object, () => object];
+  // Its top comes within 3 px, 6 on the screen, of the top of the other one, and its left is far from anything.
+  shapes.canvasAction.run({ x: 10, y: 10 });
+  shapes.canvasAction.move({ x: 40, y: 58 }, pen);
+  flush();
+  expect(shapes.guides()).toEqual([
+    { from: { x: 30, y: 50 }, to: { x: 120, y: 50 } }, { from: { x: 30, y: 60 }, to: { x: 120, y: 60 } }, { from: { x: 30, y: 70 }, to: { x: 120, y: 70 } }
+  ]);
+  shapes.canvasAction.end(false);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  flush();
+  expect([one(), shapes.guides()]).toEqual([{ x: 30, y: 50 }, []]);
+
+  // The right side of the other to that of the frame, by its handle, which only goes sideways.
+  await drag([110, 60]);
+  const handle = shapes.dragHandle({ x: 1, y: 0 }, { x: 121, y: 60 })!;
+  handle.move({ x: 299, y: 90 }, false);
+  handle.done(false);
+  await vi.waitFor(() => expect(layers()[0]!.shapes[1]).toMatchObject({ geometry: { width: 200, height: 20 } }));
+
+  shapes.update({ kind: 'rect' });
+  flush();
+  await drag([2, 101], [51, 198]);
+  expect(layers()[0]!.shapes[2]).toMatchObject({ geometry: { width: 50, height: 100 }, matrix: [1, 0, 0, 1, 0, 100] });
+
+  shapes.update({ kind: 'select', snaps: false });
+  flush();
+  await drag([110, 60], [111, 64]);
+  expect(two()).toEqual({ x: 101, y: 54 });
 });
 
 it('puts the selected shape over and under others, and offers only what changes something', async () => {

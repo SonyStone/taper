@@ -203,13 +203,14 @@ export function Flyout(props: {
 
 /**
  * An item of a `Flyout` menu: an icon and a label, with a keyboard shortcut after it. `checked` makes it one of a set
- * of choices, shown as chosen.
+ * of choices, shown as chosen, or with `switches` a switch of its own.
  */
 export function FlyoutItem(props: {
   icon: SketchIconName;
   label: string;
   shortcut?: string;
   checked?: boolean;
+  switches?: boolean;
   disabled?: boolean;
   onClick: () => void;
 }) {
@@ -217,7 +218,7 @@ export function FlyoutItem(props: {
     <button
       data-pen-button
       class={styles.item}
-      role={props.checked === undefined ? 'menuitem' : 'menuitemradio'}
+      role={props.checked === undefined ? 'menuitem' : props.switches ? 'menuitemcheckbox' : 'menuitemradio'}
       aria-checked={props.checked === undefined ? undefined : props.checked ? 'true' : 'false'}
       disabled={props.disabled}
       onClick={() => props.onClick()}

@@ -53,6 +53,7 @@ const paths = {
   shapesSubtract: 'M3 3h12v6H9v6H3ZM19 9h2v2M21 15v2M21 19v2h-2M15 21h-2M9 21v-2',
   shapesIntersect: 'M9 9h6v6H9ZM3 5V3h2M9 3h2M15 3v2M3 9v2M3 15h2M19 9h2v2M21 15v2M21 19v2h-2M15 21h-2M9 21v-2',
   shapesExclude: 'M3 3h12v12H3ZM9 9h12v12H9Z',
+  snap: 'M5 3v9a7 7 0 0 0 14 0V3h-4v9a3 3 0 0 1-6 0V3ZM5 7h4M15 7h4',
   arrange: 'M3 6h9M3 12h9M3 18h9M18 4v16M15 7l3-3 3 3M15 17l3 3 3-3',
   orderFront: 'M12 14V4M8 8l4-4 4 4M4 18h16M4 21h16',
   orderForward: 'M12 16V6M8 10l4-4 4 4M4 20h16',

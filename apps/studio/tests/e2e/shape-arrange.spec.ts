@@ -56,6 +56,37 @@ test('selected shapes are lined up from the menu as one undo step', async ({ pai
   expect([await colorAt(paint, 550, 230), await colorAt(paint, 550, 330)].map((color) => color[3])).toEqual([0, 255]);
 });
 
+test('a dragged shape snaps to another one until that is switched off in the menu', async ({ paint }) => {
+  const { page } = paint;
+  await paint.goto();
+  await dispatch(paint, 'shape.configure', { kind: 'rect', filled: true, stroked: false, radius: 0 });
+  await page.keyboard.press('u');
+  await drag(paint, [420, 200], [500, 280]);
+  await drag(paint, [600, 400], [640, 440]);
+  // Its top within a few pixels of that of the first one.
+  await drag(paint, [620, 420], [680, 224]);
+  const tops = async () => (await matrices(paint)).map(([, , , , , y]) => y);
+  const [first, second] = await tops();
+  expect(second).toBe(first);
+
+  const bar = page.getByRole('toolbar', { name: 'Shapes' });
+  await bar.getByRole('button', { name: 'Arrange shapes' }).click();
+  const snaps = page.getByRole('menuitemcheckbox', { name: 'Snap to others' });
+  await expect(snaps).toBeChecked();
+  await snaps.click();
+  await expect(snaps).not.toBeChecked();
+  await page.keyboard.press('Escape');
+  await drag(paint, [680, 220], [690, 223]);
+  expect(await tops()).toEqual([first, first! + 3]);
+});
+
+async function matrices({ page }: PaintPage) {
+  return page.evaluate(() => {
+    const { layers, activeId } = window.__paintDebug!.getState();
+    return layers.find(({ id }) => id === activeId)!.shapes!.map(({ matrix }) => matrix);
+  });
+}
+
 async function drag(paint: PaintPage, from: [number, number], to: [number, number]) {
   const { mouse } = paint.page;
   await mouse.move(...from);

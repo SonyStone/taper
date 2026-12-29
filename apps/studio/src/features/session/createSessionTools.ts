@@ -18,6 +18,7 @@ import {
 import { createCanvasColorPicker } from '../color';
 import type { PaintEngine } from '../engine';
 import { createFill } from '../fill';
+import { framesOf } from '../frames';
 import { createGradient } from '../gradient';
 import { createHiddenLayerGuard, paintTarget } from '../hidden-layer';
 import { createLayerPicker } from '../layers';
@@ -154,6 +155,13 @@ export function createSessionTools(options: {
     layers: () => vectorLayersOf(latest(engine.state)),
     toScreen: (point) => worldToScreen(point, camera.current(), options.size()),
     toDocument: (point) => screenToWorld(point, camera.current(), options.size()),
+    view() {
+      const { width, height } = options.size();
+      const corners = [[0, 0], [width, 0], [width, height], [0, height]].map(([x, y]) => screenToWorld({ x: x!, y: y! }, camera.current(), options.size()));
+      const [xs, ys] = [corners.map(({ x }) => x), corners.map(({ y }) => y)];
+      return { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) };
+    },
+    frames: () => framesOf(latest(engine.state)).map(({ left, top, width, height }) => ({ left, top, right: left + width, bottom: top + height })),
     activeLayer: () => latest(engine.state).activeId,
     selectLayer: options.selectLayer,
     scale: () => camera.current().zoom,

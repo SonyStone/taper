@@ -1,5 +1,5 @@
 import type { Camera, Point, ViewSize } from '@taperpaint/core/camera';
-import type { LayerFrame } from '@taperpaint/core/document';
+import { nodeShows, type LayerFrame } from '@taperpaint/core/document';
 import { enclosingFrame, frameContents } from '@taperpaint/core/frame';
 import type { DocumentRect } from '@taperpaint/core/layersInView';
 import type { OperationSettlement } from '@taperpaint/core/operations/document';
@@ -178,6 +178,11 @@ export type Frame = { id: string; name: string } & Omit<LayerFrame, 'psdCorner'>
 
 /** What frames read of the engine's state. */
 export type FrameState = Pick<ReturnType<PaintEngine['state']>, 'nodes' | 'activeId'>;
+
+/** The frames of `state` that show. */
+export function framesOf({ nodes }: FrameState): Frame[] {
+  return nodes.filter(({ id }) => nodeShows(nodes, id)).flatMap(toFrame);
+}
 
 /** The frame the active node of `state` is in, if any. */
 export function activeFrameOf(state: FrameState): Frame | undefined {

@@ -5,9 +5,10 @@ import { bandData } from '@taperpaint/core/vectorTiles';
 import type { CanvasMark } from '@taperpaint/core/canvasMarks';
 import { createMemo, createSignal, createUniqueId, For, onCleanup, Show } from 'solid-js';
 import { boxPoint, isLine, lineEnds, type ShapeHandle } from './shapeDrag';
-import { boxMarks, flat, handles as handleMarks, heldOutline, markAccent, markEdge, outward, type DrawMarks } from '../canvas-marks';
+import { boxMarks, flat, handles as handleMarks, heldOutline, markAccent, markEdge, markSnap, outward, type DrawMarks } from '../canvas-marks';
 import type { Shapes } from './createShapes';
 import { PaintDefinition, paintName } from './PaintDefinition';
+import type { SnapGuide } from './snapShapes';
 import styles from './Shapes.module.css';
 
 /**
@@ -23,6 +24,8 @@ export function ShapeOverlay(props: {
   members: readonly VectorShape[];
   /** The corners of the box that picks shapes. */
   box: readonly Point[] | undefined;
+  /** Where what is dragged is lined up with others. */
+  guides: readonly SnapGuide[];
   /** The shape being drawn. */
   drawing: VectorShape | undefined;
   /** Document point to CSS pixels of the canvas, and back. */
@@ -44,7 +47,8 @@ export function ShapeOverlay(props: {
   props.draw('shape', () => [
     ...(!props.drawing && props.shape ? shapeMarks(props.shape, props.scale) : []),
     ...(!props.drawing && props.shape && props.members.length > 1 ? props.members.flatMap(memberMarks) : []),
-    ...(props.box ? boxMarks(props.box) : [])
+    ...(props.box ? boxMarks(props.box) : []),
+    ...props.guides.map(({ from, to }): CanvasMark => ({ kind: 'line', points: flat([from, to]), closed: false, color: markSnap, width: 1.25 }))
   ]);
 
   const local = (event: PointerEvent) => {

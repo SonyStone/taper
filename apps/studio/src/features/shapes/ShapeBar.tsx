@@ -44,6 +44,9 @@ export function ShapeBar(props: {
   canOrder: (step: OrderStep) => boolean;
   onOrder: (step: OrderStep) => void;
   onAlign: (how: Alignment) => void;
+  /** Whether shapes snap to others. */
+  snaps: boolean;
+  onSnaps: (on: boolean) => void;
   onDuplicate: () => void;
   onRemove: () => void;
   children?: JSX.Element;
@@ -218,6 +221,7 @@ export function ShapeBar(props: {
                   )}
                 </For>
               </Show>
+              <FlyoutItem icon="snap" label="Snap to others" switches checked={props.snaps} onClick={() => props.onSnaps(!props.snaps)} />
             </>
           )}
         </Flyout>

@@ -466,6 +466,8 @@ async function mount(answer?: Parameters<typeof serveFonts>[0], originals: Photo
     const common = { scale: () => 1, toScreen: (point: Point) => point, toDocument: (point: Point) => point, canEdit: () => true };
     const shapes = createShapes({
       ...common,
+      view: () => ({ left: -1000, top: -1000, right: 1000, bottom: 1000 }),
+      frames: () => [],
       active: () => tool() === 'text' || tool() === 'shape',
       colors: () => ({ foreground: '#112233', background: '#ffffff' }),
       layers,

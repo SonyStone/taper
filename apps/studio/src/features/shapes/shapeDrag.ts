@@ -58,6 +58,24 @@ export function boxPoint({ geometry, matrix }: VectorShape, { x, y }: Point): Po
 }
 
 /**
+ * Where `handle` of `shape` is, if a drag puts it anywhere along `axes` by itself, so that it can snap there. Undefined
+ * for the one that turns, in a box that is not upright, and for the corners of text, which keep its proportions.
+ */
+export function freeHandle(shape: VectorShape, handle: ShapeHandle): { point: Point; axes: { x: boolean; y: boolean } } | undefined {
+  if (handle === 'turn') {
+    return undefined;
+  }
+
+  if ('end' in handle) {
+    return { point: lineEnds(shape)[handle.end], axes: { x: true, y: true } };
+  }
+
+  return shape.matrix[1] || shape.matrix[2] || (shape.geometry.kind === 'text' && handle.y)
+    ? undefined
+    : { point: boxPoint(shape, handle), axes: { x: handle.x !== 0, y: handle.y !== 0 } };
+}
+
+/**
  * `shape` after a drag of `handle` from `start` to `end`, points of the drawing. `even` keeps the proportions of the
  * box, as text always does, turns by steps of 15° and puts a line on the nearest of the eight directions.
  */

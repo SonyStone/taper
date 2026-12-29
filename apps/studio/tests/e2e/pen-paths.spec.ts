@@ -108,6 +108,27 @@ test('a corner is rounded by its grip and cut with the bar, and is still one aft
   expect(await lines(paint)).toMatchObject([{ nodes: [{}, { corner: { radius: 60, kind: 'cut' } }, {}, {}] }]);
 });
 
+test('a curve is made fuller by the grip between its handles, the line staying smooth, as one step', async ({ paint }) => {
+  const { page } = paint;
+  await paint.goto();
+  await dispatch(paint, 'shape.configure', { kind: 'ellipse', filled: true, stroked: false });
+  await page.keyboard.press('u');
+  await drag(paint, [420, 180], [620, 380]);
+  await page.keyboard.press('p');
+  await tap(paint, 620, 280);
+  expect(await inkAt(paint, 600, 360)).toBe(0);
+  // 22 px outside of the middle of the curve between the right end and the lowest point.
+  await drag(paint, [606, 366], [626, 386]);
+  expect(await inkAt(paint, 600, 360)).toBe(255);
+  // The other curves are as they were.
+  expect(await inkAt(paint, 600, 200)).toBe(0);
+  const [line] = (await lines(paint))!;
+  expect(line!.nodes.every(({ smooth }) => smooth)).toBe(true);
+  await dispatch(paint, 'history.undo');
+  await paint.waitSettled();
+  expect(await inkAt(paint, 600, 360)).toBe(0);
+});
+
 test('points that a line can do without are cleaned away, as much as the slider says, and come back', async ({ paint }) => {
   const { page } = paint;
   await paint.goto();

@@ -5,11 +5,12 @@ import { loadGeometry, type Geometry } from '@taperpaint/geometry';
 import { createEffect, createMemo, createSignal } from 'solid-js';
 import type { Shapes } from '../shapes';
 import { cleanLine, pointsAlong, pointsBetween, toleranceOf } from './cleanPath';
+import { evenCurveOut, fillCurve, fullnessOf, percentOf } from './fullness';
 import {
-  bendCurve, canRound, canSlide, cornerGrip, distanceBetween, insertNode, kindOf, moveNodes, openPath, opposite, pullHandle, removeNodes, reversed, setCorner, setKind,
+  bendCurve, canRound, canSlide, cornerGrip, curveCount, distanceBetween, insertNode, kindOf, moveNodes, openPath, opposite, pullHandle, removeNodes, reversed, setCorner, setKind,
   slideNode, throughPoint, type NodeKind, type PathLine, type Side
 } from './pathEdit';
-import { cornerGrips, endAt, gripDistance, hitAt, shownHandles, tailNode, type Hit, type NodeRef, type Handhold, type PickedPath, type Tail } from './pathHit';
+import { cornerGrips, endAt, fullnessGrips, gripDistance, hitAt, shownHandles, tailNode, type CurveRef, type Hit, type NodeRef, type Handhold, type PickedPath, type Tail } from './pathHit';
 
 /**
  * The pen of the shape tool: draws paths point by point and changes the points of the selected shape, whichever tool
@@ -18,8 +19,10 @@ import { cornerGrips, endAt, gripDistance, hitAt, shownHandles, tailNode, type H
  * With nothing selected a press places the first point, and further presses go on from it; a drag pulls the point's
  * handles out. A press on the first point closes the line, one on the last point ends it, and one on the end of an
  * open line goes on from there. Of a selected shape, points and handles are dragged, and so is the line itself, which
- * bends; a tap on the line puts a point there. The grip inside of a picked bend rounds it. A drag beside the shape picks the points in its box, or handles where
- * there are no points in it. Each of these is one undo step. Touch keeps navigating. `clean` leaves points out that the
+ * bends; a tap on the line puts a point there. The grip inside of a picked bend rounds it. The one between both handles
+ * of a curve makes the curve fuller or flatter, and with it the others between picked points, without turning a handle;
+ * a tap evens the two handles out. A drag beside the shape picks the points in its box, or handles where there are no
+ * points in it. Each of these is one undo step. Touch keeps navigating. `clean` leaves points out that the
  * line does without, which shows until it is kept or dropped; nothing else is changed meanwhile. With its brush only
  * those go that the pen passes.
  * Must be created within a Solid owner.
@@ -105,7 +108,7 @@ export function createPen(options: {
 
     const hover = pointer && hitAt(shown, pointer, reach(), options.scale());
     return {
-      lines: shown.lines, picks: shown.picks, tail: shown.tail, note: gesture()?.note, box: gesture()?.box, busy: !!gesture(),
+      lines: shown.lines, picks: shown.picks, tail: shown.tail, note: gesture()?.note, box: gesture()?.box, busy: !!gesture(), fills: gesture()?.fills,
       ...(held && { before: held.at.lines }), ...(brush && { brush: { at: brush, reach: brushReach } }),
       ...(hover && { hover }),
       ...(pointer && !hover && shown.tail && { next: pointer })
@@ -133,7 +136,7 @@ export function createPen(options: {
       const kinds = new Set(nodes.map(({ line, node }) => kindOf(shown.lines[line]!, node)));
       const [only, ...others] = nodes;
       return {
-        points: [...cornerGrips(shown, options.scale()).map(({ point }) => point), ...nodes.flatMap(({ line, node }) => {
+        points: [...[...cornerGrips(shown, options.scale()), ...fullnessGrips(shown, options.scale())].map(({ point }) => point), ...nodes.flatMap(({ line, node }) => {
           const { in: before, out: after, x, y } = shown.lines[line]!.nodes[node]!;
           return [{ x, y }, ...(before ? [before] : []), ...(after ? [after] : [])];
         })],
@@ -451,6 +454,9 @@ export function createPen(options: {
         keepChange(at, { lines, picks: [{ line: hit.line, node: hit.curve + 1, part: 'point' }] });
         break;
       }
+      case 'fullness':
+        keepChange(at, { ...at, lines: filled(at, hit, evenCurveOut) });
+        break;
       case 'ghost':
       case 'corner':
         break;
@@ -531,6 +537,13 @@ export function createPen(options: {
           lines: rounded(at, { radius: whole }), picks: at.picks, note: { at: point, text: `${whole} px` }
         };
       }
+      case 'fullness': {
+        const { outward, height } = fullnessOf(own!, hit.curve)!;
+        const factor = (height + dx * outward.x + dy * outward.y) / height;
+        const lines = filled(at, hit, (line, curve) => fillCurve(line, curve, factor));
+        const percent = percentOf(fullnessOf(lines[hit.line]!, hit.curve)!);
+        return { lines, picks: at.picks, fills: hit, ...(percent && { note: { at: point, text: percent } }) };
+      }
       case 'close':
         return closed(at, at.tail!, point);
       default:
@@ -558,6 +571,18 @@ export function createPen(options: {
     return nodesOf(at.picks).reduce((lines, { line, node }) => (
       canRound(lines[line]!, node) ? lines.with(line, setCorner(lines[line]!, node, patch)) : lines
     ), at.lines);
+  }
+
+  /** The lines of `at` with `change` made to the curve at `held`, and if both its ends are picked, to all such curves. */
+  function filled(at: PickedPath, held: CurveRef, change: (line: PathLine, curve: number) => PathLine): readonly PathLine[] {
+    const isPicked = (line: number, node: number) => at.picks.some((pick) => samePick(pick, asPoint({ line, node })));
+    const between = at.lines.flatMap((line, index) => Array.from({ length: curveCount(line) }, (_, curve) => ({ line: index, curve }))
+      .filter(({ curve }) => isPicked(index, curve) && isPicked(index, (curve + 1) % line.nodes.length) && fullnessOf(line, curve)));
+    const together = between.some(({ line, curve }) => line === held.line && curve === held.curve) ? between : [held];
+    return together.reduce((lines, { line, curve }) => {
+      const changed = change(lines[line]!, curve);
+      return changed === lines[line] ? lines : lines.with(line, changed);
+    }, at.lines);
   }
 
   /** The picked handles turned and lengthened as much as the one at `held` is when it comes to `to`. */
@@ -682,6 +707,8 @@ export type Pen = ReturnType<typeof createPen>;
 export type PenView = PickedPath & {
   /** Something is being dragged. */
   busy: boolean;
+  /** The curve that is being made fuller or flatter. */
+  fills?: CurveRef | undefined;
   /** What a press would take hold of. */
   hover?: Hit;
   /** Where the next point of the line would go. */
@@ -726,7 +753,7 @@ type Loose = readonly ReadonlySet<number>[];
 type Cleaning = PickedPath & {
   at: Current; geometry: Geometry; loose: Loose; wipes?: readonly Loose[]; wipe?: Point; size: number; strength: number; around: readonly Point[];
 };
-type Gesture = PickedPath & { note?: Note; box?: readonly Point[] };
+type Gesture = PickedPath & { note?: Note; box?: readonly Point[]; fills?: CurveRef };
 
 /**
  * What is picked and where drawing goes on, for the shape and the number of points it had then: another change of the

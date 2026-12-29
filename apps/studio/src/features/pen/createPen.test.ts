@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it } from 'vitest';
 import { createShapes, type VectorCommand, type VectorLayerView } from '../shapes';
 import { createPen } from './createPen';
 import { openPath } from './pathEdit';
+import { fullnessGrips } from './pathHit';
 
 let dispose: (() => void) | undefined;
 beforeEach(() => localStorage.clear());
@@ -163,6 +164,52 @@ it('rounds the picked bends with the grip inside of one of them, as far as there
   await settled();
   expect(nodes()?.some(({ corner }) => corner)).toBe(false);
   expect(commands()).toEqual(['put', 'put', 'put', 'put']);
+});
+
+it('makes the curve at the grip between two handles fuller, the ones between picked points with it, and evens it out', async () => {
+  const { pen, tap, drag, nodes, commands } = mount([{ ...square, geometry: { kind: 'ellipse', width: 200, height: 200 } }], false, true);
+  const pull = async (curve: number, dx: number, dy: number) => {
+    const { x, y } = fullnessGrips(pen.view()!, 1).find((grip) => grip.curve === curve)!.point;
+    await drag([x, y], [x + dx, y + dy]);
+  };
+  /** How far the handles of the four points reach. */
+  const reaches = () => nodes()!.map(({ x, y, in: before, out: after }) => [before!, after!].map((handle) => Math.round(Math.hypot(handle.x - x, handle.y - y))));
+  // From the right end of the circle to its lowest point.
+  await tap([200, 100]);
+  await pull(0, 10, 10);
+  expect(reaches()).toEqual([[55, 75], [75, 55], [55, 55], [55, 55]]);
+  // Without a turn, and sideways nothing.
+  expect(nodes()![0]).toMatchObject({ x: 200, out: { x: 200 }, in: { x: 200 }, smooth: true });
+  const kept = commands().length;
+  await pull(0, 20, -20);
+  expect(reaches()[0]).toEqual([55, 75]);
+
+  // The curves on both sides of a point are apart, those between picked points go together.
+  await drag([-20, -20], [220, 220]);
+  await pull(0, -10, -10);
+  expect(reaches()).toEqual([[41, 55], [55, 41], [41, 41], [41, 41]]);
+  expect(commands().length - kept).toBe(2);
+
+  await tap([200, 100]);
+  await drag([200, nodes()![0]!.out!.y], [200, 130]);
+  expect(reaches().slice(0, 2)).toEqual([[41, 30], [55, 41]]);
+  const { x, y } = fullnessGrips(pen.view()!, 1).find((grip) => grip.curve === 0)!.point;
+  await tap([x, y]);
+  expect(reaches().slice(0, 2)).toEqual([[41, 43], [43, 41]]);
+  expect(commands().length - kept).toBe(4);
+});
+
+it('tells how full a curve becomes while its grip is dragged, and shows that one alone', async () => {
+  const { pen, tap } = mount([{ ...square, geometry: { kind: 'ellipse', width: 200, height: 200 } }], false, true);
+  await tap([200, 100]);
+  const [{ point }] = fullnessGrips(pen.view()!, 1) as [ReturnType<typeof fullnessGrips>[number]];
+  pen.canvasAction.run(point, plain);
+  pen.canvasAction.move({ x: point.x + 50, y: point.y + 50 }, plain);
+  flush();
+  expect(pen.view()).toMatchObject({ busy: true, fills: { line: 0, curve: 0 }, note: { text: '100 %' } });
+  pen.canvasAction.end(true);
+  await settled();
+  expect(pen.view()).toMatchObject({ busy: false, fills: undefined });
 });
 
 it('shows a line without the points it can do without, and keeps that as one step or brings them back', async () => {

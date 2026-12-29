@@ -4,15 +4,15 @@ import { lineCurves } from '@taperpaint/core/vectorCorners';
 import { boxMarks, flat, markAccent, markEdge, markSnap } from '../canvas-marks';
 import type { PenView } from './createPen';
 import { curveCount, curveOf, kindOf, type PathLine } from './pathEdit';
-import { cornerGrips, ghostHandles, shownHandles, tailNode, type Hit, type Handhold } from './pathHit';
+import { cornerGrips, fullnessGrips, ghostHandles, shownHandles, tailNode, type Hit, type Handhold } from './pathHit';
 
 /**
  * What the pen shows over the drawing: the line, its points, round where the line goes through unbent, the handles of
- * the picked ones, what a press would take hold of and where the next curve would go. While something is dragged only
+ * the picked ones and between those of a curve the grip of how full it is, what a press would take hold of and where the next curve would go. While something is dragged only
  * that shows, so that the line can be seen. While points are cleaned the line as it was shows faintly. `scale` is the CSS pixels a document pixel takes.
  */
 export function penMarks(view: PenView, scale: number): CanvasMark[] {
-  const { lines, picks, tail, hover, next, note, box, busy, before, brush } = view;
+  const { lines, picks, tail, hover, next, note, box, busy, fills, before, brush } = view;
   const isPicked = (line: number, node: number, part: Handhold['part']) =>
     picks.some((pick) => pick.line === line && pick.node === node && pick.part === part);
   const points = lines.flatMap((own, line) => own.nodes.map((point, node) => ({
@@ -22,6 +22,8 @@ export function penMarks(view: PenView, scale: number): CanvasMark[] {
   const stems = handles.flatMap(({ node, point }) => flat([node, point]));
   const shown = busy && !box ? points.filter(({ picked }) => picked) : points;
   const grips = box ? [] : flat(cornerGrips(view, scale).map(({ point }) => point));
+  const fullness = fullnessGrips(view, scale).filter(({ line, curve }) => (busy ? line === fills?.line && curve === fills.curve : true));
+  const between = fullness.flatMap(({ line, curve }) => flat(curveOf(lines[line]!, curve).slice(1, 3)));
   const dots = (picked: boolean, round: boolean) =>
     flat(shown.filter((one) => one.picked === picked && one.round === round).map(({ point }) => point));
 
@@ -36,6 +38,8 @@ export function penMarks(view: PenView, scale: number): CanvasMark[] {
       { kind: 'segments', points: stems, color: markEdge, width: 3 },
       { kind: 'segments', points: stems, color: markAccent, width: 1 }
     ] satisfies CanvasMark[] : []),
+    ...(between.length ? [{ kind: 'segments', points: between, dash: [3, 3], color: markAccent, width: 1 } satisfies CanvasMark] : []),
+    dot(flat(fullness.map(({ point }) => point)), 'diamond', 12, '#ffffff', markAccent),
     dot(flat(handles.filter(({ picked }) => !picked).map(({ point }) => point)), 'circle', 8, markAccent, '#ffffff'),
     dot(flat(handles.filter(({ picked }) => picked).map(({ point }) => point)), 'circle', 13, '#ffffff', markAccent, 2.5),
     dot(busy ? [] : flat(ghostHandles(view, scale).map(({ point }) => point)), 'circle', 11, '#ffffffd9', `${markAccent}a6`, 2),
@@ -81,19 +85,30 @@ function nextCurve(lines: readonly PathLine[], tail: NonNullable<PenView['tail']
 
 /** A ring around what a press would take hold of, and its name. */
 function hoverMarks({ lines, tail, picks }: PenView, hover: Hit, scale: number): CanvasMark[] {
-  const at = hover.kind === 'curve'
-    ? hover.point
-    : hover.kind === 'handle'
-      ? lines[hover.line]!.nodes[hover.node]![hover.side]!
-      : hover.kind === 'ghost'
-        ? ghostHandles({ lines, picks }, scale).find(({ line, node, side }) => line === hover.line && node === hover.node && side === hover.side)!.point
-        : hover.kind === 'corner'
-          ? cornerGrips({ lines, picks }, scale).find(({ line, node }) => line === hover.line && node === hover.node)!.point
-          : lines[hover.line]!.nodes[hover.node]!;
+  const full = hover.kind === 'fullness' ? fullnessGrips({ lines, picks }, scale).find(({ line, curve }) => line === hover.line && curve === hover.curve)! : undefined;
+  const at = placeOf();
   return [
     dot(flat([at]), 'circle', hover.kind === 'curve' ? 12 : 24, undefined, markSnap, 2),
     label(at, nameOf())
   ];
+
+  function placeOf(): Point {
+    switch (hover.kind) {
+      case 'curve':
+        return hover.point;
+      case 'fullness':
+        return full!.point;
+      case 'handle':
+        return lines[hover.line]!.nodes[hover.node]![hover.side]!;
+      case 'ghost':
+        return ghostHandles({ lines, picks }, scale).find(({ line, node, side }) => line === hover.line && node === hover.node && side === hover.side)!.point;
+      case 'corner':
+        return cornerGrips({ lines, picks }, scale).find(({ line, node }) => line === hover.line && node === hover.node)!.point;
+      case 'node':
+      case 'close':
+        return lines[hover.line]!.nodes[hover.node]!;
+    }
+  }
 
   function nameOf(): string {
     switch (hover.kind) {
@@ -109,6 +124,8 @@ function hoverMarks({ lines, tail, picks }: PenView, hover: Hit, scale: number):
         return 'Pull a handle out';
       case 'corner':
         return 'Round the corner';
+      case 'fullness':
+        return full!.even ? 'Fullness' : 'Fullness, or tap to even it out';
       case 'curve':
         return 'Bend, or tap for a point';
     }

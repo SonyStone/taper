@@ -1,19 +1,26 @@
 import { curvePoint, nearestOnCurve } from '@taperpaint/core/bezier';
 import type { Point } from '@taperpaint/core/camera';
+import { fullnessOf, type Fullness } from './fullness';
 import { canRound, cornerGrip, curveCount, curveOf, distanceBetween, evenCurve, neighbour, opposite, type PathLine, type Side } from './pathEdit';
 
 /** A point of a path: which of its lines, and which point of that. */
 export type NodeRef = { line: number; node: number };
+/** A curve of a path: which of its lines, and the point of that which it leaves. */
+export type CurveRef = { line: number; curve: number };
 /** Something picked to be changed: a point, or one of its handles. */
 export type Handhold = NodeRef & { part: 'point' | Side };
 /** The end of an open line that the next press goes on from. */
 export type Tail = { line: number; end: 'first' | 'last' };
 
-/** What a press takes hold of. A `ghost` is a handle that the point does not have yet, and a `corner` the grip of its round. */
+/**
+ * What a press takes hold of. A `ghost` is a handle that the point does not have yet, a `corner` the grip of its round, and
+ * `fullness` the grip between both handles of a curve.
+ */
 export type Hit =
   | ({ kind: 'node' | 'close' | 'corner' } & NodeRef)
   | ({ kind: 'handle' | 'ghost'; side: Side } & NodeRef)
-  | { kind: 'curve'; line: number; curve: number; t: number; point: Point };
+  | ({ kind: 'fullness' } & CurveRef)
+  | ({ kind: 'curve'; t: number; point: Point } & CurveRef);
 
 /** A path with what is picked of it, and where drawing goes on. */
 export type PickedPath = { lines: readonly PathLine[]; picks: readonly Handhold[]; tail?: Tail };
@@ -21,7 +28,7 @@ export type PickedPath = { lines: readonly PathLine[]; picks: readonly Handhold[
 /** A handle that shows, and where. */
 export type ShownHandle = NodeRef & { side: Side; point: Point };
 
-/** What of `path` lies within `reach` of `point`: a point, then its handles, then the line. */
+/** What of `path` lies within `reach` of `point`: a point, then its handles, then the grips, then the line. */
 export function hitAt(path: PickedPath, point: Point, reach: number, scale: number): Hit | undefined {
   const { lines, tail } = path;
   const near = <Found extends { point: Point }>(found: readonly Found[]) =>
@@ -48,6 +55,12 @@ export function hitAt(path: PickedPath, point: Point, reach: number, scale: numb
   if (grip) {
     const { line, node } = grip.one;
     return { kind: 'corner', line, node };
+  }
+
+  const full = near(fullnessGrips(path, scale));
+  if (full) {
+    const { line, curve } = full.one;
+    return { kind: 'fullness', line, curve };
   }
 
   // While a line is drawn a press beside its points places the next one, also over the line itself.
@@ -100,6 +113,38 @@ export function cornerGrips({ lines, picks, tail }: PickedPath, scale: number): 
     .map(({ line, node }) => ({ line, node, point: cornerGrip(lines[line]!, node, gripDistance / scale).point }));
 }
 
+/**
+ * The grips of how full the curves are next to what is picked, where there is room for them: on the line between the ends
+ * of both handles, or further out where the curve or the handles are too near.
+ */
+export function fullnessGrips({ lines, picks, tail }: PickedPath, scale: number): (CurveRef & Fullness & { point: Point })[] {
+  const shown = new Map<string, CurveRef>();
+  for (const { line, node, part } of tail ? [] : picks) {
+    for (const curve of [...(part === 'in' ? [] : [node]), ...(part === 'out' ? [] : [neighbour(lines[line]!, node, 'in')])]) {
+      if (curve !== undefined && curve < curveCount(lines[line]!)) {
+        shown.set(`${line} ${curve}`, { line, curve });
+      }
+    }
+  }
+
+  return [...shown.values()].flatMap(({ line, curve }) => {
+    const [from, out, into, to] = curveOf(lines[line]!, curve);
+    const fullness = distanceBetween(from, to) * scale < roomyCurve ? undefined : fullnessOf(lines[line]!, curve);
+    if (!fullness) {
+      return [];
+    }
+
+    const { middle, outward, height } = fullness;
+    const least = clearGrip / scale;
+    // The middle of the curve is three quarters as far out as that between the handles.
+    const offCurve = least - height / 4;
+    const [along, apart] = [Math.abs((out.x - middle.x) * outward.x + (out.y - middle.y) * outward.y), distanceBetween(out, into) / 2];
+    const offHandles = apart < least ? along + Math.sqrt(along ** 2 + least ** 2 - apart ** 2) : 0;
+    const lift = Math.max(0, offCurve, offHandles);
+    return [{ line, curve, ...fullness, point: { x: middle.x + outward.x * lift, y: middle.y + outward.y * lift } }];
+  });
+}
+
 /** CSS pixels from a bend to the grip of its round, at least. */
 export const gripDistance = 26;
 
@@ -144,5 +189,7 @@ function curveAt(lines: readonly PathLine[], point: Point, reach: number): Hit |
   return best?.hit;
 }
 
-/** CSS pixels between two points that leave room for a handle to pull out between them. */
+/** CSS pixels between the grip of a curve's fullness and what else a press could take there, at least. */
+const clearGrip = 22;
+/** CSS pixels between two points that leave room for a handle to pull out between them, or for a grip. */
 const roomyCurve = 72;

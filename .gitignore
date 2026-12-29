@@ -1,5 +1,6 @@
 node_modules/
 dist/
+packages/geometry/rust/target/
 !packages/abr-parser/wasm/dist/
 .tmp/
 .DS_Store

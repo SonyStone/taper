@@ -72,7 +72,7 @@ export async function readSvg(text: string): Promise<{ shapes: VectorShape[]; wi
     async function shapesOf(element: SVGGeometryElement, style: CSSStyleDeclaration, opacity: number): Promise<VectorShape[]> {
       let found: Awaited<ReturnType<typeof geometryOf>>;
       try {
-        found = await geometryOf(element);
+        found = geometryOf(element);
       } catch {
         missing.add('damaged paths');
       }
@@ -249,7 +249,7 @@ function target(root: SVGSVGElement, element: Element): Element | undefined {
 }
 
 /** What `element` draws, and where that has its (0, 0); undefined for nothing. */
-async function geometryOf(element: SVGGeometryElement): Promise<{ geometry: VectorGeometry; x: number; y: number } | undefined> {
+function geometryOf(element: SVGGeometryElement): { geometry: VectorGeometry; x: number; y: number } | undefined {
   const length = (name: string) => (element as unknown as Record<string, SVGAnimatedLength>)[name]!.baseVal.value;
   const path = (all: SvgLine[]) => {
     const lines = all.filter(({ nodes }) => nodes.length > 1).map(({ closed, nodes }) => ({ closed, nodes: withSmooth(nodes, closed) }));
@@ -258,7 +258,7 @@ async function geometryOf(element: SVGGeometryElement): Promise<{ geometry: Vect
   const outline = (points: Point[], closed: boolean) => path([{ closed, nodes: points }]);
   switch (element.localName) {
     case 'path':
-      return path(await readPathData(element.getAttribute('d') ?? ''));
+      return path(readPathData(element.getAttribute('d') ?? ''));
     case 'line':
       return outline([{ x: length('x1'), y: length('y1') }, { x: length('x2'), y: length('y2') }], false);
     case 'polyline':
@@ -279,7 +279,7 @@ async function geometryOf(element: SVGGeometryElement): Promise<{ geometry: Vect
       }
 
       const arc = `a${rx} ${ry} 0 0 1 `;
-      return path(await readPathData(`M${x + rx} ${y}h${width - 2 * rx}${arc}${rx} ${ry}v${height - 2 * ry}${arc}${-rx} ${ry}` +
+      return path(readPathData(`M${x + rx} ${y}h${width - 2 * rx}${arc}${rx} ${ry}v${height - 2 * ry}${arc}${-rx} ${ry}` +
         `h${2 * rx - width}${arc}${-rx} ${-ry}v${2 * ry - height}${arc}${rx} ${-ry}z`));
     }
     case 'circle':

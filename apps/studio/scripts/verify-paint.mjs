@@ -183,6 +183,7 @@ export function createPlan(tiers, files) {
     ['solid-gpu', 'packages/solid-gpu'],
     ['paint-gpu', 'packages/paint-gpu'], ['paint-core', 'packages/paint-core'], ['brush-preview', 'packages/brush-preview'],
     ['pressure-calibration', 'packages/pressure-calibration'], ['paint-live', 'packages/paint-live'],
+    ['geometry', 'packages/geometry'],
     ['paint', 'apps/studio']
   ]) {
     const cwd = join(root, directory);

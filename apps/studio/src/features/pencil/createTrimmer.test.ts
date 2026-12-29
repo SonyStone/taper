@@ -107,3 +107,25 @@ it('picks the nearest piece to a tap, and leaves out what has no line', async ()
   expect(trimmer.picked()).toHaveLength(1);
   expect(trimmer.trim()).toMatchObject({ ids: ['a'], shapes: [{ id: 'a' }] });
 });
+
+it('takes a line whole where its curves only follow each other, whatever pulls them', async () => {
+  // Some points have no handle on one side, and one curve comes in along the way the next one leaves.
+  const drop: VectorShape = { ...line('drop'), geometry: { kind: 'path', subpaths: [{ closed: true, nodes: [
+    { x: 0, y: 0, out: { x: 60, y: 0 } }, { x: 100, y: 40 }, { x: 60, y: 90, in: { x: 90, y: 90 }, out: { x: 20, y: 90 } }, { x: 0, y: 60, in: { x: 0, y: 60 } }
+  ] }] } };
+  expect(await trimmed([drop], [[95, 60], [105, 60], [80, 60]])).toEqual([]);
+});
+
+it('cuts a line whose last point misses the first by what rounding leaves, and leaves out one without a length', async () => {
+  // The sides of a turned square, added up, end a little off.
+  const [cos, sin] = [Math.cos(Math.PI / 180) * 30, Math.sin(Math.PI / 180) * 30];
+  const nodes = [[0, 0], [cos, sin], [-sin, cos], [-cos, -sin], [sin, -cos]].reduce<Point[]>((points, [dx, dy]) => {
+    const { x, y } = points.at(-1) ?? { x: 20, y: 30 };
+    return [...points, { x: x + dx!, y: y + dy! }];
+  }, []);
+  expect(nodes[4]).not.toEqual(nodes[0]);
+  const square: VectorShape = { ...line('square'), geometry: { kind: 'path', subpaths: [{ closed: true, nodes }] } };
+  const left = await trimmed([square, line('across', [35, 0], [35, 100]), line('dot', [40, 40], [40, 40])], [[45, 45], [55, 45]]);
+  expect(left.map(({ id }) => id).sort()).toEqual(['across', 'dot', 'square']);
+  expect(course(left.find(({ id }) => id === 'square')!)).toMatchObject([{ closed: false }]);
+});

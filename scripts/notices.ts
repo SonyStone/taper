@@ -21,6 +21,7 @@ const files = [
   'NOTICE',
   'licenses/psd-rs/NOTICE',
   'licenses/wasm.txt',
+  'licenses/geometry-wasm.txt',
   'licenses/chroma-js.txt',
   'packages/chroma/io/cmyk/LittleCMS-LICENSE.txt',
   'packages/paint-core/src/assets/sRGB.icc.LICENSE.txt',

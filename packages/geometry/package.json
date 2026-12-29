@@ -1,0 +1,20 @@
+{
+  "name": "@taperpaint/geometry",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Works with the outlines of shapes: combines their areas and finds where curves cross. Rust, compiled to WebAssembly.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build:wasm": "node scripts/build-wasm.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

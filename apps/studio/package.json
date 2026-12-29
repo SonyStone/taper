@@ -29,6 +29,7 @@
     "@taperpaint/abr-parser": "workspace:*",
     "@taperpaint/brush-preview": "workspace:*",
     "@taperpaint/core": "workspace:*",
+    "@taperpaint/geometry": "workspace:*",
     "@taperpaint/live": "workspace:*",
     "@taperpaint/pressure-calibration": "workspace:*",
     "@taperpaint/solid-gpu": "workspace:*",
@@ -45,7 +46,6 @@
     "@solidjs/web": "catalog:",
     "harfbuzzjs": "catalog:",
     "neverthrow": "catalog:",
-    "path-bool": "catalog:",
     "solid-js": "catalog:",
     "typegpu": "^0.11.4",
     "zod": "^4.4.3"

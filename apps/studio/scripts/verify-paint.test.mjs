@@ -18,6 +18,7 @@ test('tiers deduplicate suites, and expose the bundle gate in build and all', ()
     'solid-gpu-typecheck', 'solid-gpu-unit',
     'paint-gpu-typecheck', 'paint-gpu-unit', 'paint-core-typecheck', 'paint-core-unit', 'brush-preview-typecheck', 'brush-preview-unit',
     'pressure-calibration-typecheck', 'pressure-calibration-unit', 'paint-live-typecheck', 'paint-live-unit',
+    'geometry-typecheck', 'geometry-unit',
     'paint-typecheck', 'paint-unit', 'devtools-node', 'scripts-node'
   ]);
   assert.deepEqual(ids(createPlan(['gpu', 'lego', 'gpu'])), ['gpu', 'lego', 'live']);
@@ -57,6 +58,7 @@ test('a changed package checks itself and what is built on it', () => {
   assert.deepEqual(units('packages/paint-gpu/src/paintRound.ts'), ['paint-gpu-unit', 'paint-core-unit', 'brush-preview-unit', 'pressure-calibration-unit', 'paint-unit']);
   assert.deepEqual(units('packages/paint-core/src/tiles.ts'), ['paint-core-unit', 'brush-preview-unit', 'pressure-calibration-unit', 'paint-unit']);
   assert.deepEqual(units('packages/paint-live/src/relay.ts'), ['paint-live-unit', 'paint-unit']);
+  assert.deepEqual(units('packages/geometry/rust/src/combine.rs'), ['geometry-unit', 'paint-unit']);
   assert.ok(ids(planned('packages/psd/src/index.ts')).includes('psd-typecheck'));
   // A unit test runs with its package alone.
   assert.deepEqual(ids(planned('packages/paint-core/src/layerTree.test.ts')), ['paint-core-typecheck', 'paint-core-unit']);

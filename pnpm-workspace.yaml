@@ -31,7 +31,6 @@ catalog:
   jsonc-parser: 3.3.1
   jsdom: ^29.1.1
   neverthrow: ^8.2.0
-  path-bool: 1.0.5
   solid-js: 2.0.5
   tsx: 4.22.4
   typescript: ^6.0.3

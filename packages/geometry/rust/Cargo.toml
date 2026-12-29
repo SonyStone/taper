@@ -1,0 +1,24 @@
+[package]
+name = "taper-geometry"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.92"
+license = "MIT"
+publish = false
+description = "Works with the outlines of shapes: combines their areas and finds where curves cross."
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+kurbo = "=0.13.2"
+linesweeper = "=0.5.0"
+rustc-hash = "2.1"
+smallvec = "1.15"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

@@ -1,0 +1,276 @@
+import { readFileSync } from 'node:fs';
+import { expect, it } from 'vitest';
+import { manifest } from '../scripts/build-wasm.mjs';
+import { loadGeometry, type Combination, type Contour, type Curve, type Point } from './index';
+
+const covers: Record<Combination, (a: boolean, b: boolean) => boolean> = {
+  unite: (a, b) => a || b, subtract: (a, b) => a && !b, intersect: (a, b) => a && b, exclude: (a, b) => a !== b
+};
+const ways = Object.keys(covers) as Combination[];
+
+/** A closed line through points; a side of six numbers is a curve with its two control points. */
+function line([x, y]: [number, number], ...sides: number[][]): Contour {
+  let from: Point = { x: x!, y: y! };
+  return {
+    start: from, curves: sides.map((side) => {
+      const points = Array.from({ length: side.length / 2 }, (_, index) => ({ x: side[index * 2]!, y: side[index * 2 + 1]! }));
+      const [out, into, to] = points.length === 3 ? points as [Point, Point, Point] : [from, points[0]!, points[0]!];
+      from = to;
+      return [out, into, to] as const;
+    })
+  };
+}
+
+const box = (x: number, y: number, width: number, height = width) =>
+  line([x, y], [x + width, y], [x + width, y + height], [x, y + height], [x, y]);
+const circle = (x: number, y: number, r: number, k = r * 0.5523) => line(
+  [x + r, y], [x + r, y + k, x + k, y + r, x, y + r], [x - k, y + r, x - r, y + k, x - r, y], [x - r, y - k, x - k, y - r, x, y - r], [x + k, y - r, x + r, y - k, x + r, y]
+);
+
+const cases: [string, Contour[], Contour[]][] = [
+  ['boxes side by side', [box(0, 0, 40)], [box(40, 0, 40)]],
+  ['a box in a box', [box(0, 0, 60)], [box(20, 20, 20)]],
+  ['round shapes', [circle(40, 40, 30)], [circle(60, 50, 30), box(10, 10, 20)]],
+  ['a shape and itself', [circle(40, 40, 30), box(0, 0, 20)], [circle(40, 40, 30), box(0, 0, 20)]],
+  ['a line there and back', [line([50, 50], [80, 0], [50, 50])], [box(20, 20, 40)]],
+  // linesweeper 0.5.0 moves the control points of the first curve while it looks for crossings.
+  ['a curve whose control point lies below its ends', [line([40, 70], [100, 30, 30, 80, 60, 10], [40, 70])], [line([100, 90], [30, 100], [100, 90])]],
+  ['a curve cut at both ends of its loop', [line([50, 50], [80, 0], [50, 50])], [line([60, 50], [60, 40], [10, 80, 0, 10, 60, 50])]],
+  ['a curve that comes through its own end', [line([40, 60], [80, 20, 60, 60, 40, 0], [0, 100, 80, 40, 40, 60])], [line([80, 80], [0, 40], [0, 80], [80, 60, 80, 0, 80, 80])]],
+  // linesweeper 0.5.0 goes from top to bottom through these and puts a crossing far off its curve.
+  ['a curve that ends almost level', [line([80, 0], [60, 40, 80, 40, 40, 40], [40, 0, 0, 40, 80, 100], [80, 60, 20, 80, 80, 80], [80, 0])], [line([100, 20], [0, 0, 100, 80, 0, 0], [20, 0], [40, 80], [100, 20])]],
+  // These are easy to fill wrongly, or to look at for ever.
+  ['a curve that touches a corner', [line([30, 30], [50, 40, 70, 30, 80, 80], [30, 30])], [line([80, 30], [30, 30], [80, 30, 30, 30, 100, 90], [0, 60, 30, 60, 100, 100], [80, 30])]],
+  ['curves that share both ends', [line([0, 0], [30, 100, 0, 0, 0, 30], [0, 0])], [line([0, 0], [0, 30], [0, 0, 0, 100, 30, 0], [0, 0])]]
+];
+
+it.each(cases)('combines %s', async (_, a, b) => {
+  const { combine } = await loadGeometry();
+  for (const how of ways) {
+    expect(wrong([a, b], how, combine([a, b], how)), how).toEqual([]);
+  }
+});
+
+it('combines outlines of all kinds that cross, touch and lie on each other', async () => {
+  const { combine } = await loadGeometry();
+  const random = numbers(7);
+  // On so coarse a grid many points and sides are the same.
+  for (const step of [10, 25, 100 / 3, 0.1]) {
+    const number = () => Math.floor(random() * (100 / step + 1)) * step;
+    const outline = (): Contour => {
+      const start: [number, number] = [number(), number()];
+      const sides = Array.from({ length: 1 + Math.floor(random() * 3) }, () => Array.from({ length: random() < 0.3 ? 2 : 6 }, number));
+      return line(start, ...sides, random() < 0.4 ? start : [number(), number(), number(), number(), ...start]);
+    };
+    for (let round = 0; round < 100; round++) {
+      const a = [outline()];
+      const b = random() < 0.2 ? a : [outline(), ...(random() < 0.3 ? [outline()] : [])];
+      for (const how of ways) {
+        expect(wrong([a, b], how, combine([a, b], how), random), JSON.stringify([how, a, b])).toEqual([]);
+      }
+    }
+  }
+});
+
+it('has no points but those of the outlines and their crossings', async () => {
+  const { combine } = await loadGeometry();
+  const count = (contours: Contour[]) => contours.map(({ curves }) => curves.length);
+  const [one, other] = [circle(40, 40, 30), circle(70, 40, 30)];
+  // Where the circles meet two points come in; one of each lies inside the other circle.
+  expect(count(combine([[one], [other]], 'unite'))).toEqual([8]);
+  expect(count(combine([[one], [other]], 'intersect'))).toEqual([4]);
+  expect(turned(combine([[one], [one]], 'unite'))).toEqual(turned([one]));
+  expect(combine([[one], [one]], 'subtract')).toEqual([]);
+  // The line through the first shape turns up and down again, and its sides are whole all the same.
+  const wave = line([0, 50], [30, 0, 60, 100, 90, 50], [90, 120], [0, 120], [0, 50]);
+  expect(turned(combine([[wave], [box(10, 90, 20)]], 'unite'))).toEqual(turned([wave]));
+  // Sides that go on in one line are one, however many boxes they are of.
+  expect(turned(combine([0, 20, 40, 60].map((x) => [box(x, 0, 20)]), 'unite'))).toEqual(turned([box(0, 0, 80, 20)]));
+  // Curves of the one lie on parts of those of the other, whose points stay.
+  const [quarter] = one.curves;
+  const half = halved([one.start, ...quarter!]);
+  expect(count(combine([[one], [{ start: one.start, curves: [...half, [half[1][2], one.start, one.start]] }]], 'unite'))).toEqual([5]);
+});
+
+it('takes parts of the curves as they are, and points without a change', async () => {
+  const { combine } = await loadGeometry();
+  const odd = circle(1234.5678, -987.654321, 0.1 + 0.2);
+  expect(turned(combine([[odd], [box(5000, 5000, 1)]], 'unite'))).toContainEqual(turned([odd])[0]);
+  // A curve that is cut in half has the control points of its first half.
+  const arch = line([0, 0], [0, 40, 80, 40, 80, 0], [0, 0]);
+  const [left] = combine([[arch], [box(40, -10, 100)]], 'subtract');
+  const [first] = halved([arch.start, ...arch.curves[0]!]);
+  // The area lies on the right of the outline, so this one runs the other way than it was drawn.
+  expect(left!.curves).toContainEqual([first[1], first[0], arch.start].map(({ x, y }) => ({ x: expect.closeTo(x, 9), y: expect.closeTo(y, 9) })));
+});
+
+it('works the same at every size and place', async () => {
+  const { combine } = await loadGeometry();
+  const at = (contour: Contour, scale: number, off: number): Contour => {
+    const place = ({ x, y }: Point) => ({ x: x * scale + off, y: y * scale - off });
+    return { start: place(contour.start), curves: contour.curves.map(([a, b, c]) => [place(a), place(b), place(c)] as const) };
+  };
+  const shapes = [circle(40, 40, 30), line([10, 50], [100, 0, 0, 100, 90, 30], [70, 90], [10, 50])];
+  const count = (scale: number, off: number) => ways.map((how) => combine(shapes.map((shape) => [at(shape, scale, off)]), how).map(({ curves }) => curves.length));
+  for (const [scale, off] of [[1e-6, 0], [1e6, 0], [1, 1e6], [0.01, 5000]] as const) {
+    expect(count(scale, off)).toEqual(count(1, 0));
+  }
+});
+
+it('fills by the even-odd rule, where any number of areas may lie over each other', async () => {
+  const { combine } = await loadGeometry();
+  const [out, ...others] = combine([[box(0, 0, 90), box(10, 10, 70), box(20, 20, 50)]], 'unite', 'evenodd');
+  expect(others).toHaveLength(2);
+  expect([15, 5, 25].map((at) => winding([out!, ...others], { x: at, y: at }) !== 0)).toEqual([false, true, true]);
+  // Three boxes in a row, each over the next.
+  const row = [0, 30, 60].map((x) => [box(x, 0, 40)]);
+  const covered = (how: Combination) => [5, 35, 45, 65, 95].map((x) => winding(combine(row, how), { x, y: 20 }) !== 0);
+  expect(covered('unite')).toEqual([true, true, true, true, true]);
+  expect(covered('subtract')).toEqual([true, false, false, false, false]);
+  expect(covered('exclude')).toEqual([true, false, true, false, true]);
+  expect(combine(row, 'intersect')).toEqual([]);
+  expect(combine([], 'unite')).toEqual([]);
+});
+
+it('refuses points that are no numbers, and works on after that', async () => {
+  const { combine, crossings } = await loadGeometry();
+  expect(() => combine([[box(0, 0, NaN)]], 'unite')).toThrow('not a finite number');
+  expect(() => crossings([side([0, 0, Infinity, 0])])).toThrow('not a finite number');
+  expect(turned(combine([[box(0, 0, 10)]], 'unite'))).toEqual(turned([box(0, 0, 10)]));
+});
+
+/** A curve of two points or of four. */
+function side(values: number[]): Curve {
+  const points = Array.from({ length: values.length / 2 }, (_, index) => ({ x: values[index * 2]!, y: values[index * 2 + 1]! }));
+  return points.length === 4 ? points as unknown as Curve : [points[0]!, mix(points[0]!, points[1]!, 1 / 3), mix(points[0]!, points[1]!, 2 / 3), points[1]!];
+}
+
+it('finds where curves cross, touch, and cross themselves', async () => {
+  const { crossings, crossingsWith } = await loadGeometry();
+  expect(crossings([side([0, 0, 100, 100]), side([0, 100, 100, 0]), side([0, 200, 100, 200])]))
+    .toEqual([{ one: 0, at: expect.closeTo(0.5), other: 1, there: expect.closeTo(0.5) }]);
+  // A loop is met by itself in one point, at two places; a drop only ends where it starts.
+  expect(crossings([side([0, 0, 200, 100, -100, 100, 100, 0])])).toEqual([{ one: 0, at: expect.closeTo(0.113, 2), other: 0, there: expect.closeTo(0.887, 2) }]);
+  expect(crossings([side([0, 0, 100, 100, -100, 100, 0, 0])])).toEqual([]);
+  // The arch reaches up to the line and does not cross it.
+  const [touch, ...more] = crossings([side([0, 0, 0, 40, 80, 40, 80, 0]), side([0, 30, 100, 30])]);
+  expect(more).toEqual([]);
+  expect(touch).toEqual({ one: 0, at: expect.closeTo(0.5, 2), other: 1, there: expect.closeTo(0.4, 2) });
+  expect(crossingsWith(side([0, 10, 100, 10]), [side([0, 0, 100, 0]), side([20, 0, 20, 100])])).toEqual([{ one: 0, at: expect.closeTo(0.2), other: 1, there: expect.closeTo(0.1) }]);
+});
+
+it('finds every place where short straight lines for the curves cross at an angle, on both of them', async () => {
+  const { crossings } = await loadGeometry();
+  const random = numbers(5);
+  for (let round = 0; round < 300; round++) {
+    const [one, other] = [0, 1].map(() => side(Array.from({ length: 8 }, () => Math.floor(random() * 101)))) as [Curve, Curve];
+    const found = crossings([one, other]).filter((crossing) => crossing.one !== crossing.other).map(({ at, there }) => [point(one, at), point(other, there)] as const);
+    found.forEach(([a, b]) => expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeLessThan(1e-6));
+    const [lines, others] = [one, other].map((curve) => flat([{ start: curve[0], curves: [[curve[1], curve[2], curve[3]]] }])) as [[Point, Point][], [Point, Point][]];
+    for (const [a, b] of lines) {
+      for (const [c, d] of others) {
+        const [u, v, w] = [minus(b, a), minus(d, c), minus(c, a)];
+        const turn = cross(u, v);
+        const [share, there] = [cross(w, v) / turn, cross(w, u) / turn];
+        if (Math.abs(turn) > 0.2 * Math.hypot(u.x, u.y) * Math.hypot(v.x, v.y) && share > 0 && share < 1 && there > 0 && there < 1) {
+          const at = mix(a, b, share);
+          expect(found.some(([near]) => Math.hypot(near.x - at.x, near.y - at.y) < 0.2), JSON.stringify([one, other])).toBe(true);
+        }
+      }
+    }
+  }
+});
+
+it('meets curves that follow each other exactly where they join, and those that lie on each other at both ends of that', async () => {
+  const { crossings } = await loadGeometry();
+  // Without a bend at the join, which a line and a curve reach along the same way.
+  expect(crossings([side([0, 0, 50, 0]), side([50, 0, 70, 0, 90, 20, 90, 40])])).toEqual([{ one: 0, at: 1, other: 1, there: 0 }]);
+  const curve = side([0, 0, 30, 80, 60, -40, 100, 50]);
+  const [first] = halved(curve);
+  expect(crossings([curve, [curve[0], ...first]])).toEqual([{ one: 0, at: 0, other: 1, there: 0 }, { one: 0, at: expect.closeTo(0.5), other: 1, there: 1 }]);
+  expect(crossings([side([0, 0, 100, 0]), side([20, 0, 60, 0])]).map(({ at, there }) => [Math.round(at * 10), there])).toEqual([[2, 0], [6, 1]]);
+});
+
+it('is built from the Rust sources beside it', () => {
+  expect(readFileSync(new URL('../wasm/manifest.sha256', import.meta.url), 'utf8'), 'Run pnpm --filter @taperpaint/geometry build:wasm').toBe(manifest());
+});
+
+/** Points where `result` does not cover what it should. What lies nearer to an outline than short straight lines tell is left out. */
+function wrong([a, b]: [Contour[], Contour[]], how: Combination, result: Contour[], random = numbers(3)): Point[] {
+  return Array.from({ length: 40 }, () => ({ x: random() * 110 - 5, y: random() * 110 - 5 })).filter((point) => (
+    !nearOutline([...a, ...b], point) && covers[how](winding(a, point) !== 0, winding(b, point) !== 0) !== (winding(result, point) !== 0)
+  ));
+}
+
+/** The straight lines that stand for the curves of `contours`. */
+function flat(contours: readonly Contour[]): [Point, Point][] {
+  return contours.flatMap((contour) => {
+    let lines = flattened.get(contour);
+    if (!lines) {
+      lines = contour.curves.flatMap((curve, index) => {
+        const whole = [contour.curves[index - 1]?.[2] ?? contour.start, ...curve] as const;
+        return Array.from({ length: 64 }, (_, step): [Point, Point] => [point(whole, step / 64), point(whole, (step + 1) / 64)]);
+      });
+      flattened.set(contour, lines);
+    }
+
+    return lines;
+  });
+}
+
+const flattened = new WeakMap<Contour, [Point, Point][]>();
+
+function winding(contours: readonly Contour[], { x, y }: Point): number {
+  return flat(contours).reduce((count, [a, b]) => {
+    const side = (b.x - a.x) * (y - a.y) - (x - a.x) * (b.y - a.y);
+    return count + (a.y <= y && b.y > y && side > 0 ? 1 : a.y > y && b.y <= y && side < 0 ? -1 : 0);
+  }, 0);
+}
+
+function nearOutline(contours: readonly Contour[], { x, y }: Point): boolean {
+  return flat(contours).some(([a, b]) => {
+    const [dx, dy] = [b.x - a.x, b.y - a.y];
+    const share = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+    return Math.hypot(a.x + share * dx - x, a.y + share * dy - y) < 0.1;
+  });
+}
+
+function point([p0, p1, p2, p3]: Curve, t: number): Point {
+  const s = 1 - t;
+  const at = (axis: 'x' | 'y') => s * s * s * p0[axis] + 3 * s * s * t * p1[axis] + 3 * s * t * t * p2[axis] + t * t * t * p3[axis];
+  return { x: at('x'), y: at('y') };
+}
+
+/** `contours` from where each of them lies highest and then farthest left, which is where they start for a comparison. */
+function turned(contours: readonly Contour[]): Contour[] {
+  return contours.map(({ curves }) => {
+    const [first] = curves.map(([, , end], index) => ({ end, index })).sort((a, b) => a.end.y - b.end.y || a.end.x - b.end.x) as [{ end: Point; index: number }];
+    return { start: first.end, curves: [...curves.slice(first.index + 1), ...curves.slice(0, first.index + 1)] };
+  });
+}
+
+function minus(a: Point, b: Point): Point {
+  return { x: a.x - b.x, y: a.y - b.y };
+}
+
+function cross(a: Point, b: Point): number {
+  return a.x * b.y - a.y * b.x;
+}
+
+function halved([p0, p1, p2, p3]: Curve): [[Point, Point, Point], [Point, Point, Point]] {
+  const [a, b, c] = [mix(p0, p1), mix(p1, p2), mix(p2, p3)];
+  const [d, e] = [mix(a, b), mix(b, c)];
+  return [[a, d, mix(d, e)], [e, c, p3]];
+}
+
+function mix(a: Point, b: Point, share = 0.5): Point {
+  return { x: a.x + (b.x - a.x) * share, y: a.y + (b.y - a.y) * share };
+}
+
+/** The same numbers from 0 to 1 on every run. */
+function numbers(seed: number) {
+  return () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 2 ** 32;
+  };
+}

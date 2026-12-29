@@ -1,0 +1,128 @@
+//! Works with the outlines of shapes. JavaScript calls it through `packages/geometry/src/index.ts`, which describes what
+//! goes in and comes out as lists of numbers.
+
+mod combine;
+mod crossings;
+mod curves;
+mod sides;
+
+use combine::{Contour, Fill, How, combine};
+use curves::Side;
+use kurbo::{CubicBez, Point};
+
+/// Room for `count` numbers, which [`release`] gives back.
+#[unsafe(no_mangle)]
+pub extern "C" fn reserve(count: usize) -> *mut f64 {
+    into_raw(vec![0.0; count])
+}
+
+/// Gives back the room of `count` numbers at `at`.
+///
+/// # Safety
+/// `at` and `count` are those of a call of [`reserve`], or of a result and its length, and are not used again.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn release(at: *mut f64, count: usize) {
+    // SAFETY: every list handed out is a boxed slice of exactly `count` numbers, see `into_raw`.
+    drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(at, count)) });
+}
+
+/// The outline of what `count` numbers at `at` ask for: how to combine, the fill rule, then the areas. The result starts
+/// with its own length and how many lines it has, -1 where there is none.
+///
+/// # Safety
+/// `at` is the start of `count` numbers from [`reserve`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn combined(at: *const f64, count: usize) -> *mut f64 {
+    // SAFETY: the caller promises that the numbers are there.
+    let mut numbers = Numbers(unsafe { std::slice::from_raw_parts(at, count) });
+    let how = match numbers.next() as u32 {
+        0 => How::Unite,
+        1 => How::Subtract,
+        2 => How::Intersect,
+        _ => How::Exclude,
+    };
+    let fill = if numbers.next() == 0.0 { Fill::NonZero } else { Fill::EvenOdd };
+    let areas: Vec<Vec<Contour>> = (0..numbers.count()).map(|_| (0..numbers.count()).map(|_| numbers.contour()).collect()).collect();
+    match combine(&areas, how, fill) {
+        None => answer(vec![0.0, -1.0]),
+        Some(contours) => {
+            let mut out = vec![0.0, contours.len() as f64];
+            for contour in &contours {
+                out.extend([contour.len() as f64, contour[0].curve.p0.x, contour[0].curve.p0.y]);
+                for Side { curve: CubicBez { p1, p2, p3, .. }, .. } in contour {
+                    out.extend([p1.x, p1.y, p2.x, p2.y, p3.x, p3.y]);
+                }
+            }
+
+            answer(out)
+        }
+    }
+}
+
+/// Where the curves of `count` numbers at `at`, eight each, cross each other and themselves, or with `first` where the
+/// first of them crosses the others. The result starts with its own length, then come a curve, how far along it, the
+/// other curve and how far along that.
+///
+/// # Safety
+/// `at` is the start of `count` numbers from [`reserve`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn crossed(at: *const f64, count: usize, first: bool) -> *mut f64 {
+    // SAFETY: the caller promises that the numbers are there.
+    let numbers = unsafe { std::slice::from_raw_parts(at, count) };
+    let curves: Vec<CubicBez> = numbers.chunks_exact(8).map(|n| CubicBez::new((n[0], n[1]), (n[2], n[3]), (n[4], n[5]), (n[6], n[7]))).collect();
+    let found = if first { crossings::with_first(&curves) } else { crossings::among(&curves) };
+    let mut out = Vec::with_capacity(1 + 4 * found.len());
+    out.push(0.0);
+    for crossings::Crossing { one, at, other, there } in found {
+        out.extend([one as f64, at, other as f64, there]);
+    }
+
+    answer(out)
+}
+
+struct Numbers<'a>(&'a [f64]);
+
+impl Numbers<'_> {
+    fn next(&mut self) -> f64 {
+        let (first, rest) = self.0.split_first().expect("a list ends early");
+        self.0 = rest;
+        *first
+    }
+
+    fn count(&mut self) -> usize {
+        self.next() as usize
+    }
+
+    fn point(&mut self) -> Point {
+        Point::new(self.next(), self.next())
+    }
+
+    /// A line of curves, led back to its start.
+    fn contour(&mut self) -> Contour {
+        let count = self.count();
+        let start = self.point();
+        let mut from = start;
+        let mut sides: Contour = (0..count)
+            .map(|_| {
+                let curve = CubicBez::new(from, self.point(), self.point(), self.point());
+                from = curve.p3;
+                Side::new(curve)
+            })
+            .collect();
+        if from != start {
+            sides.push(Side::line(from, start));
+        }
+
+        sides
+    }
+}
+
+/// Hands `numbers` out, the first of them set to how many there are.
+fn answer(mut numbers: Vec<f64>) -> *mut f64 {
+    numbers[0] = numbers.len() as f64;
+    into_raw(numbers)
+}
+
+fn into_raw(numbers: Vec<f64>) -> *mut f64 {
+    Box::into_raw(numbers.into_boxed_slice()).cast()
+}

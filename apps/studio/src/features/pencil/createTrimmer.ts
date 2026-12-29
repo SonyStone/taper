@@ -2,7 +2,7 @@ import { curvePoint, nearestOnCurve, splitCurve, type Curve } from '@taperpaint/
 import type { Point } from '@taperpaint/core/camera';
 import { placedLines, type VectorNode, type VectorShape } from '@taperpaint/core/vectorShapes';
 import { createLineWidths, joinedStops, linePart, movedStops, turnedStops, type LinePart, type LineWidths, type WidthStop } from '@taperpaint/core/vectorWidths';
-import type { Path } from 'path-bool';
+import { loadGeometry } from '@taperpaint/geometry';
 import { withSmooth } from '../shapes';
 
 /**
@@ -12,36 +12,21 @@ import { withSmooth } from '../shapes';
  * crossings is loaded with the first call.
  */
 export async function createTrimmer(shapes: readonly VectorShape[]) {
-  const { pathCubicSegmentSelfIntersection, pathSegmentIntersection } = await import('path-bool');
+  const { crossings, crossingsWith } = await loadGeometry();
   const lines = shapes.filter(({ geometry, stroke }) => stroke && geometry.kind !== 'text').flatMap(linesOf);
   const picked = new Set<string>();
   let last: Point | undefined;
-  const meet = (a: Side, b: Side) => (apart(a, b) ? [] : pathSegmentIntersection(a.segment, b.segment, precision));
+  const all = lines.flatMap((line) => line.sides.map((side, at) => ({ line, side, at })));
+  for (const { one, at: t, other, there: s } of crossings(all.map(({ side }) => side.curve))) {
+    const [a, b] = [all[one]!, all[other]!];
+    const point = curvePoint(a.side.curve, t);
+    // Sides that follow each other always meet there.
+    if (a.line !== b.line || one === other || !(leads(a.line, a.at, b.at, point) || leads(a.line, b.at, a.at, point))) {
+      a.line.cuts.push(a.at + t);
+      b.line.cuts.push(b.at + s);
+    }
+  }
 
-  lines.forEach((line, index) => {
-    line.sides.forEach((side, at) => {
-      if (side.segment[0] === 'C') {
-        pathCubicSegmentSelfIntersection(side.segment)?.forEach((t) => line.cuts.push(at + t));
-      }
-
-      for (const other of lines.slice(index)) {
-        other.sides.forEach((crossing, place) => {
-          if (other === line && place <= at) {
-            return;
-          }
-
-          for (const [t, s] of meet(side, crossing)) {
-            // Sides that follow each other always meet there.
-            const next = other === line && (place === at + 1 ? t > 1 - onEnd && s < onEnd : line.closed && at === 0 && place === line.sides.length - 1 && t < onEnd && s > 1 - onEnd);
-            if (!next) {
-              line.cuts.push(at + t);
-              other.cuts.push(place + s);
-            }
-          }
-        });
-      }
-    });
-  });
   // An end that lies on another line, or on another side of its own, cuts that, also where rounding leaves it a little short of it.
   for (const line of lines.filter(({ closed }) => !closed)) {
     for (const [own, end] of [[0, line.sides[0]!.curve[0]], [line.sides.length - 1, line.sides.at(-1)!.curve[3]]] as const) {
@@ -74,8 +59,9 @@ export async function createTrimmer(shapes: readonly VectorShape[]) {
     sweep(point: Point) {
       if (last && (last.x !== point.x || last.y !== point.y)) {
         const way = sideOf(linePart([last, last, point, point], 0, 1));
-        for (const line of lines) {
-          line.sides.forEach((side, at) => meet(way, side).forEach(([, t]) => pick(line, at + t)));
+        const near = all.filter(({ side }) => !apart(way, side));
+        for (const { other, there } of crossingsWith(way.curve, near.map(({ side }) => side.curve))) {
+          pick(near[other]!.line, near[other]!.at + there);
         }
       }
 
@@ -204,8 +190,8 @@ export async function createTrimmer(shapes: readonly VectorShape[]) {
 
 export type Trimmer = Awaited<ReturnType<typeof createTrimmer>>;
 
-/** One side of a line: its curve, evenly paced where it is straight, as the crossings are found with it. */
-type Side = { curve: Curve; /** The places of the line's own curves it goes between. */ from: number; to: number; segment: Path[number]; left: number; top: number; right: number; bottom: number };
+/** One side of a line: its curve, evenly paced where it is `straight`. */
+type Side = { curve: Curve; /** The places of the line's own curves it goes between. */ from: number; to: number; straight?: true; left: number; top: number; right: number; bottom: number };
 /** A line of a shape. `cuts` are its crossings, each the index of a side and how far along that. `alone` is the only one of its shape. */
 type Line = { shape: VectorShape; sides: Side[]; closed: boolean; alone: boolean; cuts: number[]; widths?: { stops: readonly WidthStop[]; along: LineWidths } };
 /** A line as it is put back. */
@@ -220,21 +206,18 @@ type Run = Rest & {
 function linesOf(shape: VectorShape): Line[] {
   const all = placedLines(shape).filter(({ parts }) => parts.length);
   return all.map(({ parts, closed, widths }) => {
-    const sides = parts.map(sideOf).filter(({ left, right, top, bottom }) => right > left || bottom > top);
+    const sides = parts.map(sideOf).filter(({ left, right, top, bottom }) => Math.max(right - left, bottom - top) > 1e-9);
     return {
       shape, sides, closed, alone: all.length === 1, cuts: [], ...(widths && { widths: { stops: widths, along: createLineWidths(parts, widths, closed) } })
     };
-  });
+  }).filter(({ sides }) => sides.length);
 }
 
-function sideOf({ curve, from: start, to: end, straight }: LinePart): Side {
-  const [from, out, into, to] = curve;
-  const pair = ({ x, y }: Point): [number, number] => [x, y];
+function sideOf(part: LinePart): Side {
+  const { curve } = part;
   const [xs, ys] = [curve.map(({ x }) => x), curve.map(({ y }) => y)];
   return {
-    curve, from: start, to: end,
-    segment: straight ? ['L', pair(from), pair(to)] : ['C', pair(from), pair(out), pair(into), pair(to)],
-    left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys)
+    ...part, left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys)
   };
 }
 
@@ -245,6 +228,27 @@ function apart(a: Side, b: Side, by = 0) {
 function placeAt({ sides }: Line, at: number): Point {
   const side = Math.min(Math.floor(at), sides.length - 1);
   return curvePoint(sides[side]!.curve, at - side);
+}
+
+/** Whether `line` goes on from one of its sides to another at `point`, with nothing but specks between them. */
+function leads({ sides, closed }: Line, from: number, to: number, point: Point) {
+  for (let at = from; near(sides[at]!.curve[3], point);) {
+    at = (at + 1) % sides.length;
+    if (at === 0 && !closed) {
+      return false;
+    }
+
+    if (at === to) {
+      return true;
+    }
+
+    const { left, top, right, bottom } = sides[at]!;
+    if (Math.max(right - left, bottom - top) > together) {
+      return false;
+    }
+  }
+
+  return false;
 }
 
 /** The pieces between the crossings of `line`; on a closed one the last goes on over its start. */
@@ -262,7 +266,7 @@ function piecesOf({ closed, cuts, sides }: Line): [number, number][] {
 function slice({ sides }: Line, from: number, to: number): Curve[] {
   const curves: Curve[] = [];
   for (let side = Math.floor(from); side < to; side++) {
-    const { curve, segment } = sides[side % sides.length]!;
+    const { curve, straight } = sides[side % sides.length]!;
     const [begin, end] = [Math.max(0, from - side), Math.min(1, to - side)];
     if (end - begin <= onEnd) {
       continue;
@@ -270,7 +274,7 @@ function slice({ sides }: Line, from: number, to: number): Curve[] {
 
     const shorter = end < 1 ? splitCurve(curve, end)[0] : curve;
     const [start, out, into, stop] = begin > 0 ? splitCurve(shorter, begin / end)[1] : shorter;
-    curves.push(segment[0] === 'L' ? [start, start, stop, stop] : [start, out, into, stop]);
+    curves.push(straight ? [start, start, stop, stop] : [start, out, into, stop]);
   }
 
   return curves;
@@ -423,5 +427,3 @@ const together = 0.02;
 
 /** The share of a side that is as good as its end. */
 const onEnd = 1e-5;
-/** How exactly crossings are found, as path-bool does by default. */
-const precision = { point: 1e-6, linear: 1e-4, param: 1e-8, collinear: 0 };

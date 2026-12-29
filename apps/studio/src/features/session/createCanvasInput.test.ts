@@ -33,6 +33,7 @@ describe('createSessionCanvasRouter', () => {
       lineWidth: action(),
       shapeGradient: action(),
       reshape: action(),
+      areas: action(),
       shape: action()
     }, () => new Set());
 
@@ -48,6 +49,7 @@ describe('createSessionCanvasRouter', () => {
       'text',
       'pen',
       'pencil',
+      'areas',
       'line-width',
       'reshape',
       'shape-gradient',
@@ -76,6 +78,7 @@ describe('createSessionCanvasRouter', () => {
       lineWidth: action(),
       shapeGradient: action(),
       reshape: action(),
+      areas: action(),
       shape: action(true)
     }, () => active);
 
@@ -119,6 +122,7 @@ describe('createSessionCanvasRouter', () => {
       lineWidth: action(),
       shapeGradient: action(),
       reshape: action(),
+      areas: action(),
       shape: action(true)
     }, () => new Set());
 

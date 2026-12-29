@@ -15,7 +15,7 @@ import type { ShapeGradient } from '../shape-gradient';
 import type { Pen } from '../pen';
 import type { Pencil } from '../pencil';
 import { reshapeKinds, type Reshape } from '../reshape';
-import { alignedAtLeast, alignments, combinations, orderSteps, outlinedParts, reaches, shapeKinds, vectorCommandSchema, vectorEdit, type Shapes } from '../shapes';
+import { alignedAtLeast, alignments, areaUses, combinations, maxGap, orderSteps, outlinedParts, reaches, shapeKinds, vectorCommandSchema, vectorEdit, type Shapes } from '../shapes';
 import { lineHeights, textAligns, textSizes, trackings, type Text } from '../text';
 import { settleEdit } from './operatorSettlement';
 import { defineDocumentOperator, defineLocalOperator, type AnyOperator } from './defineOperator';
@@ -108,6 +108,16 @@ export function createToolOperators(): readonly AnyOperator<ToolOperatorContext>
       description: 'Switches to the shape tool with its pencil, which makes clean paths of lines drawn by hand and cuts lines where they cross.',
       run: (s) => {
         s.shapes.update({ kind: 'pencil' });
+        s.chooseTool('shape');
+      }
+    }),
+    localOperator({
+      id: 'tool.chooseAreas',
+      label: 'Areas',
+      category: 'tool',
+      description: 'Switches to the shape tool with its areas, which fills what lies between lines and joins or cuts parts of shapes.',
+      run: (s) => {
+        s.shapes.update({ kind: 'areas' });
         s.chooseTool('shape');
       }
     }),
@@ -283,7 +293,7 @@ export function createToolOperators(): readonly AnyOperator<ToolOperatorContext>
       params: z.object({
         kind: z.enum(shapeKinds), snaps: z.boolean(), filled: z.boolean(), stroked: z.boolean(), penFilled: z.boolean(), penStroked: z.boolean(),
         width: z.number(), radius: z.number(), smoothing: z.number().int().min(0).max(maxStabilizerLevel), pressure: z.boolean(),
-        reach: z.number().min(reaches.min).max(reaches.max)
+        reach: z.number().min(reaches.min).max(reaches.max), areas: z.enum(areaUses), gap: z.number().min(0).max(maxGap)
       }).partial(),
       run: (s, patch) => s.shapes.update(patch)
     }),

@@ -21,6 +21,7 @@ import { RecordingControls } from '../../features/recording';
 import { SelectionActions } from '../../features/selection';
 import { LineWidthControls } from '../../features/line-width';
 import { PencilControls } from '../../features/pencil';
+import { AreasControls } from '../../features/areas';
 import { ReshapeControls } from '../../features/reshape';
 import { ShapeGradientControls } from '../../features/shape-gradient';
 import { ShapeBar } from '../../features/shapes';
@@ -638,7 +639,7 @@ export function LegoStudio(
                   kind={session.tools.tool() === 'shape' && !writing() ? session.tools.shapes.settings().kind : undefined}
                   look={session.tools.shapes.look(writtenShape())}
                   color={session.tools.current().color}
-                  paints={session.tools.tool() === 'shape' || !!writing() || session.tools.shapes.chosen().length > 0}
+                  paints={(session.tools.tool() === 'shape' && !session.tools.areas.view()) || !!writing() || session.tools.shapes.chosen().length > 0}
                   selected={writing() ? 0 : session.tools.shapes.chosen().length}
                   several={
                     session.tools.shapes.settings().kind === 'select' || (session.tools.pen.works() && !session.tools.pen.drawing())
@@ -706,6 +707,14 @@ export function LegoStudio(
                       onStop={(patch) => void services.operators.dispatch('shapeGradient.setStop', patch, { source: 'session' })}
                       onPreview={(alpha) => void (alpha === undefined ? session.tools.shapeGradient.revert() : session.tools.shapeGradient.setStop({ alpha }, false))}
                       onRemove={() => void services.operators.dispatch('shapeGradient.delete', undefined, { source: 'session' })}
+                    />
+                  </Show>
+                  <Show when={session.tools.areas.view()}>
+                    <AreasControls
+                      use={session.tools.shapes.settings().areas}
+                      gap={session.tools.shapes.settings().gap}
+                      onUse={(areas) => void services.operators.dispatch('shape.configure', { areas }, { source: 'session' })}
+                      onGap={(gap) => void services.operators.dispatch('shape.configure', { gap }, { source: 'session' })}
                     />
                   </Show>
                   <Show when={session.tools.reshape.view()}>

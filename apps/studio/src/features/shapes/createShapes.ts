@@ -20,8 +20,8 @@ import type { VectorCommand } from './vectorEdit';
  * vector layer or on a new one, and selects it; a tap selects the shape under it, on any vector layer. A drag that
  * starts on a selected shape moves what is selected, and with `select` chosen a drag takes hold of any shape, or beside
  * them picks those that its box touches. Several shapes are of one layer; Shift or `several` puts more to them.
- * With `pen`, `pencil`, `width`, `reshape` or `gradient` chosen the contacts are theirs, see `createPen`, `createPencil`, `createLineWidth`,
- * `createReshape` and `createShapeGradient`. Touch keeps navigating. Text among the shapes is changed as they are, but written by the text tool. Changes show at once and are kept, as one undo step, when the drag ends; a cancelled drag changes nothing.
+ * With `pen`, `pencil`, `width`, `reshape`, `gradient` or `areas` chosen the contacts are theirs, see `createPen`, `createPencil`, `createLineWidth`,
+ * `createReshape`, `createShapeGradient` and `createAreas`. Touch keeps navigating. Text among the shapes is changed as they are, but written by the text tool. Changes show at once and are kept, as one undo step, when the drag ends; a cancelled drag changes nothing.
  * What is moved, resized or drawn snaps to the sides and middles of the other shapes and the frames in view, unless the
  * settings say otherwise.
  * Must be created within a Solid owner.
@@ -129,7 +129,7 @@ export function createShapes(options: {
       }
 
       const { kind, width, radius } = settings();
-      const { fill, stroke } = paint(kind === 'select' || kind === 'width' || kind === 'reshape' || kind === 'gradient' ? 'rect' : kind === 'pencil' ? 'pen' : kind);
+      const { fill, stroke } = paint(kind === 'select' || kind === 'width' || kind === 'reshape' || kind === 'gradient' || kind === 'areas' ? 'rect' : kind === 'pencil' ? 'pen' : kind);
       return { kind, fill, stroke: stroke?.color, width, radius, opacity: 1 };
     },
     deselect: () => setSelection(undefined),
@@ -177,6 +177,8 @@ export function createShapes(options: {
         }
       }
     },
+    /** Selects shapes of a layer, or with none lets go of all. */
+    choose: (layerId: string, ids: readonly string[]) => (ids.length ? choose({ layerId, ids }) : void setSelection(undefined)),
     /** Selects a shape and makes its layer active; resolves once that is so. */
     select,
     /**
@@ -339,7 +341,7 @@ export function createShapes(options: {
         } else if (kind === 'select') {
           contact.box = boxOf(start, point);
           setBox(contact.box);
-        } else if (kind !== 'pen' && kind !== 'pencil' && kind !== 'width' && kind !== 'reshape' && kind !== 'gradient') {
+        } else if (kind !== 'pen' && kind !== 'pencil' && kind !== 'width' && kind !== 'reshape' && kind !== 'gradient' && kind !== 'areas') {
           contact.snap ??= snapping([]);
           contact.from ??= movedPoint(start, contact.snap(start));
           const end = movedPoint(point, shiftKey ? noSnap() : contact.snap(point));
@@ -604,9 +606,9 @@ export type ShapeSettings = {
   /**
    * What a drag draws; `select` draws nothing and takes hold of the shapes there are, `pen` works on their points,
    * `pencil` draws lines by hand, `width` makes lines wider and thinner on their way, `reshape` pushes outlines and
-   * `gradient` has colors run into each other.
+   * `gradient` has colors run into each other. `areas` works on what lies between outlines.
    */
-  kind: ShapeKind | 'select' | 'pen' | 'pencil' | 'width' | 'reshape' | 'gradient';
+  kind: ShapeKind | 'select' | 'pen' | 'pencil' | 'width' | 'reshape' | 'gradient' | 'areas';
   filled: boolean;
   stroked: boolean;
   /** Whether what is moved, resized or drawn snaps to other shapes and frames. */
@@ -624,7 +626,16 @@ export type ShapeSettings = {
   pressure: boolean;
   /** How far around a press an outline is pushed along, in CSS pixels. */
   reach: number;
+  /** What becomes of the areas between lines that are swept over: a fill, one shape, or nothing. */
+  areas: AreaUse;
+  /** How far apart the ends of lines may be for an area to count as closed, in pixels of the drawing. */
+  gap: number;
 };
+
+export type AreaUse = (typeof areaUses)[number];
+export const areaUses = ['fill', 'join', 'cut'] as const;
+/** The widest gap between lines that the bar offers to close. */
+export const maxGap = 200;
 
 /** What the tool's bar shows; see `look` of {@link createShapes}. */
 export type ShapeLook = {
@@ -641,10 +652,10 @@ export type ShapeLook = {
 export type ShapeStyle = { fill?: string | null; stroke?: string | null; width?: number; radius?: number; opacity?: number };
 
 /** What the tool can do, in the order the bar lists it. */
-export const shapeKinds = ['select', 'pen', 'pencil', 'width', 'reshape', 'gradient', 'rect', 'ellipse', 'line'] as const satisfies readonly ShapeSettings['kind'][];
+export const shapeKinds = ['select', 'pen', 'pencil', 'width', 'reshape', 'gradient', 'areas', 'rect', 'ellipse', 'line'] as const satisfies readonly ShapeSettings['kind'][];
 
 /** The kinds that work on the selected shape. */
-const keepsSelection: ReadonlySet<ShapeSettings['kind']> = new Set(['select', 'pen', 'width', 'reshape', 'gradient']);
+const keepsSelection: ReadonlySet<ShapeSettings['kind']> = new Set(['select', 'pen', 'width', 'reshape', 'gradient', 'areas']);
 
 /** A shape and the layer it is on. */
 export type PlacedShape = { layerId: string; shape: VectorShape };
@@ -709,7 +720,7 @@ const tapSlop = 4;
 const duplicateOffset = 16;
 
 const defaultSettings: ShapeSettings = {
-  kind: 'rect', snaps: true, filled: true, stroked: false, penFilled: false, penStroked: true, width: 8, radius: 0, smoothing: 10, pressure: true, reach: 90
+  kind: 'rect', snaps: true, filled: true, stroked: false, penFilled: false, penStroked: true, width: 8, radius: 0, smoothing: 10, pressure: true, reach: 90, areas: 'fill', gap: 8
 };
 
 /** Stored settings, with defaults for missing or invalid values. */
@@ -730,6 +741,8 @@ function readSettings(parsed: unknown): ShapeSettings {
     penStroked: flag('penStroked'),
     pressure: flag('pressure'),
     reach: typeof stored.reach === 'number' && stored.reach >= reaches.min && stored.reach <= reaches.max ? stored.reach : defaultSettings.reach,
+    areas: areaUses.find((use) => use === stored.areas) ?? defaultSettings.areas,
+    gap: typeof stored.gap === 'number' && stored.gap >= 0 && stored.gap <= maxGap ? stored.gap : defaultSettings.gap,
     width: length(stored.width, 1, defaultSettings.width),
     radius: length(stored.radius, 0, defaultSettings.radius),
     smoothing: typeof stored.smoothing === 'number' && Number.isInteger(stored.smoothing) && stored.smoothing >= 0 && stored.smoothing <= maxStabilizerLevel

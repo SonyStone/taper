@@ -1,6 +1,6 @@
 // The shape tool: shapes of vector layers, drawn, chosen and changed on the canvas.
 export { alignedAtLeast, alignments, movedBeside, orderSteps, type Alignment, type OrderStep } from './arrangeShapes';
-export { bandArea, combinations, evenOddArea, withSmooth, type Combination } from './combineShapes';
+export { areaShape, bandArea, combinations, evenOddArea, withSmooth, type Combination } from './combineShapes';
 export * from './createShapes';
 export { outlinedParts, type Outlined } from './outlineShapes';
 export * from './ShapeBar';

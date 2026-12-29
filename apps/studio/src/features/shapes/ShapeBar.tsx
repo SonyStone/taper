@@ -384,6 +384,7 @@ const kinds: Record<ShapeSettings['kind'], { label: string; title: string; icon:
   width: { label: 'Line widths', title: 'Line widths: drag away from the line to make it wider there · Shift+W', icon: 'widthLine' },
   reshape: { label: 'Reshape', title: 'Reshape: push, twirl, smooth or thicken the outline of a shape with a brush · R', icon: 'reshape' },
   gradient: { label: 'Gradient', title: 'Gradient: drag over a shape to paint it with colors that run into each other · Shift+G', icon: 'gradientHandles' },
+  areas: { label: 'Areas', title: 'Areas: fill what lies between lines, and join or cut parts of shapes · K', icon: 'areas' },
   rect: { label: 'Rectangle', title: 'Rectangle: drag to draw, Shift for a square', icon: 'shapeRect' },
   ellipse: { label: 'Ellipse', title: 'Ellipse: drag to draw, Shift for a circle', icon: 'shapeEllipse' },
   line: { label: 'Line', title: 'Line: drag to draw, Shift for straight ones', icon: 'shapeLine' }

@@ -9,7 +9,8 @@ import { z } from 'zod';
  * undo step. `add` puts a shape on top of the active vector layer, or into a new one above where another layer is active;
  * `add-layer` puts shapes into a new layer above the active one, whatever that is;
  * `replace` puts shapes where the topmost of some others was, which go, or on top where there are none to go; one
- * that keeps its id keeps its place. `order` puts all shapes of a layer in the order of `ids`, bottom to top.
+ * that keeps its id keeps its place. `insert` puts one at a place among the others, counted from the bottom.
+ * `order` puts all shapes of a layer in the order of `ids`, bottom to top.
  * `split` puts several shapes in the place of each of some others.
  * `look` changes how a layer shows its shapes (see `ShapeLook`). `preview` shows shapes changed without changing the
  * drawing, until `put` keeps them or `cancel` drops them. Runs in the drawing engine's realm.
@@ -91,6 +92,10 @@ export const vectorEdit = defineDocumentEdit({
         const left = (shapes: readonly VectorShape[]) => shapes.filter(({ id }) => !gone.has(id)).map((shape) => staying.get(shape.id) ?? shape);
         return changed(layer, [...left(layer.shapes.slice(0, place)), ...added, ...left(layer.shapes.slice(place))]);
       }
+      case 'insert': {
+        const layer = shapedLayer(context, command.layerId);
+        return changed(layer, layer.shapes.toSpliced(command.place, 0, command.shape));
+      }
       case 'order': {
         const layer = shapedLayer(context, command.layerId);
         const byId = new Map(layer.shapes.map((shape) => [shape.id, shape]));
@@ -131,6 +136,7 @@ export const vectorCommandSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('cancel') }),
   z.object({ action: z.literal('put'), layerId: z.string(), shapes: z.array(vectorShapeSchema) }),
   z.object({ action: z.literal('replace'), layerId: z.string(), ids: z.array(z.string()), shapes: z.array(vectorShapeSchema) }),
+  z.object({ action: z.literal('insert'), layerId: z.string(), place: z.number().int().nonnegative(), shape: vectorShapeSchema }),
   z.object({ action: z.literal('order'), layerId: z.string(), ids: z.array(z.string()).max(5_000) }),
   z.object({
     action: z.literal('split'), layerId: z.string(),

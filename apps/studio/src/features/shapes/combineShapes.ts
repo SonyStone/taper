@@ -16,13 +16,13 @@ export const combinations = ['unite', 'subtract', 'intersect', 'exclude'] as con
  */
 export async function combineShapes(shapes: readonly VectorShape[], how: Combination): Promise<VectorShape | undefined> {
   const { combine } = await loadGeometry();
-  return shapeOf(combine(shapes.map(placedOutline), how), shapes.at(how === 'subtract' ? 0 : -1)!);
+  return areaShape(combine(shapes.map(placedOutline), how), shapes.at(how === 'subtract' ? 0 : -1)!);
 }
 
 /** `shape` without the area of `over`, undefined where nothing of it is left. */
 export async function cutArea(shape: VectorShape, over: VectorShape): Promise<VectorShape | undefined> {
   const { combine } = await loadGeometry();
-  return shapeOf(combine([placedOutline(shape), placedOutline(over)], 'subtract'), shape);
+  return areaShape(combine([placedOutline(shape), placedOutline(over)], 'subtract'), shape);
 }
 
 /** The outline of all that `areas` cover together, each contours to fill by the nonzero rule; undefined for nothing. */
@@ -56,8 +56,8 @@ type PathGeometry = Extract<VectorGeometry, { kind: 'path' }>;
 /** How far the outline of a line may lie from its contours, in pixels: as much as those from the line. */
 const bandTolerance = 0.15;
 
-/** `areas` as one path with the paint of `painted`. */
-function shapeOf(areas: readonly Contour[], { fill, stroke, opacity }: VectorShape): VectorShape | undefined {
+/** `areas` as one new path with the paint of another shape; undefined for none. */
+export function areaShape(areas: readonly Contour[], { fill, stroke, opacity }: Pick<VectorShape, 'fill' | 'stroke' | 'opacity'>): VectorShape | undefined {
   const subpaths = areas.map(lineOf);
   return subpaths.length
     ? {

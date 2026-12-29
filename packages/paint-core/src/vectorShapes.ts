@@ -388,6 +388,16 @@ export function shapeAt(shapes: readonly VectorShape[], point: Point, reach: num
   });
 }
 
+/**
+ * Tells which points of the drawing the area of `shape` holds, for many of them: that of its fill, or without one what
+ * its closed lines go around. The width of its line does not count.
+ */
+export function shapeArea(shape: VectorShape): (point: Point) => boolean {
+  const { left, top, right, bottom } = shapeBounds(shape);
+  const lines = placedOutline(shape).filter(({ closed }) => closed || shape.fill !== undefined).map(flatten);
+  return (point) => point.x >= left && point.x <= right && point.y >= top && point.y <= bottom && winding(lines, point) !== 0;
+}
+
 /** `shape` as `matrix` moves, turns and scales the drawing under it, its line and its rounded corners included. */
 export function transformShape(shape: VectorShape, matrix: ShapeMatrix): VectorShape {
   const growth = Math.sqrt(Math.abs(matrix[0] * matrix[3] - matrix[1] * matrix[2]));

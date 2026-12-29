@@ -25,6 +25,7 @@ import { createLayerPicker } from '../layers';
 import type { LocalUndo } from '../local-undo';
 import { createQuickShape } from '../quickshape';
 import type { Selection } from '../selection';
+import { createAreas, createDivider } from '../areas';
 import { createLineWidth } from '../line-width';
 import { createShapeGradient } from '../shape-gradient';
 import { createPen } from '../pen';
@@ -234,6 +235,20 @@ export function createSessionTools(options: {
     canEdit: options.canStartEdit
   });
 
+  const areas = createAreas({
+    active: () => tool() === 'shape' && shapes.settings().kind === 'areas',
+    shapes,
+    layers: () => vectorLayersOf(latest(engine.state)),
+    activeLayer: () => latest(engine.state).activeId,
+    color: () => brush().color,
+    hovered,
+    scale: () => camera.camera().zoom,
+    canEdit: options.canStartEdit,
+    commit: options.changeShapes,
+    divide: createDivider(),
+    onError: options.onError
+  });
+
   const fonts = createFonts({ onError: options.onError });
   const text = createText({
     fonts,
@@ -290,6 +305,7 @@ export function createSessionTools(options: {
     lineWidth,
     shapeGradient,
     reshape,
+    areas,
     fonts,
     text,
     hiddenLayer,

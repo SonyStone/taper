@@ -37,6 +37,7 @@ export function createRendererDouble<Overrides extends Partial<Record<keyof Pain
     setMarks: vi.fn(),
     moveFloating: vi.fn(),
     holdPresented: vi.fn(),
+    redraw: vi.fn(),
     setPassTiming: vi.fn<PaintRenderer['setPassTiming']>(),
     prepareOverview: vi.fn(async (..._args: unknown[]) => {}),
     snapshotTools: vi.fn(async () => ({ version: 1 as const })),

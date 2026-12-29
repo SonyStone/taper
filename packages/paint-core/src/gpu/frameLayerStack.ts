@@ -111,6 +111,7 @@ export function createFrameLayerStack(root: TgpuRoot, stats: { folderLevels: num
       memory?: { from: number; keep: number | undefined }
     ) {
       extended?.keepTables(layers);
+      composition.view.keepShapes(new Set(layers.map(({ id }) => id)));
       const { frame, view, pool, region, sources } = composition;
       let next = 0;
       const passes: Passes = { ...composition, slot: () => next++ };

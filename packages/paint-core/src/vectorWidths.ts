@@ -42,6 +42,8 @@ export function createLineWidths(parts: readonly LinePart[], stops: readonly Wid
   const curves = { left: evenly(around, 'left'), right: evenly(around, 'right') };
   const sidesAt = (length: number): Sides => ({ left: curves.left(length), right: curves.right(length) });
   return {
+    /** Whether the width changes on the way. */
+    varies: stops.length > 1,
     /** The length of the whole line, and up to a place of it. */
     whole,
     lengthAt,
@@ -64,66 +66,150 @@ export function createLineWidths(parts: readonly LinePart[], stops: readonly Wid
 
 export type LineWidths = ReturnType<typeof createLineWidths>;
 
+/** How a line looks where it ends and bends; round where it does not say. */
+export type LineFinish = { cap?: 'butt' | 'square' | undefined; join?: 'miter' | 'bevel' | undefined };
+
 /**
- * The area of a line of varying width, what a round pen of that width covers, as contours to fill by the nonzero rule:
- * its two sides, and circles where it turns, ends, or gets thin so fast that a place before covers it. `half` is half the width of its stroke; `flat` ends it without a round. Straight pieces stand for curves, no
- * farther off than a tenth of a pixel.
+ * The area of a line, what a round pen of its width covers, as contours to fill by the nonzero rule. The first goes
+ * along both sides, its ends and bends finished as `finish` says; circles inside of that cover what the sides of a tight
+ * curve fold over, and stand out where the line gets thin so fast that a place before covers it. `half` is half the
+ * width of its stroke. Straight pieces stand for curves, no farther off than about `precision`. The circles inside stay
+ * `inset` away from the edge of the line, for painters that add up how much of a pixel each contour covers.
  */
-export function lineBand(parts: readonly LinePart[], widths: LineWidths, half: number, closed: boolean, flat = false): Point[][] {
+export function lineBand(
+  parts: readonly LinePart[], widths: LineWidths, half: number, closed: boolean, finish: LineFinish = {}, precision = 0.1, inset = precision * 8
+): Point[][] {
   const [left, right, circles]: [Point[], Point[], Point[][]] = [[], [], []];
-  let before: Point | undefined;
-  const put = (point: Point, along: Point, sides: Sides, round: boolean, rises: Sides = { left: 0, right: 0 }) => {
-    const [l, r] = [sides.left * half, sides.right * half];
-    // Facing along the line with y down, its left is this way.
+  let before: { along: Point; sides: Sides } | undefined;
+  const round = (point: Point, along: Point, { left: l, right: r }: Sides, shrink = 0) => {
     const [x, y] = [along.y, -along.x];
-    // Where the line gets wider the pen touches its edge behind its middle, and ahead of that where it gets thinner.
-    const edge = (off: number, rise: number, way: 1 | -1) => {
-      const [back, out] = [-rise * off, Math.sqrt(1 - rise * rise) * off * way];
-      return { x: point.x + along.x * back + x * out, y: point.y + along.y * back + y * out };
-    };
-    left.push(edge(l, rises.left, 1));
-    right.push(edge(r, rises.right, -1));
-    if (round && l + r > 0) {
-      circles.push(circle({ x: point.x + (x * (l - r)) / 2, y: point.y + (y * (l - r)) / 2 }, (l + r) / 2));
+    const radius = ((l + r) / 2) * half - shrink;
+    if (radius > 0) {
+      circles.push(circle({ x: point.x + (x * (l - r) * half) / 2, y: point.y + (y * (l - r) * half) / 2 }, radius, precision));
     }
   };
-  parts.forEach(({ curve, from, to }, index) => {
-    const places = placesOn(curve, half, (t) => widths.sides(from + (to - from) * t));
+  /** Goes around a bend at `point`, whose outer side is on the left or on the right, from one direction to the next. */
+  const bend = (point: Point, from: { along: Point; sides: Sides }, along: Point, sides: Sides) => {
+    const cross = from.along.x * along.y - from.along.y * along.x;
+    const turn = Math.atan2(cross, from.along.x * along.x + from.along.y * along.y);
+    const [outer, inner, side, way] = turn > 0 ? [left, right, 'left', 1] as const : [right, left, 'right', -1] as const;
+    // The inner side goes through the point itself, so that what it folds over is not taken away.
+    inner.push(point);
+    const radius = sides[side] * half;
+    const start = Math.atan2(-from.along.x * way, from.along.y * way);
+    if (finish.join === 'miter' && Math.cos(turn / 2) * miterReach >= 1) {
+      const middle = start + turn / 2;
+      outer.push({ x: point.x + (Math.cos(middle) * radius) / Math.cos(turn / 2), y: point.y + (Math.sin(middle) * radius) / Math.cos(turn / 2) });
+    } else if (!finish.join) {
+      outer.push(...arc(point, radius, start, turn, precision));
+    }
+
+    // Within a cut join there is only room for a smaller one.
+    const room = finish.join ? Math.cos(turn / 2) : 1;
+    round(
+      point, from.along, { left: Math.min(from.sides.left, sides.left) * room, right: Math.min(from.sides.right, sides.right) * room }, inset
+    );
+  };
+  /** Whether the line is cut off straight between part `index` and the one before it, or before the first part. */
+  const cutBefore = (index: number) => {
+    const [earlier, later] = [parts[index - 1] ?? (closed ? parts.at(-1) : undefined), parts[index] ?? (closed ? parts[0] : undefined)];
+    return earlier && later ? !!finish.join && bends(alongCurve(earlier.curve, 1), alongCurve(later.curve, 0)) : !!finish.cap;
+  };
+  parts.forEach(({ curve, from, to, straight }, index) => {
+    const cuts = [...(cutBefore(index) ? [curve[0]] : []), ...(cutBefore(index + 1) ? [curve[3]] : [])];
+    const places = placesOn(curve, half, straight && !widths.varies, (t) => widths.sides(from + (to - from) * t), precision);
     const points = places.map(({ t }) => curvePoint(curve, t));
     const own = places.map(({ t }) => widths.sides(from + (to - from) * t));
     places.forEach(({ steep, t }, step) => {
-      const point = points[step]!;
-      const [a, b] = [Math.max(0, step - 1), Math.min(places.length - 1, step + 1)];
-      const run = Math.hypot(points[b]!.x - points[a]!.x, points[b]!.y - points[a]!.y) || 1;
-      const rise = (side: 'left' | 'right') => (flat ? 0 : Math.max(-0.98, Math.min(0.98, ((own[b]![side] - own[a]![side]) * half) / run)));
-      const along = alongCurve(curve, t);
-      const ends = !closed && !flat && ((index === 0 && step === 0) || (index === parts.length - 1 && step === places.length - 1));
-      const turn = before ? Math.abs(before.x * along.y - before.y * along.x) + (before.x * along.x + before.y * along.y < 0 ? 2 : 0) : 0;
-      if (step === 0 && index > 0 && turn > 1e-3) {
-        // The inner side of a bend goes through its point, so that what it folds over is not taken away.
-        left.push(point);
-        right.push(point);
+      const [point, along, sides] = [points[step]!, alongCurve(curve, t), own[step]!];
+      if (step === 0 && before && bends(before.along, along)) {
+        bend(point, before, along, sides);
       }
 
-      put(point, along, own[step]!, ends || turn > 0.12 || (steep && !flat), { left: rise('left'), right: rise('right') });
-      before = along;
+      const [a, b] = [Math.max(0, step - 1), Math.min(places.length - 1, step + 1)];
+      const run = Math.hypot(points[b]!.x - points[a]!.x, points[b]!.y - points[a]!.y) || 1;
+      const rise = (side: 'left' | 'right') => Math.max(-0.98, Math.min(0.98, ((own[b]![side] - own[a]![side]) * half) / run));
+      // Facing along the line with y down, its left is this way.
+      const [x, y] = [along.y, -along.x];
+      // Where the line gets wider the pen touches its edge behind its middle, and ahead of that where it gets thinner.
+      const edge = (side: 'left' | 'right', way: 1 | -1) => {
+        const [off, slope] = [sides[side] * half, finish.cap ? 0 : rise(side)];
+        const [back, out] = [-slope * off, Math.sqrt(1 - slope * slope) * off * way];
+        return { x: point.x + along.x * back + x * out, y: point.y + along.y * back + y * out };
+      };
+      left.push(edge('left', 1));
+      right.push(edge('right', -1));
+      const turn = step ? Math.abs(Math.atan2(before!.along.x * along.y - before!.along.y * along.x, before!.along.x * along.x + before!.along.y * along.y)) : 0;
+      if (steep && !finish.cap) {
+        round(point, along, sides);
+      } else if (turn > 1e-6 && run / (b - a) / turn < Math.max(sides.left, sides.right) * half * 1.1) {
+        // Tighter than the line is wide: its inner side runs backwards over what the outer one goes around. The circle
+        // stays within a straight cut near it.
+        const room = Math.min(...cuts.map(({ x, y }) => Math.hypot(point.x - x, point.y - y)));
+        round(point, along, sides, Math.max(inset, ((sides.left + sides.right) / 2) * half - room));
+      }
+
+      before = { along, sides };
     });
   });
-  if (!left.length) {
+  if (!left.length || !before) {
     return [];
   }
 
+  const [first, last] = [parts[0]!, parts.at(-1)!];
   if (closed) {
-    const [first, last] = [alongCurve(parts[0]!.curve, 0), before!];
-    if (first.x * last.x + first.y * last.y < 0.995) {
-      put(parts[0]!.curve[0], first, widths.sides(parts[0]!.from), true);
+    const along = alongCurve(first.curve, 0);
+    if (bends(before.along, along)) {
+      bend(first.curve[0], before, along, widths.sides(first.from));
     }
 
     return [left, right.reverse(), ...circles];
   }
 
-  return [[...left, ...right.reverse()], ...circles];
+  /** The end of the line at `point`, seen along `along` out of it, from its edge `from` to `to`. */
+  const cap = (point: Point, along: Point, from: Point, to: Point): Point[] => {
+    const wide = Math.hypot(to.x - from.x, to.y - from.y) / 2;
+    if (finish.cap || wide < precision) {
+      const ahead = finish.cap === 'square' ? wide : 0;
+      return ahead ? [{ x: from.x + along.x * ahead, y: from.y + along.y * ahead }, { x: to.x + along.x * ahead, y: to.y + along.y * ahead }] : [];
+    }
+
+    const center = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
+    // Both edges lie on the round of the pen; where they are not across from each other its middle is the point.
+    const middle = Math.abs((center.x - point.x) * along.x + (center.y - point.y) * along.y) > precision ? point : center;
+    const [start, end] = [from, to].map(({ x, y }) => Math.atan2(y - middle.y, x - middle.x)) as [number, number];
+    // Out of the line the round goes the way its sides do.
+    const turn = ((end - start) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI);
+    return arc(middle, Math.hypot(from.x - middle.x, from.y - middle.y), start, turn, precision);
+  };
+  const start = alongCurve(first.curve, 0);
+  return [[
+    ...left, ...cap(last.curve[3], before.along, left.at(-1)!, right.at(-1)!),
+    ...right.toReversed(), ...cap(first.curve[0], { x: -start.x, y: -start.y }, right[0]!, left[0]!)
+  ], ...circles];
 }
+
+/** Whether a line going along `a` and then along `b` has a bend. */
+function bends(a: Point, b: Point) {
+  return Math.abs(a.x * b.y - a.y * b.x) > 1e-3 || a.x * b.x + a.y * b.y < 0;
+}
+
+/** Points on a circle from the angle `start` on over `turn`, both without its ends. */
+function arc(center: Point, radius: number, start: number, turn: number, precision: number): Point[] {
+  const steps = Math.ceil(Math.abs(turn) / stepAngle(radius, precision));
+  return Array.from({ length: Math.max(0, steps - 1) }, (_, index) => {
+    const angle = start + (turn * (index + 1)) / steps;
+    return { x: center.x + Math.cos(angle) * radius, y: center.y + Math.sin(angle) * radius };
+  });
+}
+
+/** The angle over which a straight side strays `precision` from a circle. */
+function stepAngle(radius: number, precision: number) {
+  return radius > precision ? Math.min(Math.PI / 4, 2 * Math.acos(1 - precision / radius)) : Math.PI / 2;
+}
+
+/** How many times the width of the line a pointed join may be long. */
+const miterReach = 4;
 
 /** `stops` in order at the places `place` gives them, those without one left out and one of any two at the same kept. */
 export function movedStops(stops: readonly WidthStop[], place: (stop: WidthStop) => number | undefined): WidthStop[] {
@@ -152,8 +238,14 @@ export function joinedStops(
 }
 
 /** Places along a curve for the points of its sides, closer where its width changes much, and whether it does that steeply there. */
-function placesOn(curve: Curve, half: number, sides: (t: number) => Sides): { t: number; steep: boolean }[] {
-  const steps = stepsOf(curve, half);
+function placesOn(
+  curve: Curve, half: number, plain: boolean | undefined, sides: (t: number) => Sides, precision: number
+): { t: number; steep: boolean }[] {
+  if (plain) {
+    return [{ t: 0, steep: false }, { t: 1, steep: false }];
+  }
+
+  const steps = stepsOf(curve, half, precision);
   const widthAt = (t: number) => {
     const { left, right } = sides(t);
     return ((left + right) / 2) * half;
@@ -165,7 +257,7 @@ function placesOn(curve: Curve, half: number, sides: (t: number) => Sides): { t:
     const [next, nextWidth] = [curvePoint(curve, to), widthAt(to)];
     const change = Math.abs(nextWidth - width);
     const steep = change > steepness * Math.hypot(next.x - point.x, next.y - point.y);
-    const parts = Math.min(24, Math.max(1, Math.ceil(change / 1.5)));
+    const parts = Math.min(24, Math.max(1, Math.ceil(change / (15 * precision))));
     places.at(-1)!.steep ||= steep;
     for (let part = 1; part <= parts; part++) {
       places.push({ t: from + ((to - from) * part) / parts, steep });
@@ -181,14 +273,14 @@ function placesOn(curve: Curve, half: number, sides: (t: number) => Sides): { t:
 const steepness = 0.4;
 
 /** The steps of a curve that is `half` wide on its sides: by how far it bends off its chord, how much it turns, and how long it is. */
-function stepsOf(curve: Curve, half: number): number {
+export function stepsOf(curve: Curve, half: number, precision: number): number {
   const [from, out, into, to] = curve;
   const legs = [[from, out], [out, into], [into, to]].map(([a, b]) => ({ x: b!.x - a!.x, y: b!.y - a!.y })).filter(({ x, y }) => x || y);
   const length = legs.reduce((sum, { x, y }) => sum + Math.hypot(x, y), 0);
   const turn = legs.slice(1).reduce((sum, leg, index) => sum + Math.abs(Math.atan2(legs[index]!.x * leg.y - legs[index]!.y * leg.x, legs[index]!.x * leg.x + legs[index]!.y * leg.y)), 0);
-  // A step of an arc of radius r that turns by a strays r a² / 8 from it.
+  // A step of an arc of radius r that turns by a strays r a² / 8 from it. The turn is not even along the curve.
   const outer = turn ? length / turn + half : 0;
-  return Math.min(256, Math.max(1, Math.ceil(turn / Math.sqrt(0.8 / Math.max(outer, 1))), Math.ceil(length / 12)));
+  return Math.min(512, Math.max(1, Math.ceil((turn * 1.5) / Math.sqrt((8 * precision) / Math.max(outer, precision * 10))), half ? Math.ceil(length / (120 * precision)) : 1));
 }
 
 /** The unit vector along `curve` at `t`, also at an end whose handle lies on it. */
@@ -208,12 +300,8 @@ export function alongCurve([p0, p1, p2, p3]: Curve, t: number): Point {
 }
 
 /** The polygon of a circle, turning the way the sides of a line do. */
-function circle(center: Point, radius: number): Point[] {
-  const count = Math.max(8, Math.ceil(Math.PI / Math.acos(Math.max(0, 1 - 0.1 / Math.max(radius, 0.2)))));
-  return Array.from({ length: count }, (_, index) => {
-    const angle = (index / count) * 2 * Math.PI;
-    return { x: center.x + Math.cos(angle) * radius, y: center.y + Math.sin(angle) * radius };
-  });
+function circle(center: Point, radius: number, precision: number): Point[] {
+  return [{ x: center.x + radius, y: center.y }, ...arc(center, radius, 0, 2 * Math.PI, precision)];
 }
 
 /** The value of `side` along a line, through `stops`: Fritsch and Carlson's monotone cubic interpolation. */

@@ -120,7 +120,8 @@ it('accepts the preview before its reply and fences the floating frame before co
       },
       submitted: () => ready ? frame.promise : Promise.resolve(),
       restore() { order.push('restore'); },
-      holdPresented() { order.push('hold'); }
+      holdPresented() { order.push('hold'); },
+      redraw() {}
     })
   }), {
     clock: time.clock,

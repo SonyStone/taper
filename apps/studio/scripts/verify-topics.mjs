@@ -72,7 +72,8 @@ export const topics = [
   { pattern: /\/features\/(?:color|color-wheel|coolorus-wheel|hue-triangle|mixing-palette)\//, specs: ['pen-menu', 'there-and-back'] },
   { pattern: /\/features\/(?:fill|gradient|hidden-layer|local-undo|selection)\/|\/shared\/(?:floodFill|sampleArea|paintTools)/, specs: ['session-features', 'tool-edges'] },
   { pattern: /\/features\/(?:fonts|text)\/|\/paint-core\/src\/psdText/, specs: ['fonts', 'text', 'psd-text'] },
-  { pattern: /\/features\/shapes\/|^packages\/paint-core\/src\/vector/, specs: ['line-width', 'pen-paths', 'pencil-lines', 'reshape', 'shape-combine', 'shapes', 'svg-files', 'text'] },
+  { pattern: /^packages\/paint-core\/src\/gpu\/shape/, specs: ['line-width', 'shapes', 'svg-files', 'vector-display'] },
+  { pattern: /\/features\/shapes\/|^packages\/paint-core\/src\/vector/, specs: ['line-width', 'pen-paths', 'pencil-lines', 'reshape', 'shape-combine', 'shapes', 'svg-files', 'text', 'vector-display'] },
   { pattern: /\/features\/pencil\/|^packages\/paint-core\/src\/pathFit/, specs: ['pencil-lines', 'reshape'] },
   { pattern: /\/features\/reshape\//, specs: ['reshape'] },
   { pattern: /\/features\/line-width\//, specs: ['line-width'] },
@@ -123,9 +124,9 @@ export const topics = [
 const rendering = [
   /^packages\/(?:abr-brush|abr-paint|paint-gpu|solid-gpu)\//,
   /^packages\/paint-core\/src\/(?:gpu|composition|assets)\//,
-  /^packages\/paint-core\/src\/(?:adjustments|blend|brush|camera|canvasMarks|colorTable|document|effectCoverage|frame|layer|mask|pageWork|pixelProvenance|selectionMask|stroke|symmetry|tile|virtualPages)/,
+  /^packages\/paint-core\/src\/(?:adjustments|blend|brush|camera|canvasMarks|colorTable|document|effectCoverage|frame|layer|mask|pageWork|pixelProvenance|selectionMask|stroke|symmetry|tile|vector|virtualPages)/,
   /^packages\/paint-core\/src\/(?:runtime\/(?:editService|effectService|strokeService|viewportService|paintKernel)|\w*Stroke)/,
   // Edits whose engine half paints.
-  /^apps\/studio\/src\/features\/(?:fill|gradient|selection|transform|local-undo)\/\w*Edit/,
+  /^apps\/studio\/src\/features\/(?:fill|gradient|selection|shapes|transform|local-undo)\/\w*Edit/,
   /^apps\/studio\/src\/(?:features\/engine\/|shared\/floodFill)/
 ];

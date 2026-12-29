@@ -285,7 +285,7 @@ function setup(tapDistance = 0) {
             floating: { show: () => {}, move: () => {}, clear: async () => {} },
             history: [],
             revision: 0,
-            preview: { show: () => {}, clear: () => {} }
+            preview: { show: () => {}, showShapes: () => {}, clear: () => {} }
           },
           parsed
         )

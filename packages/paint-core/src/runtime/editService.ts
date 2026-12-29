@@ -10,6 +10,7 @@ import { frameContents } from '../frame';
 import { coverageReader } from '../layerMask';
 import { appliedMaskTiles, mergeDownTiles, mergeStyledTiles } from '../layerMerge';
 import { orderEffects, type LayerEffect } from '../layerEffects';
+import { changedTiles } from '../vectorTiles';
 import { blendsWithClipped, shownLayers as shownNodes, siblingBelow } from '../layerTree';
 import type { OperationSettlement } from '../operations/documentOperations';
 import { commandModalOperation, modalEditPolicy, type EditInterrupt } from '../operations/modalPolicy';
@@ -365,6 +366,7 @@ async function runEdit(runtime: EditRuntime, command: Command<'edit'>, op: EditT
     runtime.emit({ frameDirty: true });
   };
   let reverted: readonly TileChange[] = [];
+  let previewedTiles: string[] = [];
   let editState = edits.editStates.get(edit.id);
   let result: Awaited<ReturnType<typeof edit.run>>;
   try {
@@ -413,6 +415,7 @@ async function runEdit(runtime: EditRuntime, command: Command<'edit'>, op: EditT
         preview: {
           show(tiles) {
             const previous = edits.tilePreview?.tiles ?? new Map<string, PreviewTile>();
+            const stale = previewedShapes(runtime);
             const next = new Map(tiles.map((tile) => [previewId(tile), { ...tile }]));
             edits.tilePreview = { tiles: next, revision: document.layerRevision };
             showedPreview = true;
@@ -423,6 +426,23 @@ async function runEdit(runtime: EditRuntime, command: Command<'edit'>, op: EditT
               ...[...previous].filter(([id]) => !next.has(id))
             ].map(([, tile]) => previewChange(tile));
             runtime.frame.renderer?.restore(changed, document.layers);
+            // The frame before stays until these tiles are there, which a view from afar loads by themselves.
+            runtime.frame.renderer?.holdPresented();
+            runtime.frame.renderer?.redraw(stale);
+            runtime.emit({ frameDirty: true });
+          },
+          showShapes(layerId, shapes) {
+            const stale = [...(edits.tilePreview?.tiles.values() ?? [])].map(previewChange);
+            const before = previewedShapes(runtime);
+            edits.tilePreview = { tiles: new Map(), shapes: { layerId, shapes }, revision: document.layerRevision };
+            showedPreview = true;
+            clearPreview = false;
+            if (stale.length) {
+              runtime.frame.renderer?.restore(stale, document.layers);
+            }
+
+            // Nothing is loaded for shapes: the next frame draws them.
+            runtime.frame.renderer?.redraw([...before, ...previewedShapes(runtime)]);
             runtime.emit({ frameDirty: true });
           },
           clear() {
@@ -432,6 +452,10 @@ async function runEdit(runtime: EditRuntime, command: Command<'edit'>, op: EditT
       },
       command.command
     );
+
+    if (clearPreview) {
+      previewedTiles = previewedShapes(runtime);
+    }
 
     if (result.amend) {
       if (edits.lastEdit?.edit !== edit.id) {
@@ -460,6 +484,8 @@ async function runEdit(runtime: EditRuntime, command: Command<'edit'>, op: EditT
 
   /** The tiles of a preview the edit stopped showing, which reload with the committed changes. */
   const previewed = clearPreview && edits.tilePreview ? [...edits.tilePreview.tiles.values()].map(previewChange) : [];
+  /** Where shapes were drawn as previewed. */
+  const redrawn = clearPreview ? previewedTiles : [];
   if (clearPreview) {
     edits.tilePreview = undefined;
   }
@@ -483,6 +509,12 @@ async function runEdit(runtime: EditRuntime, command: Command<'edit'>, op: EditT
     if (interaction) {
       op.skip();
     }
+  }
+
+  if (showedPreview && !committed && edits.tilePreview?.tiles.size) {
+    // The next preview waits for this one to be there, so that a drag never drops every frame before it shows.
+    await runtime.frame.renderer?.prepareOverview(shownLayers(runtime));
+    runtime.emit({ frameDirty: true });
   }
 
   // A preview shown by a command that also committed describes the document after its changes.
@@ -511,9 +543,13 @@ async function runEdit(runtime: EditRuntime, command: Command<'edit'>, op: EditT
       runtime.frame.renderer.restore([...restored, ...previewed], document.layers);
     }
 
+    if (redrawn.length) {
+      runtime.frame.renderer.redraw(redrawn);
+    }
+
     if (committed) {
       await runtime.frame.renderer.prepareOverview(document.layers, overview);
-    } else if (previewed.length) {
+    } else if (previewed.length || redrawn.length) {
       runtime.emit({ frameDirty: true });
     }
 
@@ -682,7 +718,12 @@ export function shownLayers(runtime: Pick<RuntimeState, 'document' | 'edit'>): L
     }
   }
 
+  const { shapes } = edits.tilePreview;
   const result = document.layers.map((layer) => {
+    if (shapes?.layerId === layer.id) {
+      return { ...layer, shapes: shapes.shapes };
+    }
+
     const tiles = byLayer.get(layer.id);
     if (!tiles) {
       return layer;
@@ -703,6 +744,13 @@ export function shownLayers(runtime: Pick<RuntimeState, 'document' | 'edit'>): L
   return result;
 }
 
+/** The tiles where a preview of shapes differs from the document, or none without one. */
+function previewedShapes({ document, edit }: Pick<RuntimeState, 'document' | 'edit'>): string[] {
+  const shown = edit.tilePreview?.shapes;
+  const layer = shown && document.layers.find(({ id }) => id === shown.layerId);
+  return shown ? [...changedTiles(layer?.shapes ?? [], shown.shapes)] : [];
+}
+
 /** Stops showing the edit preview and reloads the document's own tiles in its place. */
 function dropPreview(runtime: PreviewRuntime) {
   const { document } = runtime;
@@ -711,8 +759,13 @@ function dropPreview(runtime: PreviewRuntime) {
     return;
   }
   const tiles = [...edits.tilePreview.tiles.values()].map(previewChange);
+  const shapes = previewedShapes(runtime);
   edits.tilePreview = undefined;
-  runtime.frame.renderer?.restore(tiles, document.layers);
+  if (tiles.length) {
+    runtime.frame.renderer?.restore(tiles, document.layers);
+  }
+
+  runtime.frame.renderer?.redraw(shapes);
   runtime.emit({ frameDirty: true });
 }
 
@@ -721,16 +774,25 @@ export async function withoutPreview(runtime: PreviewRuntime, action: () => Prom
   const { document } = runtime;
   const edits = runtime.edit;
   const tiles = edits.tilePreview && [...edits.tilePreview.tiles.values()].map(previewChange);
-  if (!tiles?.length) {
+  if (!tiles) {
     return action();
   }
+
+  const shapes = previewedShapes(runtime);
+  const reload = () => {
+    if (tiles.length) {
+      runtime.frame.renderer?.restore(tiles, document.layers);
+    }
+
+    runtime.frame.renderer?.redraw(shapes);
+  };
   edits.previewHidden = true;
-  runtime.frame.renderer?.restore(tiles, document.layers);
+  reload();
   try {
     await action();
   } finally {
     edits.previewHidden = false;
-    runtime.frame.renderer?.restore(tiles, document.layers);
+    reload();
     runtime.emit({ frameDirty: true });
   }
 }

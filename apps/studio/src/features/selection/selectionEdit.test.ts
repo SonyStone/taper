@@ -117,7 +117,7 @@ function context(layer: Layer, selection: SelectionMask): DocumentEditContext {
     floating: { show: () => {}, move: () => {}, clear: async () => {} },
     history: [],
     revision: 0,
-    preview: { show: () => {}, clear: () => {} }
+    preview: { show: () => {}, showShapes: () => {}, clear: () => {} }
   };
 }
 

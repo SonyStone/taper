@@ -25,6 +25,7 @@ import { defaultPaintSymmetry } from './symmetry';
 import { documentHash } from './tileHash';
 import type { LayerEffect } from './layerEffects';
 import { TILE_BYTES, unpackTile, type TileData } from './tilePixels';
+import type { VectorShape } from './vectorShapes';
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -1459,6 +1460,9 @@ it('shows an edit preview in place of layer tiles without changing the document,
   await waitFor(() => replies() === 2 && shownTile() === blue);
   expect(seen.at(-1)).toEqual([1]);
   expect(restoredKeys()).toEqual(['0,0', '1,0']);
+  // The frame before stays until the tiles of the preview are there, which the reply waits for.
+  expect(renderer.holdPresented).toHaveBeenCalledOnce();
+  expect((renderer.prepareOverview.mock.lastCall![0] as Layer[])[0]!.tiles.get('0,0')).toBe(blue);
 
   // The document, its history and its autosave keep the committed pixels.
   const committed = async () => {
@@ -1492,6 +1496,8 @@ it('shows an edit preview in place of layer tiles without changing the document,
 
   // Committing the result with the preview cleared is one undo step, which replaces the preview without a blank frame.
   runtime.send(peek.command('show', 'f'));
+  await waitFor(() => replies() === 6);
+  renderer.holdPresented.mockClear();
   runtime.send(peek.command('apply', 'g'));
   await waitFor(() => replies() === 7);
   expect(document.undoSteps()).toHaveLength(2);
@@ -1908,6 +1914,53 @@ async function start(
     loseDevice: () => deviceLost('Device lost in test', gpuError('lost', 'Device lost in test'))
   };
 }
+
+it('shows shapes of a preview in place of those of their layer, without loading tiles, until it is dropped', async () => {
+  const box = (width: number): VectorShape => ({ id: 'a', matrix: [1, 0, 0, 1, 0, 0], geometry: { kind: 'rect', width, height: 9 }, fill: '#000000' });
+  const edit = defineDocumentEdit({
+    id: 'shapes',
+    parse: (input: unknown) => input as { put?: VectorShape[]; show?: VectorShape[] },
+    async run({ active, preview }, { put, show }) {
+      if (show) {
+        preview.showShapes(active!.id, show);
+        return { changes: [] };
+      }
+
+      preview.clear();
+      return { changes: [], ...(put && { content: { layerId: active!.id, shapes: put } }) };
+    }
+  });
+  const { runtime, renderer, document, events, waitFor } = await start({ edits: [edit] });
+  const send = async (command: { put?: VectorShape[]; show?: VectorShape[] }) => {
+    const replies = () => events.filter((event) => event.type === 'edited').length;
+    const before = replies();
+    runtime.send(edit.command(command, `${before}`));
+    await waitFor(() => replies() > before);
+  };
+  const shown = () => (renderer.render.mock.lastCall![0] as Layer[])[0]!.shapes;
+  const [small, wide] = [[box(9)], [box(300)]];
+  await send({ put: small });
+  await waitFor(() => shown() === small);
+  renderer.restore.mockClear();
+
+  await send({ show: wide });
+  await waitFor(() => shown() === wide);
+  expect(document.active.shapes).toBe(small);
+  // Drawn anew where the shape is and was, with nothing to load.
+  expect(new Set(renderer.redraw.mock.lastCall![0])).toEqual(new Set(['0,0', '1,0']));
+  expect(renderer.restore).not.toHaveBeenCalled();
+
+  renderer.redraw.mockClear();
+  await send({});
+  await waitFor(() => shown() === small);
+  expect(renderer.redraw).toHaveBeenCalledWith(expect.arrayContaining(['1,0']));
+  expect(document.undoSteps()).toHaveLength(1);
+
+  await send({ show: wide });
+  runtime.send({ type: 'undo' });
+  await waitFor(() => !shown());
+  expect(document.active.shapes).toBeUndefined();
+});
 
 it('ignores strokes and refuses pixel edits while a folder is active, saying so in its state', async () => {
   const probe = defineDocumentEdit({

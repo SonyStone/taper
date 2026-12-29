@@ -1,4 +1,4 @@
-import type { PsdOrigin } from '@taperpaint/core/document';
+import type { PsdOrigin, ShapeLook } from '@taperpaint/core/document';
 import type { LayerFrame } from '@taperpaint/core/frame';
 import type { Camera, ViewSize } from '@taperpaint/core/camera';
 import type {
@@ -140,6 +140,8 @@ export type PaintDebugState = {
     frame?: LayerFrame;
     /** Of a vector layer. */
     shapes?: readonly VectorShape[];
+    /** How a vector layer shows its shapes, where it does not from their curves and with smooth edges. */
+    shapeLook?: ShapeLook;
     /** Of a node of an opened Photoshop document. */
     psd?: PsdOrigin;
   }[];
@@ -463,10 +465,10 @@ export function installPaintDebug(
         layers: document.nodes.map((node) => {
           const { id, name, kind, visible, opacity, blend, mask, psd } = node;
           const frame = node.kind === 'group' ? node.frame : undefined;
-          const shapes = node.kind === 'raster' ? node.shapes : undefined;
+          const { shapes, shapeLook } = node.kind === 'raster' ? node : {};
           return {
             id, name, kind, visible, opacity, blend, hasMask: !!mask, maskId: mask?.id,
-            ...(frame ? { frame } : {}), ...(shapes ? { shapes: structuredClone(shapes) } : {}), ...(psd ? { psd: structuredClone(psd) } : {})
+            ...(frame ? { frame } : {}), ...(shapes ? { shapes: structuredClone(shapes) } : {}), ...(shapeLook ? { shapeLook: { ...shapeLook } } : {}), ...(psd ? { psd: structuredClone(psd) } : {})
           };
         }),
         activeId: document.activeId,

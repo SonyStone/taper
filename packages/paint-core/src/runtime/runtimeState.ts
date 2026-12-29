@@ -1,3 +1,4 @@
+import type { VectorShape } from '../vectorShapes';
 import type { ColorTable } from '../colorTable';
 import type { createStrokeFrameBudget } from './strokeFrameBudget';
 import type { Result } from '../asyncResult';
@@ -149,7 +150,8 @@ export type EditState = {
   editStates: Map<string, unknown>;
   lastEdit?: { edit: string; historyId: number };
   floating?: FloatingPixels;
-  tilePreview?: { tiles: Map<string, PreviewTile>; revision: number };
+  /** What an edit shows in place of tiles, or of the shapes of a layer that is drawn from them. */
+  tilePreview?: { tiles: Map<string, PreviewTile>; shapes?: { layerId: string; shapes: readonly VectorShape[] }; revision: number };
   previewHidden: boolean;
   /** Settings of an adjustment being dragged; see `previewAdjustment`. `table` follows once it is made. */
   adjustmentPreview?: { id: string; revision: number; table?: ColorTable };

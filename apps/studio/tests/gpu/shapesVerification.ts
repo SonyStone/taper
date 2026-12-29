@@ -1,0 +1,295 @@
+import { worldToScreen, type Camera } from '@taperpaint/core/camera';
+import { createDocument, type TileChange } from '@taperpaint/core/document';
+import { createPaintRenderer } from '@taperpaint/core/gpu/renderer';
+import { createShapesDraw, createShapesTarget } from '@taperpaint/core/testing/gpu/shapesDraw';
+import { unpackTile } from '@taperpaint/core/tilePixels';
+import { miterLimit, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { createVectorPainter, pathData } from '@taperpaint/core/vectorTiles';
+import { tgpu } from 'typegpu';
+import { addMask } from './layerMaskVerification';
+
+/**
+ * Draws shapes from their curves and compares every pixel with a 2D canvas that draws the same paths under the same
+ * camera: fills with holes, lines of each cap and join, see-through shapes, more of them than one round has room for and
+ * edges without shades, at several zooms, turned and mirrored. Then that a view shows a layer of them as an export shows
+ * the pixels it has of them, with a mask and a layer clipped to it, also in the part of a frame that alone is drawn anew.
+ */
+export async function verifyShapes(report: (message: string) => void) {
+  const adapter = await navigator.gpu.requestAdapter();
+  if (!adapter) {
+    throw new Error('WebGPU adapter unavailable');
+  }
+
+  const device = await adapter.requestDevice();
+  const errors: string[] = [];
+  device.addEventListener('uncapturederror', (event) => errors.push(event.error.message));
+  const root = tgpu.initFromDevice({ device });
+  const wrong: string[] = [];
+  const all: string[] = []; const say = report; report = (m) => { all.push(m); say(m); };
+  try {
+    for (const [name, camera, density] of views) {
+      for (const [what, shapes] of Object.entries(scenes)) {
+        const covers = coversOf(shapes, camera, density);
+        const smooth = compared(await drawn(root, shapes, false, camera, density), painted(covers));
+        const hard = compared(
+          await drawn(root, shapes, true, camera, density),
+          painted(covers.map((cover) => ({ ...cover, covered: { fill: rounded(cover.covered.fill), line: rounded(cover.covered.line) } }))),
+          // A pixel that is covered by half may go either way.
+          (index) => covers.some(({ covered: { fill, line } }) => [fill, line].some((cover) => Math.abs(cover[index]! - 0.5) < 0.12))
+        );
+        assert(errors.length === 0, errors.join('\n'));
+        report(
+          `${name}, ${what}: largest difference ${smooth.largest.toFixed(1)}, mean ${smooth.mean.toFixed(3)}; ` +
+            `${hard.far} other pixels with hard edges`
+        );
+        assert(!smooth.far, `${name}, ${what}: ${smooth.far} pixels are not covered as they should be`);
+        assert(!hard.far, `${name}, ${what}: ${hard.far} pixels with hard edges are not as they should be`);
+      }
+    }
+  } finally {
+    device.destroy();
+  }
+
+  assert(!wrong.length, all.join("\n"));
+  report('PASS: shapes cover what a canvas fills and strokes');
+  await verifyLayers(report);
+  report('ALL SHAPE CHECKS PASSED');
+}
+
+/** A layer of shapes among others, as a view and as an export show it. */
+async function verifyLayers(report: (message: string) => void) {
+  const document = createDocument();
+  const painter = createVectorPainter();
+  const shapes = scenes['fills and lines']!;
+  document.commit(tilesOf(shapes, document.activeId), undefined, { layerId: document.activeId, shapes });
+  const base = document.activeId;
+  addMask(document, base, (x) => Math.min(255, x * 2));
+  document.changeLayer({ type: 'add' });
+  const over = document.activeId;
+  document.commit([{ layerId: over, key: '0,0', before: undefined, after: solid([200, 60, 20, 255]) }]);
+  document.changeLayer({ type: 'update', id: over, patch: { clipping: true, opacity: 0.5 } });
+
+  const canvas = new OffscreenCanvas(256, 256);
+  const errors: string[] = [];
+  const renderer = await createPaintRenderer(canvas, (message) => errors.push(message));
+  const camera: Camera = { x: 128, y: 128, zoom: 1, angle: 0, mirrored: false };
+  const picture = async (exact: boolean) => {
+    await renderer.render(document.layers, camera, { width: 256, height: 256 }, 1, exact);
+    const copy = new OffscreenCanvas(256, 256).getContext('2d')!;
+    copy.drawImage(canvas, 0, 0);
+    assert(errors.length === 0, errors.join('\n'));
+    return copy.getImageData(0, 0, 256, 256).data;
+  };
+  const same = async (what: string) => {
+    const [view, pixels] = [await picture(false), await picture(true)];
+    // Canvases shade edges more coarsely; everywhere else both are the same but for rounding.
+    const edges = edgesOf(unpackTile(document.layers.find(({ id }) => id === base)!.tiles.get('0,0')!));
+    const { far } = compared(view, pixels, (index) => edges.has(index), 2);
+    report(`${what}: ${far} pixels away from its edges differ from its pixels, which has ${edges.size} on them`);
+    assert(!far, `${what}: ${far} pixels differ from those of the layer`);
+    return view;
+  };
+
+  try {
+    const before = await same('A masked layer of shapes with another clipped to it');
+    // Moved shapes: only where they were and are is drawn anew.
+    const moved = shapes.map((shape, index) => (index ? shape : { ...shape, matrix: [1, 0, 0, 1, 70, 90] as VectorShape['matrix'] }));
+    const changes = tilesOf(moved, base).map((change) => ({ ...change, before: document.layers[0]!.tiles.get(change.key) }));
+    document.commit(changes, undefined, { layerId: base, shapes: moved });
+    renderer.restore(changes, document.layers);
+    renderer.redraw(changes.map(({ key }) => key));
+    const after = await same('The same layer after one of its shapes moved');
+    assert(before.some((value, index) => Math.abs(value - after[index]!) > 60), 'The moved shape is where it was');
+    report('PASS: a view shows shapes as their pixels, under masks and clipped layers');
+  } finally {
+    renderer.destroy();
+  }
+
+  function tilesOf(shapes: readonly VectorShape[], layerId: string): TileChange[] {
+    return [{ layerId, key: '0,0', before: undefined, after: painter.tile(shapes, '0,0') }];
+  }
+}
+
+const size = { width: 128, height: 128 };
+
+const views: readonly [name: string, camera: Camera, density: number][] = [
+  ['Plain', { x: 128, y: 128, zoom: 0.5, angle: 0, mirrored: false }, 1],
+  ['Close', { x: 100.3, y: 81.7, zoom: 3.3, angle: 0, mirrored: false }, 2],
+  ['Turned', { x: 128, y: 120, zoom: 0.73, angle: 0.9, mirrored: false }, 2],
+  ['Mirrored', { x: 90, y: 90, zoom: 1.9, angle: -2.2, mirrored: true }, 1],
+  ['Quarter turned', { x: 128, y: 128, zoom: 1, angle: Math.PI / 2, mirrored: false }, 1]
+];
+
+const at = (x: number, y: number): VectorShape['matrix'] => [1, 0, 0, 1, x, y];
+const bent = { closed: false, nodes: [{ x: 0, y: 60 }, { x: 40, y: 0 }, { x: 60, y: 70, in: { x: 30, y: 60 }, out: { x: 90, y: 80 } }, { x: 120, y: 10 }] };
+
+const scenes: Record<string, readonly VectorShape[]> = {
+  'fills and lines': [
+    { id: 'ellipse', matrix: at(20, 30), geometry: { kind: 'ellipse', width: 130, height: 90 }, fill: '#d04020', stroke: { color: '#102030', width: 5 } },
+    { id: 'turned', matrix: [0.8, 0.6, -0.6, 0.8, 150, 20], geometry: { kind: 'rect', width: 80, height: 50 }, fill: '#2060c0', stroke: { color: '#f0d020', width: 9, join: 'miter' } },
+    {
+      id: 'hole', matrix: at(60, 120), fill: '#30a050',
+      geometry: { kind: 'path', subpaths: [
+        { closed: true, nodes: [{ x: 0, y: 0 }, { x: 110, y: 10 }, { x: 100, y: 100 }, { x: 5, y: 90 }] },
+        { closed: true, nodes: [{ x: 30, y: 30 }, { x: 35, y: 65 }, { x: 70, y: 70 }, { x: 75, y: 35 }] }
+      ] }
+    }
+  ],
+  'ends and corners': ([undefined, 'butt', 'square'] as const).flatMap((cap, row) => ([undefined, 'miter', 'bevel'] as const).map((join, column): VectorShape => ({
+    id: `${cap} ${join}`, matrix: [0.55, 0, 0, 0.55, 20 + column * 78, 20 + row * 78], geometry: { kind: 'path', subpaths: [bent] }, stroke: { color: '#303848', width: 11, ...(cap && { cap }), ...(join && { join }) }
+  }))),
+  // Each as large as the view and more, so that every one takes a round of its own.
+  'large see-through shapes': ['#ff0000', '#00c000', '#0000ff'].map((fill, index): VectorShape => ({
+    id: fill, matrix: at(index * 20, index * 30), geometry: { kind: 'ellipse', width: 230, height: 220 }, fill, opacity: 0.4, stroke: { color: '#000000', width: 6 }
+  }))
+};
+
+/** What the view shows of `shapes`, premultiplied. */
+async function drawn(root: ReturnType<typeof tgpu.initFromDevice>, shapes: readonly VectorShape[], hard: boolean, camera: Camera, density: number) {
+  const { device } = root;
+  const [width, height] = [size.width * density, size.height * density];
+  const texture = device.createTexture({
+    size: [width, height], format: 'rgba8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC
+  });
+  const buffer = device.createBuffer({ size: width * height * 4, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+  const kept = createShapesTarget(root, width, height);
+  try {
+    const encoder = device.createCommandEncoder();
+    const view = texture.createView();
+    assert(
+      createShapesDraw(root).draw(encoder, view, kept, 'layer', shapes, hard, camera, size, { x: 0, y: 0, width, height }), 'No shape is in view'
+    );
+    encoder.copyTextureToBuffer({ texture }, { buffer, bytesPerRow: width * 4 }, [width, height]);
+    device.queue.submit([encoder.finish()]);
+    await buffer.mapAsync(GPUMapMode.READ);
+    return new Uint8Array(buffer.getMappedRange()).slice();
+  } finally {
+    kept.destroy();
+    buffer.destroy();
+    texture.destroy();
+  }
+}
+
+/** What a shape paints with and how much of each pixel that covers. */
+type Cover = Pick<VectorShape, 'fill' | 'stroke' | 'opacity'> & { covered: { fill: Float32Array; line: Float32Array } };
+
+/** How much of each pixel shapes cover by a 2D canvas, whose own shades are coarse, so it draws much larger and is averaged. */
+function coversOf(shapes: readonly VectorShape[], camera: Camera, density: number): Cover[] {
+  const [width, height] = [size.width * density, size.height * density];
+  const [wide, high] = [width * finer, height * finer];
+  const context = new OffscreenCanvas(wide, high).getContext('2d', { willReadFrequently: true })!;
+  const origin = worldToScreen({ x: 0, y: 0 }, camera, size);
+  const [right, down] = [worldToScreen({ x: 1, y: 0 }, camera, size), worldToScreen({ x: 0, y: 1 }, camera, size)];
+  const placed = new DOMMatrix(
+    [right.x - origin.x, right.y - origin.y, down.x - origin.x, down.y - origin.y, origin.x, origin.y].map((value) => value * density * finer)
+  );
+  return shapes.map((shape) => {
+    const { fill, stroke, opacity } = shape;
+    const path = new Path2D(pathData(shape));
+    return {
+      fill, stroke, opacity,
+      covered: {
+        fill: covered(() => fill && context.fill(path)),
+        line: covered(() => {
+          if (stroke) {
+            context.miterLimit = miterLimit;
+            context.lineWidth = stroke.width;
+            context.lineCap = stroke.cap ?? 'round';
+            context.lineJoin = stroke.join ?? 'round';
+            context.stroke(path);
+          }
+        })
+      }
+    };
+  });
+
+  /** How much of each pixel `draw` paints. */
+  function covered(draw: () => void): Float32Array {
+    context.setTransform(1, 0, 0, 1, 0, 0);
+    context.clearRect(0, 0, wide, high);
+    context.setTransform(placed);
+    draw();
+    const { data } = context.getImageData(0, 0, wide, high);
+    const cover = new Float32Array(width * height);
+    for (let y = 0; y < high; y++) {
+      for (let x = 0; x < wide; x++) {
+        cover[Math.floor(y / finer) * width + Math.floor(x / finer)]! += data[(y * wide + x) * 4 + 3]! / (255 * finer * finer);
+      }
+    }
+
+    return cover;
+  }
+}
+
+/** Those paints one over another, premultiplied. */
+function painted(covers: readonly Cover[]): Float32Array {
+  const out = new Float32Array(covers[0]!.covered.fill.length * 4);
+  for (const { fill, stroke, opacity = 1, covered } of covers) {
+    for (let index = 0; index < out.length; index++) {
+      const lined = covered.line[index >> 2]!;
+      const filled = covered.fill[index >> 2]! * (1 - lined);
+      const own = (channelOf(stroke?.color, index % 4) * lined + channelOf(fill, index % 4) * filled) * opacity;
+      out[index] = own + out[index]! * (1 - (lined + filled) * opacity);
+    }
+  }
+
+  return out;
+}
+
+/** A channel of `color` from 0 to 255; that of its alpha is opaque. */
+function channelOf(color: string | undefined, channel: number) {
+  return color ? (channel === 3 ? 255 : parseInt(color.slice(1 + channel * 2, 3 + channel * 2), 16)) : 0;
+}
+
+/** Pixels of the large canvas along a side of one of the view. */
+const finer = 8;
+
+function rounded(cover: Float32Array) {
+  return cover.map((value) => Math.round(value));
+}
+
+/** How far the pixels of two pictures are from each other, and how many of those not to `skip` are further than allowed. */
+function compared(actual: ArrayLike<number>, expected: ArrayLike<number>, skip: (index: number) => boolean = () => false, tolerance = edgeTolerance) {
+  let [largest, far, sum] = [0, 0, 0];
+  for (let index = 0; index < actual.length; index += 4) {
+    let difference = 0;
+    for (let channel = 0; channel < 4; channel++) {
+      difference = Math.max(difference, Math.abs(actual[index + channel]! - expected[index + channel]!));
+    }
+
+    sum += difference;
+    largest = Math.max(largest, difference);
+    far += Number(difference > tolerance && !skip(index / 4));
+  }
+
+  return { largest, far, mean: sum / (actual.length / 4) };
+}
+
+/** Levels by which an edge may differ: straight sides stand for curves, a tenth of a pixel off at most. */
+const edgeTolerance = 25.5;
+
+/** The pixels of a tile that some pixel around them differs from, and those along its sides. */
+function edgesOf(tile: Uint8Array): Set<number> {
+  const color = (x: number, y: number) => tile.subarray((y * 256 + x) * 4, (y * 256 + x) * 4 + 4).join();
+  const steps = [-1, 0, 1].flatMap((y) => [-1, 0, 1].map((x) => [x, y] as const));
+  const edges = new Set<number>();
+  for (let y = 0; y < 256; y++) {
+    for (let x = 0; x < 256; x++) {
+      if (x % 255 === 0 || y % 255 === 0 || steps.some(([right, down]) => color(x + right, y + down) !== color(x, y))) {
+        edges.add(y * 256 + x);
+      }
+    }
+  }
+
+  return edges;
+}
+
+function solid(color: readonly [number, number, number, number]) {
+  return new Uint8Array(256 * 256 * 4).map((_, index) => color[index % 4]!);
+}
+
+function assert(condition: boolean, message: string): asserts condition {
+  if (!condition) {
+    throw new Error(message);
+  }
+}

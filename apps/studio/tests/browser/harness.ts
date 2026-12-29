@@ -18,6 +18,7 @@ import { verifyLayerMasks } from '../gpu/layerMaskVerification';
 import { verifyLayerMerge } from '../gpu/layerMergeVerification';
 import { verifyLiveTail } from '../gpu/liveTailVerification';
 import { verifyMarks } from '../gpu/marksVerification';
+import { verifyShapes } from '../gpu/shapesVerification';
 import { verifyMaskPainting } from '../gpu/maskPaintVerification';
 import { verifyColdNavigation } from '../gpu/navigationStreamingVerification';
 import { verifyOverviewQuality } from '../gpu/overviewQualityVerification';
@@ -103,6 +104,7 @@ export const verifications = {
   'canvas-targets': verifyCanvasTargets,
   lasso: verifySelection,
   marks: verifyMarks,
+  shapes: verifyShapes,
   transform: verifyTransform,
   symmetry: verifyPaintSymmetry,
   'tip-uploads': verifyTipUploads,

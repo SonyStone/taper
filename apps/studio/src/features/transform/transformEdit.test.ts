@@ -530,7 +530,7 @@ function setup(
     floating,
     history: [],
     revision: 0,
-    preview: { show: () => {}, clear: () => {} }
+    preview: { show: () => {}, showShapes: () => {}, clear: () => {} }
   };
   return { tiles, floating, run: (command: TransformCommand) => transformEdit.run(context, command) };
 }

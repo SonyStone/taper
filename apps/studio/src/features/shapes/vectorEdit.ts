@@ -1,5 +1,5 @@
 import { defineDocumentEdit, type DocumentEditContext, type DocumentEditResult } from '@taperpaint/core/composition/documentEdit';
-import type { Layer, TileChange } from '@taperpaint/core/document';
+import { drawsShapes, type Layer, type TileChange } from '@taperpaint/core/document';
 import { vectorShapeSchema, type VectorShape } from '@taperpaint/core/vectorShapes';
 import { redrawnTiles } from '@taperpaint/core/vectorTiles';
 import { z } from 'zod';
@@ -10,8 +10,8 @@ import { z } from 'zod';
  * `add-layer` puts shapes into a new layer above the active one, whatever that is;
  * `replace` puts shapes where the topmost of some others was, which go, or on top where there are none to go; one
  * that keeps its id keeps its place.
- * `preview` shows shapes changed without changing the drawing, until `put` keeps them or `cancel` drops them. Runs in the
- * drawing engine's realm.
+ * `look` changes how a layer shows its shapes (see `ShapeLook`). `preview` shows shapes changed without changing the
+ * drawing, until `put` keeps them or `cancel` drops them. Runs in the drawing engine's realm.
  *
  * A type layer of an opened Photoshop document is a vector layer whose one shape it does not have yet: `put` gives it
  * that, in place of the pixels Photoshop drew.
@@ -41,6 +41,12 @@ export const vectorEdit = defineDocumentEdit({
       case 'preview': {
         const layer = shapedLayer(context, command.layerId);
         const next = replaced(layer, command.shapes);
+        if (drawsShapes(layer) && !layer.original) {
+          context.state.set({});
+          context.preview.showShapes(layer.id, next);
+          return { changes: [] };
+        }
+
         // What an earlier preview changed shows as it is in the drawing again.
         const { keys = [] } = (context.state.get() ?? {}) as { keys?: string[] };
         const drawn = redrawn(layer, next);
@@ -56,6 +62,17 @@ export const vectorEdit = defineDocumentEdit({
         context.state.set(undefined);
         context.preview.clear();
         return { changes: [] };
+      case 'look': {
+        const layer = context.layers.find(({ id }) => id === command.layerId);
+        if (!layer?.shapes) {
+          throw new Error('This layer has no shapes any more.');
+        }
+
+        const look = { ...(command.pixels && { pixels: true as const }), ...(command.hard && { hard: true as const }) };
+        const redrawn = !!layer.shapeLook?.hard === !!command.hard ? [] : [...redrawnTiles([], layer.shapes, command.hard)];
+        const changes = redrawn.map(([key, draw]): TileChange => ({ layerId: layer.id, key, before: layer.tiles.get(key), after: draw() }));
+        return { changes: changes.filter(({ before, after }) => before || after), content: { layerId: layer.id, shapes: layer.shapes, look } };
+      }
       case 'put': {
         const layer = shapedLayer(context, command.layerId);
         context.state.set(undefined);
@@ -93,6 +110,7 @@ export const vectorCommandSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('cancel') }),
   z.object({ action: z.literal('put'), layerId: z.string(), shapes: z.array(vectorShapeSchema) }),
   z.object({ action: z.literal('replace'), layerId: z.string(), ids: z.array(z.string()), shapes: z.array(vectorShapeSchema) }),
+  z.object({ action: z.literal('look'), layerId: z.string(), pixels: z.boolean(), hard: z.boolean() }),
   z.object({ action: z.literal('remove'), layerId: z.string(), ids: z.array(z.string()) })
 ]);
 
@@ -132,7 +150,7 @@ function replaced(layer: VectorLayer, shapes: readonly VectorShape[]) {
 
 /** The tiles that showing `next` on `layer` changes, each with what draws it. */
 function redrawn(layer: VectorLayer, next: readonly VectorShape[]): Map<string, () => Uint8Array | undefined> {
-  const tiles = redrawnTiles(layer.shapes, next);
+  const tiles = redrawnTiles(layer.shapes, next, layer.shapeLook?.hard);
   return layer.original ? new Map([...[...layer.tiles.keys()].map((key) => [key, () => undefined] as const), ...tiles]) : tiles;
 }
 

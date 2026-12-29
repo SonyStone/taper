@@ -1,3 +1,4 @@
+import type { VectorShape } from '../vectorShapes';
 import type { HistoryStep, Layer, LayerContent, LayerMask, RasterInfo, TileChange } from '../document';
 import type { FloatingPixels } from '../gpu/floatingPixels';
 import type { ResampleTiles } from '../gpu/resampleTiles';
@@ -169,6 +170,8 @@ export type DocumentEditContext = {
   preview: {
     /** Shows `tiles` instead of the same tiles of their layers, replacing any shown before, and redraws. */
     show(tiles: readonly PreviewTile[]): void;
+    /** The same for the shapes of a vector layer that views draw from them (see `drawsShapes`), which need no tiles. */
+    showShapes(layerId: string, shapes: readonly VectorShape[]): void;
     /** Stops showing the preview; committed changes of the same command replace it without a blank interim. */
     clear(): void;
   };

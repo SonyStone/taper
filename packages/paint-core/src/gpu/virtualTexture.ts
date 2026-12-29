@@ -1,5 +1,5 @@
 import { d, std, tgpu, type TgpuRoot } from 'typegpu';
-import type { Layer } from '../document';
+import { drawsShapes, type Layer } from '../document';
 import type { Camera, ViewSize } from '../camera';
 import { createVirtualPages, PAGE_SIDE, MAX_LEVEL, viewLod, type VirtualPage, type OverviewStorage, type PreparedOverview } from '../virtualPages';
 import { type TileData } from '../tilePixels';
@@ -639,7 +639,8 @@ export function fairShare(needs: readonly number[], slots: number) {
 /** Most pages one layer shows. */
 const maxLayerPages = 128;
 
-const isShown = (layer: Layer) => layer.visible && layer.opacity > 0;
+/** Whether a view needs pages of `layer`: one drawn from its shapes has none. */
+const isShown = (layer: Layer) => layer.visible && layer.opacity > 0 && !drawsShapes(layer);
 
 /** Bounds all refinement pixels waiting to upload, including pages still being prepared. */
 const maxPendingRefinements = 4;

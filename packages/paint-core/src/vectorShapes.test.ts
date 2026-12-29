@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { defaultCamera } from './camera';
-import { createDocument } from './document';
+import { createDocument, drawsShapes } from './document';
 import { readPaintFile, writePaintFile } from './paintFile';
 import { decodeDocument, encodeDocument, snapshotDocument } from './storage';
 import { TILE_BYTES } from './tilePixels';
@@ -177,6 +177,38 @@ describe('vector layers', () => {
     expect(saved.version).toBe(version);
     const file = await writePaintFile(saved, async (data) => data as Uint8Array);
     expect((await readPaintFile(file)).nodes.find(({ id }) => id === 'vector')).toMatchObject({ shapes: [{}, splitOpacity(geometry)] });
+  });
+
+  it('show their curves or their pixels, with smooth edges or hard ones, as one step that files keep', async () => {
+    const document = createDocument();
+    const shapes = [rect({})];
+    document.commit([change('vector', 1)], layer('vector', shapes));
+    const shown = () => document.layers.find(({ id }) => id === 'vector')!;
+    expect([drawsShapes(shown()), snapshotDocument(document.nodes, document.activeId, defaultCamera()).version]).toEqual([true, 9]);
+    const before = documentHash(hashed(document));
+
+    document.commit([change('vector', 2, 1)], undefined, { layerId: 'vector', shapes, look: { pixels: true, hard: true } });
+    expect([drawsShapes(shown()), shown().shapeLook]).toEqual([false, { pixels: true, hard: true }]);
+    expect(documentHash(hashed(document))).not.toBe(before);
+    // Other changes of the shapes leave it.
+    document.commit([], undefined, { layerId: 'vector', shapes: [] });
+    expect(shown().shapeLook).toEqual({ pixels: true, hard: true });
+    const saved = snapshotDocument(document.nodes, document.activeId, defaultCamera());
+    expect(saved.version).toBe(16);
+    const file = await writePaintFile(saved, async (data) => data as Uint8Array);
+    for (const { nodes } of [decodeDocument(encodeDocument(saved)), await readPaintFile(file)]) {
+      expect(nodes.find(({ id }) => id === 'vector')).toMatchObject({ shapeLook: { pixels: true, hard: true } });
+    }
+
+    document.undo();
+    document.undo();
+    expect(shown()).not.toHaveProperty('shapeLook');
+    document.redo();
+    document.commit([], undefined, { layerId: 'vector', shapes, look: {} });
+    expect(shown()).not.toHaveProperty('shapeLook');
+    document.undo();
+    document.changeLayer({ type: 'rasterize', id: 'vector' });
+    expect(shown()).not.toHaveProperty('shapeLook');
   });
 
   it('fill the letters of a text in their own colors, and scale their sizes along', () => {

@@ -2,7 +2,7 @@ import type { commandBatch } from '@taperpaint/gpu/commandBatch';
 import { d, type TgpuRoot } from 'typegpu';
 import { TILE_SIZE } from '../brush';
 import { screenToWorld, type Camera, type ViewSize } from '../camera';
-import type { Layer } from '../document';
+import { drawsShapes, type Layer } from '../document';
 import { maskCoverage, type LayerMask } from '../layerMask';
 import type { DocumentRect } from '../layersInView';
 import { shownMask } from '../layerTree';
@@ -11,6 +11,7 @@ import type { createDisplayCache } from './displayCache';
 import type { FloatingPixelsState } from './floatingPixels';
 import { isMaskPlane, maskPlane } from './maskPlane';
 import * as shader from './shaders';
+import { createShapesDraw } from './shapesDraw';
 import type { StrokeRaster } from './strokeRaster';
 import type { StrokeData } from './strokeState';
 import type { TargetView, ViewTexture, ViewTextures } from './targetView';
@@ -56,6 +57,7 @@ export function createFrameLayerDraw(
 
   /** Takes a mask's hidden share off the pixels it covers, in place; compiled for the first use. */
   let hiding: ReturnType<typeof createHiding> | undefined;
+  const shapesDraw = createShapesDraw(root);
   /** Draws masks that are rectangles; compiled for the first one. */
   let rectPipeline: ReturnType<typeof createRectPipeline> | undefined;
   /** The uniforms of each such mask, which every pass of a frame reads alike. */
@@ -108,13 +110,13 @@ export function createFrameLayerDraw(
 
     /** Keeps the pages of a layer that this frame shows without drawing it: from an image of an earlier frame. */
     function touch(layer: Layer) {
-      if (stream && !exact && !layer.adjustment && layer.visible && layer.opacity > 0) {
+      if (stream && !exact && !layer.adjustment && !drawsShapes(layer) && layer.visible && layer.opacity > 0) {
         pages!.plan(layer, camera, size, scale, frame.flush);
       }
     }
 
     /**
-     * Draws `layer`'s pixels in the damaged region into `view.layer`: streamed pages, resident or display-cache
+     * Draws `layer`'s pixels in the damaged region into `view.layer`: its shapes, or else streamed pages, resident or display-cache
      * tiles, the active stroke's output and floating pixels. Returns false when nothing needs compositing.
      */
     async function drawLayer(layer: Layer) {
@@ -126,8 +128,17 @@ export function createFrameLayerDraw(
         return true;
       }
 
+      if (!exact && drawsShapes(layer)) {
+        const shapes = floats ? deps.floating.shapes(layer.shapes) : layer.shapes;
+        if (shapes) {
+          return shapesDraw.draw(
+            frame.encoder(), view.layerRender, view.shapes(), layer.id, shapes, !!layer.shapeLook?.hard, camera, size, region
+          );
+        }
+      }
+
       let streamed = false;
-      if (stream && !exact) {
+      if (stream && !exact && !drawsShapes(layer)) {
         const planned = pages!.plan(layer, camera, size, scale, frame.flush);
         const pass = frame.encoder().beginRenderPass({
           colorAttachments: [{ view: view.layerRender, loadOp: 'clear', storeOp: 'store' }]

@@ -69,7 +69,7 @@ it('ends round where a wide line stops all at once', () => {
 
 it('keeps the sides apart: left is up for a line to the right, and a closed one leaves its middle free', () => {
   const line = parts(straight(0, 0, 100, 0));
-  const band = lineBand(line, createLineWidths(line, [stop(0, 1, 0)], false), 10, false, true);
+  const band = lineBand(line, createLineWidths(line, [stop(0, 1, 0)], false), 10, false, { cap: 'butt' });
   expect([{ x: 50, y: -5 }, { x: 50, y: 5 }, { x: -2, y: -5 }].map((point) => winding(band, point) !== 0)).toEqual([true, false, false]);
   const ring = parts(straight(0, 0, 100, 0), straight(100, 0, 100, 100), straight(100, 100, 0, 100), straight(0, 100, 0, 0));
   const around = lineBand(ring, createLineWidths(ring, [stop(0, 1), stop(2, 0.5)], true), 10, true);

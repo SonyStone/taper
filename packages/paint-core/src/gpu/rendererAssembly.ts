@@ -637,6 +637,12 @@ async function assemblePaintRenderer(
         targets.mark(key);
       }
     },
+    /** Redraws the tiles `keys` of every view without loading anything, as where shapes changed that are drawn from their curves. */
+    redraw(keys: readonly string[]) {
+      for (const key of keys) {
+        targets.mark(key);
+      }
+    },
     /** Rebuilds the viewport without evicting tile resources. Also permits comparison with a full redraw. */
     invalidateView() {
       targets.invalidate();

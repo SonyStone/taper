@@ -71,6 +71,9 @@ import { hasOwnFinish, hasOwnFont, hasOwnWidths, isMixedText, isSpacedText, vect
  *
  * Version 15 has the shape of version 14 with lines whose width changes on their way (see `hasOwnWidths`), written only
  * for a drawing with some.
+ *
+ * Version 16 has the shape of version 15 with vector layers that show their pixels or have hard edges (see `ShapeLook`),
+ * written only for a drawing with one.
  */
 export type SavedDocument = ReturnType<typeof snapshotDocument>;
 
@@ -113,8 +116,9 @@ export function snapshotDocument(
   const lettered = nodes.some((node) => node.kind !== 'group' && node.shapes?.some(hasOwnFont));
   const finished = nodes.some((node) => node.kind !== 'group' && node.shapes?.some(hasOwnFinish));
   const tapered = nodes.some((node) => node.kind !== 'group' && node.shapes?.some(hasOwnWidths));
+  const looked = nodes.some((node) => node.kind !== 'group' && node.shapeLook);
   return {
-    version: (tapered ? 15 : finished ? 14 : spaced ? 13 : mixed ? 12 : lettered ? 11 : written ? 10 : drawn ? 9 : framed ? 8 : blendsAnew ? 7 : masked ? 6 : clipsToFolder ? 5 : 4) as 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15,
+    version: (looked ? 16 : tapered ? 15 : finished ? 14 : spaced ? 13 : mixed ? 12 : lettered ? 11 : written ? 10 : drawn ? 9 : framed ? 8 : blendsAnew ? 7 : masked ? 6 : clipsToFolder ? 5 : 4) as 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16,
     ...(psdIdentity ? { psdIdentity: structuredClone(psdIdentity) } : {}),
     tileSize: TILE_SIZE,
     activeId,
@@ -556,6 +560,8 @@ const rasterFields = {
   effects: effectsSchema,
   /** From version 9. */
   shapes: vectorShapesSchema.optional(),
+  /** From version 16. */
+  shapeLook: z.object({ pixels: z.literal(true).optional(), hard: z.literal(true).optional() }).optional(),
   psd: psdOriginSchema.optional(),
   alphaLock: z.boolean().optional(),
   clipping: z.boolean().optional(),
@@ -629,7 +635,7 @@ const savedSchema = z.union([
   }),
   z.object({
     ...savedFields,
-    version: z.union([z.literal(6), z.literal(7), z.literal(8), z.literal(9), z.literal(10), z.literal(11), z.literal(12), z.literal(13), z.literal(14), z.literal(15)]),
+    version: z.union([z.literal(6), z.literal(7), z.literal(8), z.literal(9), z.literal(10), z.literal(11), z.literal(12), z.literal(13), z.literal(14), z.literal(15), z.literal(16)]),
     activeMask: z.boolean().optional(),
     psdSource: z
       .object({

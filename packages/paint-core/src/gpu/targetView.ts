@@ -11,6 +11,7 @@ import { BlendSettings, blendLayout, type createDissolveNoise } from '@taperpain
 import type { Camera, ViewSize } from '../camera';
 import type { PaintBounds } from './paintBounds';
 import { createTransientPool } from './renderGraph';
+import { createShapesTarget, type ShapesTarget } from './shapesDraw';
 import { createStackMemory } from './stackMemory';
 import type { createSelectionOverlay } from './selectionOverlay';
 import * as shader from './shaders';
@@ -193,7 +194,7 @@ function createTargetView(
       // Pooled rgba16float composition textures, three rgba8unorm images and optional mask and overlay textures.
       const levels = (this.view?.compositionPool.size() ?? 0) + (this.view?.hasBelow() ? 1 : 0);
       const images = 3 + (this.view?.hasMask() ? 1 : 0) + (this.view?.hasOverlay() ? 1 : 0);
-      return (this.fallback?.bytes() ?? 0) + pixels * (8 * levels + 4 * images + swapChainBytesPerPixel);
+      return (this.fallback?.bytes() ?? 0) + (this.view?.shapeBytes() ?? 0) + pixels * (8 * levels + 4 * images + swapChainBytesPerPixel);
     },
 
     /** Releases every GPU resource of this target and unconfigures its context. */
@@ -247,6 +248,7 @@ function createViewTextures(root: TgpuRoot, width: number, height: number) {
   );
   let mask: ViewTexture | undefined;
   let below: ViewTexture | undefined;
+  let shapes: ShapesTarget | undefined;
   let overlay: { image: ViewTexture; settings: TgpuBuffer<d.Vec4f> & UniformFlag; binding: TgpuBindGroup } | undefined;
   const resolves = new Map<number, TgpuBindGroup>();
   return {
@@ -293,6 +295,11 @@ function createViewTextures(root: TgpuRoot, width: number, height: number) {
 
       return overlay;
     },
+    /** What drawing the shapes of vector layers keeps for this view; made on first use. */
+    shapes: () => (shapes ??= createShapesTarget(root, width, height)),
+    /** Forgets what is kept for the shapes of layers other than `ids`. Commands that read it must be submitted. */
+    keepShapes: (ids: ReadonlySet<string>) => shapes?.keep(ids),
+    shapeBytes: () => shapes?.bytes() ?? 0,
     /** Whether `overlay` has made its texture. */
     hasOverlay: () => !!overlay,
     /**
@@ -416,6 +423,7 @@ function createViewTextures(root: TgpuRoot, width: number, height: number) {
       composed.destroy();
       mask?.texture.destroy();
       below?.texture.destroy();
+      shapes?.destroy();
       overlay?.image.texture.destroy();
       overlay?.settings.destroy();
 

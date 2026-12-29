@@ -5,6 +5,7 @@ import type { VectorShape } from '@taperpaint/core/vectorShapes';
 import { createMemo, For, Show, untrack } from 'solid-js';
 import { BlendModeGrid, BlendPreview, createBlendPictures } from '../../../features/layers';
 import { isText } from '../../../features/text';
+import { SketchIcon } from '../../../shared/ui/SketchIcon';
 import type { LegoServices } from '../LegoServices';
 import type { LayersStripExtension } from './layersExtension';
 import type { LayersModel } from './layersModel';
@@ -17,21 +18,30 @@ import { LegoSlider } from './LegoSlider';
  * - Fill beside Opacity, where it does something Opacity does not: in the modes that take it inside the blend, on a
  *   layer with effects, which Fill leaves alone, and where it was lowered already;
  * - the drawing in each blend mode, over the mode's name;
- * - a badge and a page on a layer of shapes, which can be turned into pixels there;
+ * - a badge and a page on a layer of shapes, which chooses how they show and can turn them into pixels;
  * - one small badge on a layer that has effects or is more than pixels in the Photoshop document it came from, and one
  *   popover row that opens the details, in place of a control for every such setting.
  */
 export function createDocumentExtension(
   { state, blendPictures }: Pick<LegoServices['document'], 'state' | 'blendPictures'>,
   model: Pick<LayersModel, 'properties'>,
-  /** Turns the shapes of a vector layer into pixels. */
-  rasterize: (id: string) => void
+  shapeLayers: {
+    /** Turns the shapes of a vector layer into pixels. */
+    rasterize: (id: string) => void;
+    /** Changes how a vector layer shows its shapes; see `ShapeLook`. */
+    setLook: (id: string, look: { pixels: boolean; hard: boolean }) => void;
+  }
 ): LayersStripExtension {
   const nodes = createMemo(() => new Map(state().nodes.map((node) => [node.id, node])));
   /** The shapes of the layer `id`, if it is a vector one. */
   const shapes = (id: string) => {
     const node = nodes().get(id);
     return node?.kind === 'raster' ? node.shapes : undefined;
+  };
+  const look = (id: string) => {
+    const node = nodes().get(id);
+    const { pixels = false, hard = false } = (node?.kind === 'raster' && node.shapeLook) || {};
+    return { pixels, hard };
   };
 
   return {
@@ -91,12 +101,42 @@ export function createDocumentExtension(
           const count = shapes(layer().id)?.length ?? 0;
           return count === 1 ? '1 shape' : `${count} shapes`;
         },
-        body: () => (
-          <div class={styles.originPage}>
-            <p>Shapes stay sharp and can be changed with the Shapes tool. As pixels they can be painted on.</p>
-          </div>
-        ),
-        headerAction: { label: 'Turn into pixels', icon: 'pixels', run: ({ id }) => rasterize(id) }
+        body: (layer) => {
+          const id = createMemo(() => layer().id);
+          const shown = createMemo(() => look(id()));
+          return (
+            <>
+              <div class={styles.fusedRowTwo} role="group" aria-label="How shapes show">
+                <button
+                  type="button"
+                  class={styles.fusedBtn}
+                  aria-pressed={shown().pixels ? 'true' : 'false'}
+                  onClick={() => shapeLayers.setLook(id(), { ...shown(), pixels: !shown().pixels })}
+                >
+                  <SketchIcon name="pixels" size={14} />
+                  <span>Show pixels</span>
+                </button>
+                <button
+                  type="button"
+                  class={styles.fusedBtn}
+                  aria-pressed={shown().hard ? 'false' : 'true'}
+                  onClick={() => shapeLayers.setLook(id(), { ...shown(), hard: !shown().hard })}
+                >
+                  <span>Smooth edges</span>
+                </button>
+              </div>
+              <div class={styles.originPage}>
+                <p>
+                  {shown().pixels
+                    ? 'Zoomed in, the canvas shows the pixels an exported picture has.'
+                    : 'Shapes are as sharp as the screen at any zoom. An exported picture has the pixels of the drawing.'}
+                </p>
+                <p>The Shapes tool changes them. Turned into pixels they can be painted on.</p>
+              </div>
+            </>
+          );
+        },
+        headerAction: { label: 'Turn into pixels', icon: 'pixels', run: ({ id }) => shapeLayers.rasterize(id) }
       },
       {
         id: 'photoshop',

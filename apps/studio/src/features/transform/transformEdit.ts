@@ -264,7 +264,8 @@ async function begin(context: DocumentEditContext): Promise<TransformSession> {
       ...(layer.clipping && { clipping: true }),
       ...(layer.clipsApart && { clipsApart: true }),
       ...(layer.alphaFills && { alphaFills: true }),
-      ...(layer.effects && { effects: layer.effects })
+      ...(layer.effects && { effects: layer.effects }),
+      ...(layer.shapeLook && { shapeLook: layer.shapeLook })
     },
     original: new Map(layer.tiles),
     ...(layer.shapes && { shapes: layer.shapes }),
@@ -581,7 +582,7 @@ async function placedShapes(
   const changes: TileChange[] = [];
   const before = stamped ? [] : shapes;
   const pause = workYield(check);
-  for (const [key, draw] of redrawnTiles(before, next)) {
+  for (const [key, draw] of redrawnTiles(before, next, session.copyInfo.shapeLook?.hard)) {
     const after = draw();
     const tile = stamped ? undefined : original.get(key);
     if (after || tile) {

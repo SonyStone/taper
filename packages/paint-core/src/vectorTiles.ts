@@ -12,13 +12,15 @@ export function createVectorPainter() {
   const context = tileContext();
   /** Where a shape that lets through is put together, so that its line does not show its fill. */
   let whole: OffscreenCanvasRenderingContext2D | undefined;
+  /** Where one paint of a shape is made hard. */
+  let layer: OffscreenCanvasRenderingContext2D | undefined;
 
   /** The outline of each shape that its line follows, that line where it has widths of its own, and what of it has which color. */
   const paths = new WeakMap<VectorShape, { whole: Path2D; band?: Path2D; parts: { fill: string; path: Path2D }[] }>();
 
   return {
-    /** The tile at `key` with `shapes`, bottom to top, or undefined where none of them paints. */
-    tile(shapes: readonly VectorShape[], key: string): Uint8Array | undefined {
+    /** The tile at `key` with `shapes`, bottom to top, or undefined where none of them paints; `hard` as in `ShapeLook`. */
+    tile(shapes: readonly VectorShape[], key: string, hard = false): Uint8Array | undefined {
       const [column, row] = tileCoordinates(key);
       const [left, top] = [column * TILE_SIZE, row * TILE_SIZE];
       const reaching = shapes.filter((shape) => {
@@ -34,7 +36,7 @@ export function createVectorPainter() {
       context.setTransform(1, 0, 0, 1, -left, -top);
       for (const shape of reaching) {
         const { opacity = 1 } = shape;
-        if (opacity === 1) {
+        if (opacity === 1 && !hard) {
           paint(context, shape);
           continue;
         }
@@ -43,7 +45,12 @@ export function createVectorPainter() {
         whole.setTransform(1, 0, 0, 1, 0, 0);
         whole.clearRect(0, 0, TILE_SIZE, TILE_SIZE);
         whole.setTransform(1, 0, 0, 1, -left, -top);
-        paint(whole, shape);
+        if (hard) {
+          paintHard(whole, shape);
+        } else {
+          paint(whole, shape);
+        }
+
         context.globalAlpha = opacity;
         context.drawImage(whole.canvas, left, top);
         context.globalAlpha = 1;
@@ -72,6 +79,37 @@ export function createVectorPainter() {
       context.lineCap = shape.stroke.cap ?? 'round';
       context.lineJoin = shape.stroke.join ?? 'round';
       context.stroke(whole);
+    }
+  }
+
+  /** Paints `shape` with every pixel either covered or not, each of its paints decided for itself. */
+  function paintHard(context: OffscreenCanvasRenderingContext2D, shape: VectorShape) {
+    const { fill: _, stroke: __, ...bare } = shape;
+    const steps: { shape: VectorShape; color: string }[] = [
+      ...filledParts(shape).map(({ fill, part }) => ({ shape: { ...bare, ...part, fill }, color: fill })),
+      ...(shape.stroke ? [{ shape: { ...bare, stroke: shape.stroke }, color: shape.stroke.color }] : [])
+    ];
+    layer ??= tileContext();
+    for (const step of steps) {
+      layer.setTransform(1, 0, 0, 1, 0, 0);
+      layer.clearRect(0, 0, TILE_SIZE, TILE_SIZE);
+      layer.setTransform(context.getTransform());
+      paint(layer, step.shape);
+      const image = layer.getImageData(0, 0, TILE_SIZE, TILE_SIZE);
+      const color = parseInt(step.color.slice(1), 16);
+      for (let index = 0; index < image.data.length; index += 4) {
+        const covered = image.data[index + 3]! >= 128;
+        image.data[index] = covered ? color >> 16 : 0;
+        image.data[index + 1] = covered ? (color >> 8) & 255 : 0;
+        image.data[index + 2] = covered ? color & 255 : 0;
+        image.data[index + 3] = covered ? 255 : 0;
+      }
+
+      layer.putImageData(image, 0, 0);
+      const transform = context.getTransform();
+      context.setTransform(1, 0, 0, 1, 0, 0);
+      context.drawImage(layer.canvas, 0, 0);
+      context.setTransform(transform);
     }
   }
 
@@ -158,14 +196,19 @@ function premultiplied(pixels: Uint8ClampedArray): Uint8Array {
 
 /**
  * The tiles that differ between a layer with the shapes `before` and the same one with `next`, by key, each with a
- * function that draws it with those; one without paint is undefined. A shape is the same as long as its object is.
+ * function that draws it with those, `hard` as in `ShapeLook`; one without paint is undefined. A shape is the same as
+ * long as its object is.
  */
-export function redrawnTiles(before: readonly VectorShape[], next: readonly VectorShape[]): Map<string, () => Uint8Array | undefined> {
-  const [known, kept] = [new Set(before), new Set(next)];
-  const touched = [...before.filter((shape) => !kept.has(shape)), ...next.filter((shape) => !known.has(shape))];
+export function redrawnTiles(before: readonly VectorShape[], next: readonly VectorShape[], hard = false): Map<string, () => Uint8Array | undefined> {
   painter ??= createVectorPainter();
   const { tile } = painter;
-  return new Map([...new Set(touched.flatMap(shapeTiles))].map((key) => [key, () => tile(next, key)] as const));
+  return new Map([...changedTiles(before, next)].map((key) => [key, () => tile(next, key, hard)] as const));
+}
+
+/** The keys of those tiles. */
+export function changedTiles(before: readonly VectorShape[], next: readonly VectorShape[]): Set<string> {
+  const [known, kept] = [new Set(before), new Set(next)];
+  return new Set([...before.filter((shape) => !kept.has(shape)), ...next.filter((shape) => !known.has(shape))].flatMap(shapeTiles));
 }
 
 /** One canvas serves every tile of the realm. */

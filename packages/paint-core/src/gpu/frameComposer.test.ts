@@ -319,7 +319,8 @@ function testTarget() {
       composedRender: {},
       resolveOf: () => ({}),
       present: {},
-      dropBelow: () => {}
+      dropBelow: () => {},
+      keepShapes: () => {}
     },
     damage,
     memory: createStackMemory(),

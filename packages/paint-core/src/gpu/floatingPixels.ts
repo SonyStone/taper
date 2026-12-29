@@ -1,6 +1,7 @@
 import { d, std, tgpu, type TgpuRoot } from 'typegpu';
 import { TILE_SIZE } from '../brush';
 import type { Camera, ViewSize } from '../camera';
+import { transformShape, type ShapeMatrix, type VectorShape } from '../vectorShapes';
 import { PAGE_SIDE, type VirtualPage } from '../virtualPages';
 import { createFloatingPages, type FloatingView } from './floatingPages';
 import { transmittanceBlend } from './tileTextures';
@@ -90,6 +91,8 @@ export function createFloatingPixels(root: TgpuRoot, damage: (keys: readonly str
     cut: root.createBuffer(floatingUniform).$usage('uniform'),
     draw: root.createBuffer(floatingUniform).$usage('uniform')
   };
+  /** The shapes of the floating layer as last moved. */
+  let moved: { shapes: readonly VectorShape[]; matrix: FloatingPixels['matrix']; result: readonly VectorShape[] } | undefined;
   let shown: (FloatingPixels & { resources: ReturnType<typeof createAtlas> }) | undefined;
 
   return {
@@ -111,6 +114,24 @@ export function createFloatingPixels(root: TgpuRoot, damage: (keys: readonly str
         shown = { ...floating, resources: createAtlas(floating) };
         damage(area(shown));
       }
+    },
+
+    /**
+     * The `shapes` of the floating layer where its pixels are shown, for drawing those in place of the pixels. Undefined
+     * where that would not show the same: warped or in perspective, or a copy that the mask of the layer does not cover.
+     */
+    shapes(shapes: readonly VectorShape[]): readonly VectorShape[] | undefined {
+      const [a, b, c, d, e, f, g, h, i] = shown?.matrix ?? identity;
+      if (!shown || shown.warp || shown.copy || g || h) {
+        return undefined;
+      }
+
+      if (moved?.shapes !== shapes || moved.matrix !== shown.matrix) {
+        const matrix: ShapeMatrix = [a / i, d / i, b / i, e / i, c / i, f / i];
+        moved = { shapes, matrix: shown.matrix, result: shapes.map((shape) => transformShape(shape, matrix)) };
+      }
+
+      return moved.result;
     },
 
     /** Reuses resident pages when moving pixels; a `warp` replaces the matrix until a move without one. */

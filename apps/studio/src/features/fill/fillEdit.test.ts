@@ -91,7 +91,7 @@ it('fills the active layer by the active layer or all visible layers, over its e
   const edits = {
     history: [],
     revision: 0,
-    preview: { show: () => {}, clear: () => {} },
+    preview: { show: () => {}, showShapes: () => {}, clear: () => {} },
     readCoverage: coverageReader((data) => data as Uint8Array)
   };
   const fill = (command: Partial<FillCommand>) =>
@@ -161,7 +161,7 @@ it('stays inside the selection, also when it grows under edges, fades across a f
         floating: { show: () => {}, move: () => {}, clear: async () => {} },
         history: [],
         revision: 0,
-        preview: { show: () => {}, clear: () => {} }
+        preview: { show: () => {}, showShapes: () => {}, clear: () => {} }
       },
       { ...fillCommand(), source: 'layer', expand: 4, ...command }
     );
@@ -268,7 +268,7 @@ it('fills a mask with Reveal or Hide through the selection, whatever its colour,
         floating: { show: () => {}, move: () => {}, clear: async () => {} },
         history: [],
         revision: 0,
-        preview: { show: () => {}, clear: () => {} }
+        preview: { show: () => {}, showShapes: () => {}, clear: () => {} }
       },
       { ...fillCommand(), source: 'layer', area: { left: 0, top: 0, width: 64, height: 64 }, ...command }
     );

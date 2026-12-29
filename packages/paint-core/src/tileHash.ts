@@ -45,7 +45,7 @@ export function documentHash(state: DocumentHashState, read?: ReadTile): string 
             node.psd?.label ?? null,
             ...(node.adjustmentSettings ? [canonicalJson(node.adjustmentSettings)] : [])
           ] : []),
-      ...(node.kind !== 'group' && node.shapes ? [canonicalJson(node.shapes)] : []),
+      ...(node.kind !== 'group' && node.shapes ? [canonicalJson(node.shapes), ...(node.shapeLook ? [canonicalJson(node.shapeLook)] : [])] : []),
       ...(node.effects ? [canonicalJson(node.effects)] : []),
       ...(node.kind === 'group' && node.frame ? [canonicalJson(node.frame)] : [])
     ]);

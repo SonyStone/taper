@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { newAdjustmentSettings } from '@taperpaint/core/adjustments';
 import { createDocument, type DocumentNode, type LayerAction } from '@taperpaint/core/document';
+import type { VectorShape } from '@taperpaint/core/vectorShapes';
 import { render } from '@solidjs/web';
 import { createSignal, flush } from 'solid-js';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -38,6 +39,26 @@ it('marks only layers that are more than pixels in Photoshop, and tells what of 
   ]);
   // Following a layer without the page leaves it.
   expect(popover('Paint').querySelector('[aria-label="Open blend modes"]')).not.toBeNull();
+});
+
+it('chooses for a layer of shapes whether it shows its pixels and has smooth edges', () => {
+  const shapes: VectorShape[] = [{ id: 'a', matrix: [1, 0, 0, 1, 0, 0], geometry: { kind: 'rect', width: 9, height: 9 }, fill: '#000000' }];
+  const { popover, setLook } = mount([
+    raster('Paint', {}), raster('Drawn', { shapes }), raster('Hard', { shapes, shapeLook: { hard: true } })
+  ]);
+  expect(popover('Paint').querySelector('[aria-label="Open Shapes"]')).toBeNull();
+  const toggles = (name: string) => {
+    const page = popover(name);
+    page.querySelector<HTMLButtonElement>('[aria-label="Open Shapes"]')?.click();
+    flush();
+    return [...page.querySelectorAll<HTMLButtonElement>('[aria-label="How shapes show"] button')];
+  };
+  expect(toggles('Hard').map((button) => [button.textContent, button.ariaPressed])).toEqual([['Show pixels', 'false'], ['Smooth edges', 'false']]);
+  toggles('Hard')[0]!.click();
+  expect(setLook).toHaveBeenLastCalledWith('Hard', { pixels: true, hard: true });
+  // The page stays open while the popover follows another layer of shapes.
+  toggles('Drawn')[1]!.click();
+  expect(setLook).toHaveBeenLastCalledWith('Drawn', { pixels: false, hard: true });
 });
 
 it('names the effects a layer shows apart from those it only keeps', () => {
@@ -239,6 +260,7 @@ function mount(nodes: DocumentNode[]) {
   });
   const preview = vi.fn();
   const previewEffects = vi.fn();
+  const setLook = vi.fn();
   const host = document.createElement('div');
   document.body.append(host);
   dispose = render(() => {
@@ -264,7 +286,7 @@ function mount(nodes: DocumentNode[]) {
         >[0]['layerProperties']['bind']
       }
     });
-    const extension = createDocumentExtension({ state, blendPictures: undefined }, model, vi.fn());
+    const extension = createDocumentExtension({ state, blendPictures: undefined }, model, { rasterize: vi.fn(), setLook });
     return <LayersStripPart model={model} extension={extension} wide={false} interactive />;
   }, host);
   flush();
@@ -273,6 +295,7 @@ function mount(nodes: DocumentNode[]) {
     action,
     preview,
     previewEffects,
+    setLook,
     drawing,
     refresh: () => setState(drawing.state()),
     badge: (name: string) => tile(name).querySelector('[class*="originBadge"]')?.textContent,

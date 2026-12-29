@@ -169,7 +169,7 @@ async function run(command: GradientCommand, target = layer(), selection: Select
     floating: { show: () => {}, move: () => {}, clear: async () => {} },
     history: [],
     revision: 0,
-    preview: { show: () => {}, clear: () => {} }
+    preview: { show: () => {}, showShapes: () => {}, clear: () => {} }
   };
   return gradientEdit.run(context, command);
 }

@@ -262,7 +262,7 @@ export function strokeBand(shape: VectorShape): { band: Point[][]; stroked: Curv
     found = { band: [], stroked: outlines.filter((_, index) => !geometry.subpaths[index]!.widths) };
     for (const { parts, closed, widths } of placedLines(shape)) {
       if (widths) {
-        found.band.push(...lineBand(parts, createLineWidths(parts, widths, closed), stroke.width / 2, closed, stroke.cap === 'butt'));
+        found.band.push(...lineBand(parts, createLineWidths(parts, widths, closed), stroke.width / 2, closed, stroke));
       }
     }
 

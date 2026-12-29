@@ -166,6 +166,7 @@ function drawing(document = createDocument()) {
   let state: unknown;
   let shown = new Map<string, Uint8Array | undefined>();
   const preview = {
+    showShapes: vi.fn(),
     show: vi.fn((tiles: readonly PreviewTile[]) => {
       shown = new Map(tiles.map(({ key, pixels }) => [key, pixels]));
     }),
@@ -198,7 +199,7 @@ function drawing(document = createDocument()) {
 
 function context(
   document: ReturnType<typeof createDocument>,
-  preview: DocumentEditContext['preview'] = { show: () => {}, clear: () => {} },
+  preview: DocumentEditContext['preview'] = { show: () => {}, showShapes: () => {}, clear: () => {} },
   state: DocumentEditContext['state'] = { get: () => undefined, set: () => {} }
 ): DocumentEditContext {
   return {

@@ -74,6 +74,8 @@ export type Layer = {
    * see `commit` of {@link createDocument}. Whatever else changes the pixels drops the shapes, and undo brings them back.
    */
   shapes?: readonly VectorShape[];
+  /** How a vector layer shows its shapes; absent for sharp ones with smooth edges. It goes with the shapes. */
+  shapeLook?: ShapeLook;
   /**
    * The layer effects Paint draws, bottom first, on the shape the layer has: around it and over its pixels, before its
    * opacity. The pixels do not have them, and an adjustment shows none.
@@ -94,6 +96,18 @@ export type Layer = {
   mask?: LayerMask;
   tiles: Map<string, TileData>;
 };
+/**
+ * How a vector layer shows its shapes. With `pixels` a view shows the pixels they paint at one per document pixel, as
+ * exports and other layers' tools have them, instead of drawing the shapes as sharp as the screen is. `hard` leaves the
+ * shades along their edges out of both, so that a pixel is painted or not.
+ */
+export type ShapeLook = { pixels?: true; hard?: true };
+
+/** Whether views draw `layer` from its shapes rather than from its pixels. */
+export function drawsShapes(layer: Pick<Layer, 'shapes' | 'shapeLook'>): layer is Layer & { shapes: readonly VectorShape[] } {
+  return !!layer.shapes && !layer.shapeLook?.pixels;
+}
+
 /**
  * A folder of the layer tree. It owns no pixels, and hiding it hides everything inside it. A new folder is Pass
  * Through at full strength: it shows its layers as they are, so wrapping layers in a visible folder changes nothing
@@ -212,7 +226,10 @@ export type TileChange = {
  * What makes the pixels of layer `layerId` from now on: the shapes of a vector layer, or the text of a Photoshop
  * document that went where its pixels did. See `commit` of {@link createDocument}.
  */
-export type LayerContent = { layerId: string } & ({ shapes: readonly VectorShape[] } | { text: PsdText });
+export type LayerContent = { layerId: string } & (
+  | { shapes: readonly VectorShape[]; /** How they show from now on, if that changes. */ look?: ShapeLook }
+  | { text: PsdText }
+);
 /** One undoable step as edits read it; see `undoSteps` of {@link createDocument}. */
 export type HistoryStep = { readonly id: number; readonly changes: readonly Readonly<TileChange>[] };
 type HistoryEntry = {
@@ -612,7 +629,7 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
         }
 
         return ('shapes' in content
-          ? { ...withoutOriginal(next), shapes: content.shapes }
+          ? withLook({ ...withoutOriginal(next), shapes: content.shapes } as Layer, content.look ?? (info as Layer).shapeLook)
           : { ...next, psd: { ...info.psd, content: 'text', text: content.text, placed: true } }) as LayerInfo;
       });
       if (addedLayer) {
@@ -1430,8 +1447,13 @@ function withoutContent<T extends LayerInfo | DocumentNode>(node: T): T {
     return withoutOriginal(node);
   }
 
-  const { shapes: _shapes, ...pixels } = node;
+  const { shapes: _shapes, shapeLook: _look, ...pixels } = node;
   return withoutOriginal(pixels as unknown as T);
+}
+
+/** `layer` showing its shapes as `look` says. */
+function withLook({ shapeLook: _, ...layer }: Layer, look: ShapeLook | undefined): Layer {
+  return look?.pixels || look?.hard ? { ...layer, shapeLook: { ...(look.pixels && { pixels: true }), ...(look.hard && { hard: true }) } } : layer;
 }
 
 /** `node` without what made its pixels in Photoshop. */

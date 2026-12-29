@@ -522,7 +522,7 @@ export function compositionSignature(layers: readonly ShownLayer[]) {
 /** What one layer, with the folders around it, adds to `compositionSignature`. */
 function layerSignature(layer: ShownLayer) {
   const { id, visible, opacity, blend, clipping, group, clipGroup } = layer;
-  let signature = `${id.length}:${id},${visible},${opacity},${blend}${fillSignature(layer)}${tableSignature(layer.adjustment)},${!!clipping}${maskSignature(shownMask(layer))}`;
+  let signature = `${id.length}:${id},${visible},${opacity},${blend}${fillSignature(layer)}${tableSignature(layer.adjustment)},${!!clipping}${maskSignature(shownMask(layer))}${layer.shapes ? lookSignature(layer) : ''}`;
   for (let folder = group; folder; folder = folder.parent) {
     signature += `/${folder.id.length}:${folder.id},${folder.visible},${folder.opacity},${folder.blend}${fillSignature(folder)},${folder.base}`;
     signature += maskSignature(folder.mask) + coatSignature(folder.coats) + (folder.clipping ? ',clipped' : '');
@@ -533,6 +533,11 @@ function layerSignature(layer: ShownLayer) {
   }
 
   return `${signature};`;
+}
+
+/** What the look of a vector layer adds to `compositionSignature`: whether it is drawn from its shapes, and how. */
+function lookSignature({ shapeLook }: ShownLayer) {
+  return `%${shapeLook?.pixels ? 'p' : ''}${shapeLook?.hard ? 'h' : ''}`;
 }
 
 /** What an adjustment adds to `compositionSignature`: a number of its table, which new settings replace. */

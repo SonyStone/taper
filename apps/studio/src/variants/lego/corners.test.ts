@@ -92,6 +92,7 @@ const sheets = [
   'LegoStudio',
   'LayerParts',
   'FloatingGrip',
+  'PanelBar',
   'FileMenu',
   'PartsShowcase',
   'PartsTray',

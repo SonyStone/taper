@@ -58,7 +58,7 @@ export const colorParts = [
     section: 'Color',
     label: 'Swatch',
     defaultSpan: { columns: 2, rows: 2 },
-    owned: { parts: swatchPanelParts },
+    owned: { title: 'Color', parts: swatchPanelParts },
     needs: (s, f) => {
       const color = s.properties.bind(path.color.value);
       return {
@@ -86,6 +86,7 @@ export const colorParts = [
     section: 'Tools',
     label: 'View overview',
     defaultSpan: { columns: 4, rows: 2 },
+    grows: 'both',
     needs: () => ({}),
     View: () => <span role="img" aria-label="Drawing viewport overview" style={{ position: 'relative', display: 'grid', width: '100%', height: '100%', 'place-items': 'center' }}>
       View overview<GpuFace recipe="studio.overview" />
@@ -99,6 +100,7 @@ export const colorParts = [
     label: 'Picker',
     takesPoint: true,
     defaultSpan: { columns: 5, rows: 5 },
+    grows: 'both',
     looks: { looks: wheelLooks, auto: autoWheelLook },
     needs: (s, f) =>
       merge(colorInput(s, f), {
@@ -128,6 +130,7 @@ export const colorParts = [
     section: 'Color',
     label: 'Fore/back',
     defaultSpan: { columns: 2, rows: 1 },
+    grows: 'length',
     needs: (s, f) => {
       const foreground = s.properties.bind(path.color.value);
       const background = s.properties.bind(path.color.background);
@@ -177,6 +180,7 @@ export const colorParts = [
     section: 'Color',
     label: 'Hex',
     defaultSpan: { columns: 3, rows: 1 },
+    grows: 'length',
     needs: (s, f) =>
       merge(colorInput(s, f), {
         get span() {
@@ -192,6 +196,7 @@ export const colorParts = [
     section: 'Color',
     label: 'History',
     defaultSpan: { columns: 4, rows: 1 },
+    grows: 'both',
     needs: (s, f) =>
       merge(colorInput(s, f), {
         get span() {
@@ -210,6 +215,7 @@ export const colorParts = [
     section: 'Color',
     label: 'Palette',
     defaultSpan: { columns: 4, rows: 2 },
+    grows: 'both',
     needs: (s, f) =>
       merge(colorInput(s, f), {
         get span() {
@@ -225,6 +231,7 @@ export const colorParts = [
     section: 'Color',
     label: 'Harmony',
     defaultSpan: { columns: 4, rows: 1 },
+    grows: 'length',
     needs: guides,
     View: HarmonyPart
   }),
@@ -235,6 +242,7 @@ export const colorParts = [
     section: 'Color',
     label: 'Gamut mask',
     defaultSpan: { columns: 4, rows: 1 },
+    grows: 'length',
     needs: guides,
     View: MaskPart
   })

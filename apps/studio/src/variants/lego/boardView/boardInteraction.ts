@@ -7,6 +7,7 @@ import {
   frameAt,
   freePlacement,
   fromOrigin,
+  handleHeight,
   nearestCell,
   newId,
   padded,
@@ -38,9 +39,11 @@ import {
   vacancy,
   type SnapTarget
 } from '../layout';
-import { partStretch } from '../parts';
+import { resizeParts } from '../panelSize';
+import { movePanels, stackOf, stackPanels, takeOut } from '../panelStacks';
+import { partGrows, partStretch } from '../parts';
 import { canDropParts, container, type VisiblePanelEntry } from '../windows';
-import { overlap } from './boardGeometry';
+import { distanceTo, overlap } from './boardGeometry';
 
 /** All geometry is in board pixels. A gesture holds the same immutable scene until release. */
 export type Scene = { board: Board; entries: VisiblePanelEntry[]; pitch: number; view: View; editing: boolean };
@@ -62,7 +65,16 @@ export type Cargo = {
 export type Gesture = { pointer: number; start: Point; point: Point; carried: boolean; scene: Scene } & (
   | { type: 'select' }
   | { type: 'bar'; origin: Point }
-  | { type: 'panel'; entry: VisiblePanelEntry }
+  | {
+      type: 'panel';
+      entry: VisiblePanelEntry;
+      /** The tab dragged out of its stack or along it; `entry` is its panel by itself. */
+      tab?: string;
+      /** The folder `entry` is being taken out of; the scene's board already has it out. */
+      folder?: string;
+    }
+  /** A floating panel stretched by its left or right edge, its bottom or a corner. */
+  | { type: 'size'; entry: VisiblePanelEntry; dirX: -1 | 0 | 1; dirY: 0 | 1; folder?: string }
   | { type: 'resize'; entry: VisiblePanelEntry; part: Part; dirX?: -1 | 0 | 1; dirY?: -1 | 0 | 1 }
   | ({ type: 'part' } & Cargo)
 );
@@ -80,9 +92,25 @@ export function landing(drag: Gesture) {
     return;
   }
 
+  if (drag.type === 'size') {
+    const sized = sizedBoard(drag);
+    return { slots: [], panelId: drag.entry.panel.id, commit: () => sized };
+  }
+
   if (drag.type === 'panel') {
     const { frame, panel } = drag.entry;
     const stored = board.panels.find((p) => p.id === panel.id) ?? panel;
+    const moving = drag.tab === undefined ? stackOf(board, stored).map(({ id }) => id) : [drag.tab];
+    const over = stored.floating && !stored.pen ? stackUnder(drag, moving) : undefined;
+
+    if (over) {
+      const { grip } = over.entry.frame;
+      return {
+        slots: [grip!],
+        panelId: panel.id,
+        commit: () => stackPanels(withPlacements(scene), moving, over.entry.panel.id, over.index)
+      };
+    }
     const at = viewFraction({ x: frame.rect.left + delta.x, y: frame.rect.top + delta.y }, view, panel.at);
     const anchor = panel.owner && entries.find((e) => e.frame.tiles.has(panel.owner!))?.frame.tiles.get(panel.owner);
     const next = anchor
@@ -95,8 +123,17 @@ export function landing(drag: Gesture) {
           )
         }
       : { ...stored, at };
+    const local = localLanding(scene, next, []);
 
-    return localLanding(scene, next, []);
+    return stored.floating && !stored.pen
+      ? {
+          ...local,
+          commit: () =>
+            drag.tab === undefined
+              ? movePanels(withPlacements(scene), moving, at)
+              : takeOut(withPlacements(scene), drag.tab, at)
+        }
+      : local;
   }
 
   if (drag.type === 'resize') {
@@ -208,6 +245,74 @@ export function landing(drag: Gesture) {
   }
 
   return boardLanding(scene, drag.parts, origin, drag.panelId, drag.panels);
+}
+
+/**
+ * The stack whose header the pointer carries panels `moving` over, and before which of its other tabs they would lie.
+ * A tab over the header it was taken from changes its place there.
+ */
+function stackUnder({ scene, point }: Gesture, moving: readonly string[]) {
+  const entry = scene.entries.findLast(
+    ({ panel, tabs = [panel], frame, called }) =>
+      panel.floating &&
+      !panel.pen &&
+      !called &&
+      frame.grip &&
+      tabs.some(({ id }) => !moving.includes(id)) &&
+      distanceTo(point, frame.grip) <= stackReach
+  );
+
+  if (!entry) {
+    return undefined;
+  }
+
+  const { panel, tabs = [panel], frame } = entry;
+  return { entry, index: Math.round((point.x - frame.grip!.left) / tabWidth(frame.grip!.width, tabs.length)) };
+}
+
+/** How near a header, in CSS pixels, a carried panel joins it. */
+const stackReach = 6;
+
+/** The room of Close at the right end of a header, in CSS pixels. */
+export const closeWidth = 30;
+
+/** The width of each of `count` tabs in a header `width` wide, in CSS pixels. */
+export function tabWidth(width: number, count: number) {
+  return Math.min(110, Math.max(1, width - closeWidth) / count);
+}
+
+/** The board while a panel is stretched, with the edges away from the drag where they were. */
+export function sizedBoard(drag: Extract<Gesture, { type: 'size' }>): Board {
+  const { entry, dirX, dirY, start, point, scene } = drag;
+  const { pitch, view, board } = scene;
+  const { rect } = entry.frame;
+  const { parts } = entry.panel;
+  const before = partsBounds(parts);
+  const fit = (room: number) => Math.floor((room - 2 * panelPadding + cellGap) / pitch);
+  const most = {
+    columns: fit(dirX < 0 ? rect.left + rect.width : view.width - rect.left),
+    rows: fit(view.height - rect.top - handleHeight(entry.panel))
+  };
+  const by = (axis: keyof Span, moved: number) =>
+    Math.min(Math.round(moved / pitch), Math.max(0, most[axis] - before[axis]));
+  const sized = fromOrigin(
+    resizeParts(parts, { columns: by('columns', (point.x - start.x) * dirX), rows: by('rows', (point.y - start.y) * dirY) }, partGrows)
+  );
+  const left = rect.left - (dirX < 0 ? (partsBounds(sized).columns - before.columns) * pitch : 0);
+  const at = viewFraction({ x: left, y: rect.top }, view, entry.panel.at);
+  const ids = new Set(stackOf(board, board.panels.find(({ id }) => id === entry.panel.id) ?? entry.panel).map(({ id }) => id));
+
+  return {
+    ...board,
+    panels: board.panels.map((panel) =>
+      ids.has(panel.id) ? { ...panel, at, ...(panel.id === entry.panel.id && { parts: sized }) } : panel
+    )
+  };
+}
+
+/** The scene's board with every part's placement kept, as an edit leaves it. */
+function withPlacements(scene: Scene) {
+  return without(scene, new Set());
 }
 
 function localLanding(scene: Scene, panel: Panel, ids: string[], extra: Panel[] = []) {

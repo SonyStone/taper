@@ -49,6 +49,21 @@ export type Panel = {
   /** A movable plate with a top grip. `at` stores its top-left; empty plates survive unless `removeWhenEmpty` is set. */
   floating?: true;
 
+  /**
+   * The name on the panel's header, which a panel taken out of a folder has, with a button to close it. A floating panel
+   * without one has only a thin grip, until it lies in a stack.
+   */
+  title?: string;
+
+  /** The part whose folder this floating panel was taken out of; see `keepFolder`. */
+  opener?: string;
+
+  /** Floating panels with the same stack lie in one place as tabs, in the board's order; see `panelStacks.ts`. */
+  stack?: string;
+
+  /** The tab of its stack that shows; without one the first does. */
+  front?: true;
+
   /** The pen menu, a floating plate only while the layout is edited; see `penMenu.ts`. */
   pen?: true;
 
@@ -115,6 +130,19 @@ export const maxSpan = 36;
 
 /** Height of the grip strip, outside the tile grid. */
 export const floatingGripHeight = 8;
+
+/** Height of a panel's header, outside the tile grid: its name or tabs, which move it, and Close. */
+export const panelHeaderHeight = 28;
+
+/** Whether a panel has a header in place of the thin grip: a folder, a panel taken out of one and a tab. */
+export function hasHeader(panel: Pick<Panel, 'owner' | 'title' | 'stack'>) {
+  return panel.owner !== undefined || panel.title !== undefined || panel.stack !== undefined;
+}
+
+/** Height of what `panel` is held by, above its tiles. */
+export function handleHeight(panel: Panel) {
+  return hasHeader(panel) ? panelHeaderHeight : panel.floating ? floatingGripHeight : 0;
+}
 
 /**
  * A way a part can be pushed. Only right and down: a push then never moves a panel's parts toward the top or left,
@@ -213,10 +241,10 @@ export function fromOrigin(parts: readonly Part[]) {
 /** Display geometry in board-local CSS pixels. Tile rectangles include any final partial stretch row. */
 export type PanelFrame = { origin: Point; rect: Rect; regions: Rect[]; tiles: Map<string, Rect>; grip?: Rect };
 
-/** Frame a local grid. The grip follows the longest continuous run on the first occupied row. */
+/** Frame a local grid. A header is as wide as the panel; a grip follows the longest run on the first occupied row. */
 export function frameAt(pitch: number, panel: Panel, origin: Point, editing = true): PanelFrame {
   const bounds = partsBounds(panel.parts);
-  const handle = panel.floating ? floatingGripHeight : 0;
+  const handle = handleHeight(panel);
   const empty = !panel.parts.length;
   const rect = {
     left: origin.x + bounds.column * pitch - panelPadding,
@@ -243,6 +271,12 @@ export function frameAt(pitch: number, panel: Panel, origin: Point, editing = tr
 
   if (!handle) {
     return { origin, rect, tiles, regions };
+  }
+
+  if (hasHeader(panel)) {
+    const grip = { left: rect.left, top: rect.top, width: rect.width, height: handle };
+    regions.push({ ...grip, height: handle + panelPadding });
+    return { origin, rect, tiles, regions, grip };
   }
 
   const runs: Rect[] = [];

@@ -397,7 +397,7 @@ const currentVersion = 5;
 
 /** Version 4 used a 36px handle when converting cell-origin positions into stored top-left positions. */
 function legacyFrame(panel: LegacyPanel) {
-  const frame = frameAt(pitch, { ...panel, floating: undefined }, { x: 0, y: 0 });
+  const frame = frameAt(pitch, { ...panel, floating: undefined, owner: undefined }, { x: 0, y: 0 });
   return {
     ...frame,
     rect: { ...frame.rect, top: frame.rect.top - (panel.window ? 36 : 0) }
@@ -421,6 +421,10 @@ const panelSchema = z.looseObject({
     })
     .optional(),
   floating: z.literal(true).optional(),
+  title: z.string().optional(),
+  opener: z.string().optional(),
+  stack: z.string().optional(),
+  front: z.literal(true).optional(),
   pen: z.literal(true).optional(),
   removeWhenEmpty: z.literal(true).optional(),
   offset: z.looseObject({ column: z.number().int(), row: z.number().int() }).optional(),

@@ -39,6 +39,7 @@ export const pressureCurvePart = definePart({
   label: curveLabel,
   icon: 'pressure',
   defaultSpan: { columns: 5, rows: 4 },
+  grows: 'both',
   looks: {
     looks: curveLooks(),
     auto: (room) => (lookFits(curveLooks()[1]!, room) ? 'curve' : 'icon')

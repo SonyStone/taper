@@ -2,13 +2,14 @@ import { paintDebugEnabled } from '@taperpaint/core/paintDebugEnabled';
 import { For, Show, untrack } from 'solid-js';
 import type { BrushPreset } from '../../../features/brush-library';
 import type { ToolLoan } from '../../../features/tool-loan';
-import { partData, type Panel, type Rect } from '../board';
+import { hasHeader, partData, type Panel, type Rect } from '../board';
 import { registerSemanticNode, semanticBoardId, semanticPanelId, semanticPartId } from '../debug/semanticTree';
 import { FloatingGrip } from '../FloatingGrip';
 import { useGrid } from '../grid';
 import styles from '../LegoStudio.module.css';
+import { PanelBar, PanelEdges } from '../PanelBar';
 import { PartFrame } from '../PartFrame';
-import { kindLabel, lookOf, partDefinition } from '../parts';
+import { kindLabel, lookOf, partDefinition, partGrows } from '../parts';
 import type { Popup } from '../parts/definition';
 import type { VisiblePanelEntry } from '../windows';
 import { rectStyle } from './boardGeometry';
@@ -24,8 +25,15 @@ export function BoardPanel(props: {
   lifted?: boolean;
   isCarried: (id: string) => boolean;
   selection: ReadonlySet<string>;
-  chain: ReadonlySet<string>;
-  onFloatingGripDrag: (e: PointerEvent, entry: VisiblePanelEntry) => void;
+  /** The buttons whose panels are out. */
+  opened: ReadonlySet<string>;
+  /** Drags the panel by its grip or header, or the tab of it with that id. */
+  onDrag: (e: PointerEvent, entry: VisiblePanelEntry, tab?: string) => void;
+  /** Stretches the panel by an edge. */
+  onSize: (e: PointerEvent, entry: VisiblePanelEntry, dirX: -1 | 0 | 1, dirY: 0 | 1) => void;
+  onShowTab: (id: string) => void;
+  onClose: (panel: Panel) => void;
+  titleOf: (panel: Panel) => string;
   onSelectPart: (id: string) => boolean;
   onToggleOpen: (id: string) => void;
   /** A part of the pen menu that ends it was used; see `definePart`'s `endsMenu`. */
@@ -102,7 +110,30 @@ export function BoardPanel(props: {
         <Plate entries={[props.entry]} live={!props.editing} isCarried={props.isCarried} />
       </Show>
       <Show when={frame().grip}>
-        {(grip) => <FloatingGrip style={relative(grip())} onDrag={(e) => props.onFloatingGripDrag(e, props.entry)} />}
+        {(grip) => (
+          <Show
+            when={hasHeader(panel())}
+            fallback={<FloatingGrip style={relative(grip())} onDrag={(e) => props.onDrag(e, props.entry)} />}
+          >
+            <PanelBar
+              style={relative(grip())}
+              width={grip().width}
+              title={props.titleOf(panel())}
+              tabs={props.entry.tabs?.map((tab) => ({ id: tab.id, title: props.titleOf(tab) }))}
+              shown={panel().id}
+              onDrag={(e, tab) => props.onDrag(e, props.entry, tab)}
+              onShow={props.onShowTab}
+              onClose={props.editing ? undefined : () => props.onClose(panel())}
+            />
+          </Show>
+        )}
+      </Show>
+      <Show when={frame().grip && !props.editing}>
+        <PanelEdges
+          across={panel().parts.some((part) => partGrows(part, 'columns'))}
+          down={panel().parts.some((part) => partGrows(part, 'rows'))}
+          onSize={(e, dirX, dirY) => props.onSize(e, props.entry, dirX, dirY)}
+        />
       </Show>
       <Show when={props.editing && panel().pen}>
         <span class={styles.penMenuName}>Pen menu</span>
@@ -157,7 +188,7 @@ export function BoardPanel(props: {
                   visible: true,
                   selected: isSelected(),
                   carried: isLifted(),
-                  open: props.chain.has(current.id),
+                  open: props.opened.has(current.id),
                   hasPopup: definition?.opens === true,
                   invalid: Boolean(current[partData]?.invalid)
                 };
@@ -215,7 +246,7 @@ export function BoardPanel(props: {
               data-cutout={!props.editing && hasCutout(part(), grid) ? '' : undefined}
               data-stroke-area={!props.editing && partDefinition(part().kind)?.takesPoint ? '' : undefined}
               data-lifted={isLifted() ? '' : undefined}
-              data-open={props.chain.has(part().id) ? '' : undefined}
+              data-open={props.opened.has(part().id) ? '' : undefined}
               data-selected={isSelected() ? '' : undefined}
               style={relative(rect())}
               onPointerDown={(event) => {
@@ -240,7 +271,7 @@ export function BoardPanel(props: {
                 span={part().span}
                 look={lookOf(part(), grid.room(part().span))}
                 onPopup={props.onPopup}
-                open={props.chain.has(part().id)}
+                open={props.opened.has(part().id)}
                 onOpen={() => props.onToggleOpen(part().id)}
               />
             </div>

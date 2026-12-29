@@ -1205,11 +1205,9 @@ a.editButton {
 
 /* The button that calls the pen menu: the tool in use over the color it paints with (see `penMenuPart`). */
 .penAnchor {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
+  position: relative;
+  display: grid;
+  place-items: center;
   width: 100%;
   height: 100%;
   padding: 0;
@@ -1220,9 +1218,14 @@ a.editButton {
 }
 
 .penAnchorColor {
+  position: absolute;
+  bottom: 2px;
+  left: 50%;
+  translate: -50% 0;
   width: min(20px, 70%);
-  height: 5px;
+  height: 4px;
   border-radius: 2px;
+  corner-shape: round;
 }
 
 /* The free hand's way through the brushes, beside whatever the board keeps at that edge. */

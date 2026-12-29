@@ -1,9 +1,10 @@
 import { createMemo, Show } from 'solid-js';
 import { PickerScale } from '../../../shared/ui/createPickerPixels';
-import { frameAt, type Point } from '../board';
+import { frameAt, hasHeader, type Panel, type Point } from '../board';
 import gripStyle from '../FloatingGrip.module.css';
 import { useGrid } from '../grid';
 import styles from '../LegoStudio.module.css';
+import { PanelBar } from '../PanelBar';
 import { BlockView } from '../PartsTray';
 import { rectStyle } from './boardGeometry';
 import type { Gesture } from './boardInteraction';
@@ -13,6 +14,7 @@ import { Plate } from './Plate';
 export function DragGhost(props: {
   drag: Extract<Gesture, { type: 'part' | 'panel' }>;
   offset: Point;
+  titleOf: (panel: Panel) => string;
   overDiscard: boolean;
 }) {
   const grid = useGrid();
@@ -30,9 +32,13 @@ export function DragGhost(props: {
       return source;
     }
 
-    const panel = { id: 'ghost', parts: source, at: { x: 0, y: 0 }, floating: floating() };
+    const panel: Panel = { id: 'ghost', parts: source, at: { x: 0, y: 0 }, floating: floating() };
     return { panel, frame: frameAt(grid.pitch(), panel, panel.at) };
   });
+  const tabs = () => {
+    const d = props.drag;
+    return d.type === 'panel' ? d.entry.tabs?.map((tab) => ({ id: tab.id, title: props.titleOf(tab) })) : undefined;
+  };
   const rect = () => entry().frame.rect;
   const style = () => {
     const d = props.drag;
@@ -53,9 +59,22 @@ export function DragGhost(props: {
       <div style={{ position: 'absolute', left: -rect().left + 'px', top: -rect().top + 'px' }}>
         <Show when={entry().frame.grip}>
           {(grip) => (
-            <div class={gripStyle.grip} style={{ ...rectStyle(grip()), 'pointer-events': 'none' }}>
-              <span />
-            </div>
+            <Show
+              when={hasHeader(entry().panel)}
+              fallback={
+                <div class={gripStyle.grip} style={{ ...rectStyle(grip()), 'pointer-events': 'none' }}>
+                  <span />
+                </div>
+              }
+            >
+              <PanelBar
+                style={rectStyle(grip())}
+                width={grip().width}
+                title={props.titleOf(entry().panel)}
+                tabs={tabs()}
+                shown={entry().panel.id}
+              />
+            </Show>
           )}
         </Show>
         <div style={{ position: 'absolute', left: entry().frame.origin.x + 'px', top: entry().frame.origin.y + 'px' }}>

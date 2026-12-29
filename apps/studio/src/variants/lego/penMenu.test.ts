@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import type { Board, Part } from './board';
+import { panelHeaderHeight, type Board, type Part } from './board';
 import { overlap } from './boardView/boardGeometry';
 import { penMenuBoard, penStand, withoutPenMenu } from './penMenu';
 import { partDefinition } from './parts';
@@ -51,9 +51,10 @@ it('puts a folder of the menu in its place, over the pen', () => {
     ['pen-color-panel', true]
   ]);
   const { rect } = entries[1]!.frame;
-  // Within the gap that a tile leaves at its cell's end.
+  const middle = rect.top + (rect.height + panelHeaderHeight) / 2;
+  // Its parts, under the header, within the gap that a tile leaves at its cell's end.
   expect(Math.abs(rect.left + rect.width / 2 - 400)).toBeLessThan(4);
-  expect(Math.abs(rect.top + rect.height / 2 - 360)).toBeLessThan(4);
+  expect(Math.abs(middle - 360)).toBeLessThan(4);
 
   // In Edit layout the plate stays, and the folder lies beside it.
   const edited = visiblePanels(pitch, board, 'pen-color', true, view, undefined, { x: 0, y: 0 });

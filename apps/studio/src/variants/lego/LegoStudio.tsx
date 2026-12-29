@@ -93,7 +93,8 @@ import { settingsStore, zenHintSeen } from '../../shared/settings/settingsStore'
  *
  * The pen menu (`penMenu.ts`) is one more panel of the board, called to the pen by its side button, the right mouse
  * button or Q. Tab goes to the Zen workspace, which starts with nothing but a small button that calls that menu, and
- * back.
+ * back. A folder dragged out of its button by its header stays over the drawing on the shown workspace, stretches by its
+ * edges and shares a place with others as tabs (`panelStacks.ts`).
  *
  * The "Brushes" and "Brush settings" parts open the brush panel beside them (`BrushPanel`): each number setting there is
  * its value part itself, and the Pen page the pen pressure curve's part (`StudioSettingRow`); a row's grip lifts a new

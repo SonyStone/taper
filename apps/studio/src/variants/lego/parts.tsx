@@ -1,5 +1,5 @@
 import { replacedSettings } from '../../features/brush-editor';
-import type { Part, Span } from './board';
+import { findPart, type Board, type Panel, type Part, type Span } from './board';
 import type { Room } from './grid';
 import type { LegoServices } from './LegoServices';
 import { resolveLook } from './looks';
@@ -121,6 +121,12 @@ export function partStretch(kind: string) {
   return partDefinition(kind)?.stretch;
 }
 
+/** Whether `part` stretches along `axis` with its floating panel; see `resizeParts`. */
+export function partGrows({ kind, span }: Pick<Part, 'kind' | 'span'>, axis: keyof Span) {
+  const grows = partDefinition(kind)?.grows;
+  return grows === 'both' || (grows === 'length' && span[axis] > span[axis === 'columns' ? 'rows' : 'columns']);
+}
+
 /** The default cell span a new part of `kind` shows at in the catalog and lands with on the board. */
 export function partDefaultSpan(kind: string): Span {
   if (kind === 'floating') {
@@ -139,4 +145,15 @@ export function kindLabel(kind: string, presets: ReturnType<LegoServices['preset
   return definition?.family === 'preset'
     ? (presets.find((preset) => preset.id === kind.slice('preset:'.length))?.name ?? 'Brush')
     : (definition?.label ?? kind);
+}
+
+/** What the header of `panel` of `board` says: its own name, its button's for a folder, or its first part's. */
+export function panelTitle(board: Board, panel: Panel, presets: ReturnType<LegoServices['presets']['all']>) {
+  if (panel.title !== undefined) {
+    return panel.title;
+  }
+
+  const opener = panel.owner === undefined ? undefined : findPart(board, panel.owner)?.part.kind;
+  const first = opener ?? panel.parts[0]?.kind;
+  return partDefinition(opener ?? '')?.owned?.title ?? (first === undefined ? 'Panel' : kindLabel(first, presets));
 }

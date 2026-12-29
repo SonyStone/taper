@@ -55,6 +55,7 @@ export const layerParts = [
     label: 'Layers strip',
     icon: 'layers',
     defaultSpan: { columns: 2, rows: 8 },
+    grows: 'both',
     stretch: 'rows',
     looks: { looks: stripLooks, auto: (room) => (lookFits(stripLooks[1]!, room) ? 'wide' : 'strip') },
     needs: (s, f) => {
@@ -86,6 +87,7 @@ export const layerParts = [
     icon: 'layers',
     defaultSpan: { columns: 2, rows: 2 },
     owned: {
+      title: 'Layers',
       parts: [{ id: 'strip', kind: 'layers:strip', cell: { column: 0, row: 0 }, span: { columns: 2, rows: 8 } }]
     },
     needs: (s, f) => ({
@@ -108,6 +110,7 @@ export const layerParts = [
     label: 'Layer list',
     icon: 'layers',
     defaultSpan: { columns: 4, rows: 5 },
+    grows: 'both',
     stretch: 'rows',
     looks: {
       looks: listLooks,
@@ -152,6 +155,7 @@ export const layerParts = [
     label: 'Layer name',
     icon: 'rename',
     defaultSpan: { columns: 4, rows: 1 },
+    grows: 'length',
     needs: (s, f) =>
       merge(layerNeeds(s, f), {
         get pictured() {
@@ -201,6 +205,7 @@ export const layerParts = [
     label: 'Blend mode',
     icon: 'gradient',
     defaultSpan: { columns: 3, rows: 1 },
+    grows: 'length',
     needs: (s, f) => {
       const active = createMemo(() => s.document.state().nodes.find((node) => node.id === s.document.state().activeId));
       const mode = createMemo(() => active()?.blend ?? 'normal');

@@ -226,8 +226,12 @@ export function BoardView(props: {
               lifted={interaction.isPanelCarried(entry().panel.id)}
               isCarried={interaction.isCarried}
               selection={interaction.selection()}
-              chain={interaction.chain()}
-              onFloatingGripDrag={interaction.startFloatingPanelDrag}
+              opened={interaction.opened()}
+              onDrag={interaction.startPanelDrag}
+              onSize={interaction.startPanelSize}
+              onShowTab={interaction.showTab}
+              onClose={interaction.closePanel}
+              titleOf={interaction.panelTitle}
               onSelectPart={interaction.selectPart}
               onToggleOpen={interaction.togglePanel}
               onEndMenu={() => props.onClosePenMenu?.()}
@@ -404,6 +408,7 @@ export function BoardView(props: {
         {(current) => (
           <DragGhost
             drag={current()}
+            titleOf={interaction.panelTitle}
             offset={previewOffset()}
             overDiscard={interaction.isPointOverDiscard(current().point)}
           />

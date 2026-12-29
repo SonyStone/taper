@@ -13,6 +13,7 @@ import {
   partsBounds,
   pruneOwned,
   viewFraction,
+  type Panel,
   type Point,
   type Span
 } from '../board';
@@ -20,10 +21,11 @@ import { useGrid } from '../grid';
 import { nameKit } from '../kitNames';
 import { kitOf, unpackKit, type createKits, type Kit } from '../kits';
 import { boundsOf, safeArea } from '../layout';
-import { currentKind, kindLabel, partDefaultSpan, partDefinition, partLooks, partStretch } from '../parts';
+import { closePanel, keepFolder, keptPanel, showTab, stackOf, tabShown } from '../panelStacks';
+import { currentKind, kindLabel, panelTitle, partDefaultSpan, partDefinition, partLooks, partStretch } from '../parts';
 import type { CatalogTarget } from '../PartsTray';
 import { withoutPenMenu } from '../penMenu';
-import { openChain, visiblePanels, type VisiblePanelEntry } from '../windows';
+import { container, openChain, visiblePanels, type VisiblePanelEntry } from '../windows';
 import type { BoardStore, WorkspaceControls } from '../workspaces';
 import {
   bandRect,
@@ -40,6 +42,8 @@ import {
   grabBlock,
   landing,
   selectedBlock,
+  sizedBoard,
+  tabWidth,
   tapDistance,
   without,
   type Cargo,
@@ -93,7 +97,12 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
     return { x: rect?.left ?? 0, y: rect?.top ?? 0 };
   }
 
-  const shown = options.board.board;
+  const [drag, setDrag] = createSignal<Gesture>();
+  /** The board as it is, or while a panel is stretched, as it becomes. */
+  const shown = createMemo(() => {
+    const d = drag();
+    return d?.type === 'size' && d.carried ? sizedBoard(d) : options.board.board();
+  });
   const visible = createMemo(() =>
     visiblePanels(
       grid.pitch(),
@@ -106,6 +115,10 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
     )
   );
   const chain = createMemo(() => openChain(shown(), options.openPanel()));
+  /** The buttons whose panels are out: the open folder's, and those of the panels kept over the drawing. */
+  const opened = createMemo(
+    () => new Set([...chain(), ...shown().panels.flatMap(({ floating, opener }) => (floating && opener !== undefined ? [opener] : []))])
+  );
   const scene = (): Scene => ({
     board: options.board.latest(),
     entries: visible(),
@@ -122,7 +135,6 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
     void workspace();
     return undefined;
   });
-  const [drag, setDrag] = createSignal<Gesture>();
   const previewDrag = createMemo(() => (drag()?.carried ? drag() : undefined));
   const band = createMemo(() => {
     const d = previewDrag();
@@ -162,7 +174,7 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
   const isCarried = (id: string) => !!lifted()?.parts.some((p) => p.id === id);
   const isPanelCarried = (id: string) => {
     const d = previewDrag();
-    return d?.type === 'panel' && d.entry.panel.id === id;
+    return (d?.type === 'panel' && d.entry.panel.id === id) || ((d?.type === 'panel' || d?.type === 'size') && d.folder === id);
   };
   const slots = createMemo(() => {
     const d = previewDrag();
@@ -307,7 +319,10 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
         panels: []
       });
     } else if (target) {
-      begin(e, { ...base, type: 'panel', entry: target.entry });
+      const { grip } = target.entry.frame;
+      const { tabs } = target.entry;
+      const over = tabs && insideRect(base.point, grip) ? tabs[Math.floor((base.point.x - grip!.left) / tabWidth(grip!.width, tabs.length))] : undefined;
+      startPanelDrag(e, target.entry, over?.id);
     } else {
       begin(e, { ...base, type: 'select' });
     }
@@ -348,7 +363,7 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
     }
 
     const highlighted = d.type === 'select' && d.carried ? selection() : undefined;
-    const overDiscard = carried && d.type !== 'resize' && isPointOverDiscard(point, d);
+    const overDiscard = carried && d.type !== 'resize' && d.type !== 'size' && isPointOverDiscard(point, d);
     cancel();
 
     if (d.type === 'select') {
@@ -382,6 +397,8 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
         selectPart(d.pressed);
       } else if (d.type === 'part' && d.spawnAt) {
         drop({ ...d, point: { x: d.spawnAt.x - view().left, y: d.spawnAt.y - view().top } });
+      } else if (d.type === 'panel' && d.tab !== undefined) {
+        options.board.set(showTab(d.scene.board, d.tab));
       }
 
       return;
@@ -394,8 +411,10 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
 
     if (overDiscard) {
       if (d.type === 'panel' && d.entry.panel.floating && options.editing()) {
-        const board = d.scene.board;
-        options.board.set(pruneOwned({ ...board, panels: board.panels.filter((p) => p.id !== d.entry.panel.id) }));
+        const { board } = d.scene;
+        const { panel } = d.entry;
+        const gone = new Set(d.tab === undefined ? stackOf(board, panel).map(({ id }) => id) : [d.tab]);
+        options.board.set(pruneOwned({ ...board, panels: board.panels.filter((p) => !gone.has(p.id)) }));
         setSelected(new Set<string>());
       } else if (d.type === 'part' && !d.fromBox) {
         putAwayParts(new Set(d.parts.map((p) => p.id)));
@@ -419,6 +438,12 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
       return false;
     }
     options.board.set(result.commit());
+
+    // The folder stays over the drawing now, so its button and the pen menu it came from are done.
+    if ((d.type === 'panel' || d.type === 'size') && d.folder !== undefined) {
+      options.onOpenPanel(undefined);
+      options.onClosePenMenu?.();
+    }
 
     if (d.type === 'part') {
       if (d.spawnAt) {
@@ -519,7 +544,69 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
     clearFlash();
   });
 
+  /**
+   * Drags a panel by its header, or a tab of it. A folder is taken out of its button by it while the board is used, to
+   * stay over the drawing.
+   */
+  function startPanelDrag(e: PointerEvent, entry: VisiblePanelEntry, tab?: string) {
+    const base = start(e);
+    const kept = keptFrom(base.scene, entry);
+    const member = tab === undefined ? undefined : base.scene.board.panels.find(({ id }) => id === tab);
+
+    if (kept) {
+      begin(e, { ...base, ...kept, type: 'panel' });
+    } else if (member && entry.tabs) {
+      const { stack: _, front: __, ...alone } = member;
+      // It keeps its header, as it would by itself with a name.
+      const panel = { ...alone, title: panelTitle(base.scene.board, member, options.session.tools.library.presets()) };
+      begin(e, { ...base, type: 'panel', entry: container(panel, grid.pitch(), view(), options.editing(), []), tab });
+    } else {
+      begin(e, { ...base, type: 'panel', entry });
+    }
+  }
+
+  function startPanelSize(e: PointerEvent, entry: VisiblePanelEntry, dirX: -1 | 0 | 1, dirY: 0 | 1) {
+    const base = start(e);
+    begin(e, { ...base, entry, ...keptFrom(base.scene, entry), type: 'size', dirX, dirY });
+  }
+
+  /** Folder `entry` out over the drawing where it lies, on the board of a scene of its own. */
+  function keptFrom(scene: Scene, { panel, frame }: VisiblePanelEntry) {
+    if (panel.owner === undefined || scene.editing) {
+      return undefined;
+    }
+
+    const title = panelTitle(scene.board, panel, options.session.tools.library.presets());
+    const at = viewFraction({ x: frame.rect.left, y: frame.rect.top }, scene.view, { x: 0, y: 0 });
+    const kept = keepFolder(scene.board, panel.owner, title, at);
+    return (
+      kept && {
+        scene: { ...scene, board: kept.board },
+        entry: container(kept.panel, scene.pitch, scene.view, false, []),
+        folder: panel.id
+      }
+    );
+  }
+
+  /** Closes a floating panel, or a folder back to what it was opened from. */
+  function close(panel: Panel) {
+    if (panel.owner === undefined) {
+      options.board.set(closePanel(options.board.latest(), panel.id));
+    } else {
+      togglePanel(panel.owner);
+    }
+  }
+
   function togglePanel(id: string) {
+    const kept = options.editing() ? undefined : keptPanel(shown(), id);
+
+    // The button of a panel that is out already closes it, or brings its tab in front.
+    if (kept) {
+      const board = options.board.latest();
+      options.board.set(tabShown(shown(), kept) ? closePanel(board, kept.id) : showTab(board, kept.id));
+      return;
+    }
+
     options.onOpenPanel(chain().has(id) ? findPart(shown(), id)?.panel.owner : id);
   }
 
@@ -674,6 +761,7 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
     visible,
     sizable,
     chain,
+    opened,
     view,
     overlay,
     previewDrag,
@@ -712,8 +800,11 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
       }
     },
     dragEditBar: (e: PointerEvent) => begin(e, { ...start(e), type: 'bar', origin: editBarPos() }),
-    startFloatingPanelDrag: (e: PointerEvent, entry: VisiblePanelEntry) =>
-      begin(e, { ...start(e), type: 'panel', entry }),
+    startPanelDrag,
+    startPanelSize,
+    showTab: (id: string) => options.board.set(showTab(options.board.latest(), id)),
+    closePanel: close,
+    panelTitle: (panel: Panel) => panelTitle(shown(), panel, options.session.tools.library.presets()),
     startNewPart: (e: PointerEvent, kind: string, at?: Point) => lift(e, cargo(kind), at),
     startKitDrag: (e: PointerEvent, kit: Kit, at?: Point) =>
       lift(e, { ...unpackKit(kit), span: partsBounds(kit.parts), grab: { x: 0, y: 0 }, panelId: newId('panel') }, at),

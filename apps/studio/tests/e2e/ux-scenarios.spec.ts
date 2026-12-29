@@ -61,7 +61,7 @@ test('profiles core artist UX scenarios across Photoshop and Procreate workspace
   // The same work with the whole canvas in view: the board hidden, everything called to the pen.
   await withWorkspace(browser, 'procreate', async (page) => {
     await page.keyboard.press('Tab');
-    await expect(page.locator('[data-panel]')).toHaveCount(0);
+    await expect(page.locator('[data-panel]')).toHaveCount(1);
     await page.mouse.click(origin.x, origin.y, { button: 'right' });
     const screenshot = await page.screenshot({ type: 'png' });
     await page.keyboard.press('Escape');

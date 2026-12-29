@@ -210,6 +210,7 @@ export function defineValueView(
     label: meta.label,
     property: meta.property,
     defaultSpan: { columns: 4, rows: 1 },
+    grows: 'length',
     looks: { looks, auto: (room) => (lookFitsSlider(room) ? 'slider' : 'knob') },
     needs,
     View: ValuePart,

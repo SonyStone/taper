@@ -35,7 +35,7 @@ export async function runZenScenarios(
     await page.evaluate(() => window.__paintDebug!.dispatch('selection.deselect', undefined));
     await page.keyboard.press('b');
     await settled();
-    await expect(page.locator('[data-panel]')).toHaveCount(0);
+    await expect(page.locator('[data-panel]')).toHaveCount(1);
   };
   const stroke = (y: number) => [
     { x: origin.x - 60, y },

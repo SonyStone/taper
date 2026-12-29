@@ -223,7 +223,7 @@ export const actionParts = [
     label: 'Drawer button',
     icon: 'folder',
     defaultSpan: { columns: 1, rows: 1 },
-    owned: { parts: [] },
+    owned: { title: 'Drawer', parts: [] },
     needs: (_s, f) => ({
       get span() {
         return f.span;

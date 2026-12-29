@@ -112,6 +112,11 @@ export function definePart<N extends object, P extends object = N>(spec: {
   defaultSpan?: Span;
   /** When set to `'rows'`, the part stretches vertically to fill a docked edge panel and clamps cleanly on rotation. */
   stretch?: 'rows';
+  /**
+   * How the part stretches as its floating panel is made larger: `both` ways, or only along its longer side (`length`),
+   * as a slider. Without it the part keeps its size, as a button does.
+   */
+  grows?: 'both' | 'length';
   /** The property the part edits; absent for a part over no single property. */
   property?: PartProperty;
   /** Whether a press on the part ends the pen menu: it is a choice after which the pen draws, not an adjustment. */
@@ -120,8 +125,8 @@ export function definePart<N extends object, P extends object = N>(spec: {
   lends?: boolean;
   /** A stroke let go over the part presses it there: it takes a point, as a color wheel does; see `createMenuStroke`. */
   takesPoint?: boolean;
-  /** Composition supplied once when a new owner is taken from the box or spawn menu. */
-  owned?: Pick<Panel, 'parts'>;
+  /** Composition supplied once when a new owner is taken from the box or spawn menu, and what its header says. */
+  owned?: Pick<Panel, 'parts'> & { title: string };
   /** The looks the part can take and the one it takes by itself in a part with `room`. */
   looks?: { looks: readonly LookSpec[]; auto: (room: Room) => string };
   needs: (services: LegoServices, frame: PartBinding) => N;
@@ -171,6 +176,7 @@ export type PartDefinition = Pick<
   | 'section'
   | 'defaultSpan'
   | 'stretch'
+  | 'grows'
   | 'looks'
   | 'owned'
   | 'property'

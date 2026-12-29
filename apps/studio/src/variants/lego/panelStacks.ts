@@ -1,0 +1,137 @@
+import { findPart, newId, ownedPanel, pruneOwned, type Board, type Panel, type Point } from './board';
+import { kitOf, sameLayout, unpackKit } from './kits';
+
+/*
+ * Panels kept open over the drawing: a folder taken out of its button stays as a floating panel of the board, and
+ * floating panels put on one another share a place as tabs. Every function gives a new board and leaves its own alone.
+ */
+
+/** The panels of `panel`'s stack in the order of their tabs, or `panel` alone. */
+export function stackOf(board: Board, panel: Panel): readonly Panel[] {
+  return panel.stack === undefined ? [panel] : board.panels.filter(({ stack }) => stack === panel.stack);
+}
+
+/** Whether `panel` is seen: by itself, or as the tab in front of its stack. */
+export function tabShown(board: Board, panel: Panel) {
+  const stack = stackOf(board, panel);
+  return (stack.find(({ front }) => front) ?? stack[0]) === panel;
+}
+
+/** Puts the tab of panel `id` in front of its stack. */
+export function showTab(board: Board, id: string): Board {
+  const panel = board.panels.find((candidate) => candidate.id === id);
+  return !panel || tabShown(board, panel) ? board : inFront(board, id);
+}
+
+/** Moves panels `ids` to `at`, over the other floating ones. Those of a stack must all be given. */
+export function movePanels(board: Board, ids: readonly string[], at: Point): Board {
+  return raise(board, ids, (panel) => ({ ...panel, at }));
+}
+
+/** Takes panel `id` out of its stack to a place of its own at `at`. */
+export function takeOut(board: Board, id: string, at: Point): Board {
+  return settle(raise(board, [id], (panel) => ({ ...alone(panel), at })));
+}
+
+/**
+ * Puts panels `ids` with panel `target` as tabs, before the tab that is number `index` among those not moved, and the
+ * one of them that showed in front. Tabs of one stack change their order so.
+ */
+export function stackPanels(board: Board, ids: readonly string[], target: string, index: number): Board {
+  const host = board.panels.find(({ id }) => id === target);
+  const moving = board.panels.filter(({ id }) => ids.includes(id));
+  const shown = moving.find((panel) => tabShown(board, panel)) ?? moving[0];
+
+  if (!host || !shown) {
+    return board;
+  }
+
+  const stack = host.stack ?? newId('stack');
+  const staying = stackOf(board, host).filter(({ id }) => !ids.includes(id));
+  const at = Math.max(0, Math.min(index, staying.length));
+  const tabs = [...staying.slice(0, at), ...moving, ...staying.slice(at)];
+  const panels = [
+    ...board.panels.filter((panel) => !tabs.includes(panel)),
+    ...tabs.map((panel) => ({ ...alone(panel), at: host.at, stack }))
+  ];
+  return settle(inFront({ ...board, panels }, shown.id));
+}
+
+/**
+ * Takes the folder that part `opener` opens out over the drawing: a copy of it named `title` floats at `at`, and the
+ * folder waits in its button. The copy lies on the shown workspace, also when the button is in the pen menu, which all
+ * workspaces share. Gives the new panel with the board, or nothing without a folder.
+ */
+export function keepFolder(board: Board, opener: string, title: string, at: Point) {
+  const folder = ownedPanel(board, opener);
+
+  if (!folder) {
+    return undefined;
+  }
+
+  const { parts, panels } = unpackKit(kitOf(board, folder, title));
+  const panel: Panel = { id: newId('panel'), at, floating: true, title, opener, parts };
+  return { panel, board: { ...board, panels: [...board.panels, ...panels, panel] } };
+}
+
+/** The panel taken out of part `opener`'s folder, if it is on the board. */
+export function keptPanel(board: Board, opener: string) {
+  return board.panels.find((panel) => panel.floating && panel.opener === opener);
+}
+
+/**
+ * Closes floating panel `id`. The folder it was taken out of takes over the sizes and the parts it was left with, so that it
+ * opens as it was closed.
+ */
+export function closePanel(board: Board, id: string): Board {
+  const panel = board.panels.find((candidate) => candidate.id === id);
+
+  if (!panel) {
+    return board;
+  }
+
+  const folder = panel.opener !== undefined && findPart(board, panel.opener) ? ownedPanel(board, panel.opener) : undefined;
+  const changed = folder && panel.parts.length > 0 && sameLayout(folder.parts) !== sameLayout(panel.parts);
+  const panels = board.panels.flatMap((candidate) =>
+    candidate === panel ? [] : candidate === folder && changed ? [{ ...folder, parts: panel.parts }] : [candidate]
+  );
+  return settle(pruneOwned({ ...board, panels }));
+}
+
+/** `panel` in no stack. */
+function alone(panel: Panel): Panel {
+  const { stack: _, front: __, ...rest } = panel;
+  return rest;
+}
+
+function inFront(board: Board, id: string): Board {
+  const { stack } = board.panels.find((panel) => panel.id === id)!;
+  return {
+    ...board,
+    panels: board.panels.map((panel) => {
+      if (panel.stack !== stack || (panel.id === id) === !!panel.front) {
+        return panel;
+      }
+
+      const { front: _, ...rest } = panel;
+      return panel.id === id ? { ...rest, front: true } : rest;
+    })
+  };
+}
+
+/** Changes panels `ids` and puts them last, over the others, in their order. */
+function raise(board: Board, ids: readonly string[], change: (panel: Panel) => Panel): Board {
+  const raised = board.panels.filter(({ id }) => ids.includes(id));
+  return {
+    ...board,
+    panels: [...board.panels.filter((panel) => !raised.includes(panel)), ...raised.map(change)]
+  };
+}
+
+/** A stack of one tab is a panel by itself. */
+function settle(board: Board): Board {
+  return {
+    ...board,
+    panels: board.panels.map((panel) => (panel.stack !== undefined && stackOf(board, panel).length === 1 ? alone(panel) : panel))
+  };
+}

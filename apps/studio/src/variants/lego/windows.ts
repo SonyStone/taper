@@ -2,9 +2,9 @@ import {
   besideRect,
   clamp,
   findPart,
-  floatingGripHeight,
   frameAt,
   fromOrigin,
+  handleHeight,
   ownedPanel,
   panelFrame,
   panelPadding,
@@ -19,12 +19,15 @@ import {
 } from './board';
 import { fitParts } from './fitParts';
 import { boardTiles, capacity } from './layout';
+import { stackOf, tabShown } from './panelStacks';
 import { penStand } from './penMenu';
 
 /** A visible board surface paired with its computed pixel frame. */
 export type VisiblePanelEntry = {
   panel: Panel;
   frame: PanelFrame;
+  /** The panels of its stack in the order of their tabs, this one among them; absent for a panel by itself. */
+  tabs?: readonly Panel[];
   /** The pen menu as it was called, or a folder its parts opened in its place. */
   called?: true;
 };
@@ -32,7 +35,7 @@ export type VisiblePanelEntry = {
 /**
  * Paint order is board, floating plates, the pen menu, then open folders from outermost to innermost. The pen
  * menu shows while `penMenu` is given: around that point, in board pixels, or as a floating plate in its own place while
- * the layout is edited. A folder one of its parts opens takes its place, as the brush library does.
+ * the layout is edited. Of a stack only the tab in front shows. A folder one of its parts opens takes its place, as the brush library does.
  */
 export function visiblePanels(
   pitch: number,
@@ -46,8 +49,9 @@ export function visiblePanels(
   const entries: VisiblePanelEntry[] = boardTiles(board, pitch, view, stretch);
 
   for (const panel of board.panels) {
-    if (panel.floating && !panel.owner && (!panel.pen || (editing && penMenu))) {
-      entries.push(container(panel, pitch, view, editing, entries));
+    if (panel.floating && !panel.owner && (!panel.pen || (editing && penMenu)) && tabShown(board, panel)) {
+      const tabs = stackOf(board, panel);
+      entries.push({ ...container(panel, pitch, view, editing, entries), ...(tabs.length > 1 && { tabs }) });
     }
   }
 
@@ -136,7 +140,7 @@ export function container(
 ): VisiblePanelEntry {
   const margin = stored.owner ? 4 : 0;
   const columns = capacity(view.width - 2 * margin, pitch);
-  const rows = capacity(view.height - 2 * margin - (stored.floating ? floatingGripHeight : 0), pitch);
+  const rows = capacity(view.height - 2 * margin - handleHeight(stored), pitch);
   const parts = fitParts(fromOrigin(stored.parts), columns, rows);
   const panel = { ...stored, parts };
   const host = panel.owner === undefined ? undefined : entries.find((e) => e.frame.tiles.has(panel.owner!));
@@ -153,7 +157,8 @@ export function container(
   const spot = panel.offset
     ? {
         x: anchor.left + panel.offset.column * pitch - panelPadding,
-        y: anchor.top + panel.offset.row * pitch - panelPadding
+        // The header lies over the cells, which keep their distance from the part.
+        y: anchor.top + panel.offset.row * pitch - panelPadding - handleHeight(panel)
       }
     : besideRect(anchor, rect, view);
   const inset = (n: number, limit: number) => clamp(n - margin, limit - margin * 2) + margin + panelPadding;
@@ -162,7 +167,7 @@ export function container(
     panel,
     frame: frameAt(pitch, panel, {
       x: inset(spot.x, view.width - rect.width),
-      y: inset(spot.y, view.height - rect.height)
+      y: inset(spot.y, view.height - rect.height) + handleHeight(panel)
     })
   };
 }

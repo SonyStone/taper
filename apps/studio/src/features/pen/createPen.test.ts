@@ -206,6 +206,43 @@ it('shows a line without the points it can do without, and keeps that as one ste
   expect(pen.cleaning()).toMatchObject({ strength: 0, before: 10, after: 8 });
 });
 
+it('wipes away the points that the brush passes, one use of it after another', async () => {
+  const { pen, tap, drag, commands, nodes } = mount([hedged], false, true);
+  await tap([100, 0]);
+  await pen.clean();
+  pen.setCleanBrush(true);
+  flush();
+  expect(pen.cleaning()).toMatchObject({ brush: 'ready', before: 10, after: 10 });
+  // Over the lower side and its corner, which stays.
+  await drag([110, 105], [60, 105]);
+  expect(pen.cleaning()).toMatchObject({ brush: 'used', after: 9 });
+  expect(pen.view()?.lines[0]!.nodes).toContainEqual({ x: 100, y: 100 });
+  // Where there is nothing, nothing is used.
+  await drag([300, 300], [320, 300]);
+  await tap([40, 10]);
+  expect(pen.cleaning()?.after).toBe(8);
+  pen.step('undo');
+  flush();
+  expect(pen.cleaning()?.after).toBe(9);
+  pen.canvasAction.run({ x: 0, y: 50 }, plain);
+  flush();
+  expect(pen.view()).toMatchObject({ brush: { at: { x: 0, y: 50 } }, lines: [{ nodes: { length: 8 } }] });
+  pen.canvasAction.end(true);
+  flush();
+  expect(pen.cleaning()?.after).toBe(9);
+  // Without the brush it is all of the line again.
+  pen.setCleanBrush(false);
+  flush();
+  expect(pen.cleaning()?.after).toBe(4);
+  pen.setCleanBrush(true);
+  flush();
+  await drag([110, 105], [30, 105]);
+  pen.finish();
+  await settled();
+  expect(commands()).toEqual(['put']);
+  expect(nodes()).toHaveLength(8);
+});
+
 it('stops cleaning when the drawing changes by itself', async () => {
   const { pen, tap, undo, drag } = mount([hedged], false, true);
   await drag([100, 0], [110, -10]);

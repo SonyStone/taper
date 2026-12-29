@@ -12,7 +12,7 @@ import { cornerGrips, ghostHandles, shownHandles, tailNode, type Hit, type Handh
  * that shows, so that the line can be seen. While points are cleaned the line as it was shows faintly. `scale` is the CSS pixels a document pixel takes.
  */
 export function penMarks(view: PenView, scale: number): CanvasMark[] {
-  const { lines, picks, tail, hover, next, note, box, busy, before } = view;
+  const { lines, picks, tail, hover, next, note, box, busy, before, brush } = view;
   const isPicked = (line: number, node: number, part: Handhold['part']) =>
     picks.some((pick) => pick.line === line && pick.node === node && pick.part === part);
   const points = lines.flatMap((own, line) => own.nodes.map((point, node) => ({
@@ -45,6 +45,9 @@ export function penMarks(view: PenView, scale: number): CanvasMark[] {
     dot(dots(false, true), 'circle', 9, '#ffffff', markAccent),
     dot(dots(true, false), 'square', 11, markAccent, '#ffffff'),
     dot(dots(true, true), 'circle', 12, markAccent, '#ffffff'),
+    ...(brush ? [
+      dot(flat([brush.at]), 'circle', brush.reach * 2, `${markAccent}26`, markEdge, 3), dot(flat([brush.at]), 'circle', brush.reach * 2, undefined, markAccent, 1.25)
+    ] : []),
     ...(box ? boxMarks(box) : []),
     ...(hover ? hoverMarks(view, hover, scale) : []),
     ...(note ? [label(note.at, note.text)] : [])

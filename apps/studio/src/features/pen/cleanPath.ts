@@ -1,3 +1,4 @@
+import type { Point } from '@taperpaint/core/camera';
 import { cornerArc } from '@taperpaint/core/vectorCorners';
 import type { VectorNode } from '@taperpaint/core/vectorShapes';
 import type { Geometry } from '@taperpaint/geometry';
@@ -5,21 +6,19 @@ import { curveCount, curveOf, leftWidths, withHandle, type PathLine } from './pa
 
 /**
  * `line` with as few of its points as let it go no farther than `tolerance` from where it went. Those that stay keep
- * their places, and so do corners, rounded or not, and the widths of the line. With `stretch`, two points of the line,
- * only what lies between them changes, over the first point where that is where it leads.
+ * their places, and so do corners, rounded or not, and the widths of the line. Only points of `loose` go.
  */
-export function cleanLine({ thin }: Geometry, line: PathLine, tolerance: number, stretch?: Stretch): PathLine {
+export function cleanLine({ thin }: Geometry, line: PathLine, tolerance: number, loose: ReadonlySet<number>): PathLine {
   const count = curveCount(line);
-  if (count < 2) {
+  if (count < 2 || !loose.size) {
     return line;
   }
 
-  const inside = (index: number) => !stretch || (stretch.from < stretch.to ? index > stretch.from && index < stretch.to : index > stretch.from || index < stretch.to);
   const curves = Array.from({ length: count }, (_, index) => {
     const [, ...rest] = curveOf(line, index);
     return rest as [typeof rest[0], typeof rest[1], typeof rest[2]];
   });
-  const stays = thin({ start: line.nodes[0]!, curves }, line.closed, line.nodes.map(({ corner }, index) => !!corner || !inside(index)), tolerance);
+  const stays = thin({ start: line.nodes[0]!, curves }, line.closed, line.nodes.map(({ corner }, index) => !!corner || !loose.has(index)), tolerance);
   if (stays.length === line.nodes.length) {
     return line;
   }
@@ -45,28 +44,37 @@ export function cleanLine({ thin }: Geometry, line: PathLine, tolerance: number,
   return { closed: line.closed, nodes, ...(line.widths && { widths: leftWidths(line, stays.map(({ index }) => index)) }) };
 }
 
-/** The part of a line from one point on to another, which on a closed line may lead over its first point. */
-export type Stretch = { from: number; to: number };
-
-/** The shortest stretch of `line` with all of the points `picked` in it; undefined for the whole line, as for a single point. */
-export function stretchOf({ closed, nodes }: PathLine, picked: readonly number[]): Stretch | undefined {
+/** The points between those `picked` of `line`, on the shortest way over all of them, or all points for a single one. */
+export function pointsBetween({ closed, nodes }: PathLine, picked: readonly number[]): Set<number> {
+  const all = nodes.map((_, index) => index);
   const order = [...new Set(picked)].sort((a, b) => a - b);
+  const [first, last] = [order[0]!, order.at(-1)!];
   if (order.length < 2 || order.length === nodes.length) {
-    return undefined;
+    return new Set(order.length ? all : []);
   }
 
   if (!closed) {
-    return { from: order[0]!, to: order.at(-1)! };
+    return new Set(all.slice(first + 1, last));
   }
 
-  // It leaves out the longest way between two of them that follow each other.
-  const gaps = order.map((from, place) => ({ from, to: order[(place + 1) % order.length]!, length: ((order[place + 1] ?? order[0]! + nodes.length) - from) }));
-  const { from, to } = gaps.reduce((longest, gap) => (gap.length > longest.length ? gap : longest));
-  return { from: to, to: from };
+  // The way leaves out the longest one between two of them that follow each other.
+  const gaps = order.map((from, place) => ({ from, to: order[place + 1] ?? first + nodes.length }));
+  const { from, to } = gaps.reduce((longest, gap) => (gap.to - gap.from > longest.to - longest.from ? gap : longest));
+  return new Set(all.filter((index) => ![index, index + nodes.length].some((place) => place >= from && place <= to)));
+}
+
+/** The points of `line` within `reach` of the way from one place to another. */
+export function pointsAlong({ nodes }: PathLine, from: Point, to: Point, reach: number): number[] {
+  const [dx, dy] = [to.x - from.x, to.y - from.y];
+  const square = dx * dx + dy * dy || 1;
+  return nodes.flatMap(({ x, y }, index) => {
+    const share = Math.max(0, Math.min(1, ((x - from.x) * dx + (y - from.y) * dy) / square));
+    return Math.hypot(from.x + dx * share - x, from.y + dy * share - y) <= reach ? [index] : [];
+  });
 }
 
 /**
- * How far a line of `size`, its longer side in pixels of the drawing, may go beside where it went for a `strength` from
+ * How far the lines of a shape of `size`, its longer side in pixels of the drawing, may go beside where they went for a `strength` from
  * 0 to 100. It begins with less than shows at full size, and ends where the shape is only told from afar.
  */
 export function toleranceOf(strength: number, size: number): number {

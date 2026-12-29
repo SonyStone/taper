@@ -96,16 +96,29 @@ export function CleanBar(props: {
   /** The part of the canvas free of the board, in CSS pixels. */
   area: ViewSize & { left: number };
   onStrength: (strength: number) => void;
+  /** Has only the points go that the pen passes. */
+  onBrush: (on: boolean) => void;
   onKeep: () => void;
   onDrop: () => void;
 }) {
   return (
-    <FloatingBar label="Clean up points" placement={placeBeside(props.cleaning.points.map(props.toScreen), props.area, { width: 430, height: 48 }, 28)}>
+    <FloatingBar label="Clean up points" placement={placeBeside(props.cleaning.points.map(props.toScreen), props.area, { width: 474, height: 48 }, 28)}>
+      <button
+        type="button"
+        aria-label="Wipe points away"
+        title="Wipe: only the points that the pen passes go"
+        aria-pressed={props.cleaning.brush ? 'true' : 'false'}
+        onClick={() => props.onBrush(!props.cleaning.brush)}
+      >
+        <SketchIcon name="brush" size={20} />
+      </button>
       <span class={styles.strength} title="How far the line may go from where it went">
         Strength
         <ScrubNumber label="Strength" min={0} max={100} unit="%" value={props.cleaning.strength} onInput={props.onStrength} onChange={props.onStrength} />
       </span>
-      <span class={styles.counts} role="status">{props.cleaning.before} → {props.cleaning.after} points</span>
+      <span class={styles.counts} role="status">
+        {props.cleaning.brush === 'ready' ? 'Wipe over points' : `${props.cleaning.before} → ${props.cleaning.after} points`}
+      </span>
       <FloatingBarSeparator />
       <button type="button" aria-label="Bring the points back" title="Bring the points back · Esc" onClick={() => props.onDrop()}>
         <SketchIcon name="close" size={20} />

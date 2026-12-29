@@ -4,7 +4,7 @@ import type { VectorNode, VectorShape } from '@taperpaint/core/vectorShapes';
 import { loadGeometry, type Geometry } from '@taperpaint/geometry';
 import { createEffect, createMemo, createSignal } from 'solid-js';
 import type { Shapes } from '../shapes';
-import { cleanLine, stretchOf, toleranceOf, type Stretch } from './cleanPath';
+import { cleanLine, pointsAlong, pointsBetween, toleranceOf } from './cleanPath';
 import {
   bendCurve, canRound, canSlide, cornerGrip, distanceBetween, insertNode, kindOf, moveNodes, openPath, opposite, pullHandle, removeNodes, reversed, setCorner, setKind,
   slideNode, throughPoint, type NodeKind, type PathLine, type Side
@@ -20,7 +20,8 @@ import { cornerGrips, endAt, gripDistance, hitAt, shownHandles, tailNode, type H
  * open line goes on from there. Of a selected shape, points and handles are dragged, and so is the line itself, which
  * bends; a tap on the line puts a point there. The grip inside of a picked bend rounds it. A drag beside the shape picks the points in its box, or handles where
  * there are no points in it. Each of these is one undo step. Touch keeps navigating. `clean` leaves points out that the
- * line does without, which shows until it is kept or dropped; nothing else is changed meanwhile.
+ * line does without, which shows until it is kept or dropped; nothing else is changed meanwhile. With its brush only
+ * those go that the pen passes.
  * Must be created within a Solid owner.
  */
 export function createPen(options: {
@@ -51,6 +52,8 @@ export function createPen(options: {
   let now: Work = idle;
   let coming: VectorShape | undefined;
   let cleaned: Cleaning | undefined;
+  /** Where the brush is, while it is pressed. */
+  let wiped: Point | undefined;
   let contact: Contact | undefined;
 
   createEffect(options.active, (active) => {
@@ -92,8 +95,10 @@ export function createPen(options: {
 
   const view = createMemo((): PenView | undefined => {
     const shown = path();
-    const { at: before } = cleaning() ?? {};
-    const pointer = options.active() && !gesture() && !before ? options.hovered() : undefined;
+    const held = cleaning();
+    const over = options.active() && !gesture() ? options.hovered() : undefined;
+    const pointer = held ? undefined : over;
+    const brush = held?.wipes && (held.wipe ?? over);
     if (!shown) {
       return undefined;
     }
@@ -101,7 +106,7 @@ export function createPen(options: {
     const hover = pointer && hitAt(shown, pointer, reach(), options.scale());
     return {
       lines: shown.lines, picks: shown.picks, tail: shown.tail, note: gesture()?.note, box: gesture()?.box, busy: !!gesture(),
-      ...(before && { before: before.lines }),
+      ...(held && { before: held.at.lines }), ...(brush && { brush: { at: brush, reach: brushReach } }),
       ...(hover && { hover }),
       ...(pointer && !hover && shown.tail && { next: pointer })
     };
@@ -176,27 +181,37 @@ export function createPen(options: {
         return;
       }
 
-      const stretches = at.lines.map((line, index) => {
-        const own = picks.filter((pick) => pick.line === index).map(({ node }) => node);
-        return own.length ? { stretch: stretchOf(line, own) } : undefined;
-      });
-      const [left, top, right, bottom] = at.lines.flatMap((line, index) => (stretches[index] ? line.nodes : [])).reduce(
+      const [left, top, right, bottom] = at.lines.flatMap(({ nodes }) => nodes).reduce(
         ([left, top, right, bottom], { x, y }) => [Math.min(left, x), Math.min(top, y), Math.max(right, x), Math.max(bottom, y)] as const,
         [Infinity, Infinity, -Infinity, -Infinity] as const
       );
-      const around = [{ x: left, y: top }, { x: right, y: top }, { x: right, y: bottom }, { x: left, y: bottom }];
-      cleanBy(strength, { at, geometry, stretches, size: Math.max(right - left, bottom - top), around });
+      const loose = at.lines.map((line, index) => pointsBetween(line, picks.filter((pick) => pick.line === index).map(({ node }) => node)));
+      showCleaned({
+        at, geometry, loose, lines: at.lines, picks: [], strength, size: Math.max(right - left, bottom - top),
+        around: [{ x: left, y: top }, { x: right, y: top }, { x: right, y: bottom }, { x: left, y: bottom }]
+      });
     },
     /** What is being cleaned, for the bar beside it: how strongly, and how many points the shape had and has. */
     cleaning: createMemo((): PenCleaning | undefined => {
       const held = cleaning();
       const count = (lines: readonly PathLine[]) => lines.reduce((sum, { nodes }) => sum + nodes.length, 0);
-      return held && { strength: held.strength, points: held.around, before: count(held.at.lines), after: count(held.lines) };
+      return held && {
+        strength: held.strength, points: held.around, before: count(held.at.lines), after: count(held.lines),
+        ...(held.wipes && { brush: held.wipes.length > 1 ? 'used' as const : 'ready' as const })
+      };
     }),
     /** Cleans more or less strongly, from 0, where nothing of the shape seems to change, to 100. */
     setCleaning(value: number) {
       if (cleaned) {
-        cleanBy(value, cleaned);
+        strength = value;
+        showCleaned({ ...cleaned, strength });
+      }
+    },
+    /** Has only the points go that the pen passes from now on, along any line of the shape, or again those that were asked for. */
+    setCleanBrush(on: boolean) {
+      if (cleaned && on !== !!cleaned.wipes) {
+        const { wipes: _, wipe: __, ...rest } = cleaned;
+        showCleaned({ ...rest, ...(on && { wipes: [rest.at.lines.map(() => new Set<number>())] }) });
       }
     },
     /** Drops what `corner` shows without keeping it. */
@@ -251,10 +266,15 @@ export function createPen(options: {
         setWork({ ...now, picks: [] });
       }
     },
-    /** Undo of cleaning or of a first point that is not in the drawing yet; false when the drawing's own history is next. */
+    /** Undo of what is not in the drawing yet: the last use of the brush, cleaning, or a first point; false when the drawing's own history is next. */
     step(direction: 'undo' | 'redo'): boolean {
       if (cleaned) {
-        dropCleaning();
+        if (direction === 'undo' && cleaned.wipes && cleaned.wipes.length > 1) {
+          showCleaned({ ...cleaned, wipes: cleaned.wipes.slice(0, -1) });
+        } else {
+          dropCleaning();
+        }
+
         return direction === 'undo';
       }
 
@@ -269,6 +289,11 @@ export function createPen(options: {
       enabled: (event: Pick<PointerEvent, 'altKey' | 'pointerType'>) => options.active() && shapes.canvasAction.enabled(event),
       run(point: Point, { shiftKey }: { shiftKey: boolean }) {
         contact = undefined;
+        if (cleaned?.wipes) {
+          showCleaned({ ...cleaned, wipes: [...cleaned.wipes, cleaned.wipes.at(-1)!] });
+          wipe(point);
+        }
+
         if (!options.canEdit() || cleaned) {
           return;
         }
@@ -280,6 +305,10 @@ export function createPen(options: {
         contact = { from: point, node: from, at, hit: at && hitAt(at, point, reach(), options.scale()), adds: shiftKey || shapes.several(), moved: false };
       },
       move(point: Point, { shiftKey }: { shiftKey: boolean }) {
+        if (wiped) {
+          wipe(point);
+        }
+
         if (!contact) {
           return;
         }
@@ -292,6 +321,13 @@ export function createPen(options: {
         }
       },
       end(cancelled: boolean) {
+        if (wiped && cleaned?.wipes) {
+          const { wipe: _, ...rest } = cleaned;
+          const [before, after] = cleaned.wipes.slice(-2);
+          showCleaned({ ...rest, ...((cancelled || before === after) && { wipes: cleaned.wipes.slice(0, -1) }) });
+        }
+
+        wiped = undefined;
         const ended = contact;
         contact = undefined;
         setGesture(undefined);
@@ -315,12 +351,30 @@ export function createPen(options: {
     }
   };
 
-  function cleanBy(value: number, held: Omit<Cleaning, 'lines' | 'picks' | 'strength'>) {
-    const { at, geometry, stretches, size } = held;
-    strength = value;
-    const tolerance = toleranceOf(value, size);
-    const lines = at.lines.map((line, index) => (stretches[index] ? cleanLine(geometry, line, tolerance, stretches[index].stretch) : line));
-    setCleaned({ ...held, lines, picks: [], strength: value });
+  /** Takes the brush on to `point`. */
+  function wipe(point: Point) {
+    const held = cleaned!;
+    const [before, after] = held.wipes!.slice(-2) as [Loose, Loose];
+    const passed = held.at.lines.map((line) => pointsAlong(line, wiped ?? point, point, brushReach / options.scale()));
+    wiped = point;
+    if (passed.every((points, index) => points.every((node) => after[index]!.has(node)))) {
+      setCleaned({ ...held, wipe: point });
+      return;
+    }
+
+    const next = after.map((own, index) => (passed[index]!.length ? new Set([...own, ...passed[index]!]) : own));
+    showCleaned({ ...held, wipe: point, wipes: [...held.wipes!.slice(0, -2), before, next] });
+  }
+
+  /** Shows the shape cleaned as `next` says. Lines that nothing new is asked of stay as `cleaned` has them. */
+  function showCleaned(next: Cleaning) {
+    const { at, geometry, size } = next;
+    const [loose, last] = [looseOf(next), cleaned && looseOf(cleaned)];
+    const tolerance = toleranceOf(next.strength, size);
+    const lines = at.lines.map((line, index) => (
+      cleaned && last![index] === loose[index] && cleaned.strength === next.strength ? cleaned.lines[index]! : cleanLine(geometry, line, tolerance, loose[index]!)
+    ));
+    setCleaned({ ...next, lines });
     const kept = shapes.find(at.shape.id);
     if (kept) {
       shapes.show({ layerId: kept.layerId, shape: at.close(lines) });
@@ -329,6 +383,7 @@ export function createPen(options: {
 
   function dropCleaning() {
     if (cleaned) {
+      wiped = undefined;
       setCleaned(undefined);
       void shapes.revert();
     }
@@ -637,10 +692,16 @@ export type PenView = PickedPath & {
   box: readonly Point[] | undefined;
   /** The lines as they were, while they are being cleaned. */
   before?: readonly PathLine[];
+  /** The brush that wipes points away: where it is, and how far around that it reaches, in CSS pixels. */
+  brush?: { at: Point; reach: number };
 };
 
 /** Cleaning for the bar next to it; see `clean`. */
-export type PenCleaning = { strength: number; points: readonly Point[]; before: number; after: number };
+export type PenCleaning = {
+  strength: number; points: readonly Point[]; before: number; after: number;
+  /** The brush is chosen, and has passed points or not. */
+  brush?: 'ready' | 'used';
+};
 
 /** The picked points for the bar next to them. */
 export type PickedNodes = {
@@ -655,9 +716,15 @@ export type PickedNodes = {
 };
 
 type Note = { at: Point; text: string };
-/** Lines being cleaned: those that are have the stretch of it, if it is not all of them, and `around` are the corners of a box around them. */
+/** The points of each line that may go. */
+type Loose = readonly ReadonlySet<number>[];
+
+/**
+ * Lines being cleaned, of the points that the picked ones asked for in `loose`, or with the brush of those it passed:
+ * `wipes` has them after every use of it, none at first, and `wipe` is where it is pressed. `size` is that of the shape, and `around` the corners of its box.
+ */
 type Cleaning = PickedPath & {
-  at: Current; geometry: Geometry; stretches: readonly ({ stretch: Stretch | undefined } | undefined)[]; size: number; strength: number; around: readonly Point[];
+  at: Current; geometry: Geometry; loose: Loose; wipes?: readonly Loose[]; wipe?: Point; size: number; strength: number; around: readonly Point[];
 };
 type Gesture = PickedPath & { note?: Note; box?: readonly Point[] };
 
@@ -672,6 +739,10 @@ type Current = PickedPath & { shape: VectorShape; close: (lines: readonly PathLi
 
 /** A press: where it was, where a point goes there, what it holds and what a drag has made of that. */
 type Contact = { from: Point; node: Point; at: Current | undefined; hit: Hit | undefined; adds: boolean; moved: boolean; change?: Gesture };
+
+function looseOf({ loose, wipes }: Cleaning): Loose {
+  return wipes?.at(-1) ?? loose;
+}
 
 const idle: Work = { picks: [] };
 const startTail: Tail = { line: 0, end: 'last' };
@@ -773,6 +844,8 @@ function samePick(a: Handhold, b: Handhold) {
 
 /** How far beside a point, a handle or the line a press still takes it, in CSS pixels. */
 const pressReach = 11;
+/** How far around the pen points are wiped away, in CSS pixels. */
+const brushReach = 20;
 /** How far beside the line through its point a handle snaps to it, in CSS pixels. */
 const snapReach = 5;
 /** How far a contact moves before it is a drag, in CSS pixels. */

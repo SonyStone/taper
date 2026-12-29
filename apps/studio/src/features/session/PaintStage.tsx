@@ -286,6 +286,7 @@ export function StageOverlays(props: {
               toScreen={toScreen}
               area={writingArea()}
               onStrength={(strength) => pen.setCleaning(strength)}
+              onBrush={(on) => dispatch('pen.setCleanBrush', { on })}
               onKeep={() => dispatch('pen.finish')}
               onDrop={() => dispatch('pen.release')}
             />

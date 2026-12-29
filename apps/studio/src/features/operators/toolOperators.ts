@@ -29,7 +29,7 @@ export type ToolOperatorContext = {
   fill: Pick<ReturnType<typeof createFill>, 'update'>;
   gradient: Pick<ReturnType<typeof createGradient>, 'fillSelection' | 'update'>;
   shapes: Pick<Shapes, 'update' | 'chosen' | 'remove' | 'duplicate' | 'deselect' | 'combine' | 'setSeveral'>;
-  pen: Pick<Pen, 'drawing' | 'setKind' | 'setSlides' | 'corner' | 'remove' | 'clean' | 'finish' | 'release'> & {
+  pen: Pick<Pen, 'drawing' | 'setKind' | 'setSlides' | 'corner' | 'remove' | 'clean' | 'setCleanBrush' | 'finish' | 'release'> & {
     view: () => ReturnType<Pen['view']>; picked: () => ReturnType<Pen['picked']>; cleaning: () => ReturnType<Pen['cleaning']>;
   };
   pencil: Pick<Pencil, 'setCuts'>;
@@ -361,6 +361,14 @@ export function createToolOperators(): readonly AnyOperator<ToolOperatorContext>
       description: 'Shows the line without points it can do without, between the picked ones or all along it, until pen.finish keeps that or pen.release drops it.',
       when: (s) => s.pen.picked() !== undefined,
       run: (s) => s.pen.clean()
+    }),
+    localOperator({
+      id: 'pen.setCleanBrush',
+      label: 'Clean with a brush',
+      description: 'While points are cleaned, has only those go that the pen passes.',
+      params: z.object({ on: z.boolean() }),
+      when: (s) => s.pen.cleaning() !== undefined,
+      run: (s, { on }) => s.pen.setCleanBrush(on)
     }),
     localOperator({
       id: 'pen.finish',

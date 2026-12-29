@@ -137,6 +137,13 @@ test('points that a line can do without are cleaned away, as much as the slider 
   await page.mouse.up();
   await expect(bar.getByRole('status')).toHaveText('9 → 4 points');
 
+  // The brush takes only the points it passes.
+  await bar.getByRole('button', { name: 'Wipe points away' }).click();
+  await expect(bar.getByRole('status')).toHaveText('Wipe over points');
+  await drag(paint, [680, 350], [590, 445]);
+  await expect(bar.getByRole('status')).toHaveText('9 → 6 points');
+  expect(await lines(paint)).toMatchObject([{ nodes: { length: 9 } }]);
+
   await page.keyboard.press('Escape');
   await expect(bar).toHaveCount(0);
   await page.getByRole('toolbar', { name: 'Points' }).getByRole('button', { name: 'Clean up points' }).click();

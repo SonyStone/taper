@@ -1,5 +1,5 @@
 import type { JSX } from '@solidjs/web';
-import { createMemo, createSignal, createUniqueId, For, onCleanup, Show } from 'solid-js';
+import { createMemo, createSignal, createUniqueId, For, onCleanup, Show, untrack } from 'solid-js';
 import { SketchIcon, type SketchIconName } from '../../shared/ui/SketchIcon';
 import { untitled } from './createGallery';
 import styles from './Gallery.module.css';
@@ -123,7 +123,8 @@ function Card(props: {
           class={styles.name}
           aria-label="Drawing name"
           maxlength={80}
-          value={props.drawing.name ?? ''}
+          // Only what the field starts with: a new picture or date of the drawing would write it over what is typed.
+          value={untrack(() => props.drawing.name ?? '')}
           placeholder={untitled}
           onKeyDown={(event) => {
             if (event.key === 'Enter') {

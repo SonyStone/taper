@@ -27,6 +27,7 @@ import type { Selection } from '../selection';
 import { createLineWidth } from '../line-width';
 import { createPen } from '../pen';
 import { createPencil } from '../pencil';
+import { createReshape } from '../reshape';
 import { createShapes, vectorEdit, vectorLayersOf, type VectorCommand } from '../shapes';
 import { createFonts } from '../fonts';
 import { createText, photoshopTexts } from '../text';
@@ -206,6 +207,14 @@ export function createSessionTools(options: {
     canEdit: options.canStartEdit
   });
 
+  const reshape = createReshape({
+    active: () => tool() === 'shape' && shapes.settings().kind === 'reshape',
+    shapes,
+    hovered,
+    scale: () => camera.camera().zoom,
+    canEdit: options.canStartEdit
+  });
+
   const fonts = createFonts({ onError: options.onError });
   const text = createText({
     fonts,
@@ -260,6 +269,7 @@ export function createSessionTools(options: {
     pen,
     pencil,
     lineWidth,
+    reshape,
     fonts,
     text,
     hiddenLayer,

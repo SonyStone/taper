@@ -56,6 +56,8 @@ const paths = {
   smoothing: 'M2 15c2-8 4-8 5-3s3 5 5-1 5-7 10-4',
   widthLine: 'M2 12c4-1 6-6 10-6s6 5 10 6c-4 1-6 6-10 6S6 13 2 12ZM12 3v18',
   widthTaper: 'M2 12c5-1 6-5 10-5s5 4 10 5c-5 1-6 5-10 5S7 13 2 12Z',
+  reshape: 'M2 17c6 0 5-9 10-9s4 9 10 9M12 21v-8M9 16l3-3 3 3',
+  reach: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 12h9M12 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z',
   widthEven: 'M2 8h20M2 16h20',
   widthSide: 'M2 16h20M2 16c5 0 6-9 10-9s5 9 10 9',
   penCurve: 'M4 19C4 9 9 5 17 5M2 17h4v4H2ZM17 3h4v4h-4ZM8 5h6M6 5a1 1 0 1 0-2 0 1 1 0 0 0 2 0',

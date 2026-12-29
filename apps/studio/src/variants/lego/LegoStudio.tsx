@@ -21,6 +21,7 @@ import { RecordingControls } from '../../features/recording';
 import { SelectionActions } from '../../features/selection';
 import { LineWidthControls } from '../../features/line-width';
 import { PencilControls } from '../../features/pencil';
+import { ReshapeControls } from '../../features/reshape';
 import { ShapeBar } from '../../features/shapes';
 import { createKeyboardInset, isText, TextControls } from '../../features/text';
 import {
@@ -680,6 +681,12 @@ export function LegoStudio(
                       onWidth={(share) => void services.operators.dispatch('width.set', { share }, { source: 'session' })}
                       onPreview={(share) => void (share === undefined ? session.tools.lineWidth.revert() : session.tools.lineWidth.setWidth(share, false))}
                       onRemove={() => void services.operators.dispatch('width.delete', undefined, { source: 'session' })}
+                    />
+                  </Show>
+                  <Show when={session.tools.reshape.view()}>
+                    <ReshapeControls
+                      reach={session.tools.shapes.settings().reach}
+                      onReach={(reach) => void services.operators.dispatch('shape.configure', { reach }, { source: 'session' })}
                     />
                   </Show>
                   <Show when={session.tools.pen.drawing()}>

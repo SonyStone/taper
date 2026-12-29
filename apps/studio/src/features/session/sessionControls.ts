@@ -17,7 +17,7 @@ export function toolControls(
   toolset: SessionTools, operators: Dispatcher
 ) {
   const {
-    uploads, mixer, brushAdjust, colorPicker, layerPicker, fill, gradient, shapes, pen, pencil, lineWidth, text, quickShape, recentPresets,
+    uploads, mixer, brushAdjust, colorPicker, layerPicker, fill, gradient, shapes, pen, pencil, lineWidth, reshape, text, quickShape, recentPresets,
     canChangeBrush, selectionTool, paintsWithBrush, supportsSymmetry, masksWithBrush
   } = toolset;
 
@@ -54,6 +54,8 @@ export function toolControls(
     pencil: sessionView(pencil, 'view', 'cuts'),
     /** The line widths of the shape tool. */
     lineWidth: sessionView(lineWidth, 'view', 'works', 'picked', 'oneSided', 'varies', 'setWidth', 'revert'),
+    /** The reshaping of the shape tool. */
+    reshape: sessionView(reshape, 'view'),
     /** The fonts of this device, of the computer and of the free catalogue. */
     fonts: toolset.fonts,
     /** The text tool; see `createText`. */

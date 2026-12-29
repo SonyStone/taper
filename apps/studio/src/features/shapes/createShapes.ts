@@ -16,7 +16,8 @@ import type { VectorCommand } from './vectorEdit';
  * vector layer or on a new one, and selects it; a tap selects the shape under it, on any vector layer. A drag that
  * starts on a selected shape moves what is selected, and with `select` chosen a drag takes hold of any shape, or beside
  * them picks those that its box touches. Several shapes are of one layer; Shift or `several` puts more to them.
- * With `pen`, `pencil` or `width` chosen the contacts are theirs, see `createPen`, `createPencil` and `createLineWidth`. Touch keeps
+ * With `pen`, `pencil`, `width` or `reshape` chosen the contacts are theirs, see `createPen`, `createPencil`, `createLineWidth` and `createReshape`.
+ * Touch keeps
  * navigating. Text among the shapes is changed as they are, but written by the text tool. Changes show at once and are kept, as one undo step, when the drag ends; a cancelled drag changes nothing.
  * Must be created within a Solid owner.
  */
@@ -105,7 +106,7 @@ export function createShapes(options: {
       }
 
       const { kind, width, radius } = settings();
-      const { fill, stroke } = paint(kind === 'select' || kind === 'width' ? 'rect' : kind === 'pencil' ? 'pen' : kind);
+      const { fill, stroke } = paint(kind === 'select' || kind === 'width' || kind === 'reshape' ? 'rect' : kind === 'pencil' ? 'pen' : kind);
       return { kind, fill, stroke: stroke?.color, width, radius, opacity: 1 };
     },
     deselect: () => setSelection(undefined),
@@ -262,7 +263,7 @@ export function createShapes(options: {
         } else if (kind === 'select') {
           contact.box = boxOf(start, point);
           setBox(contact.box);
-        } else if (kind !== 'pen' && kind !== 'pencil' && kind !== 'width') {
+        } else if (kind !== 'pen' && kind !== 'pencil' && kind !== 'width' && kind !== 'reshape') {
           contact.drawn = newShape(contact.drawn?.id ?? crypto.randomUUID(), kind, start, point, shiftKey);
           setDrawing(contact.drawn);
         }
@@ -494,9 +495,9 @@ export function vectorLayersOf({ nodes }: {
 export type ShapeSettings = {
   /**
    * What a drag draws; `select` draws nothing and takes hold of the shapes there are, `pen` works on their points,
-   * `pencil` draws lines by hand and `width` makes lines wider and thinner on their way.
+   * `pencil` draws lines by hand, `width` makes lines wider and thinner on their way and `reshape` pushes outlines.
    */
-  kind: ShapeKind | 'select' | 'pen' | 'pencil' | 'width';
+  kind: ShapeKind | 'select' | 'pen' | 'pencil' | 'width' | 'reshape';
   filled: boolean;
   stroked: boolean;
   /** The same for what the pen and the pencil draw, which is lines more often than areas. */
@@ -510,6 +511,8 @@ export type ShapeSettings = {
   smoothing: number;
   /** Whether a pen makes the pencil's line wider by pressing more. */
   pressure: boolean;
+  /** How far around a press an outline is pushed along, in CSS pixels. */
+  reach: number;
 };
 
 /** What the tool's bar shows; see `look` of {@link createShapes}. */
@@ -527,10 +530,10 @@ export type ShapeLook = {
 export type ShapeStyle = { fill?: string | null; stroke?: string | null; width?: number; radius?: number; opacity?: number };
 
 /** What the tool can do, in the order the bar lists it. */
-export const shapeKinds = ['select', 'pen', 'pencil', 'width', 'rect', 'ellipse', 'line'] as const satisfies readonly ShapeSettings['kind'][];
+export const shapeKinds = ['select', 'pen', 'pencil', 'width', 'reshape', 'rect', 'ellipse', 'line'] as const satisfies readonly ShapeSettings['kind'][];
 
 /** The kinds that work on the selected shape. */
-const keepsSelection: ReadonlySet<ShapeSettings['kind']> = new Set(['select', 'pen', 'width']);
+const keepsSelection: ReadonlySet<ShapeSettings['kind']> = new Set(['select', 'pen', 'width', 'reshape']);
 
 /** A shape and the layer it is on. */
 export type PlacedShape = { layerId: string; shape: VectorShape };
@@ -577,7 +580,7 @@ const tapSlop = 4;
 const duplicateOffset = 16;
 
 const defaultSettings: ShapeSettings = {
-  kind: 'rect', filled: true, stroked: false, penFilled: false, penStroked: true, width: 8, radius: 0, smoothing: 10, pressure: true
+  kind: 'rect', filled: true, stroked: false, penFilled: false, penStroked: true, width: 8, radius: 0, smoothing: 10, pressure: true, reach: 90
 };
 
 /** Stored settings, with defaults for missing or invalid values. */
@@ -596,12 +599,16 @@ function readSettings(parsed: unknown): ShapeSettings {
     penFilled: flag('penFilled'),
     penStroked: flag('penStroked'),
     pressure: flag('pressure'),
+    reach: typeof stored.reach === 'number' && stored.reach >= reaches.min && stored.reach <= reaches.max ? stored.reach : defaultSettings.reach,
     width: length(stored.width, 1, defaultSettings.width),
     radius: length(stored.radius, 0, defaultSettings.radius),
     smoothing: typeof stored.smoothing === 'number' && Number.isInteger(stored.smoothing) && stored.smoothing >= 0 && stored.smoothing <= maxStabilizerLevel
       ? stored.smoothing : defaultSettings.smoothing
   };
 }
+
+/** The smallest and the largest push the bar offers, in CSS pixels around a press. */
+export const reaches = { min: 10, max: 600 };
 
 /** The widest line and the roundest corner the bar offers. */
 export const maxLineWidth = 1000;

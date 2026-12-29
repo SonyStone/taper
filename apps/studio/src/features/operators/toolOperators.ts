@@ -13,7 +13,7 @@ import { cornerKinds } from '@taperpaint/core/vectorCorners';
 import { maxShare, type LineWidth } from '../line-width';
 import type { Pen } from '../pen';
 import type { Pencil } from '../pencil';
-import { combinations, shapeKinds, vectorCommandSchema, vectorEdit, type Shapes } from '../shapes';
+import { combinations, reaches, shapeKinds, vectorCommandSchema, vectorEdit, type Shapes } from '../shapes';
 import { lineHeights, textAligns, textSizes, trackings, type Text } from '../text';
 import { settleEdit } from './operatorSettlement';
 import { defineDocumentOperator, defineLocalOperator, type AnyOperator } from './defineOperator';
@@ -161,6 +161,17 @@ export function createToolOperators(): readonly AnyOperator<ToolOperatorContext>
       run: (s) => s.lineWidth.release()
     }),
 
+    localOperator({
+      id: 'tool.chooseReshape',
+      label: 'Reshape',
+      category: 'tool',
+      description: 'Switches to the shape tool with its reshaping, which pushes the outline of the selected shape by hand.',
+      run: (s) => {
+        s.shapes.update({ kind: 'reshape' });
+        s.chooseTool('shape');
+      }
+    }),
+
     // Selection
     localOperator({
       id: 'selection.setMode',
@@ -208,7 +219,8 @@ export function createToolOperators(): readonly AnyOperator<ToolOperatorContext>
       description: 'Chooses what the shape tool draws and how the next shape looks.',
       params: z.object({
         kind: z.enum(shapeKinds), filled: z.boolean(), stroked: z.boolean(), penFilled: z.boolean(), penStroked: z.boolean(),
-        width: z.number(), radius: z.number(), smoothing: z.number().int().min(0).max(maxStabilizerLevel), pressure: z.boolean()
+        width: z.number(), radius: z.number(), smoothing: z.number().int().min(0).max(maxStabilizerLevel), pressure: z.boolean(),
+        reach: z.number().min(reaches.min).max(reaches.max)
       }).partial(),
       run: (s, patch) => s.shapes.update(patch)
     }),

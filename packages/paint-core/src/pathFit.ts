@@ -31,10 +31,11 @@ export function fitPath(stroke: readonly Point[], tolerance: number, closed = fa
       return;
     }
 
-    for (const [curve, ends] of sections(part, out, into, tolerance)) {
+    const curves = fitCurves(part, out, into, tolerance);
+    curves.forEach(({ curve }, step) => {
       nodes[nodes.length - 1] = { ...nodes.at(-1)!, out: curve[1] };
-      nodes.push({ ...place(curve[3]), in: curve[2], ...(!ends && { smooth: true }) });
-    }
+      nodes.push({ ...place(curve[3]), in: curve[2], ...(step < curves.length - 1 && { smooth: true }) });
+    });
   });
   if (!closed) {
     return nodes;
@@ -45,20 +46,44 @@ export function fitPath(stroke: readonly Point[], tolerance: number, closed = fa
   return nodes;
 }
 
-/** Curves one after another along `points`, each as long as one can be; the last says so. */
-function sections(points: readonly Point[], out: Point, into: Point, tolerance: number, ends = true): [Curve, boolean][] {
+/**
+ * Curves one after another, without a bend between them, that go along `points` no farther than `tolerance` from them,
+ * each as long as one can be. The first leaves along `out` and the last arrives from along `into`, unit vectors that
+ * point from the ends into the curves. `from` and `to` are the points each curve goes between, which lie about evenly.
+ */
+export function fitCurves(points: readonly Point[], out: Point, into: Point, tolerance: number): FittedCurve[] {
+  const curves = halved(points, out, into, tolerance, 0);
+  // Halving where a curve is farthest off often leaves two that one could do for after all.
+  for (let index = 0; index < curves.length - 1;) {
+    const [a, b] = [curves[index]!, curves[index + 1]!];
+    const both = points.slice(a.from, b.to + 1);
+    const curve = fitCurve(thinned(both), unit(minus(a.curve[1], a.curve[0])) ?? out, unit(minus(b.curve[2], b.curve[3])) ?? into);
+    if (farthest(both, curve).distance <= tolerance && !strays(curve, both)) {
+      curves.splice(index, 2, { curve, from: a.from, to: b.to });
+      index = Math.max(0, index - 1);
+    } else {
+      index++;
+    }
+  }
+
+  return curves;
+}
+
+export type FittedCurve = { curve: Curve; from: number; to: number };
+
+function halved(points: readonly Point[], out: Point, into: Point, tolerance: number, start: number): FittedCurve[] {
   const curve = fitCurve(thinned(points), out, into);
   const { index, distance } = farthest(points, curve);
   if (points.length < 4 || (distance <= tolerance && !strays(curve, points))) {
-    return [[curve, ends]];
+    return [{ curve, from: start, to: start + points.length - 1 }];
   }
 
   // The two parts go on into each other through the point that was missed most.
   const at = Math.min(points.length - 2, Math.max(1, index));
   const on = unit(minus(points[Math.min(points.length - 1, at + reach)]!, points[Math.max(0, at - reach)]!)) ?? direction(points, at, 1);
   return [
-    ...sections(points.slice(0, at + 1), out, { x: -on.x, y: -on.y }, tolerance, false),
-    ...sections(points.slice(at), on, into, tolerance, ends)
+    ...halved(points.slice(0, at + 1), out, { x: -on.x, y: -on.y }, tolerance, start),
+    ...halved(points.slice(at), on, into, tolerance, start + at)
   ];
 }
 

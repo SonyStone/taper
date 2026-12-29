@@ -2,4 +2,4 @@
 export * from './createPen';
 export * from './PenBar';
 export * from './PenOverlay';
-export { joinedWidths, openPath, reversed, type NodeKind, type PathLine } from './pathEdit';
+export { curveCount, evenCurve, isStraight, joinedWidths, openPath, reversed, type NodeKind, type PathLine } from './pathEdit';

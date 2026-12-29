@@ -710,6 +710,8 @@ export function LegoStudio(
                   </Show>
                   <Show when={session.tools.reshape.view()}>
                     <ReshapeControls
+                      kind={session.tools.reshape.kind()}
+                      onKind={(kind) => void services.operators.dispatch('reshape.setKind', { kind }, { source: 'session' })}
                       reach={session.tools.shapes.settings().reach}
                       onReach={(reach) => void services.operators.dispatch('shape.configure', { reach }, { source: 'session' })}
                     />

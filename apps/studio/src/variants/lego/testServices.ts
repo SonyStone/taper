@@ -260,6 +260,7 @@ export function createTestServices() {
       canOrder: () => false, order: vi.fn(), align: vi.fn(), setSeveral: vi.fn(), canOutline: () => false, outline: vi.fn()
     },
     pencil: { setCuts: vi.fn() },
+    reshape: { setKind: vi.fn() },
     shapeGradient: {
       works: () => false, kind: () => undefined, picked: () => undefined, canRemove: () => false, setPart: vi.fn(), setKind: vi.fn(),
       reverse: vi.fn(), setStop: vi.fn(), remove: vi.fn(), release: vi.fn()

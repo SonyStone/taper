@@ -47,11 +47,35 @@ it('drops a cancelled push, and leaves the shape what it was where nothing is re
   expect([shape('a').geometry.kind, commands()]).toEqual(['rect', []]);
 });
 
+it('rubs a line thicker and thinner, and smooths with Shift', async () => {
+  const { tool, drag, shape, commands } = mount({ stroke: { color: '#000000', width: 10 } });
+  tool.setKind('widen');
+  flush();
+  expect(covers(shape('a'), 208, 100)).toBe(false);
+  await drag([200, 60], [200, 140]);
+  expect([covers(shape('a'), 208, 100), covers(shape('a'), 100, -8)]).toEqual([true, false]);
+  await drag([200, 60], [200, 140], true);
+  expect(covers(shape('a'), 208, 100)).toBe(false);
+  tool.setKind('push');
+  flush();
+  await drag([230, -30], [170, 30], true);
+  expect([covers(shape('a'), 201, -1), covers(shape('a'), 100, 100)]).toEqual([false, true]);
+  expect(commands()).toEqual(['put', 'put', 'put']);
+});
+
+it('leaves a shape without a line alone where lines are thickened', async () => {
+  const { tool, drag, commands } = mount();
+  tool.setKind('widen');
+  flush();
+  await drag([200, 60], [200, 140]);
+  expect(commands()).toEqual([]);
+});
+
 const covers = (shape: VectorShape, x: number, y: number) => !!shapeAt([shape], { x, y }, 0);
 
 /** The tool over two squares, the first of them selected, in a drawing that keeps every change at once. */
-function mount() {
-  const [layers, setLayers] = createSignal<readonly VectorLayerView[]>([{ id: 'layer', shapes: [square('a', 0), square('b', 400)] }]);
+function mount(look: Partial<VectorShape> = {}) {
+  const [layers, setLayers] = createSignal<readonly VectorLayerView[]>([{ id: 'layer', shapes: [{ ...square('a', 0), ...look }, square('b', 400)] }]);
   const [pointer, setPointer] = createSignal<{ x: number; y: number }>();
   const commands: VectorCommand[] = [];
   const { shapes, tool } = createRoot((stop) => {
@@ -73,7 +97,7 @@ function mount() {
     return { shapes, tool: createReshape({ active: () => true, shapes, hovered: pointer, scale: () => 1, canEdit: () => true }) };
   });
   shapes.update({ kind: 'reshape', reach: 60 });
-  void shapes.select({ layerId: 'layer', shape: square('a', 0) });
+  void shapes.select({ layerId: 'layer', shape: layers()[0]!.shapes[0]! });
   flush();
   return {
     tool, shapes, commands: () => commands.map(({ action }) => action),
@@ -82,8 +106,8 @@ function mount() {
       setPointer({ x, y });
       flush();
     },
-    async drag(from: [number, number], to?: [number, number]) {
-      tool.canvasAction.run({ x: from[0], y: from[1] });
+    async drag(from: [number, number], to?: [number, number], shiftKey = false) {
+      tool.canvasAction.run({ x: from[0], y: from[1] }, { shiftKey });
       flush();
       if (to) {
         tool.canvasAction.move({ x: to[0], y: to[1] });

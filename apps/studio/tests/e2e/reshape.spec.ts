@@ -26,6 +26,35 @@ test('the outline of a circle is pushed out and in by hand, each push a step of 
   expect(await shapes(paint)).toMatchObject([{ geometry: { kind: 'ellipse' } }]);
 });
 
+test('a brush smooths an outline and thickens its line where it rubs them', async ({ paint }) => {
+  const { page } = paint;
+  await paint.goto();
+  await dispatch(paint, 'shape.configure', { kind: 'rect', filled: true, stroked: true, width: 10, radius: 0, reach: 60 });
+  await page.keyboard.press('u');
+  await drag(paint, [440, 180], [680, 420]);
+  await page.keyboard.press('r');
+  const bar = page.getByRole('toolbar', { name: 'Shapes' });
+  await bar.getByRole('button', { name: 'What the brush does' }).click();
+  await page.getByRole('menuitemradio', { name: 'Smooth' }).click();
+  for (let round = 0; round < 4; round++) {
+    await drag(paint, [700, 160], [660, 200]);
+  }
+
+  // The corner is gone and the one across from it is not.
+  expect([await inkAt(paint, 681, 179), await inkAt(paint, 439, 421)]).toEqual([0, 255]);
+
+  await bar.getByRole('button', { name: 'What the brush does' }).click();
+  await page.getByRole('menuitemradio', { name: 'Thicken the line' }).click();
+  expect(await inkAt(paint, 690, 320)).toBe(0);
+  await drag(paint, [680, 270], [680, 370]);
+  await drag(paint, [680, 370], [680, 270]);
+  expect([await inkAt(paint, 690, 320), await inkAt(paint, 690, 410)]).toEqual([255, 0]);
+  await dispatch(paint, 'history.undo');
+  await dispatch(paint, 'history.undo');
+  await paint.waitSettled();
+  expect(await inkAt(paint, 690, 320)).toBe(0);
+});
+
 async function drag(paint: PaintPage, from: [number, number], to: [number, number]) {
   const { mouse } = paint.page;
   await mouse.move(...from);

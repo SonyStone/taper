@@ -56,7 +56,7 @@ export function toolControls(
     shapeGradient: sessionView(shapeGradient, 'view', 'works', 'part', 'both', 'kind', 'picked', 'canRemove', 'setStop', 'revert'),
     lineWidth: sessionView(lineWidth, 'view', 'works', 'picked', 'oneSided', 'varies', 'setWidth', 'revert'),
     /** The reshaping of the shape tool. */
-    reshape: sessionView(reshape, 'view'),
+    reshape: sessionView(reshape, 'view', 'kind'),
     /** The fonts of this device, of the computer and of the free catalogue. */
     fonts: toolset.fonts,
     /** The text tool; see `createText`. */

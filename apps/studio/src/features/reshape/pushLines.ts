@@ -1,9 +1,8 @@
 import { curvePoint, nearestOnCurve } from '@taperpaint/core/bezier';
 import type { Point } from '@taperpaint/core/camera';
-import { fitCurves } from '@taperpaint/core/pathFit';
-import type { VectorNode } from '@taperpaint/core/vectorShapes';
-import { alongCurve, movedStops } from '@taperpaint/core/vectorWidths';
-import { curveCount, evenCurve, isStraight, type PathLine } from '../pen';
+import { alongCurve } from '@taperpaint/core/vectorWidths';
+import { curveCount, evenCurve, type PathLine } from '../pen';
+import { remakeLine } from './remakeLine';
 
 /** Lines as points close to each other, to be pushed again and again; `step` is about how far apart those are. */
 export function sampleLines(lines: readonly PathLine[], step: number): SampledLine[] {
@@ -72,17 +71,11 @@ export function heldStretches(lines: readonly HeldLine[]): Point[][] {
  */
 export function pushLine(held: HeldLine, by: Point, tolerance: number): PathLine {
   const { line, curves, weights, push } = held;
-  const count = curves.length;
   const goes = weights.map((own) => own.some((weight) => weight > 0));
   if (!goes.some((one) => one) || (!by.x && !by.y)) {
     return line;
   }
 
-  const { nodes, closed } = line;
-  const isBend = (index: number) => !nodes[index]!.smooth;
-  // A closed line is gone through from where nothing moves, or else from a bend, so that no curve goes over the start.
-  const still = goes.indexOf(false);
-  const first = !closed ? 0 : still >= 0 ? still : Math.max(0, nodes.findIndex((_, index) => isBend(index)));
   const moved = (point: Point, weight: number) => ({ x: point.x + by.x * weight, y: point.y + by.y * weight });
   const pushed = (point: Point) => {
     const share = ((point.x - push.center.x) ** 2 + (point.y - push.center.y) ** 2) / push.radius ** 2;
@@ -104,78 +97,15 @@ export function pushLine(held: HeldLine, by: Point, tolerance: number): PathLine
     return length > 1e-12 ? { x: (b.x - a.x) / length, y: (b.y - a.y) / length } : { x: way.x * sign, y: way.y * sign };
   };
 
-  const node = (index: number, weight: number): VectorNode => {
-    const { in: _, out: __, ...own } = nodes[index]!;
-    return { ...own, ...moved(own, weight) };
-  };
-  const result: VectorNode[] = [node(first, weights[first]![0]!)];
-  /** For each of the old curves, where on the new ones a place of it is. */
-  const places = new Map<number, (t: number) => number>();
-  for (let step = 0; step < count;) {
-    const curve = (first + step) % count;
-    const end = (curve + 1) % nodes.length;
-    if (!goes[curve]) {
-      const base = result.length - 1;
-      places.set(curve, (t) => base + t);
-      const [{ out }, { in: into }] = [nodes[curve]!, nodes[end]!];
-      result[base] = { ...result[base]!, ...(out && { out }) };
-      result.push({ ...node(end, 0), ...(into && { in: into }) });
-      step++;
-      continue;
+  return remakeLine({
+    line, goes, isBend: (index) => !line.nodes[index]!.smooth,
+    curves: curves.map((points, curve) => points.map((point, place) => moved(point, weights[curve]![place]!))),
+    along: (curve, end) => along(curve, end, weights[curve]!.at(end ? -1 : 0)! > 0),
+    node(index) {
+      const { in: _, out: __, ...own } = line.nodes[index]!;
+      return { ...own, ...moved(own, weights[index]?.[0] ?? weights[index - 1]!.at(-1)!) };
     }
-
-    const run = [curve];
-    while (step + run.length < count && goes[(curve + run.length) % count] && !isBend((curve + run.length) % nodes.length)) {
-      run.push((curve + run.length) % count);
-    }
-
-    step += run.length;
-    const last = run.at(-1)!;
-    const points = run.flatMap((own, index) => curves[own]!.slice(index ? 1 : 0).map((point, place) => moved(point, weights[own]![place + (index ? 1 : 0)]!)));
-    const [begins, ends] = [weights[curve]![0]!, weights[last]!.at(-1)!];
-    const straight = run.length === 1 && isStraight(line, curve) && points.every((point) => offLine(point, points[0]!, points.at(-1)!) < tolerance / 4);
-    const base = result.length - 1;
-    const made = straight ? undefined : fitCurves(points, along(curve, 0, begins > 0), along(last, 1, ends > 0), tolerance);
-    const lengths = [0];
-    points.slice(1).forEach((point, index) => lengths.push(lengths[index]! + away(points[index]!, point)));
-    let offset = 0;
-    for (const own of run) {
-      const [start, steps] = [offset, curves[own]!.length - 1];
-      offset += steps;
-      places.set(own, (t) => {
-        const at = Math.min(points.length - 1, start + t * steps);
-        const length = lengths[Math.floor(at)]! + (lengths[Math.min(points.length - 1, Math.floor(at) + 1)]! - lengths[Math.floor(at)]!) * (at % 1);
-        const parts = made ?? [{ from: 0, to: points.length - 1 }];
-        const part = Math.max(0, parts.findIndex(({ to }) => at <= to));
-        const { from, to } = parts[part]!;
-        return base + part + Math.min(1, (length - lengths[from]!) / (lengths[to]! - lengths[from]! || 1));
-      });
-    }
-
-    const stop = (last + 1) % nodes.length;
-    if (!made) {
-      result.push(node(stop, ends));
-      continue;
-    }
-
-    made.forEach(({ curve: [, out, into, to] }, index) => {
-      result[result.length - 1] = { ...result.at(-1)!, out };
-      result.push(index === made.length - 1 ? { ...node(stop, ends), in: into } : { x: to.x, y: to.y, in: into, smooth: true });
-    });
-  }
-
-  if (closed) {
-    const { in: into } = result.pop()!;
-    result[0] = { ...result[0]!, ...(into && { in: into }) };
-  }
-
-  return {
-    closed, nodes: result,
-    ...(line.widths && { widths: movedStops(line.widths, ({ at }) => {
-      const curve = Math.min(count - 1, Math.floor(at));
-      return places.get(curve)!(at - curve);
-    }) })
-  };
+  }, tolerance);
 }
 
 /** The weights of a line of which only the stretch around the place `t` of a curve goes along. */
@@ -201,11 +131,6 @@ function stretch({ line, curves, weights }: HeldLine, curve: number, t: number):
     result[own]![place] = weight;
   });
   return result;
-}
-
-function offLine(point: Point, from: Point, to: Point): number {
-  const length = away(from, to);
-  return length ? Math.abs((point.x - from.x) * (to.y - from.y) - (point.y - from.y) * (to.x - from.x)) / length : away(point, from);
 }
 
 function away(a: Point, b: Point) {

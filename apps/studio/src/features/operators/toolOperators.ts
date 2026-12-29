@@ -14,6 +14,7 @@ import { maxShare, type LineWidth } from '../line-width';
 import type { ShapeGradient } from '../shape-gradient';
 import type { Pen } from '../pen';
 import type { Pencil } from '../pencil';
+import { reshapeKinds, type Reshape } from '../reshape';
 import { alignedAtLeast, alignments, combinations, orderSteps, outlinedParts, reaches, shapeKinds, vectorCommandSchema, vectorEdit, type Shapes } from '../shapes';
 import { lineHeights, textAligns, textSizes, trackings, type Text } from '../text';
 import { settleEdit } from './operatorSettlement';
@@ -33,6 +34,7 @@ export type ToolOperatorContext = {
     view: () => ReturnType<Pen['view']>; picked: () => ReturnType<Pen['picked']>; cleaning: () => ReturnType<Pen['cleaning']>;
   };
   pencil: Pick<Pencil, 'setCuts'>;
+  reshape: Pick<Reshape, 'setKind'>;
   shapeGradient: Pick<ShapeGradient, 'works' | 'kind' | 'picked' | 'canRemove' | 'setPart' | 'setKind' | 'reverse' | 'setStop' | 'remove' | 'release'>;
   lineWidth: Pick<LineWidth, 'works' | 'picked' | 'setOneSided' | 'setWidth' | 'remove' | 'release' | 'shape'>;
   text: Pick<Text, 'style'>;
@@ -167,13 +169,20 @@ export function createToolOperators(): readonly AnyOperator<ToolOperatorContext>
       id: 'tool.chooseReshape',
       label: 'Reshape',
       category: 'tool',
-      description: 'Switches to the shape tool with its reshaping, which pushes the outline of the selected shape by hand.',
+      description: 'Switches to the shape tool with its reshaping, which pushes, smooths and thickens the outline of the selected shape by hand.',
       run: (s) => {
         s.shapes.update({ kind: 'reshape' });
         s.chooseTool('shape');
       }
     }),
 
+    localOperator({
+      id: 'reshape.setKind',
+      label: 'What the reshaping brush does',
+      description: 'Has the brush of the reshaping push outlines along, smooth them, or make lines thicker or thinner where it rubs them.',
+      params: z.object({ kind: z.enum(reshapeKinds) }),
+      run: (s, { kind }) => s.reshape.setKind(kind)
+    }),
     localOperator({
       id: 'tool.chooseShapeGradient',
       label: 'Gradient on a shape',

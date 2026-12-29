@@ -5,6 +5,7 @@
 use std::{
     f64::consts::TAU,
     ops::{Add, AddAssign},
+    sync::atomic::{AtomicU32, Ordering},
 };
 
 use kurbo::{BezPath, CubicBez, ParamCurve, ParamCurveDeriv, Point, Vec2, common::solve_quadratic};
@@ -35,11 +36,23 @@ pub enum How {
     Exclude,
 }
 
-/// Which places the outline of an area holds: those it goes round at all, or an odd number of times.
+/// Which places the outline of an area holds: those it goes round at all, an odd number of times, or more often with the
+/// place on its right, where y points down, than the other way.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fill {
     NonZero,
     EvenOdd,
+    Right,
+}
+
+impl Fill {
+    fn holds(self, winding: i32) -> bool {
+        match self {
+            Fill::NonZero => winding != 0,
+            Fill::EvenOdd => winding % 2 != 0,
+            Fill::Right => winding > 0,
+        }
+    }
 }
 
 /// The outline of `areas`, whose points are finite, combined for a fill by the nonzero rule: every line has the area on
@@ -48,6 +61,12 @@ pub enum Fill {
 /// another one. What is thinner than that is left out. In outlines of thousands of sides that run close to each other, some
 /// may be a hundred-thousandth off. None where linesweeper finds no crossings that hold together.
 pub fn combine(areas: &[Vec<Contour>], how: How, fill: Fill) -> Option<Vec<Contour>> {
+    let contours = traced(areas, how, fill)?;
+    Some(contours.into_iter().map(|contour| contour.into_iter().map(|(_, side)| side).collect()).collect())
+}
+
+/// What [`combine`] says, with the side of the input that each side is from. Those without a length do not count.
+pub fn traced(areas: &[Vec<Contour>], how: How, fill: Fill) -> Option<Vec<Vec<(usize, Side)>>> {
     let points = areas.iter().flatten().flatten().flat_map(|Side { curve, .. }| [curve.p0, curve.p1, curve.p2, curve.p3]);
     let Some(frame) = Frame::around(points) else {
         return Some(vec![]);
@@ -59,13 +78,18 @@ pub fn combine(areas: &[Vec<Contour>], how: How, fill: Fill) -> Option<Vec<Conto
         .iter()
         .map(|contours| contours.iter().map(|contour| contour.iter().map(|side| side.map(|point| frame.place(point))).collect()).collect())
         .collect();
+    let first = FIRST_TURN.load(Ordering::Relaxed) % 4;
+    for side in turned.iter_mut().flatten().flatten() {
+        *side = (0..first).fold(*side, |side, _| side.map(quarter));
+    }
+
     let mut best: Option<Swept> = None;
-    for quarters in 0..4 {
+    for quarters in first..first + 4 {
         if let Some(mut found) = swept(&turned, how, fill)
             && best.as_ref().is_none_or(|best| found.beside < best.beside)
         {
-            for side in found.contours.iter_mut().flatten() {
-                *side = side.map(|point| frame.restore((0..(4 - quarters) % 4).fold(point, |point, _| quarter(point))));
+            for (_, side) in found.contours.iter_mut().flatten() {
+                *side = side.map(|point| frame.restore((0..(8 - quarters) % 4).fold(point, |point, _| quarter(point))));
             }
 
             best = Some(found);
@@ -83,13 +107,16 @@ pub fn combine(areas: &[Vec<Contour>], how: How, fill: Fill) -> Option<Vec<Conto
     best.map(|best| best.contours)
 }
 
+/// By how many quarters outlines are turned at first. For linesweeper, which breaks off on rare ones.
+pub static FIRST_TURN: AtomicU32 = AtomicU32::new(0);
+
 fn quarter(point: Point) -> Point {
     Point::new(-point.y, point.x)
 }
 
 /// The outline of areas in the size of a [`Frame`], and how far beside their curves its points may lie.
 struct Swept {
-    contours: Vec<Contour>,
+    contours: Vec<Vec<(usize, Side)>>,
     beside: f64,
 }
 
@@ -101,7 +128,7 @@ fn swept(areas: &[Vec<Contour>], how: How, fill: Fill) -> Option<Swept> {
     let topology = Topology::<Cover>::from_paths(paths.iter().zip(0..), CLOSE).ok()?;
     let count = areas.len();
     let inside = |cover: &Cover| {
-        let mut covering = cover.0.iter().filter(|(_, winding)| fill == Fill::NonZero || winding % 2 != 0).map(|(area, _)| *area);
+        let mut covering = cover.0.iter().filter(|(_, winding)| fill.holds(*winding)).map(|(area, _)| *area);
         match how {
             How::Unite => covering.next().is_some(),
             How::Subtract => covering.next() == Some(0) && covering.next().is_none(),

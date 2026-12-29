@@ -132,6 +132,90 @@ it('fills by the even-odd rule, where any number of areas may lie over each othe
   expect(combine([], 'unite')).toEqual([]);
 });
 
+it('moves outlines outwards and inwards, with round corners or pointed ones', async () => {
+  const { offset } = await loadGeometry();
+  const by = (distance: number, pointed = false) => ({ distance, pointed, tolerance: 0.01 });
+  const corners = (contours: Contour[]) => contours.map(({ curves }) => curves.map(([, , { x, y }]) => `${x.toFixed(6)} ${y.toFixed(6)}`).sort());
+  expect(corners(offset({ areas: [box(0, 0, 40)], ...by(10, true) }))).toEqual(corners([box(-10, -10, 60)]));
+  expect(offset({ areas: [box(0, 0, 40)], ...by(10) })[0]!.curves).toHaveLength(8);
+  expect(corners(offset({ areas: [box(0, 0, 40)], ...by(-10) }))).toEqual(corners([box(10, 10, 20)]));
+  // A corner that would stand out too far is round all the same.
+  const [spike] = offset({ areas: [line([0, 0], [100, 5], [0, 10], [0, 0])], ...by(10, true) });
+  expect(Math.max(...spike!.curves.map(([, , { x }]) => x))).toBeCloseTo(110, 1);
+  // What is no larger than the distance goes, a hole as well as an area, and areas grow into one.
+  expect(offset({ areas: [box(0, 0, 40)], ...by(-20) })).toEqual([]);
+  const ring = [circle(50, 50, 40), backwards(circle(50, 50, 9))];
+  expect(offset({ areas: ring, ...by(8) })).toHaveLength(2);
+  expect(offset({ areas: ring, ...by(10) })).toHaveLength(1);
+  expect(offset({ areas: [box(0, 0, 40), box(50, 0, 40)], ...by(4) })).toHaveLength(2);
+  expect(offset({ areas: [box(0, 0, 40), box(50, 0, 40)], ...by(6) })).toHaveLength(1);
+  // A circle stays one of four curves.
+  expect(offset({ areas: [circle(50, 50, 40)], ...by(20) })[0]!.curves).toHaveLength(4);
+  expect(offset({ areas: [], ...by(10) })).toEqual([]);
+});
+
+const folded: [string, Contour][] = [
+  ['a curve with a cusp', line([10, 60], [90, 20, 10, 20, 90, 60], [10, 60])],
+  ['a curl too small to see', line([90, 80], [20, 80], [60, 40], [59.99, 39.99, 60.002, 40.001, 59.995, 39.996], [90, 80])],
+  ['a hair', line([10, 10], [90, 60], [10.001, 10.002], [10, 90], [10, 10])],
+  ['a tight bend', line([10, 10], [90, 40, 90, 42, 10, 70], [10, 10])]
+];
+
+it.each(folded)('goes round %s at any distance', async (_, contour) => {
+  const { combine, offset } = await loadGeometry();
+  const area = combine([[contour]], 'unite');
+  for (const distance of [-12, -3, 2, 9, 40]) {
+    expect(misplaced(area, distance, offset({ areas: [contour], distance, tolerance: 0.01 })), String(distance)).toEqual([]);
+  }
+});
+
+it('gets an outline that linesweeper breaks off at from another side', async () => {
+  const { offset } = await loadGeometry();
+  const contour = line([60, 40], [40, 40, 60, 80, 60, 20], [0, 40, 80, 100, 0, 0], [60, 40]);
+  const [round, pointed] = [false, true].map((pointed) => offset({ areas: [contour], distance: 10, tolerance: 0.01, pointed }));
+  // The corners are all that it has more.
+  const random = numbers(9);
+  const points = Array.from({ length: 400 }, () => ({ x: random() * 160 - 30, y: random() * 160 - 30 }));
+  const [less, more] = [round!, pointed!].map((contours) => points.filter((point) => winding(contours, point)));
+  expect(more!.length).toBeGreaterThan(less!.length);
+  expect(less!.filter((point) => !more!.includes(point) && !nearOutline(pointed!, point))).toEqual([]);
+});
+
+it('covers what lies within a distance of outlines of all kinds', async () => {
+  const { combine, offset } = await loadGeometry();
+  const random = numbers(21);
+  const number = () => Math.floor(random() * 11) * 10;
+  for (let round = 0; round < 150; round++) {
+    const contours = Array.from({ length: 1 + Math.floor(random() * 2) }, () => {
+      const start: [number, number] = [number(), number()];
+      return line(start, ...Array.from({ length: 1 + Math.floor(random() * 4) }, () => Array.from({ length: random() < 0.4 ? 2 : 6 }, number)), start);
+    });
+    const area = combine([combine([contours], 'unite')], 'unite');
+    for (const distance of [-15, -4, 3, 25]) {
+      expect(misplaced(area, distance, offset({ areas: contours, distance, tolerance: 0.01 }), random), JSON.stringify([distance, contours])).toEqual([]);
+    }
+  }
+});
+
+it('runs beside open lines, around them, and stops where the line itself is nearer', async () => {
+  const { beside, offset } = await loadGeometry();
+  const by = (distance: number, pointed = false) => ({ distance, pointed, tolerance: 0.01 });
+  const angle = line([0, 0], [100, 0], [100, 100]);
+  const ends = (lines: Contour[]) => lines.map(({ start, curves }) => [start, ...curves.map(([, , end]) => end)].map(({ x, y }) => [Math.round(x), Math.round(y)]));
+  // The left of a line that runs to the right lies above it.
+  expect(ends(beside(angle, by(10, true)))).toEqual([[[0, -10], [110, -10], [110, 100]]]);
+  expect(ends(beside(angle, by(10)))).toEqual([[[0, -10], [100, -10], [110, 0], [110, 100]]]);
+  expect(ends(beside(angle, by(-10)))).toEqual([[[0, 10], [90, 10], [90, 100]]]);
+  // Into a dent as wide as this the line has no way.
+  const dent = line([0, 0], [50, 0], [50, 40], [60, 40], [60, 0], [110, 0]);
+  expect(ends(beside(dent, by(10)))).toEqual([[[0, -10], [50, -10], [55, -9], [60, -10], [110, -10]]]);
+  expect(beside(line([0, 0], [0, 0]), by(10))).toEqual([]);
+  const [around, ...others] = offset({ lines: [line([0, 0], [100, 0])], ...by(10) });
+  expect(others).toEqual([]);
+  expect([[-9, 0], [50, 9], [109, 0]].map(([x, y]) => winding([around!], { x: x!, y: y! }) !== 0)).toEqual([true, true, true]);
+  expect([[-11, 0], [50, 11], [-9, 9]].map(([x, y]) => winding([around!], { x: x!, y: y! }))).toEqual([0, 0, 0]);
+});
+
 it('leaves points out of a line that shakes, and none that has to stay', async () => {
   const { thin } = await loadGeometry();
   const random = numbers(11);
@@ -235,6 +319,19 @@ function wrong([a, b]: [Contour[], Contour[]], how: Combination, result: Contour
   ));
 }
 
+/** Points that `result`, the area of the outline `area` moved by `distance`, should cover and does not, or the other way. */
+function misplaced(area: Contour[], distance: number, result: Contour[], random = numbers(3)): Point[] {
+  return Array.from({ length: 40 }, () => ({ x: random() * 160 - 30, y: random() * 160 - 30 })).filter((point) => {
+    const beyond = distanceTo(area, point) * (winding(area, point) ? -1 : 1) - distance;
+    return Math.abs(beyond) > 0.1 && beyond < 0 !== (winding(result, point) !== 0);
+  });
+}
+
+function backwards({ start, curves }: Contour): Contour {
+  const ends = [start, ...curves.map(([, , end]) => end)];
+  return { start: ends.at(-1)!, curves: curves.map(([out, into], index) => [into, out, ends[index]!] as const).reverse() };
+}
+
 /** The straight lines that stand for the curves of `contours`. */
 function flat(contours: readonly Contour[]): [Point, Point][] {
   return contours.flatMap((contour) => {
@@ -260,12 +357,16 @@ function winding(contours: readonly Contour[], { x, y }: Point): number {
   }, 0);
 }
 
-function nearOutline(contours: readonly Contour[], { x, y }: Point): boolean {
-  return flat(contours).some(([a, b]) => {
+function nearOutline(contours: readonly Contour[], point: Point): boolean {
+  return distanceTo(contours, point) < 0.1;
+}
+
+function distanceTo(contours: readonly Contour[], { x, y }: Point): number {
+  return flat(contours).reduce((least, [a, b]) => {
     const [dx, dy] = [b.x - a.x, b.y - a.y];
     const share = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy || 1)));
-    return Math.hypot(a.x + share * dx - x, a.y + share * dy - y) < 0.1;
-  });
+    return Math.min(least, Math.hypot(a.x + share * dx - x, a.y + share * dy - y));
+  }, Infinity);
 }
 
 function point([p0, p1, p2, p3]: Curve, t: number): Point {

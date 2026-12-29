@@ -4,12 +4,14 @@
 mod combine;
 mod crossings;
 mod curves;
+mod offset;
 mod sides;
 mod thin;
 
 use combine::{Contour, Fill, How, combine};
 use curves::Side;
 use kurbo::{CubicBez, Point};
+use offset::{Asked, beside, moved};
 use thin::{Leads, Stay, thin};
 
 /// Room for `count` numbers, which [`release`] gives back.
@@ -26,6 +28,13 @@ pub extern "C" fn reserve(count: usize) -> *mut f64 {
 pub unsafe extern "C" fn release(at: *mut f64, count: usize) {
     // SAFETY: every list handed out is a boxed slice of exactly `count` numbers, see `into_raw`.
     drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(at, count)) });
+}
+
+/// Has outlines looked at from another side, `quarters` of a turn away, in all calls that follow: a call may break off for
+/// some, and the module with it, that a new one gets right this way.
+#[unsafe(no_mangle)]
+pub extern "C" fn turn(quarters: u32) {
+    combine::FIRST_TURN.store(quarters, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// The outline of what `count` numbers at `at` ask for: how to combine, the fill rule, then the areas. The result starts
@@ -45,20 +54,45 @@ pub unsafe extern "C" fn combined(at: *const f64, count: usize) -> *mut f64 {
     };
     let fill = if numbers.next() == 0.0 { Fill::NonZero } else { Fill::EvenOdd };
     let areas: Vec<Vec<Contour>> = (0..numbers.count()).map(|_| (0..numbers.count()).map(|_| numbers.contour()).collect()).collect();
-    match combine(&areas, how, fill) {
-        None => answer(vec![0.0, -1.0]),
-        Some(contours) => {
-            let mut out = vec![0.0, contours.len() as f64];
-            for contour in &contours {
-                out.extend([contour.len() as f64, contour[0].curve.p0.x, contour[0].curve.p0.y]);
-                for Side { curve: CubicBez { p1, p2, p3, .. }, .. } in contour {
-                    out.extend([p1.x, p1.y, p2.x, p2.y, p3.x, p3.y]);
-                }
-            }
+    answer_lines(combine(&areas, how, fill))
+}
 
-            answer(out)
+/// The outline of what lies within a distance of areas and lines, or on one side of a line the lines at that distance:
+/// the distance, how far curves may be off, 1 for pointed corners, 1 for one side of the lines, then how many closed
+/// lines around areas there are, those, how many lines, and those. The result is that of [`combined`].
+///
+/// # Safety
+/// `at` is the start of `count` numbers from [`reserve`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn offset(at: *const f64, count: usize) -> *mut f64 {
+    // SAFETY: the caller promises that the numbers are there.
+    let mut numbers = Numbers(unsafe { std::slice::from_raw_parts(at, count) });
+    let asked = Asked { distance: numbers.next(), tolerance: numbers.next(), pointed: numbers.next() != 0.0 };
+    let one_sided = numbers.next() != 0.0;
+    let areas: Vec<Contour> = (0..numbers.count()).map(|_| numbers.contour()).collect();
+    let lines: Vec<Contour> = (0..numbers.count()).map(|_| numbers.sides()).collect();
+    answer_lines(if one_sided {
+        lines.iter().map(|line| beside(line, &asked)).collect::<Option<Vec<_>>>().map(|found| found.concat())
+    } else {
+        moved(&areas, &lines, &asked)
+    })
+}
+
+/// How many `lines` there are, and each as how many curves it has, its start and those; -1 for none.
+fn answer_lines(lines: Option<Vec<Contour>>) -> *mut f64 {
+    let Some(lines) = lines else {
+        return answer(vec![0.0, -1.0]);
+    };
+
+    let mut out = vec![0.0, lines.len() as f64];
+    for line in &lines {
+        out.extend([line.len() as f64, line[0].curve.p0.x, line[0].curve.p0.y]);
+        for Side { curve: CubicBez { p1, p2, p3, .. }, .. } in line {
+            out.extend([p1.x, p1.y, p2.x, p2.y, p3.x, p3.y]);
         }
     }
+
+    answer(out)
 }
 
 /// Where the curves of `count` numbers at `at`, eight each, cross each other and themselves, or with `first` where the

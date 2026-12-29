@@ -54,6 +54,8 @@ export function ShapeBar(props: {
   /** Whether the selected shapes have letters or lines to make paths of. */
   canOutline: (what: Outlined) => boolean;
   onOutline: (what: Outlined) => void;
+  /** Shows an outline beside the selected shapes, in place of this bar. */
+  onParallel: () => void;
   onDuplicate: () => void;
   onRemove: () => void;
   children?: JSX.Element;
@@ -276,6 +278,9 @@ export function ShapeBar(props: {
             </>
           )}
         </Flyout>
+        <button type="button" aria-label="Parallel outline" title="Parallel outline: a line around the shape, inside of it or beside a line" onClick={() => props.onParallel()}>
+          <SketchIcon name="parallel" size={20} />
+        </button>
         <button type="button" aria-label="Duplicate the shape" title="Duplicate" onClick={() => props.onDuplicate()}>
           <SketchIcon name="copy" size={20} />
         </button>

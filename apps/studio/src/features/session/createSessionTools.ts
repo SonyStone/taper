@@ -29,6 +29,7 @@ import type { Selection } from '../selection';
 import { createAreas, createDivider } from '../areas';
 import { createLineWidth } from '../line-width';
 import { createShapeGradient } from '../shape-gradient';
+import { createParallel } from '../parallel';
 import { createPen } from '../pen';
 import { createPencil } from '../pencil';
 import { createReshape } from '../reshape';
@@ -209,6 +210,13 @@ export function createSessionTools(options: {
     canEdit: options.canStartEdit
   });
 
+  const parallel = createParallel({
+    active: () => tool() === 'shape' && shapes.settings().kind === 'select' && !transform.active(),
+    shapes,
+    colors: () => ({ foreground: brush().color, background: brush().backgroundColor ?? '#ffffff' }),
+    scale: () => camera.current().zoom
+  });
+
   const pencil = createPencil({
     active: () => tool() === 'shape' && shapes.settings().kind === 'pencil',
     shapes,
@@ -305,6 +313,7 @@ export function createSessionTools(options: {
     fill,
     gradient,
     shapes,
+    parallel,
     pen,
     pencil,
     lineWidth,

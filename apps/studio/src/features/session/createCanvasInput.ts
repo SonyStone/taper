@@ -41,12 +41,13 @@ import type { SessionTools } from './createSessionTools';
  * 7. `fill` — Active fill tool claims non-Alt pen/mouse contacts for bucket fills.
  * 8. `gradient` — Active gradient tool claims non-Alt pen/mouse contacts for gradient drags.
  * 9. `text` — Active text tool, or text being written with the shape tool, claims non-Alt pen/mouse contacts to write.
- * 10. `pen` — The pen of the shape tool claims non-Alt pen/mouse contacts to place, pick and move points.
- * 11. `pencil` — The pencil of the shape tool claims non-Alt pen/mouse contacts to draw and cut lines.
- * 12. `line-width` — The widths of the shape tool claim non-Alt pen/mouse contacts to change a line's width.
- * 13. `reshape` — The reshaping of the shape tool claims non-Alt pen/mouse contacts to push outlines.
- * 14. `areas` — The areas of the shape tool claim non-Alt pen/mouse contacts to fill, join and cut what lies between outlines.
- * 15. `shape` — Active shape tool claims non-Alt pen/mouse contacts to draw, select and move shapes.
+ * 10. `parallel` — An outline that shows beside shapes claims non-Alt pen/mouse contacts, which lead it.
+ * 11. `pen` — The pen of the shape tool claims non-Alt pen/mouse contacts to place, pick and move points.
+ * 12. `pencil` — The pencil of the shape tool claims non-Alt pen/mouse contacts to draw and cut lines.
+ * 13. `line-width` — The widths of the shape tool claim non-Alt pen/mouse contacts to change a line's width.
+ * 14. `reshape` — The reshaping of the shape tool claims non-Alt pen/mouse contacts to push outlines.
+ * 15. `areas` — The areas of the shape tool claim non-Alt pen/mouse contacts to fill, join and cut what lies between outlines.
+ * 16. `shape` — Active shape tool claims non-Alt pen/mouse contacts to draw, select and move shapes.
  *
  * Unmatched contacts fall through in `attachInput` to selection gestures (when `lasso` is active), touch navigation,
  * or standard brush/eraser painting. Brush drag-adjustment (`adjust`) runs ahead of `canvasAction` inside `attachInput`.
@@ -61,6 +62,7 @@ export function createSessionCanvasRouter(actions: {
   fill: CanvasAction;
   gradient: CanvasAction;
   text: CanvasAction;
+  parallel: CanvasAction;
   pen: CanvasAction;
   pencil: CanvasAction;
   lineWidth: CanvasAction;
@@ -114,6 +116,11 @@ export function createSessionCanvasRouter(actions: {
       id: 'text',
       priority: 'text being written takes the contacts of the shape tool, which would move it',
       action: admitted(actions.text, { modal: 'edit' })
+    },
+    {
+      id: 'parallel',
+      priority: 'an outline beside shapes is led by drags until it is kept or dropped',
+      action: admitted(actions.parallel, { modal: 'edit' })
     },
     {
       id: 'pen',
@@ -173,6 +180,7 @@ export type SessionCanvasRouteId =
   | 'fill'
   | 'gradient'
   | 'text'
+  | 'parallel'
   | 'pen'
   | 'pencil'
   | 'line-width'
@@ -196,7 +204,7 @@ export function createCanvasInput(options: {
   localUndo: Pick<LocalUndo, 'canvasAction'>;
   toolset: Pick<
     SessionTools,
-    'uploads' | 'colorPicker' | 'layerPicker' | 'hiddenLayer' | 'mixer' | 'fill' | 'gradient' | 'shapes' | 'pen' | 'pencil' | 'lineWidth' | 'reshape' | 'shapeGradient' | 'areas' | 'text' | 'brushAdjust' | 'quickShape'
+    'uploads' | 'colorPicker' | 'layerPicker' | 'hiddenLayer' | 'mixer' | 'fill' | 'gradient' | 'shapes' | 'parallel' | 'pen' | 'pencil' | 'lineWidth' | 'reshape' | 'shapeGradient' | 'areas' | 'text' | 'brushAdjust' | 'quickShape'
   >;
   guards: Pick<DeviceGuards, 'warmup' | 'inkTrail'>;
   developer: Pick<ReturnType<typeof createDeveloperSettings>, 'showPenCursor' | 'markRawReceived' | 'predictStrokes'>;
@@ -287,6 +295,7 @@ export function createCanvasInput(options: {
         fill: toolset.fill.canvasAction,
         gradient: toolset.gradient.canvasAction,
         text: toolset.text.canvasAction,
+        parallel: toolset.parallel.canvasAction,
         pen: toolset.pen.canvasAction,
         pencil: toolset.pencil.canvasAction,
         lineWidth: toolset.lineWidth.canvasAction,

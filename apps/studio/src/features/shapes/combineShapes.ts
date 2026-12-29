@@ -98,6 +98,17 @@ export function lineOf({ start, curves }: Contour): { closed: true; nodes: Vecto
   };
 }
 
+/** `contour` as a line of points that ends where its curves do. */
+export function openLineOf({ start, curves }: Contour): { closed: false; nodes: VectorNode[] } {
+  const nodes = [start, ...curves.map(([, , end]) => end)];
+  return {
+    closed: false, nodes: withSmooth(nodes.map((node, index): VectorNode => {
+      const [into, out] = [curves[index - 1]?.[1], curves[index]?.[0]];
+      return { ...node, ...(into && !samePlace(into, node) && { in: into }), ...(out && !samePlace(out, node) && { out }) };
+    }), false)
+  };
+}
+
 /** The points of a line, those that it goes through without a bend marked as `smooth`. */
 export function withSmooth(nodes: readonly VectorNode[], closed: boolean): VectorNode[] {
   return nodes.map((node, index) => {

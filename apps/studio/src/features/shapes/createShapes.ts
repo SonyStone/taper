@@ -209,6 +209,23 @@ export function createShapes(options: {
     add,
     /** Puts shapes in place of others of a layer; see `replace` of `vectorEdit`. */
     replace,
+    /** Puts a new shape over all of the selected ones or `under` them, and selects it. */
+    async insert(shape: VectorShape, under: boolean): Promise<OperationSettlement | undefined> {
+      const at = heldAll();
+      const beside = at?.shapes.at(under ? 0 : -1);
+      if (!beside || !options.canEdit()) {
+        return undefined;
+      }
+
+      const settled = await options.commit({
+        action: 'split', layerId: at!.layerId, parts: [{ id: beside.id, shapes: under ? [shape, beside] : [beside, shape] }]
+      });
+      if (settled.status === 'committed') {
+        setSelection({ layerId: at!.layerId, ids: [shape.id] });
+      }
+
+      return settled;
+    },
     /** Removes the selected shapes, or the one given. */
     remove(one?: PlacedShape): Promise<OperationSettlement> | undefined {
       const at = one ? { layerId: one.layerId, shapes: [one.shape] } : heldAll();

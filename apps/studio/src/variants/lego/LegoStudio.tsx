@@ -20,6 +20,7 @@ import { path } from '../../features/properties';
 import { RecordingControls } from '../../features/recording';
 import { SelectionActions } from '../../features/selection';
 import { LineWidthControls } from '../../features/line-width';
+import { ParallelBar } from '../../features/parallel';
 import { PencilControls } from '../../features/pencil';
 import { AreasControls } from '../../features/areas';
 import { ReshapeControls } from '../../features/reshape';
@@ -641,7 +642,20 @@ export function LegoStudio(
                   />
                 )}
               </Show>
-              <Show when={placesShapes(session.tools.tool()) && !session.canvas.transform.active() && !editing()}>
+              <Show when={!editing() && session.tools.parallel.view()}>
+                {(view) => (
+                  <ParallelBar
+                    view={view()}
+                    area={actionArea()}
+                    onDistance={(distance) => session.tools.parallel.update({ distance })}
+                    onPointed={(pointed) => void services.operators.dispatch('parallel.configure', { pointed }, { source: 'session' })}
+                    onAround={(around) => void services.operators.dispatch('parallel.configure', { around }, { source: 'session' })}
+                    onKeep={() => void services.operators.dispatch('parallel.finish', undefined, { source: 'session' })}
+                    onDrop={() => void services.operators.dispatch('parallel.release', undefined, { source: 'session' })}
+                  />
+                )}
+              </Show>
+              <Show when={placesShapes(session.tools.tool()) && !session.canvas.transform.active() && !editing() && !session.tools.parallel.view()}>
                 <ShapeBar
                   ref={setShapeBar}
                   label={session.tools.tool() === 'text' ? 'Text' : 'Shapes'}
@@ -676,6 +690,7 @@ export function LegoStudio(
                   onBrush={(preset) => void services.operators.dispatch('shape.setBrush', { preset }, { source: 'session' })}
                   canOutline={session.tools.shapes.canOutline}
                   onOutline={(of) => void services.operators.dispatch('shape.makePaths', { of }, { source: 'session' })}
+                  onParallel={() => void services.operators.dispatch('parallel.start', undefined, { source: 'session' })}
                   onDuplicate={() => void services.operators.dispatch('shape.duplicate', undefined, { source: 'session' })}
                   onRemove={() => void services.operators.dispatch('shape.delete', undefined, { source: 'session' })}
                 >

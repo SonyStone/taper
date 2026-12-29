@@ -29,7 +29,8 @@ export type Geometry = ReturnType<typeof createGeometry>;
 
 let pending: Promise<Geometry> | undefined;
 
-function createGeometry(wasm: Exports) {
+function createGeometry(module: WebAssembly.Module, instance: WebAssembly.Instance) {
+  let wasm = instance.exports as Exports;
   return {
     /**
      * The outline of `areas` combined, for a fill by the nonzero rule: holes run the other way round. Each area is closed
@@ -47,19 +48,22 @@ function createGeometry(wasm: Exports) {
         contours.forEach((contour) => pushLine(numbers, contour));
       }
 
-      const found = call(numbers, wasm.combined);
-      let at = 1;
-      const count = found[at++]!;
-      if (count < 0) {
-        throw new Error('The outlines could not be combined.');
-      }
-
-      const point = (): Point => ({ x: found[at++]!, y: found[at++]! });
-      return Array.from({ length: count }, () => {
-        const curves = found[at++]!;
-        return { start: point(), curves: Array.from({ length: curves }, (): [Point, Point, Point] => [point(), point(), point()]) };
-      });
+      return linesOf(call(numbers, ({ combined }, at, count) => combined(at, count)));
     },
+    /**
+     * The outline of all that lies within `distance` of `areas`, contours to fill by the nonzero rule, or of `lines`, which
+     * stay open. For less than nothing it is that of what of `areas` lies farther than that from their edge, and `lines`
+     * do not count. Corners get arcs around them, or stay `pointed` as far as four times the distance. Curves are no more
+     * than about `tolerance` off, and what lies closer together than that may be one. The result is as that of `combine`.
+     */
+    offset({ areas = [], lines = [], ...how }: Offset & { areas?: readonly Contour[]; lines?: readonly Contour[] }): Combined[] {
+      return offset(areas, lines, how, false);
+    },
+    /**
+     * The lines that run at `distance` beside the open `line`, to its left where y points down or for less than nothing to
+     * its right, and the way it runs. There are several where it comes so close to itself that there is no room, or none.
+     */
+    beside: (line: Contour, how: Offset): Combined[] => offset([], [line], how, true),
     /**
      * Where `curves` cross or touch each other and cross themselves, `one` never after `other`. Curves that lie on each
      * other meet where that begins and ends, and those that follow each other where they join. A curve does not meet itself
@@ -77,13 +81,39 @@ function createGeometry(wasm: Exports) {
     thin(line: Contour, closed: boolean, fixed: readonly boolean[], tolerance: number): Stay[] {
       const numbers = [closed ? 1 : 0, tolerance, fixed.length, ...fixed.map(Number)];
       pushLine(numbers, line);
-      const found = call(numbers, wasm.thinned);
+      const found = call(numbers, ({ thinned }, at, count) => thinned(at, count));
       return Array.from({ length: (found.length - 1) / 7 }, (_, place) => {
         const [index, soft, kind, ax, ay, bx, by] = found.subarray(1 + place * 7) as unknown as [number, number, number, number, number, number, number];
         return { index, soft: soft === 1, leads: kind === 2 ? [{ x: ax, y: ay }, { x: bx, y: by }] : kind === 1 ? 'straight' : 'same' };
       });
     }
   };
+
+  function offset(areas: readonly Contour[], lines: readonly Contour[], { distance, tolerance, pointed = false }: Offset, oneSided: boolean) {
+    const numbers = [distance, tolerance, pointed ? 1 : 0, oneSided ? 1 : 0];
+    for (const contours of [areas, lines]) {
+      const own = contours.filter(({ curves }) => curves.length);
+      numbers.push(own.length);
+      own.forEach((contour) => pushLine(numbers, contour));
+    }
+
+    return linesOf(call(numbers, ({ offset }, at, count) => offset(at, count)));
+  }
+
+  /** The lines in a list from the module. */
+  function linesOf(found: Float64Array): Combined[] {
+    let at = 1;
+    const count = found[at++]!;
+    if (count < 0) {
+      throw new Error('The outlines could not be combined.');
+    }
+
+    const point = (): Point => ({ x: found[at++]!, y: found[at++]! });
+    return Array.from({ length: count }, () => {
+      const curves = found[at++]!;
+      return { start: point(), curves: Array.from({ length: curves }, (): [Point, Point, Point] => [point(), point(), point()]) };
+    });
+  }
 
   function pushLine(numbers: number[], { start, curves }: Contour) {
     numbers.push(curves.length, start.x, start.y);
@@ -95,7 +125,7 @@ function createGeometry(wasm: Exports) {
   }
 
   function crossed(curves: readonly Curve[], first: boolean): Crossing[] {
-    const found = call(curves.flatMap((points) => points.flatMap(({ x, y }) => [x, y])), (at, count) => wasm.crossed(at, count, first));
+    const found = call(curves.flatMap((points) => points.flatMap(({ x, y }) => [x, y])), ({ crossed }, at, count) => crossed(at, count, first));
     return Array.from({ length: (found.length - 1) / 4 }, (_, index) => {
       const [one, at, other, there] = found.subarray(1 + index * 4) as unknown as [number, number, number, number];
       return { one, at, other, there };
@@ -103,29 +133,43 @@ function createGeometry(wasm: Exports) {
   }
 
   /** Hands `numbers` over to `run` and takes the list it returns, which starts with its length. */
-  function call(numbers: readonly number[], run: (at: number, count: number) => number): Float64Array {
+  function call(numbers: readonly number[], run: (wasm: Exports, at: number, count: number) => number): Float64Array {
     if (!numbers.every(Number.isFinite)) {
       throw new Error('An outline has a point that is not a finite number.');
     }
 
-    try {
-      const at = wasm.reserve(numbers.length);
-      new Float64Array(wasm.memory.buffer, at, numbers.length).set(numbers);
-      const result = run(at, numbers.length);
-      const length = new Float64Array(wasm.memory.buffer, result, 1)[0]!;
-      const found = new Float64Array(wasm.memory.buffer, result, length).slice();
-      wasm.release(result, length);
-      wasm.release(at, numbers.length);
-      return found;
-    } catch (cause) {
-      // A call that broke off leaves the memory in disorder, so the module is loaded anew for the next one.
-      pending = undefined;
-      throw new Error('The outlines could not be worked with.', { cause });
+    let failure: unknown;
+    for (let quarters = 0; quarters < 4; quarters++) {
+      try {
+        // Places beyond two gigabytes come out as negative numbers.
+        const at = wasm.reserve(numbers.length) >>> 0;
+        new Float64Array(wasm.memory.buffer, at, numbers.length).set(numbers);
+        const result = run(wasm, at, numbers.length) >>> 0;
+        const length = new Float64Array(wasm.memory.buffer, result, 1)[0]!;
+        const found = new Float64Array(wasm.memory.buffer, result, length).slice();
+        wasm.release(result, length);
+        wasm.release(at, numbers.length);
+        wasm.turn(0);
+        return found;
+      } catch (cause) {
+        // A call that broke off leaves the memory in disorder, and who asks for the module next gets it anew. linesweeper
+        // breaks off at rare outlines, seen from one side.
+        failure = cause;
+        pending = undefined;
+        wasm = new WebAssembly.Instance(module).exports as Exports;
+        wasm.turn(quarters + 1);
+      }
     }
+
+    wasm.turn(0);
+    throw new Error('The outlines could not be worked with.', { cause: failure });
   }
 }
 
-/** A contour of a result, which is the caller's own. */
+/** How far to move an outline, how far it may be off then, and whether its corners stay pointed. */
+export type Offset = { distance: number; tolerance: number; pointed?: boolean };
+
+/** A line of a result, which is the caller's own. */
 type Combined = { start: Point; curves: [Point, Point, Point][] };
 
 /** What `rust/src/lib.rs` exports. A list of numbers is where it starts in `memory` and how many it has. */
@@ -133,15 +177,17 @@ type Exports = {
   memory: WebAssembly.Memory;
   reserve(count: number): number;
   release(at: number, count: number): void;
+  turn(quarters: number): void;
   combined(at: number, count: number): number;
   crossed(at: number, count: number, first: boolean): number;
+  offset(at: number, count: number): number;
   thinned(at: number, count: number): number;
 };
 
 async function load(): Promise<Geometry> {
   const node = (globalThis as { process?: { versions?: { node?: string } } }).process?.versions?.node;
-  const { instance } = await WebAssembly.instantiate(await (node ? fileBytes() : fetchedBytes()));
-  return createGeometry(instance.exports as Exports);
+  const { module, instance } = await WebAssembly.instantiate(await (node ? fileBytes() : fetchedBytes()));
+  return createGeometry(module, instance);
 }
 
 async function fetchedBytes(): Promise<ArrayBuffer> {

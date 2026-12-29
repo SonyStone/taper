@@ -20,8 +20,9 @@ impl Piece {
     }
 }
 
-/// The closed line of `pieces` with as few sides as the input gives, two at least; none for a line that holds nothing.
-pub fn whole_sides(pieces: Vec<Piece>, sources: &[Side]) -> Option<Vec<Side>> {
+/// The closed line of `pieces` with as few sides as the input gives, two at least, each with the side of the input that it
+/// is from; none for a line that holds nothing.
+pub fn whole_sides(pieces: Vec<Piece>, sources: &[Side]) -> Option<Vec<(usize, Side)>> {
     let pieces = started(seen(pieces, sources), sources);
     let mut runs: Vec<Run> = vec![];
     for (index, piece) in pieces.iter().enumerate() {
@@ -42,18 +43,18 @@ pub fn whole_sides(pieces: Vec<Piece>, sources: &[Side]) -> Option<Vec<Side>> {
         *runs.last_mut()? = last;
     }
 
-    let sides: Vec<Side> = runs.iter().map(|run| run.side(sources)).collect();
+    let sides: Vec<(usize, Side)> = runs.iter().map(|run| (run.source, run.side(sources))).collect();
     let area: f64 = sides
         .iter()
-        .map(|side| if side.straight { kurbo::Line::new(side.curve.p0, side.curve.p3).signed_area() } else { side.curve.signed_area() })
+        .map(|(_, side)| if side.straight { kurbo::Line::new(side.curve.p0, side.curve.p3).signed_area() } else { side.curve.signed_area() })
         .sum();
-    if area.abs() <= NOTHING * sides.iter().map(Side::length).sum::<f64>() {
+    if area.abs() <= NOTHING * sides.iter().map(|(_, side)| side.length()).sum::<f64>() {
         return None;
     }
 
     // One curve that ends where it starts.
-    if let [side] = sides.as_slice() {
-        return Some(vec![side.part(0.0, 0.5), side.part(0.5, 1.0)]);
+    if let [(source, side)] = sides.as_slice() {
+        return Some(vec![(*source, side.part(0.0, 0.5)), (*source, side.part(0.5, 1.0))]);
     }
 
     Some(sides)

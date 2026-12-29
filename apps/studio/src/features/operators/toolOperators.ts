@@ -12,6 +12,7 @@ import { maxStabilizerLevel } from '@taperpaint/core/strokeSettings';
 import { cornerKinds } from '@taperpaint/core/vectorCorners';
 import { maxShare, type LineWidth } from '../line-width';
 import type { ShapeGradient } from '../shape-gradient';
+import type { Parallel } from '../parallel';
 import type { Pen } from '../pen';
 import type { Pencil } from '../pencil';
 import { reshapeKinds, type Reshape } from '../reshape';
@@ -30,6 +31,7 @@ export type ToolOperatorContext = {
   fill: Pick<ReturnType<typeof createFill>, 'update'>;
   gradient: Pick<ReturnType<typeof createGradient>, 'fillSelection' | 'update'>;
   shapes: Pick<Shapes, 'active' | 'pick' | 'update' | 'chosen' | 'remove' | 'duplicate' | 'deselect' | 'combine' | 'canOrder' | 'order' | 'align' | 'setSeveral' | 'canOutline' | 'outline'>;
+  parallel: Pick<Parallel, 'start' | 'update' | 'finish' | 'release'> & { view: () => ReturnType<Parallel['view']> };
   pen: Pick<Pen, 'drawing' | 'setKind' | 'setSlides' | 'corner' | 'remove' | 'clean' | 'setCleanBrush' | 'finish' | 'release'> & {
     view: () => ReturnType<Pen['view']>; picked: () => ReturnType<Pen['picked']>; cleaning: () => ReturnType<Pen['cleaning']>;
   };
@@ -387,6 +389,39 @@ export function createToolOperators(): readonly AnyOperator<ToolOperatorContext>
           s.chooseTool('shape');
         }
       }
+    }),
+    localOperator({
+      id: 'parallel.start',
+      label: 'Parallel outline',
+      description: 'Shows an outline beside the selected shapes, which parallel.configure moves, until parallel.finish keeps it or parallel.release drops it.',
+      when: (s) => s.shapes.chosen().length > 0,
+      run: (s) => {
+        // Shapes are what it is about, wherever they were chosen.
+        s.shapes.update({ kind: 'select' });
+        s.chooseTool('shape');
+        return s.parallel.start();
+      }
+    }),
+    localOperator({
+      id: 'parallel.configure',
+      label: 'Configure the parallel outline',
+      description: 'Sets how far the outline that shows is from the shapes, in pixels, less than nothing being inwards or the right side of a line; whether its corners stay pointed; and whether it goes all around open lines.',
+      params: z.object({ distance: z.number().min(-5000).max(5000), pointed: z.boolean(), around: z.boolean() }).partial(),
+      when: (s) => s.parallel.view() !== undefined,
+      run: (s, patch) => s.parallel.update(patch)
+    }),
+    localOperator({
+      id: 'parallel.finish',
+      label: 'Keep the parallel outline',
+      description: 'Puts the outline that shows beside the shapes on their layer, as a path of its own.',
+      when: (s) => s.parallel.view()?.problem === undefined && s.parallel.view() !== undefined,
+      run: async (s) => { await s.parallel.finish(); }
+    }),
+    localOperator({
+      id: 'parallel.release',
+      label: 'Drop the parallel outline',
+      when: (s) => s.parallel.view() !== undefined,
+      run: (s) => s.parallel.release()
     }),
     localOperator({
       id: 'shape.setSeveral',

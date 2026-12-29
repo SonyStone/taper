@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { curvePoint } from './bezier';
 import type { Point } from './camera';
+import { cornerKinds, lineCurves } from './vectorCorners';
 
 const finite = z.number().finite();
 const point = z.object({ x: finite, y: finite });
@@ -10,9 +11,13 @@ const color = z.string().regex(/^#[0-9a-f]{6}$/i);
 /**
  * A point of a path. `in` and `out` are where its curves are pulled to, before and after it; the path is straight
  * towards a side that has neither its own nor the other point's. Through a `smooth` one the path goes without a bend,
- * and stays so while it is edited.
+ * and stays so while it is edited. A bend may have a `corner`: the outline rounds or cuts it as far as there is room for
+ * `radius`, and the point stays where it is; see `lineCurves`.
  */
-const nodeSchema = point.extend({ in: point.optional(), out: point.optional(), smooth: z.boolean().optional() });
+const nodeSchema = point.extend({
+  in: point.optional(), out: point.optional(), smooth: z.boolean().optional(),
+  corner: z.object({ radius: length, kind: z.enum(cornerKinds) }).optional()
+});
 
 /**
  * A stretch of text that looks different from the rest: from `start` up to `end`, as offsets into the text, it has what
@@ -111,8 +116,13 @@ export const vectorShapeSchema = z.object({
   matrix: z.tuple([finite, finite, finite, finite, finite, finite]),
   /** What the outline holds, by the nonzero rule; absent for a hollow shape. */
   fill: color.optional(),
-  /** The line along the outline, half of its width on either side, in pixels of the drawing whatever `matrix` does. */
-  stroke: z.object({ color, width: finite.positive().max(5_000) }).optional()
+  /**
+   * The line along the outline, half of its width on either side, in pixels of the drawing whatever `matrix` does. Its
+   * ends and joins are round unless they say otherwise; a pointed join is cut where it would be longer than four widths.
+   */
+  stroke: z.object({
+    color, width: finite.positive().max(5_000), cap: z.enum(['butt', 'square']).optional(), join: z.enum(['miter', 'bevel']).optional()
+  }).optional()
 });
 
 /** The shapes of a vector layer, bottom to top. */
@@ -150,6 +160,11 @@ export function isMixedText({ geometry }: VectorShape): boolean {
   return geometry.kind === 'text' && !!geometry.spans?.length;
 }
 
+/** Whether `shape` has corners apart from their points, or a line with ends or joins that are not round. */
+export function hasOwnCorners({ geometry, stroke }: VectorShape): boolean {
+  return !!stroke?.cap || !!stroke?.join || (geometry.kind === 'path' && geometry.subpaths.some(({ nodes }) => nodes.some(({ corner }) => corner)));
+}
+
 /** An outline piece: where it starts, then cubic curves, each as two control points and an end. */
 export type Curves = { start: Point; curves: [Point, Point, Point][]; closed: boolean };
 
@@ -161,19 +176,23 @@ export function outline(geometry: VectorGeometry): Curves[] {
     case 'ellipse':
       return [ellipse(geometry.width, geometry.height)];
     case 'path':
-      return geometry.subpaths.map(({ nodes, closed }) => {
-        const curves = nodes.slice(1).map((node, index) => between(nodes[index]!, node));
-        if (closed && nodes.length > 1) {
-          curves.push(between(nodes.at(-1)!, nodes[0]!));
+      return geometry.subpaths.map((line) => {
+        let curves = outlined.get(line);
+        if (!curves) {
+          curves = lineCurves(line);
+          outlined.set(line, curves);
         }
 
-        return { start: at(nodes[0]!), curves, closed };
+        return curves;
       });
     case 'text':
       return geometry.letters.flatMap(([index, x, y]) =>
         geometry.outlines[index]!.map((contour) => letterCurves(contour, x, y, geometry.size)));
   }
 }
+
+/** Lines never change, and where circles touch curves takes a while to find. */
+const outlined = new WeakMap<object, Curves>();
 
 /** The outline of `shape` where it lies on the drawing. */
 export function placedOutline(shape: Pick<VectorShape, 'geometry' | 'matrix'>): Curves[] {
@@ -230,13 +249,18 @@ export function shapeBounds(shape: VectorShape): ShapeBounds {
     const outlines = placedOutline(shape);
     const [, , , , x, y] = shape.matrix;
     const { left, top, right, bottom } = outlines.length ? curveBounds(outlines) : { left: x, top: y, right: x, bottom: y };
-    const half = outlines.length ? (shape.stroke?.width ?? 0) / 2 : 0;
+    const { width = 0, cap, join } = shape.stroke ?? {};
+    // A pointed join reaches as far as its limit, and the corner of a square end over half of the width.
+    const half = outlines.length ? (width / 2) * (join === 'miter' ? miterLimit : cap === 'square' ? Math.SQRT2 : 1) : 0;
     bounds = { left: left - half, top: top - half, right: right + half, bottom: bottom + half };
     measured.set(shape, bounds);
   }
 
   return bounds;
 }
+
+/** How many times half the width of a line its pointed joins may reach out, as in SVG and on a canvas for paths without a limit of their own. */
+export const miterLimit = 4;
 
 /** Shapes never change, and every tile of a layer asks for the bounds of all of its shapes. */
 const measured = new WeakMap<VectorShape, ShapeBounds>();
@@ -272,8 +296,18 @@ export function transformShape(shape: VectorShape, matrix: ShapeMatrix): VectorS
   return {
     ...placed,
     ...(geometry.kind === 'rect' && geometry.radius !== undefined && { geometry: { ...geometry, radius: geometry.radius * growth } }),
+    ...(geometry.kind === 'path' && { geometry: { ...geometry, subpaths: geometry.subpaths.map((line) => withCorners(line, growth)) } }),
     ...(stroke && { stroke: { ...stroke, width: stroke.width * growth } })
   };
+}
+
+type Subpath = Extract<VectorGeometry, { kind: 'path' }>['subpaths'][number];
+
+/** `line` with the radius of its corners `growth` times as large. */
+function withCorners(line: Subpath, growth: number): Subpath {
+  return line.nodes.some(({ corner }) => corner)
+    ? { ...line, nodes: line.nodes.map((node) => (node.corner ? { ...node, corner: { ...node.corner, radius: node.corner.radius * growth } } : node)) }
+    : line;
 }
 
 /**
@@ -345,14 +379,6 @@ function scaled(geometry: VectorGeometry, wide: number, high: number): VectorGeo
       };
     }
   }
-}
-
-function at({ x, y }: Point): Point {
-  return { x, y };
-}
-
-function between(from: VectorNode, to: VectorNode): [Point, Point, Point] {
-  return [at(from.out ?? from), at(to.in ?? to), at(to)];
 }
 
 function edge(from: Point, to: Point): [Point, Point, Point] {

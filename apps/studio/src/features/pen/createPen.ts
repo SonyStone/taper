@@ -1,12 +1,13 @@
 import type { Point } from '@taperpaint/core/camera';
+import type { CornerKind } from '@taperpaint/core/vectorCorners';
 import type { VectorNode, VectorShape } from '@taperpaint/core/vectorShapes';
 import { createEffect, createMemo, createSignal } from 'solid-js';
 import type { Shapes } from '../shapes';
 import {
-  bendCurve, canSlide, distanceBetween, insertNode, kindOf, moveNodes, openPath, opposite, pullHandle, removeNodes, reversed, setKind,
+  bendCurve, canRound, canSlide, cornerGrip, distanceBetween, insertNode, kindOf, moveNodes, openPath, opposite, pullHandle, removeNodes, reversed, setCorner, setKind,
   slideNode, throughPoint, type NodeKind, type PathLine, type Side
 } from './pathEdit';
-import { endAt, hitAt, shownHandles, tailNode, type Hit, type NodeRef, type Handhold, type PickedPath, type Tail } from './pathHit';
+import { cornerGrips, endAt, gripDistance, hitAt, shownHandles, tailNode, type Hit, type NodeRef, type Handhold, type PickedPath, type Tail } from './pathHit';
 
 /**
  * The pen of the shape tool: draws paths point by point and changes the points of the selected shape, whichever tool
@@ -15,7 +16,7 @@ import { endAt, hitAt, shownHandles, tailNode, type Hit, type NodeRef, type Hand
  * With nothing selected a press places the first point, and further presses go on from it; a drag pulls the point's
  * handles out. A press on the first point closes the line, one on the last point ends it, and one on the end of an
  * open line goes on from there. Of a selected shape, points and handles are dragged, and so is the line itself, which
- * bends; a tap on the line puts a point there. A drag beside the shape picks the points in its box, or handles where
+ * bends; a tap on the line puts a point there. The grip inside of a picked bend rounds it. A drag beside the shape picks the points in its box, or handles where
  * there are no points in it. Each of these is one undo step. Touch keeps navigating.
  * Must be created within a Solid owner.
  */
@@ -100,15 +101,19 @@ export function createPen(options: {
         return undefined;
       }
 
+      const corners = nodes.map(({ line, node }) =>
+        (canRound(shown.lines[line]!, node) ? (shown.lines[line]!.nodes[node]!.corner ?? { radius: 0, kind: 'round' as const }) : undefined));
+      const [corner] = corners;
       const kinds = new Set(nodes.map(({ line, node }) => kindOf(shown.lines[line]!, node)));
       const [only, ...others] = nodes;
       return {
-        points: nodes.flatMap(({ line, node }) => {
+        points: [...cornerGrips(shown, options.scale()).map(({ point }) => point), ...nodes.flatMap(({ line, node }) => {
           const { in: before, out: after, x, y } = shown.lines[line]!.nodes[node]!;
           return [{ x, y }, ...(before ? [before] : []), ...(after ? [after] : [])];
-        }),
+        })],
         kind: kinds.size === 1 ? [...kinds][0] : undefined,
-        slidable: !others.length && canSlide(shown.lines[only!.line]!, only!.node)
+        slidable: !others.length && canSlide(shown.lines[only!.line]!, only!.node),
+        ...(corner && corners.every((other) => other) && { corner })
       };
     }),
     /** Whether a drag of a point moves it along the line, which stays as it is. */
@@ -122,9 +127,23 @@ export function createPen(options: {
       if (at && options.canEdit()) {
         const lines = at.lines.map((line, index) =>
           nodesOf(at.picks).filter((pick) => pick.line === index).reduce((changed, { node }) => setKind(changed, node, kind), line));
-        keep(at, { ...at, lines, picks: nodesOf(at.picks).map(asPoint) });
+        keepChange(at, { ...at, lines, picks: nodesOf(at.picks).map(asPoint) });
       }
     },
+    /** Rounds or cuts the picked bends, or changes how; `keep` false only shows it. */
+    corner(patch: { radius?: number; kind?: CornerKind }, keep = true) {
+      const at = current();
+      if (at && options.canEdit()) {
+        const change = { ...at, lines: rounded(at, patch) };
+        if (keep) {
+          keepChange(at, change);
+        } else {
+          display(at, change);
+        }
+      }
+    },
+    /** Drops what `corner` shows without keeping it. */
+    revert: () => shapes.revert(),
     /** Takes the picked points away, the line keeping its course as far as it can, or the picked handles. */
     remove() {
       const at = current();
@@ -147,7 +166,7 @@ export function createPen(options: {
           }));
       const { shape } = at;
       if (lines.length) {
-        keep(at, { lines, picks: points.length ? [] : nodesOf(at.picks).map(asPoint) });
+        keepChange(at, { lines, picks: points.length ? [] : nodesOf(at.picks).map(asPoint) });
       } else {
         setWork(idle);
         void shapes.remove(shapes.find(shape.id));
@@ -214,7 +233,7 @@ export function createPen(options: {
             void shapes.revert();
           }
         } else if (ended.change) {
-          keep(ended.at, ended.change);
+          keepChange(ended.at, ended.change);
         } else if (!ended.moved) {
           tap(ended);
         }
@@ -269,21 +288,22 @@ export function createPen(options: {
         break;
       }
       case 'close':
-        keep(at, closed(at, at.tail!));
+        keepChange(at, closed(at, at.tail!));
         break;
       case 'handle':
         setWork(workWith(at.shape, { ...at, picks: picked(at.picks, { line: hit.line, node: hit.node, part: hit.side }, adds) }));
         break;
       case 'curve': {
         const lines = at.lines.with(hit.line, insertNode(at.lines[hit.line]!, hit.curve, hit.t));
-        keep(at, { lines, picks: [{ line: hit.line, node: hit.curve + 1, part: 'point' }] });
+        keepChange(at, { lines, picks: [{ line: hit.line, node: hit.curve + 1, part: 'point' }] });
         break;
       }
       case 'ghost':
+      case 'corner':
         break;
       default: {
         if (at.tail) {
-          keep(at, placed(at, at.tail, { x: node.x, y: node.y }));
+          keepChange(at, placed(at, at.tail, { x: node.x, y: node.y }));
           break;
         }
 
@@ -348,6 +368,16 @@ export function createPen(options: {
           lines: withLine(bendCurve(own!, hit.curve, hit.t, dx, dy)), picks: ends.map((node) => ({ line: hit.line, node, part: 'point' }))
         };
       }
+      case 'corner': {
+        const { direction, away, growth } = cornerGrip(own!, hit.node, gripDistance / options.scale());
+        const radius = Math.max(0, (away + dx * direction.x + dy * direction.y) * growth);
+        // No larger than there is room for, so that pulling back shows at once.
+        const { size } = cornerGrip(setCorner(own!, hit.node, { radius }), hit.node, 0);
+        const whole = Math.round(size);
+        return {
+          lines: rounded(at, { radius: whole }), picks: at.picks, note: { at: point, text: `${whole} px` }
+        };
+      }
       case 'close':
         return closed(at, at.tail!, point);
       default:
@@ -368,6 +398,13 @@ export function createPen(options: {
       line: { ...line, nodes: line.nodes.with(index, { ...node, [side]: through ?? at, ...(through && { smooth: true }) }) },
       ...(through && { note: node[opposite(side)] ? 'Smooth' : 'In line' })
     };
+  }
+
+  /** The lines of `at` with the picked bends rounded or cut as `patch` says. */
+  function rounded(at: PickedPath, patch: { radius?: number; kind?: CornerKind }): readonly PathLine[] {
+    return nodesOf(at.picks).reduce((lines, { line, node }) => (
+      canRound(lines[line]!, node) ? lines.with(line, setCorner(lines[line]!, node, patch)) : lines
+    ), at.lines);
   }
 
   /** The picked handles turned and lengthened as much as the one at `held` is when it comes to `to`. */
@@ -424,7 +461,7 @@ export function createPen(options: {
   }
 
   /** Makes a change part of the drawing, as one undo step. */
-  function keep(at: Current | undefined, change: PickedPath) {
+  function keepChange(at: Current | undefined, change: PickedPath) {
     if (!at || isStart(change)) {
       setWork({ ...idle, start: change.lines[0]!.nodes[0] });
       return;
@@ -504,12 +541,14 @@ export type PenView = PickedPath & {
 
 /** The picked points for the bar next to them. */
 export type PickedNodes = {
-  /** The points and their handles. */
+  /** The points, their handles and the grips of their corners. */
   points: readonly Point[];
   /** What all of them are, if they are the same. */
   kind: NodeKind | undefined;
   /** It is one point that can be moved along the line. */
   slidable: boolean;
+  /** How the first of them is rounded or cut, if all of them are bends. */
+  corner?: { radius: number; kind: CornerKind };
 };
 
 type Note = { at: Point; text: string };
@@ -594,8 +633,8 @@ function onEighth(from: Point, to: Point): Point {
   return { x: from.x + along * Math.cos(angle), y: from.y + along * Math.sin(angle) };
 }
 
-function withoutHandles({ in: before, out: after, x, y }: VectorNode, gone: readonly Side[]): VectorNode {
-  return { x, y, ...(before && !gone.includes('in') && { in: before }), ...(after && !gone.includes('out') && { out: after }) };
+function withoutHandles({ in: before, out: after, x, y, corner }: VectorNode, gone: readonly Side[]): VectorNode {
+  return { x, y, ...(corner && { corner }), ...(before && !gone.includes('in') && { in: before }), ...(after && !gone.includes('out') && { out: after }) };
 }
 
 /** `pick` alone, or put to the others or taken from them. */

@@ -81,6 +81,33 @@ test('the points of a drawn rectangle are moved, made smooth and deleted, by han
   await expect(page.locator('[data-handle]')).toHaveCount(0);
 });
 
+test('a corner is rounded by its grip and cut with the bar, and is still one after a reload', async ({ paint }) => {
+  const { page } = paint;
+  await paint.goto();
+  await dispatch(paint, 'shape.configure', { kind: 'rect', filled: true, stroked: false, radius: 0 });
+  await page.keyboard.press('u');
+  await drag(paint, [420, 200], [620, 340]);
+  await page.keyboard.press('p');
+  await tap(paint, 620, 200);
+  const grip = 26 * Math.SQRT1_2;
+  await drag(paint, [620 - grip, 200 + grip], [620 - grip - 60, 200 + grip + 60]);
+  expect(await lines(paint)).toMatchObject([{ nodes: [{}, { corner: { radius: 60, kind: 'round' } }, {}, {}] }]);
+  // The tip is gone; what a straight cut would take besides is there.
+  const between = [620 - 24, 200 + 24] as const;
+  expect([await inkAt(paint, 612, 208), await inkAt(paint, ...between)]).toEqual([0, 255]);
+
+  const points = page.getByRole('toolbar', { name: 'Points' });
+  await points.getByRole('button', { name: 'Round corner' }).click();
+  await points.getByRole('button', { name: 'Corner rounded inwards' }).click();
+  await expect(points.getByRole('button', { name: 'Cut corner' })).toBeVisible();
+  await paint.waitSettled();
+  expect([await inkAt(paint, ...between), await inkAt(paint, 620 - 36, 200 + 36)]).toEqual([0, 255]);
+
+  await page.reload();
+  await paint.waitSettled();
+  expect(await lines(paint)).toMatchObject([{ nodes: [{}, { corner: { radius: 60, kind: 'cut' } }, {}, {}] }]);
+});
+
 test('a second tap on a selected shape opens its points', async ({ paint }) => {
   const { page } = paint;
   await paint.goto();

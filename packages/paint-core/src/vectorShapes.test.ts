@@ -27,6 +27,13 @@ describe('shapes', () => {
     expect(pathData({ geometry: arch, matrix: still })).toBe('M0 0C0 -40 40 -40 40 0');
   });
 
+  it('leaves room for pointed joins and square ends', () => {
+    const line = (stroke: Partial<VectorShape['stroke']>) => shapeBounds(rect({ stroke: { color: '#000000', width: 4, ...stroke } }));
+    expect(line({})).toMatchObject({ left: -2, right: 42 });
+    expect(line({ join: 'miter' })).toMatchObject({ left: -8, right: 48 });
+    expect(line({ cap: 'square' }).left).toBeCloseTo(-2 * Math.SQRT2);
+  });
+
   it('finds the topmost shape under a point: in its fill, or near its line where it is hollow', () => {
     const under = rect({ id: 'under' });
     const ring = rect({ id: 'ring', fill: undefined, stroke: { color: '#000000', width: 2 } });
@@ -141,10 +148,11 @@ describe('vector layers', () => {
     ['another font', { ...written, font: 'Roboto' }, 11],
     ['another weight', { ...written, weight: 900 }, 11],
     ['a word of its own', { ...written, spans: [{ start: 1, end: 2, fill: '#0000ff' }], tints: [{ from: 1, to: 2, fill: '#0000ff' }] }, 12],
-    ['spaced letters', { ...written, tracking: 0.1 }, 13]
+    ['spaced letters', { ...written, tracking: 0.1 }, 13],
+    ['a round corner', { kind: 'path', subpaths: [{ closed: true, nodes: [{ x: 0, y: 0, corner: { radius: 3, kind: 'cut' } }, { x: 9, y: 0 }, { x: 9, y: 9 }] }] }, 14]
   ])('are saved in a format of their own once there is %s, which builds without it refuse', async (_what, geometry, version) => {
     const document = createDocument();
-    document.commit([change('vector', 1)], layer('vector', [rect({}), text({ geometry })]));
+    document.commit([change('vector', 1)], layer('vector', [rect({}), { ...text({}), geometry: geometry as VectorShape['geometry'] }]));
     const saved = snapshotDocument(document.nodes, document.activeId, defaultCamera());
     expect(saved.version).toBe(version);
     const file = await writePaintFile(saved, async (data) => data as Uint8Array);

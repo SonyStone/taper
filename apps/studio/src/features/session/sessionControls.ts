@@ -49,7 +49,7 @@ export function toolControls(
       'settings', 'look', 'selected', 'chosen', 'framed', 'box', 'several', 'drawing', 'dragHandle', 'style', 'revert'
     ),
     /** The pen of the shape tool; its commands go through the session's. */
-    pen: sessionView(pen, 'view', 'works', 'drawing', 'picked', 'slides'),
+    pen: sessionView(pen, 'view', 'works', 'drawing', 'picked', 'slides', 'corner', 'revert'),
     /** The fonts of this device, of the computer and of the free catalogue. */
     fonts: toolset.fonts,
     /** The text tool; see `createText`. */

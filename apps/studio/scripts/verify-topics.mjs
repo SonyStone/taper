@@ -73,7 +73,7 @@ export const topics = [
   { pattern: /\/features\/(?:fill|gradient|hidden-layer|local-undo|selection)\/|\/shared\/(?:floodFill|sampleArea|paintTools)/, specs: ['session-features', 'tool-edges'] },
   { pattern: /\/features\/(?:fonts|text)\/|\/paint-core\/src\/psdText/, specs: ['fonts', 'text', 'psd-text'] },
   { pattern: /\/features\/shapes\/|^packages\/paint-core\/src\/vector/, specs: ['pen-paths', 'shape-combine', 'shapes', 'text'] },
-  { pattern: /\/features\/pen\/|^packages\/paint-core\/src\/bezier/, specs: ['pen-paths', 'shapes'] },
+  { pattern: /\/features\/pen\/|^packages\/paint-core\/src\/(?:bezier|vectorCorners)/, specs: ['pen-paths', 'shapes'] },
   { pattern: /\/features\/perspective\//, specs: ['pen-buttons', 'perspective', 'session-features'] },
   { pattern: /\/features\/transform\//, specs: ['large-transform', 'pen-buttons', 'there-and-back', 'shapes', 'transform-mask', 'transform-stamp'] },
   { pattern: /\/features\/canvas-marks\/|^packages\/paint-core\/src\/(?:canvasMarks|gpu\/mark)/, specs: ['canvas-marks', 'perspective', 'session-features', 'shapes', 'text', 'there-and-back', 'transform-stamp'] },

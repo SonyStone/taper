@@ -98,6 +98,7 @@
     "./testing/virtualPages": "./src/virtualPages.ts",
     "./tilePixels": "./src/tilePixels.ts",
     "./psdText": "./src/psdText.ts",
+    "./vectorCorners": "./src/vectorCorners.ts",
     "./vectorShapes": "./src/vectorShapes.ts",
     "./vectorTiles": "./src/vectorTiles.ts",
     "./tileStore": "./src/tileStore.ts"

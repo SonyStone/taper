@@ -257,6 +257,15 @@ export function StageOverlays(props: {
               area={writingArea()}
               onKind={(kind) => dispatch('pen.setKind', { kind })}
               onSlides={(on) => dispatch('pen.setSlides', { on })}
+              onCorner={(patch, keep) => {
+                if (keep) {
+                  dispatch('pen.setCorner', patch);
+                } else if (patch) {
+                  pen.corner(patch, false);
+                } else {
+                  void pen.revert();
+                }
+              }}
               onRemove={() => dispatch('pen.delete')}
             />
           )}

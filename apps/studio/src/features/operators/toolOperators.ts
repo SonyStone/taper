@@ -8,6 +8,7 @@ import type { PaintEngine } from '../engine';
 import type { createFill } from '../fill';
 import type { createGradient } from '../gradient';
 import type { createSelection } from '../selection';
+import { cornerKinds } from '@taperpaint/core/vectorCorners';
 import type { Pen } from '../pen';
 import { combinations, shapeKinds, vectorCommandSchema, vectorEdit, type Shapes } from '../shapes';
 import { lineHeights, textAligns, textSizes, trackings, type Text } from '../text';
@@ -24,7 +25,7 @@ export type ToolOperatorContext = {
   fill: Pick<ReturnType<typeof createFill>, 'update'>;
   gradient: Pick<ReturnType<typeof createGradient>, 'fillSelection' | 'update'>;
   shapes: Pick<Shapes, 'update' | 'chosen' | 'remove' | 'duplicate' | 'deselect' | 'combine' | 'setSeveral'>;
-  pen: Pick<Pen, 'drawing' | 'setKind' | 'setSlides' | 'remove' | 'finish' | 'release'> & {
+  pen: Pick<Pen, 'drawing' | 'setKind' | 'setSlides' | 'corner' | 'remove' | 'finish' | 'release'> & {
     view: () => ReturnType<Pen['view']>; picked: () => ReturnType<Pen['picked']>;
   };
   text: Pick<Text, 'style'>;
@@ -203,6 +204,14 @@ export function createToolOperators(): readonly AnyOperator<ToolOperatorContext>
       description: 'Has a drag of a point move it along the line, which keeps its shape.',
       params: z.object({ on: z.boolean() }),
       run: (s, { on }) => s.pen.setSlides(on)
+    }),
+    localOperator({
+      id: 'pen.setCorner',
+      label: 'Round corners',
+      description: 'Rounds or cuts the picked bends of a path; the points stay, and a radius of 0 brings the corner back.',
+      params: z.object({ radius: z.number().min(0).max(1_000_000), kind: z.enum(cornerKinds) }).partial(),
+      when: (s) => s.pen.picked()?.corner !== undefined,
+      run: (s, patch) => s.pen.corner(patch)
     }),
     localOperator({
       id: 'pen.delete',

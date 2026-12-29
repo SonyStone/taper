@@ -146,6 +146,25 @@ it('moves a point along the line while sliding, and lets go of points before the
   expect([pen.picked(), shapes.selected() !== undefined]).toEqual([undefined, true]);
 });
 
+it('rounds the picked bends with the grip inside of one of them, as far as there is room', async () => {
+  const { pen, drag, nodes, commands } = mount([square], false, true);
+  await drag([-20, -20], [120, 20]);
+  expect(pen.picked()?.corner).toEqual({ radius: 0, kind: 'round' });
+  // The grip starts 26 px inside; the center of the round goes along.
+  const start = 26 * Math.SQRT1_2;
+  await drag([start, start], [start + 20, start + 20]);
+  expect(nodes()?.map(({ corner }) => corner?.radius)).toEqual([20, 20, undefined, undefined]);
+  await drag([20, 20], [90, 90]);
+  expect(nodes()?.[0]!.corner?.radius).toBe(50);
+  pen.corner({ kind: 'cut' });
+  await settled();
+  expect(pen.picked()?.corner).toEqual({ radius: 50, kind: 'cut' });
+  pen.corner({ radius: 0 });
+  await settled();
+  expect(nodes()?.some(({ corner }) => corner)).toBe(false);
+  expect(commands()).toEqual(['put', 'put', 'put', 'put']);
+});
+
 it('forgets what was picked when the drawing changes the points by itself', async () => {
   const { pen, tap, undo, nodes } = mount([square], false, true);
   await tap([50, 0]);

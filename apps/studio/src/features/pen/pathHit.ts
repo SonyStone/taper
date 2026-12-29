@@ -1,6 +1,6 @@
 import { curvePoint, nearestOnCurve } from '@taperpaint/core/bezier';
 import type { Point } from '@taperpaint/core/camera';
-import { curveCount, curveOf, distanceBetween, evenCurve, neighbour, opposite, type PathLine, type Side } from './pathEdit';
+import { canRound, cornerGrip, curveCount, curveOf, distanceBetween, evenCurve, neighbour, opposite, type PathLine, type Side } from './pathEdit';
 
 /** A point of a path: which of its lines, and which point of that. */
 export type NodeRef = { line: number; node: number };
@@ -9,9 +9,9 @@ export type Handhold = NodeRef & { part: 'point' | Side };
 /** The end of an open line that the next press goes on from. */
 export type Tail = { line: number; end: 'first' | 'last' };
 
-/** What a press takes hold of. A `ghost` is a handle that the point does not have yet. */
+/** What a press takes hold of. A `ghost` is a handle that the point does not have yet, and a `corner` the grip of its round. */
 export type Hit =
-  | ({ kind: 'node' | 'close' } & NodeRef)
+  | ({ kind: 'node' | 'close' | 'corner' } & NodeRef)
   | ({ kind: 'handle' | 'ghost'; side: Side } & NodeRef)
   | { kind: 'curve'; line: number; curve: number; t: number; point: Point };
 
@@ -42,6 +42,12 @@ export function hitAt(path: PickedPath, point: Point, reach: number, scale: numb
   if (pulled) {
     const { kind, line, node, side } = pulled.one;
     return { kind, line, node, side };
+  }
+
+  const grip = near(cornerGrips(path, scale));
+  if (grip) {
+    const { line, node } = grip.one;
+    return { kind: 'corner', line, node };
   }
 
   // While a line is drawn a press beside its points places the next one, also over the line itself.
@@ -87,6 +93,15 @@ export function ghostHandles({ lines, picks, tail }: PickedPath, scale: number):
     return [{ line, node, side, point }];
   }));
 }
+
+/** The grips of the picked bends, in the middle of their rounds or where a round would begin. */
+export function cornerGrips({ lines, picks, tail }: PickedPath, scale: number): (NodeRef & { point: Point })[] {
+  return tail ? [] : picks.filter(({ line, node, part }) => part === 'point' && canRound(lines[line]!, node))
+    .map(({ line, node }) => ({ line, node, point: cornerGrip(lines[line]!, node, gripDistance / scale).point }));
+}
+
+/** CSS pixels from a bend to the grip of its round, at least. */
+export const gripDistance = 26;
 
 /** The point `tail` goes on from. */
 export function tailNode(lines: readonly PathLine[], { line, end }: Tail): NodeRef {

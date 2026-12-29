@@ -23,7 +23,7 @@ import { coverageTile, unpackMaskTile, type LayerMask } from './layerMask';
 import { blendsWithClipped, clipBases, MAX_FOLDERS, orderLayerTree } from './layerTree';
 import { packTile, unpackTile, type TileData, type TileReference } from './tilePixels';
 import { psdTextSchema } from './psdText';
-import { hasOwnFont, isMixedText, isSpacedText, vectorShapesSchema } from './vectorShapes';
+import { hasOwnCorners, hasOwnFont, isMixedText, isSpacedText, vectorShapesSchema } from './vectorShapes';
 
 /**
  * Versioned on-disk format. Tile pixels remain premultiplied; no lossy image conversion occurs. Versions 1 and 2 are
@@ -65,6 +65,9 @@ import { hasOwnFont, isMixedText, isSpacedText, vectorShapesSchema } from './vec
  *
  * Version 13 has the shape of version 12 with text whose letters are spaced (see `isSpacedText`), written only for a
  * drawing with some.
+ *
+ * Version 14 has the shape of version 13 with corners that are rounded or cut apart from their points, and lines whose
+ * ends or joins are not round (see `hasOwnCorners`), written only for a drawing with some.
  */
 export type SavedDocument = ReturnType<typeof snapshotDocument>;
 
@@ -105,8 +108,9 @@ export function snapshotDocument(
   const spaced = nodes.some((node) => node.kind !== 'group' && node.shapes?.some(isSpacedText));
   const mixed = nodes.some((node) => node.kind !== 'group' && node.shapes?.some(isMixedText));
   const lettered = nodes.some((node) => node.kind !== 'group' && node.shapes?.some(hasOwnFont));
+  const cornered = nodes.some((node) => node.kind !== 'group' && node.shapes?.some(hasOwnCorners));
   return {
-    version: (spaced ? 13 : mixed ? 12 : lettered ? 11 : written ? 10 : drawn ? 9 : framed ? 8 : blendsAnew ? 7 : masked ? 6 : clipsToFolder ? 5 : 4) as 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13,
+    version: (cornered ? 14 : spaced ? 13 : mixed ? 12 : lettered ? 11 : written ? 10 : drawn ? 9 : framed ? 8 : blendsAnew ? 7 : masked ? 6 : clipsToFolder ? 5 : 4) as 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14,
     ...(psdIdentity ? { psdIdentity: structuredClone(psdIdentity) } : {}),
     tileSize: TILE_SIZE,
     activeId,
@@ -621,7 +625,7 @@ const savedSchema = z.union([
   }),
   z.object({
     ...savedFields,
-    version: z.union([z.literal(6), z.literal(7), z.literal(8), z.literal(9), z.literal(10), z.literal(11), z.literal(12), z.literal(13)]),
+    version: z.union([z.literal(6), z.literal(7), z.literal(8), z.literal(9), z.literal(10), z.literal(11), z.literal(12), z.literal(13), z.literal(14)]),
     activeMask: z.boolean().optional(),
     psdSource: z
       .object({

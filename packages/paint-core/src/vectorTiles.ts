@@ -1,11 +1,11 @@
 import { TILE_SIZE } from './brush';
 import { MAX_DOCUMENT_TILES } from './document';
 import { packTile, tileCoordinates, tileHasAlpha } from './tilePixels';
-import { filledParts, placedOutline, shapeBounds, type VectorShape } from './vectorShapes';
+import { filledParts, miterLimit, placedOutline, shapeBounds, type VectorShape } from './vectorShapes';
 
 /**
- * Paints vector shapes into tiles of premultiplied RGBA8, as a vector layer's pixels are made: smooth edges, round line
- * joins and ends, one shape over another. Needs a 2D canvas off the page, which browsers have in workers too.
+ * Paints vector shapes into tiles of premultiplied RGBA8, as a vector layer's pixels are made: smooth edges, one
+ * shape over another. Needs a 2D canvas off the page, which browsers have in workers too.
  */
 export function createVectorPainter() {
   const canvas = new OffscreenCanvas(TILE_SIZE, TILE_SIZE);
@@ -16,8 +16,7 @@ export function createVectorPainter() {
 
   /** The outline of each shape, and what of it has which color. */
   const paths = new WeakMap<VectorShape, { whole: Path2D; parts: { fill: string; path: Path2D }[] }>();
-  context.lineJoin = 'round';
-  context.lineCap = 'round';
+  context.miterLimit = miterLimit;
 
   return {
     /** The tile at `key` with `shapes`, bottom to top, or undefined where none of them paints. */
@@ -45,6 +44,8 @@ export function createVectorPainter() {
         if (shape.stroke) {
           context.strokeStyle = shape.stroke.color;
           context.lineWidth = shape.stroke.width;
+          context.lineCap = shape.stroke.cap ?? 'round';
+          context.lineJoin = shape.stroke.join ?? 'round';
           context.stroke(whole);
         }
       }

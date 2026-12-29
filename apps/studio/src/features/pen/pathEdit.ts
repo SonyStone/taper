@@ -1,5 +1,6 @@
 import { curvePoint, fitCurve, nearestOnCurve, splitCurve, type Curve } from '@taperpaint/core/bezier';
 import type { Point } from '@taperpaint/core/camera';
+import { cornerArc, type CornerArc, type CornerKind } from '@taperpaint/core/vectorCorners';
 import { applyMatrix, invertMatrix, outline, type Curves, type VectorNode, type VectorShape } from '@taperpaint/core/vectorShapes';
 
 /** One line of a path on the drawing. Lines never change: an edit makes new ones and shares the points it left alone. */
@@ -11,7 +12,7 @@ export type NodeKind = 'sharp' | 'corner' | 'smooth';
 
 /**
  * The lines of `shape` where they lie on the drawing, and the way back: `close` makes a shape of changed ones, a path
- * from then on. A rectangle and an ellipse have the points of their outline. Undefined for text, and for a shape that
+ * from then on. A rectangle has its four corners, rounded as it is, and an ellipse the points of its outline. Undefined for text, and for a shape that
  * its placement flattens onto a line.
  */
 export function openPath(shape: VectorShape): { lines: readonly PathLine[]; close: (lines: readonly PathLine[]) => VectorShape } | undefined {
@@ -23,7 +24,11 @@ export function openPath(shape: VectorShape): { lines: readonly PathLine[]; clos
 
   const own = geometry.kind === 'path'
     ? geometry.subpaths
-    : outline(geometry).map((curves) => outlineLine(curves, geometry.kind === 'ellipse' || !!geometry.radius));
+    : geometry.kind === 'ellipse'
+      ? outline(geometry).map((curves) => outlineLine(curves, true))
+      : outline({ ...geometry, radius: 0 }).map((curves) => outlineLine(curves, false)).map((line) => (
+          geometry.radius ? line.nodes.reduce((rounded, _, index) => setCorner(rounded, index, { radius: geometry.radius! }), line) : line
+        ));
   /** A point that no edit touched goes back as it was, not as near to that as two placements come. */
   const known = new Map<VectorNode, VectorNode>();
   const lines = own.map(({ closed, nodes }) => ({
@@ -211,7 +216,9 @@ export function kindOf({ nodes }: PathLine, index: number): NodeKind {
  * through the corners of a square; an end of the line has nothing to go through and only keeps or loses its handle.
  */
 export function setKind(line: PathLine, index: number, kind: NodeKind): PathLine {
-  const { in: before, out: after, smooth: _, ...point } = line.nodes[index]!;
+  const { in: before, out: after, smooth: _, corner, ...place } = line.nodes[index]!;
+  // Only a bend can be rounded.
+  const point = kind === 'smooth' ? place : { ...place, ...(corner && { corner }) };
   if (kind === 'sharp') {
     return tangent(withNode(line, index, point), around(line, index));
   }
@@ -236,6 +243,39 @@ export function setKind(line: PathLine, index: number, kind: NodeKind): PathLine
     in: { x: point.x - along.x * behind, y: point.y - along.y * behind },
     out: { x: point.x + along.x * ahead, y: point.y + along.y * ahead }
   });
+}
+
+/** Whether the point at `index` is a bend between two curves, which can be rounded or cut. */
+export function canRound(line: PathLine, index: number): boolean {
+  const [before, after] = [leaving(line, index, 'in'), leaving(line, index, 'out')];
+  return !line.nodes[index]!.smooth && neighbour(line, index, 'in') !== undefined && neighbour(line, index, 'out') !== undefined &&
+    !!before && !!after && Math.abs(before.x * after.y - before.y * after.x) > 0.01;
+}
+
+/** Rounds or cuts the point at `index`, or changes how; without a radius it is a plain corner again. */
+export function setCorner(line: PathLine, index: number, patch: { radius?: number; kind?: CornerKind }): PathLine {
+  const { corner, ...node } = line.nodes[index]!;
+  const next = { kind: 'round' as const, radius: 0, ...corner, ...patch };
+  return withNode(line, index, next.radius > 0 ? { ...node, corner: next } : node);
+}
+
+/**
+ * Where the middle of the circle that rounds the point at `index` lies, `least` or more away from the point, and which
+ * way it goes for a larger one. `size` is the radius it has and `growth` how much that grows with the distance.
+ */
+export function cornerGrip(line: PathLine, index: number, least: number): { point: Point; direction: Point; away: number; size: number; growth: number } {
+  const node = line.nodes[index]!;
+  const [before, after] = [leaving(line, index, 'in')!, leaving(line, index, 'out')!];
+  const arc: CornerArc | undefined = cornerArc(line, index);
+  const middle = unit({ x: 0, y: 0 }, { x: before.x + after.x, y: before.y + after.y });
+  const away = arc ? distanceBetween(node, arc.center) : 0;
+  const direction = arc && away > least ? unit(node, arc.center) : middle;
+  const reach = Math.max(least, away);
+  return {
+    point: { x: node.x + direction.x * reach, y: node.y + direction.y * reach }, direction, away, size: arc?.radius ?? 0,
+    // Between straight lines the circle is as large as its distance times the sine of half of their angle.
+    growth: arc && away ? arc.radius / away : Math.sqrt((1 - dot(before, after)) / 2)
+  };
 }
 
 /** Whether nothing pulls the curve called `index`. */
@@ -349,8 +389,10 @@ function withHandle(node: VectorNode, side: Side, to: Point | undefined): Vector
   return to && distanceBetween(node, to) > 1e-9 ? { ...rest, [side]: to } : rest;
 }
 
-function mapNode({ x, y, in: before, out: after, smooth }: VectorNode, place: (point: Point) => Point): VectorNode {
-  return { ...place({ x, y }), ...(before && { in: place(before) }), ...(after && { out: place(after) }), ...(smooth && { smooth }) };
+function mapNode({ x, y, in: before, out: after, smooth, corner }: VectorNode, place: (point: Point) => Point): VectorNode {
+  return {
+    ...place({ x, y }), ...(before && { in: place(before) }), ...(after && { out: place(after) }), ...(smooth && { smooth }), ...(corner && { corner })
+  };
 }
 
 /** The unit vector from `from` towards `to`, or none for one point. */

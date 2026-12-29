@@ -1,10 +1,10 @@
-import { curvePoint, nearestOnCurve } from '@taperpaint/core/bezier';
+import { curvePoint, nearestOnCurve, type Curve } from '@taperpaint/core/bezier';
 import type { Point } from '@taperpaint/core/camera';
-import { placedOutline, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { placedOutline, type Curves, type VectorShape } from '@taperpaint/core/vectorShapes';
 import { expect, it } from 'vitest';
 import {
-  bendCurve, canSlide, curveCount, curveOf, distanceBetween, evenCurve, insertNode, kindOf, moveNodes, openPath, pullHandle, removeNodes,
-  reversed, setKind, slideNode, throughPoint, type PathLine
+  bendCurve, canRound, canSlide, cornerGrip, curveCount, curveOf, distanceBetween, evenCurve, insertNode, kindOf, moveNodes, openPath, pullHandle, removeNodes,
+  reversed, setCorner, setKind, slideNode, throughPoint, type PathLine
 } from './pathEdit';
 
 const square: PathLine = { closed: true, nodes: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }] };
@@ -21,9 +21,8 @@ it('opens the outlines of boxes as points, and gives back the ones that were not
   const box = (geometry: VectorShape['geometry']): VectorShape => ({ id: 'a', geometry, matrix: [0.6, 0.8, -0.8, 0.6, 7, 9], fill: '#ff0000' });
   for (const [geometry, count, kind] of [
     [{ kind: 'rect', width: 40, height: 20 }, 4, 'sharp'],
-    [{ kind: 'rect', width: 40, height: 20, radius: 5 }, 8, 'smooth'],
-    // Round ends leave no sides between them.
-    [{ kind: 'rect', width: 40, height: 20, radius: 10 }, 6, 'smooth'],
+    [{ kind: 'rect', width: 40, height: 20, radius: 5 }, 4, 'sharp'],
+    [{ kind: 'rect', width: 40, height: 20, radius: 10 }, 4, 'sharp'],
     [{ kind: 'ellipse', width: 40, height: 20 }, 4, 'smooth']
   ] as const) {
     const shape = box(geometry);
@@ -33,7 +32,7 @@ it('opens the outlines of boxes as points, and gives back the ones that were not
     expect(line!.nodes.map((_, index) => kindOf(line!, index))).toEqual(Array(count).fill(kind));
     const closed = path.close(path.lines);
     expect(closed).toMatchObject({ id: 'a', fill: '#ff0000', geometry: { kind: 'path' } });
-    expect(offOutline(placedOutline(closed)[0]!, placedOutline(shape)[0]!)).toBeLessThan(1e-6);
+    expect(offOutline(placedOutline(closed)[0]!, placedOutline(shape)[0]!)).toBeLessThan(1e-3);
 
     const reopened = openPath(closed)!;
     const moved = reopened.close([moveNodes(reopened.lines[0]!, new Set([0]), 3, 0)]);
@@ -152,6 +151,23 @@ it('goes the other way round with the same outline', () => {
   expect(reversed(back)).toEqual(wave);
 });
 
+it('rounds bends only, keeps that through other edits, and gives the grip of the round to pull', () => {
+  expect([canRound(square, 0), canRound(wave, 1), canRound(wave, 0), canRound(setKind(wave, 1, 'corner'), 1)]).toEqual([true, false, false, false]);
+  const round = setCorner(square, 1, { radius: 20 });
+  expect(round.nodes[1]!.corner).toEqual({ radius: 20, kind: 'round' });
+  expect(setCorner(round, 1, { kind: 'cut' }).nodes[1]!.corner).toEqual({ radius: 20, kind: 'cut' });
+  expect(setCorner(round, 1, { radius: 0 })).toEqual(square);
+  expect(moveNodes(round, new Set([1]), 5, 5).nodes[1]!.corner).toBeDefined();
+  expect(reversed(round).nodes[2]!.corner).toBeDefined();
+  expect(setKind(round, 1, 'smooth').nodes[1]!.corner).toBeUndefined();
+
+  const grip = cornerGrip(round, 1, 5);
+  expect(grip.point).toEqual({ x: expect.closeTo(80), y: expect.closeTo(20) });
+  expect([grip.away * grip.growth, grip.size]).toEqual([expect.closeTo(20), expect.closeTo(20)]);
+  // A plain corner has its grip a little inside.
+  expect(cornerGrip(square, 1, 10)).toMatchObject({ point: { x: expect.closeTo(100 - 10 * Math.SQRT1_2), y: expect.closeTo(10 * Math.SQRT1_2) }, away: 0, size: 0, growth: expect.closeTo(Math.SQRT1_2) });
+});
+
 /** How far any point of `line` is from `other`. */
 function farthest(line: PathLine, other: PathLine): number {
   const curves = (of: PathLine) => Array.from({ length: curveCount(of) }, (_, index) => evenCurve(of, index));
@@ -160,11 +176,10 @@ function farthest(line: PathLine, other: PathLine): number {
   return Math.max(...curves(line).flatMap((curve) => Array.from({ length: 21 }, (_, step) => off(curvePoint(curve, step / 20)))));
 }
 
-/** How far the ends of the curves of two outlines are from each other, the empty ones left out. */
-function offOutline(a: ReturnType<typeof placedOutline>[number], b: ReturnType<typeof placedOutline>[number]) {
-  const ends = ({ start, curves }: typeof a) => [start, ...curves.map(([, , end]) => end)]
-    .filter((point, index, all) => !index || distanceBetween(point, all[index - 1]!) > 1e-6);
-  const [first, second] = [ends(a), ends(b)];
-  expect(first).toHaveLength(second.length);
-  return Math.max(...first.map((point, index) => distanceBetween(point, second[index]!)));
+/** How far any point of one outline is from the other, wherever each of them starts. */
+function offOutline(a: Curves, b: Curves) {
+  const curvesOf = ({ start, curves }: Curves) => curves.map((curve, index): Curve => [index ? curves[index - 1]![2] : start, ...curve]);
+  const [first, second] = [curvesOf(a), curvesOf(b)];
+  return Math.max(...first.flatMap((curve) => Array.from({ length: 11 }, (_, step) =>
+    Math.min(...second.map((other) => nearestOnCurve(other, curvePoint(curve, step / 10)).distance)))));
 }

@@ -59,6 +59,8 @@ const paths = {
   nodeSmooth: 'M3 19C3 10 6 6.5 9.5 6.5M14.5 6.5C18 6.5 21 10 21 19M14.5 6.5a2.5 2.5 0 1 0-5 0 2.5 2.5 0 0 0 5 0',
   nodeSlide: 'M3 17C6 9 18 9 21 17M12 13.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5M7 4 4 6.5 7 9M17 4l3 2.5L17 9',
   corner: 'M4 20v-6A10 10 0 0 1 14 4h6',
+  cornerInverted: 'M4 20v-6A10 10 0 0 0 14 4h6',
+  cornerCut: 'M4 20v-6L14 4h6',
   text: 'M5 8V5h14v3M12 5v14M9 19h6',
   alignLeft: 'M4 6h16M4 10h10M4 14h16M4 18h10',
   alignCenter: 'M4 6h16M7 10h10M4 14h16M7 18h10',

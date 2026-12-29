@@ -141,7 +141,7 @@ export function createCatalogueFixture() {
     },
     pen: {
       view: () => undefined, picked: () => undefined, drawing: off,
-      setKind: () => {}, setSlides: () => {}, remove: () => {}, finish: () => {}, release: () => {}
+      setKind: () => {}, setSlides: () => {}, corner: () => {}, remove: () => {}, finish: () => {}, release: () => {}
     },
     text: { style: () => {} },
     runEdit: unchanged,

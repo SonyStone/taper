@@ -191,7 +191,7 @@ export function defineValueView(
   meta: {
     readonly id: string;
     readonly group: Extract<PartGroup, 'color-channels' | 'brush-values' | 'layer-props' | 'interface'>;
-    readonly section?: 'Layers';
+    readonly section?: 'Color' | 'Layers';
     readonly studioOnly?: boolean;
     readonly label: string;
     readonly property?: PartProperty;
@@ -357,7 +357,7 @@ type NumericSource = Pick<BoundNumeric, 'read' | 'available' | 'ui' | 'display' 
 
 function defineColorChannelPart(spec: ColorChannelProjection) {
   return defineValueView(
-    { id: spec.id, group: 'color-channels', label: spec.label, property: path.color.value },
+    { id: spec.id, group: 'color-channels', section: 'Color', label: spec.label, property: path.color.value },
     (services) => bindColorChannel(services, spec)
   );
 }

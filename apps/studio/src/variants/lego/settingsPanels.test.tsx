@@ -119,6 +119,8 @@ it('opens the Menu on Interface and Add parts on its last category, and previews
   expect(pane().getAttribute('aria-label')).toBe('Color');
   expect(shownParts()).toBe(count('Color'));
   expect(sizeOf('Picker')).toBe('panel');
+  // The channels of the color are found with the color, not among the brush's numbers.
+  expect(['Hue', 'Saturation', 'Brightness', 'Lightness'].map(sizeOf)).toEqual(Array(4).fill('strip'));
   expect(pane().querySelector<HTMLElement>('[title="Picker"]')!.dataset.span).toBe('5x5');
 
   // Opening as Options lands on Interface; reopening as Parts restores the last Parts category (Color).

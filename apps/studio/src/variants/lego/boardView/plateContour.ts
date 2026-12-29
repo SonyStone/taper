@@ -1,4 +1,4 @@
-import { cellGap, panelPadding, type Point, type Rect, type View } from '../board';
+import { cellGap, panelPadding, rim, type Point, type Rect, type View } from '../board';
 import { plateRadius } from '../grid';
 import { squircleCornerScale, squircleSteps } from './cutoutPath';
 
@@ -53,44 +53,60 @@ export function plateContour(regions: Rect[], pitch: number, squircle: boolean, 
  */
 const holeInset = 1;
 
-/** Fill only sub-cell gaps sharing a wall. Use the shallower neighbour's depth. */
+/**
+ * The gaps under a cell between plates that face each other along a wall. Parts anchored to opposite corners leave the
+ * remainder of the view between them, in every column they form from the wall inward, so each plate joined to the wall
+ * counts, not only those that touch it. Where two plates overlap by no more than their rims, their tiles do not face
+ * each other and the gap stays open.
+ */
 function bridges(boxes: Rect[], pitch: number, view: View) {
   const result: Rect[] = [];
 
   for (const vertical of [true, false]) {
-    const extent = vertical ? view.width : view.height;
-    const along = boxes.map((b) =>
-      vertical
-        ? { start: b.top, end: b.top + b.height, offset: b.left, depth: b.width }
-        : { start: b.left, end: b.left + b.width, offset: b.top, depth: b.height }
-    );
+    const joined = joinedToWall(boxes, vertical, view);
 
-    for (const far of [true, false]) {
-      const runs = along
-        .filter((b) => (far ? Math.abs(b.offset + b.depth - extent) < 0.01 : Math.abs(b.offset) < 0.01))
-        .sort((a, b) => a.start - b.start);
-      let prev = runs[0];
+    for (const a of joined) {
+      for (const b of joined) {
+        const left = vertical ? Math.max(a.left, b.left) : a.left + a.width;
+        const top = vertical ? a.top + a.height : Math.max(a.top, b.top);
+        const right = vertical ? Math.min(a.left + a.width, b.left + b.width) : b.left;
+        const bottom = vertical ? b.top : Math.min(a.top + a.height, b.top + b.height);
+        const gap = vertical ? bottom - top : right - left;
+        const depth = vertical ? right - left : bottom - top;
 
-      for (const next of runs) {
-        if (prev && next.start > prev.end + 0.01 && next.start - prev.end < pitch) {
-          const depth = Math.min(prev.depth, next.depth);
-          const offset = far ? extent - depth : 0;
-          const gap = next.start - prev.end;
-          result.push(
-            vertical
-              ? { left: offset, top: prev.end, width: depth, height: gap }
-              : { left: prev.end, top: offset, width: gap, height: depth }
-          );
-        }
-
-        if (!prev || next.end >= prev.end) {
-          prev = next;
+        if (gap > 0.01 && gap < pitch && depth > rim + 0.01) {
+          result.push({ left, top, width: right - left, height: bottom - top });
         }
       }
     }
   }
 
   return result;
+}
+
+/** The boxes at the left or right wall (`vertical`), or at the top or bottom one, and those joined to them by others. */
+function joinedToWall(boxes: Rect[], vertical: boolean, view: View) {
+  const joined = boxes.filter((b) =>
+    vertical
+      ? b.left < 0.01 || b.left + b.width > view.width - 0.01
+      : b.top < 0.01 || b.top + b.height > view.height - 0.01
+  );
+  const apart = new Set(boxes.filter((b) => !joined.includes(b)));
+
+  // The list grows while it is walked, until nothing more meets it.
+  for (const a of joined) {
+    for (const b of apart) {
+      if (
+        Math.min(a.left + a.width, b.left + b.width) - Math.max(a.left, b.left) > -0.01 &&
+        Math.min(a.top + a.height, b.top + b.height) - Math.max(a.top, b.top) > -0.01
+      ) {
+        apart.delete(b);
+        joined.push(b);
+      }
+    }
+  }
+
+  return joined;
 }
 
 /** Coordinate compression gives a shared vertex at every crossing, including fractional pixel edges. */

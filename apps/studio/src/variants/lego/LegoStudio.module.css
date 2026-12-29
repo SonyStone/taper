@@ -1453,7 +1453,15 @@ a.editButton {
   }
 }
 
+.round {
+  container-type: size;
+}
+
+/* A circle in the middle of its place, as wide as the shorter side of it. */
 .round .chip {
+  place-self: center;
+  width: min((100cqw - (var(--columns) - 1) * 3px) / var(--columns), (100cqh - (var(--rows) - 1) * 3px) / var(--rows));
+  aspect-ratio: 1;
   border-radius: 50%;
   corner-shape: round;
 }

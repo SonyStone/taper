@@ -488,6 +488,41 @@ test('Wacom sub-cell edge bridge and inside corners render in one SVG path witho
   await paint.assertNoUnexpectedErrors();
 });
 
+test('the color history shows circles at every size of the part', async ({ paint }) => {
+  const { page } = paint;
+  const spans = [
+    { columns: 1, rows: 1 },
+    { columns: 4, rows: 1 },
+    { columns: 2, rows: 4 },
+    { columns: 6, rows: 2 }
+  ];
+  const parts = spans.map((span, i) => ({
+    id: `history-${i}`,
+    kind: 'color:history',
+    span,
+    cell: { column: 0, row: spans.slice(0, i).reduce((row, { rows }) => row + rows, 0) }
+  }));
+  await seedBoard(paint, [{ id: 'histories', dock: 'left', dockY: 0, at: { x: 0, y: 0 }, parts }], {
+    width: 958,
+    height: 719
+  });
+
+  for (const { id } of parts) {
+    const part = (await page.locator(`[data-part="${id}"]`).boundingBox())!;
+    const chips = await page
+      .locator(`[data-part="${id}"] [aria-label="Color history"] > *`)
+      .evaluateAll((elements) => elements.map((element) => element.getBoundingClientRect().toJSON() as DOMRect));
+    expect(chips.length).toBeGreaterThan(0);
+
+    for (const chip of chips) {
+      expect(chip.width).toBeGreaterThan(12);
+      expect(chip.height).toBeCloseTo(chip.width, 1);
+      expect(chip.right).toBeLessThanOrEqual(part.x + part.width);
+      expect(chip.bottom).toBeLessThanOrEqual(part.y + part.height);
+    }
+  }
+});
+
 test('smart resize flips handles inward near right/bottom edges and anchors the opposite edges', async ({ paint }) => {
   const { page } = paint;
   const view = { width: 1280, height: 720 };

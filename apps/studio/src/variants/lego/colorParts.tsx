@@ -612,7 +612,10 @@ export function chipsAlong(length: number) {
 /** The least distance in CSS pixels from one color chip to the next. */
 const chipPitch = 20;
 
-/** Chips in `columns` and `rows`, filling the part; `small` chips sit closer together. */
+/**
+ * Chips in `columns` and `rows`, filling the part; `small` chips sit closer together, and `round` ones are circles as
+ * large as their places allow.
+ */
 function Chips(props: {
   columns: number;
   rows: number;
@@ -627,6 +630,8 @@ function Chips(props: {
       role="group"
       aria-label={props.label}
       style={{
+        '--columns': props.columns,
+        '--rows': props.rows,
         'grid-template-columns': `repeat(${props.columns}, minmax(0, 1fr))`,
         'grid-template-rows': `repeat(${props.rows}, minmax(0, 1fr))`
       }}

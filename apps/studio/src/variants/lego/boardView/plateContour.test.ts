@@ -34,6 +34,31 @@ it.each(['top', 'left', 'right', 'bottom'])('joins sub-cell gaps only along the 
   expect(count(36)).toBe(8);
 });
 
+it.each([
+  { side: 'left', at: (along: number, inward: number) => ({ left: inward, top: along }) },
+  { side: 'right', at: (along: number, inward: number) => ({ left: 256 - inward, top: along }) },
+  { side: 'top', at: (along: number, inward: number) => ({ left: along, top: inward }) },
+  { side: 'bottom', at: (along: number, inward: number) => ({ left: along, top: 256 - inward }) }
+])('joins the sub-cell gap through every column from the $side wall', ({ at }) => {
+  // Two columns, each of two parts anchored to opposite corners; plates of neighbouring cells overlap by their rims.
+  const columns = (gap: number) => [0, 36].flatMap((inward) => [20, 64 + gap].map((along) => ({ ...box, ...at(along, inward) })));
+  const count = (gap: number) => plateContour(columns(gap), 36, false, [], view).match(/A /g)?.length;
+  expect(count(12)).toBe(4);
+  expect(count(36)).toBe(8);
+});
+
+it('fills a gap between plates that face each other, and leaves it open where they only pass diagonally', () => {
+  const wall = { left: 0, top: 20, width: 44, height: 136 };
+  const upper = { ...box, left: 36, top: 20 };
+  const lower = { left: 36, top: 112, width: 80, height: 44 };
+  // The canvas right of the wall's plate is reached only through the gap under the upper plate.
+  const canvases = (left: number) =>
+    plateContour([wall, upper, lower, { ...box, left, top: 76, width: 116 - left }], 36, false, [], view).match(/M/g)!
+      .length - 1;
+  expect(canvases(72)).toBe(1);
+  expect(canvases(71)).toBe(2);
+});
+
 it('clamps opposing turns on a very short step and leaves untouched screen corners clear', () => {
   const d = plateContour(
     [

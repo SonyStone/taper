@@ -3,16 +3,17 @@ import type { CanvasMark, PointShape } from '@taperpaint/core/canvasMarks';
 import { lineCurves } from '@taperpaint/core/vectorCorners';
 import { boxMarks, flat, markAccent, markEdge, markSnap } from '../canvas-marks';
 import type { PenView } from './createPen';
+import { combOf } from './curvature';
 import { curveCount, curveOf, kindOf, type PathLine } from './pathEdit';
 import { cornerGrips, fullnessGrips, ghostHandles, shownHandles, tailNode, type Hit, type Handhold } from './pathHit';
 
 /**
  * What the pen shows over the drawing: the line, its points, round where the line goes through unbent, the handles of
  * the picked ones and between those of a curve the grip of how full it is, what a press would take hold of and where the next curve would go. While something is dragged only
- * that shows, so that the line can be seen. While points are cleaned the line as it was shows faintly. `scale` is the CSS pixels a document pixel takes.
+ * that shows, so that the line can be seen. With `comb` it is how much a line bends, too. While points are cleaned the line as it was shows faintly. `scale` is the CSS pixels a document pixel takes.
  */
 export function penMarks(view: PenView, scale: number): CanvasMark[] {
-  const { lines, picks, tail, hover, next, note, box, busy, fills, before, brush } = view;
+  const { lines, picks, tail, hover, next, note, box, busy, fills, before, brush, comb } = view;
   const isPicked = (line: number, node: number, part: Handhold['part']) =>
     picks.some((pick) => pick.line === line && pick.node === node && pick.part === part);
   const points = lines.flatMap((own, line) => own.nodes.map((point, node) => ({
@@ -28,6 +29,7 @@ export function penMarks(view: PenView, scale: number): CanvasMark[] {
     flat(shown.filter((one) => one.picked === picked && one.round === round).map(({ point }) => point));
 
   return [
+    ...(comb ? combMarks(lines.filter((_, line) => picks.some((pick) => pick.line === line)), scale) : []),
     ...lines.flatMap((line) => lineMarks(line)),
     ...(before ?? []).filter((line) => curveCount(line) && !lines.includes(line)).map((line) => {
       const { start, curves } = lineCurves(line);
@@ -56,6 +58,17 @@ export function penMarks(view: PenView, scale: number): CanvasMark[] {
     ...(hover ? hoverMarks(view, hover, scale) : []),
     ...(note ? [label(note.at, note.text)] : [])
   ].filter((mark) => mark.kind !== 'points' || mark.points.length > 0);
+}
+
+/** How much `lines` bend, a jump of that in another color. */
+function combMarks(lines: readonly PathLine[], scale: number): CanvasMark[] {
+  const combs = lines.map((line) => combOf(line, scale));
+  const marks = [
+    { kind: 'segments', points: flat(combs.flatMap(({ teeth }) => teeth)), color: `${combColor}80`, width: 1 },
+    { kind: 'segments', points: flat(combs.flatMap(({ crest }) => crest)), color: combColor, width: 1.5 },
+    { kind: 'segments', points: flat(combs.flatMap(({ jumps }) => jumps)), color: markSnap, width: 3 }
+  ] as const satisfies readonly CanvasMark[];
+  return marks.filter(({ points }) => points.length);
 }
 
 function lineMarks(line: PathLine): CanvasMark[] {
@@ -139,5 +152,7 @@ function dot(points: number[], shape: PointShape, size: number, fill: `#${string
 function label({ x, y }: Point, text: string): CanvasMark {
   return { kind: 'label', at: [x, y], text, offset: [18, -18], color: '#ffffff', box: markSnap, bold: true };
 }
+
+const combColor = '#17a673';
 
 const kinds = { sharp: 'Corner', corner: 'Corner with handles', smooth: 'Smooth point' };

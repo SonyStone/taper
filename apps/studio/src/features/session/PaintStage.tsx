@@ -264,10 +264,12 @@ export function StageOverlays(props: {
             <PenBar
               picked={picked()}
               slides={pen.slides()}
+              comb={shapes.settings().comb}
               toScreen={toScreen}
               area={writingArea()}
               onKind={(kind) => dispatch('pen.setKind', { kind })}
               onSlides={(on) => dispatch('pen.setSlides', { on })}
+              onComb={(comb) => dispatch('shape.configure', { comb })}
               onCorner={(patch, keep) => {
                 if (keep) {
                   dispatch('pen.setCorner', patch);

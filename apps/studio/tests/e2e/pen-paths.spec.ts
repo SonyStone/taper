@@ -129,6 +129,39 @@ test('a curve is made fuller by the grip between its handles, the line staying s
   expect(await inkAt(paint, 600, 360)).toBe(0);
 });
 
+test('the comb shows how much a line bends, is remembered, and has a handle snap to an even bend', async ({ paint }) => {
+  const { page } = paint;
+  await paint.goto();
+  await dispatch(paint, 'shape.configure', { kind: 'ellipse', filled: true, stroked: false });
+  await page.keyboard.press('u');
+  await drag(paint, [420, 180], [620, 380]);
+  await page.keyboard.press('p');
+  await tap(paint, 620, 280);
+  const reach = 100 * (4 / 3) * (Math.SQRT2 - 1);
+  // Red joins the teeth of both curves at the picked point, which are of one length for a circle.
+  const jumps = async () => {
+    const colors = await Promise.all(Array.from({ length: 40 }, (_, step) => presentedAt(paint, 632 + step, 280)));
+    return colors.some(([red, green, blue]) => red! > 180 && green! < 90 && blue! < 110);
+  };
+  const comb = page.getByRole('toolbar', { name: 'Points' }).getByRole('button', { name: 'Curvature' });
+  await drag(paint, [620, 280 + reach], [620, 380]);
+  expect(await jumps()).toBe(false);
+  await comb.click();
+  await expect(comb).toHaveAttribute('aria-pressed', 'true');
+  await page.mouse.move(300, 560);
+  await expect.poll(jumps).toBe(true);
+  await drag(paint, [620, 380], [620, 280 + reach + 3]);
+  await page.mouse.move(300, 560);
+  await expect.poll(jumps).toBe(false);
+  const [line] = (await lines(paint))!;
+  const distances = line!.nodes.flatMap(({ x, y, in: before, out: after }) => [before!, after!].map((handle) => Math.hypot(handle.x - x, handle.y - y)));
+  expect(Math.max(...distances) / Math.min(...distances)).toBeCloseTo(1, 2);
+
+  await page.reload();
+  await paint.waitSettled();
+  expect(await page.evaluate(() => Object.values(localStorage).some((value) => value.includes('"comb":true')))).toBe(true);
+});
+
 test('points that a line can do without are cleaned away, as much as the slider says, and come back', async ({ paint }) => {
   const { page } = paint;
   await paint.goto();

@@ -207,6 +207,7 @@ export function createSessionTools(options: {
     toScreen: (point) => worldToScreen(point, camera.current(), options.size()),
     toDocument: (point) => screenToWorld(point, camera.current(), options.size()),
     scale: () => camera.camera().zoom,
+    comb: () => shapes.settings().comb,
     canEdit: options.canStartEdit
   });
 

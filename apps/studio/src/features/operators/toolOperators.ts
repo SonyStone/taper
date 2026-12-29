@@ -296,7 +296,7 @@ export function createToolOperators(): readonly AnyOperator<ToolOperatorContext>
       params: z.object({
         kind: z.enum(shapeKinds), snaps: z.boolean(), filled: z.boolean(), stroked: z.boolean(), penFilled: z.boolean(), penStroked: z.boolean(),
         width: z.number(), radius: z.number(), smoothing: z.number().int().min(0).max(maxStabilizerLevel), pressure: z.boolean(),
-        reach: z.number().min(reaches.min).max(reaches.max), areas: z.enum(areaUses), gap: z.number().min(0).max(maxGap)
+        reach: z.number().min(reaches.min).max(reaches.max), areas: z.enum(areaUses), gap: z.number().min(0).max(maxGap), comb: z.boolean()
       }).partial(),
       run: (s, patch) => s.shapes.update(patch)
     }),

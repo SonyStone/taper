@@ -5,6 +5,7 @@ import { loadGeometry, type Geometry } from '@taperpaint/geometry';
 import { createEffect, createMemo, createSignal } from 'solid-js';
 import type { Shapes } from '../shapes';
 import { cleanLine, pointsAlong, pointsBetween, toleranceOf } from './cleanPath';
+import { evenedHandle, withReach } from './curvature';
 import { evenCurveOut, fillCurve, fullnessOf, percentOf } from './fullness';
 import {
   bendCurve, canRound, canSlide, cornerGrip, curveCount, distanceBetween, insertNode, kindOf, moveNodes, openPath, opposite, pullHandle, removeNodes, reversed, setCorner, setKind,
@@ -24,7 +25,8 @@ import { cornerGrips, endAt, fullnessGrips, gripDistance, hitAt, shownHandles, t
  * a tap evens the two handles out. A drag beside the shape picks the points in its box, or handles where there are no
  * points in it. Each of these is one undo step. Touch keeps navigating. `clean` leaves points out that the
  * line does without, which shows until it is kept or dropped; nothing else is changed meanwhile. With its brush only
- * those go that the pen passes.
+ * those go that the pen passes. With `comb` the lines worked on show how much they bend, and a handle pulled near to
+ * where the line bends as much on both sides of its point snaps to that.
  * Must be created within a Solid owner.
  */
 export function createPen(options: {
@@ -40,6 +42,8 @@ export function createPen(options: {
   toDocument: (point: Point) => Point;
   /** CSS pixels a document pixel takes. */
   scale: () => number;
+  /** Whether to show how much lines bend, and to have handles snap to an even bend. */
+  comb: () => boolean;
   canEdit: () => boolean;
 }) {
   const { shapes } = options;
@@ -108,7 +112,7 @@ export function createPen(options: {
 
     const hover = pointer && hitAt(shown, pointer, reach(), options.scale());
     return {
-      lines: shown.lines, picks: shown.picks, tail: shown.tail, note: gesture()?.note, box: gesture()?.box, busy: !!gesture(), fills: gesture()?.fills,
+      lines: shown.lines, picks: shown.picks, tail: shown.tail, note: gesture()?.note, box: gesture()?.box, busy: !!gesture(), fills: gesture()?.fills, comb: options.comb(),
       ...(held && { before: held.at.lines }), ...(brush && { brush: { at: brush, reach: brushReach } }),
       ...(hover && { hover }),
       ...(pointer && !hover && shown.tail && { next: pointer })
@@ -551,19 +555,32 @@ export function createPen(options: {
     }
   }
 
-  /** A handle pulled to `to`. Near where the line would go through its point unbent it snaps to that and stays so. */
+  /**
+   * A handle pulled to `to`. Near where the line would go through its point unbent it snaps to that and stays so, and
+   * with the comb also to the length with which the line bends evenly there.
+   */
   function pulled(line: PathLine, index: number, side: Side, to: Point, even: boolean): { line: PathLine; note?: string } {
     const { smooth, ...node } = line.nodes[index]!;
     const at = even ? onEighth(node, to) : to;
     if (smooth && node[opposite(side)]) {
-      return { line: pullHandle(line, index, side, at) };
+      const turned = pullHandle(line, index, side, at);
+      return evened(turned, index, side) ?? { line: turned };
     }
 
     const through = throughPoint(line, index, side, at, snapReach / options.scale());
-    return {
+    const next = {
       line: { ...line, nodes: line.nodes.with(index, { ...node, [side]: through ?? at, ...(through && { smooth: true }) }) },
       ...(through && { note: node[opposite(side)] ? 'Smooth' : 'In line' })
     };
+    return (through && evened(next.line, index, side)) || next;
+  }
+
+  /** `line` with a handle as long as it bends evenly with, if that is near and to be snapped to. */
+  function evened(line: PathLine, index: number, side: Side): { line: PathLine; note: string } | undefined {
+    const at = options.comb() ? evenedHandle(line, index, side) : undefined;
+    return at && distanceBetween(at, line.nodes[index]![side]!) * options.scale() <= snapReach
+      ? { line: withReach(line, index, side, at), note: 'Even curvature' }
+      : undefined;
   }
 
   /** The lines of `at` with the picked bends rounded or cut as `patch` says. */
@@ -707,6 +724,8 @@ export type Pen = ReturnType<typeof createPen>;
 export type PenView = PickedPath & {
   /** Something is being dragged. */
   busy: boolean;
+  /** Shows how much the lines bend that something is picked of. */
+  comb?: boolean;
   /** The curve that is being made fuller or flatter. */
   fills?: CurveRef | undefined;
   /** What a press would take hold of. */

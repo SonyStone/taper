@@ -94,6 +94,8 @@ const paths = {
   nodeCorner: 'M4 20c0-6 2-11 5.5-12.5M14.5 7.5C18 9 20 14 20 20M9.5 4h5v5h-5Z',
   nodeSmooth: 'M3 19C3 10 6 6.5 9.5 6.5M14.5 6.5C18 6.5 21 10 21 19M14.5 6.5a2.5 2.5 0 1 0-5 0 2.5 2.5 0 0 0 5 0',
   nodeSlide: 'M3 17C6 9 18 9 21 17M12 13.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5M7 4 4 6.5 7 9M17 4l3 2.5L17 9',
+  /* An arc, the ends of the teeth on it, and the teeth. */
+  comb: 'M7 19a5 5 0 0 1 10 0M2 19a10 10 0 0 1 20 0M12 14V9M8.5 15.5l-3.6-3.6M15.5 15.5l3.6-3.6',
   /* A line from one point to another, with one between them crossed out. */
   nodesClean: 'M6 17.5C8 12 16 12 18 17.5M6 19.5a2 2 0 1 0-4 0 2 2 0 0 0 4 0M22 19.5a2 2 0 1 0-4 0 2 2 0 0 0 4 0M9 3.5l6 6M15 3.5l-6 6',
   corner: 'M4 20v-6A10 10 0 0 1 14 4h6',

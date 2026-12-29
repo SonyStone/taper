@@ -199,6 +199,28 @@ it('makes the curve at the grip between two handles fuller, the ones between pic
   expect(commands().length - kept).toBe(4);
 });
 
+it('has a pulled handle snap to the length with which the line bends evenly, only while the comb shows', async () => {
+  const { pen, tap, drag, nodes, shapes } = mount([{ ...square, geometry: { kind: 'ellipse', width: 200, height: 200 } }], false, true);
+  const reach = 100 * (4 / 3) * (Math.SQRT2 - 1);
+  await tap([200, 100]);
+  await drag([200, 100 + reach], [200, 180]);
+  await drag([200, 180], [200, 100 + reach + 3]);
+  expect(nodes()![0]!.out).toEqual({ x: 200, y: expect.closeTo(100 + reach + 3) });
+  expect(pen.view()?.comb).toBe(false);
+
+  shapes.update({ comb: true });
+  flush();
+  await drag([200, 100 + reach + 3], [200, 180]);
+  expect(nodes()![0]!.out).toEqual({ x: 200, y: expect.closeTo(180) });
+  pen.canvasAction.run({ x: 200, y: 180 }, plain);
+  pen.canvasAction.move({ x: 200, y: 100 + reach - 3 }, plain);
+  flush();
+  expect(pen.view()).toMatchObject({ comb: true, note: { text: 'Even curvature' } });
+  pen.canvasAction.end(false);
+  await settled();
+  expect(nodes()![0]).toMatchObject({ out: { x: expect.closeTo(200), y: expect.closeTo(100 + reach) }, smooth: true });
+});
+
 it('tells how full a curve becomes while its grip is dragged, and shows that one alone', async () => {
   const { pen, tap } = mount([{ ...square, geometry: { kind: 'ellipse', width: 200, height: 200 } }], false, true);
   await tap([200, 100]);
@@ -372,7 +394,7 @@ function mount(shapes: VectorShape[] = [], held = false, select = false) {
     });
     const pen = createPen({
       active: () => true, shapes: tool, hovered: () => undefined, toScreen: (point) => point, toDocument: (point) => point,
-      scale: () => 1, canEdit: () => true
+      scale: () => 1, comb: () => tool.settings().comb, canEdit: () => true
     });
     return { tool, pen };
   });

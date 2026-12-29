@@ -665,6 +665,8 @@ export type ShapeSettings = {
   areas: AreaUse;
   /** How far apart the ends of lines may be for an area to count as closed, in pixels of the drawing. */
   gap: number;
+  /** Whether the pen shows how much lines bend, and has handles snap to an even bend. */
+  comb: boolean;
 };
 
 type LineCap = 'butt' | 'square';
@@ -783,7 +785,7 @@ const tapSlop = 4;
 const duplicateOffset = 16;
 
 const defaultSettings: ShapeSettings = {
-  kind: 'rect', snaps: true, filled: true, stroked: false, penFilled: false, penStroked: true, width: 8, dash: null, cap: null, radius: 0, smoothing: 10, pressure: true, reach: 90, areas: 'fill', gap: 8
+  kind: 'rect', snaps: true, filled: true, stroked: false, penFilled: false, penStroked: true, width: 8, dash: null, cap: null, radius: 0, smoothing: 10, pressure: true, reach: 90, areas: 'fill', gap: 8, comb: false
 };
 
 /** Stored settings, with defaults for missing or invalid values. */
@@ -791,13 +793,14 @@ function readSettings(parsed: unknown): ShapeSettings {
   const stored = parsed as Partial<Record<keyof ShapeSettings, unknown>>;
   const length = (value: unknown, least: number, otherwise: number) =>
     typeof value === 'number' && value >= least && value <= maxLineWidth ? value : otherwise;
-  const flag = (key: 'filled' | 'stroked' | 'penFilled' | 'penStroked' | 'pressure' | 'snaps') => {
+  const flag = (key: 'filled' | 'stroked' | 'penFilled' | 'penStroked' | 'pressure' | 'snaps' | 'comb') => {
     const value = stored[key];
     return typeof value === 'boolean' ? value : defaultSettings[key];
   };
   return {
     kind: shapeKinds.find((kind) => kind === stored.kind) ?? defaultSettings.kind,
     snaps: flag('snaps'),
+    comb: flag('comb'),
     filled: flag('filled'),
     stroked: flag('stroked'),
     penFilled: flag('penFilled'),

@@ -13,11 +13,14 @@ import styles from './PenBar.module.css';
 export function PenBar(props: {
   picked: PickedNodes;
   slides: boolean;
+  /** Whether the lines show how much they bend. */
+  comb: boolean;
   toScreen: (point: Point) => Point;
   /** The part of the canvas free of the board, in CSS pixels. */
   area: ViewSize & { left: number };
   onKind: (kind: NodeKind) => void;
   onSlides: (on: boolean) => void;
+  onComb: (on: boolean) => void;
   /** Rounds or cuts the picked bends; undefined drops what was only shown. */
   onCorner: (patch: { radius?: number; kind?: CornerKind } | undefined, keep: boolean) => void;
   /** Shows the line without the points it can do without; see {@link CleanBar}. */
@@ -25,7 +28,7 @@ export function PenBar(props: {
   onRemove: () => void;
 }) {
   return (
-    <FloatingBar label="Points" placement={placeBeside(props.picked.points.map(props.toScreen), props.area, { width: props.picked.corner ? 392 : 264, height: 48 }, 28)}>
+    <FloatingBar label="Points" placement={placeBeside(props.picked.points.map(props.toScreen), props.area, { width: props.picked.corner ? 436 : 308, height: 48 }, 28)}>
       <For each={['sharp', 'corner', 'smooth'] as const}>
         {(kind) => (
           <button
@@ -49,6 +52,15 @@ export function PenBar(props: {
         onClick={() => props.onSlides(!props.slides)}
       >
         <SketchIcon name="nodeSlide" size={20} />
+      </button>
+      <button
+        type="button"
+        aria-label="Curvature"
+        title="Curvature: the longer the teeth, the more the line bends. Red is a jump, and a pulled handle snaps to where there is none"
+        aria-pressed={props.comb ? 'true' : 'false'}
+        onClick={() => props.onComb(!props.comb)}
+      >
+        <SketchIcon name="comb" size={20} />
       </button>
       <Show when={props.picked.corner}>
         {(corner) => (

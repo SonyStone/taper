@@ -51,6 +51,14 @@ it('has a grip between the handles of a curve, clear of them and of the curve, w
   expect(label).toMatchObject({ text: 'Fullness, or tap to even it out' });
 });
 
+it('shows how much the lines bend that something is picked of', () => {
+  const colors = (view: PenView) => penMarks(view, 1).flatMap((mark) => (mark.kind === 'segments' && mark.points.length > 20 ? [mark.color] : []));
+  expect(colors(view)).toEqual([]);
+  expect(colors({ ...view, comb: true })).toHaveLength(2);
+  expect(colors({ ...view, comb: true, busy: true })).toHaveLength(2);
+  expect(colors({ ...view, comb: true, picks: [] })).toEqual([]);
+});
+
 function points(view: PenView, scale = 1) {
   return penMarks(view, scale).flatMap((mark: CanvasMark) => (mark.kind === 'points' ? [{ shape: mark.shape, points: mark.points }] : []));
 }

@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { defaultCamera } from './camera';
 import { createDocument, type RasterInfo } from './document';
 import { readPaintFile, writePaintFile } from './paintFile';
-import { pictureBlob, pictureFile, type SmartObject } from './smartObject';
+import { cornersOf, embedsInPsd, matrixTo, pictureFile, smartObjectFiles, type SmartObject } from './smartObject';
 import { restoreDocument, savedTiles, snapshotDocument } from './storage';
 import { TILE_BYTES, type TileData } from './tilePixels';
 
@@ -54,13 +54,29 @@ it('is saved with its picture byte for byte, in a version that older builds refu
     expect(drawing.nodes).toContainEqual(expect.objectContaining({ id: 'photo', smartObject: { file, width: 400, height: 300, matrix } }));
     const picture = drawing.pictures!.get(file)!;
     expect(picture).toMatchObject({ name: 'Photo.jpg', type: 'image/jpeg' });
-    const blob = await pictureBlob(picture, read);
-    expect(blob.type).toBe('image/jpeg');
-    expect(new Uint8Array(await blob.arrayBuffer())).toEqual(bytes);
+    expect(await smartObjectFiles({ pictures: drawing.pictures! }, read).bytes({ file })).toEqual({ name: 'Photo.jpg', type: 'image/jpeg', bytes });
   }
 
   const cut = saved.pictures!.map((picture) => ({ ...picture, pieces: picture.pieces.slice(1) }));
   expect(() => restoreDocument({ ...saved, pictures: cut })).toThrow('incomplete');
+});
+
+it('puts a picture at four corners and finds them again, in perspective as well', () => {
+  for (const corners of [
+    [10, 20, 210, 20, 210, 120, 10, 120], [210, 20, 10, 20, 10, 120, 210, 120], [50, 0, 100, 50, 50, 100, 0, 50], [0, 10, 100, 0, 100, 80, 0, 60]
+  ]) {
+    const matrix = matrixTo(400, 200, corners);
+    cornersOf({ width: 400, height: 200, matrix }).forEach((value, index) => expect(value).toBeCloseTo(corners[index]!, 9));
+  }
+
+  expect(matrixTo(100, 50, [5, 6, 205, 6, 205, 106, 5, 106])).toEqual([2, 0, 5, 0, 2, 6, 0, 0, 1]);
+});
+
+it('tells the files that a Photoshop document holds as they are, and one that is missing', async () => {
+  const starts = (...bytes: number[]) => embedsInPsd(Uint8Array.from(bytes));
+  expect([starts(0x89, 0x50, 0x4e, 0x47), starts(0xff, 0xd8, 0xff), starts(0x38, 0x42, 0x50, 0x53), starts(0x52, 0x49, 0x46, 0x46), starts()]).toEqual([true, true, true, false, false]);
+  await expect(smartObjectFiles({ pictures: new Map() }, read).bytes({ file: 'a' })).rejects.toThrow('missing');
+  await expect(smartObjectFiles({ pictures: new Map() }, read).bytes({ file: 'a', linked: true })).rejects.toThrow('missing');
 });
 
 /** A drawing with a smart object, `photo`, whose file takes more than one piece. */

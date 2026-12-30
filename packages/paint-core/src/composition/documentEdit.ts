@@ -5,7 +5,7 @@ import type { ResampleTiles } from '../gpu/resampleTiles';
 import type { ShownLayer } from '../layerTree';
 import type { PreviewModal } from '../operations/modalPolicy';
 import type { SelectionMask } from '../selectionMask';
-import type { PictureFile } from '../smartObject';
+import type { PictureFile, SmartObject } from '../smartObject';
 import type { TileData } from '../tilePixels';
 import type { PreparedOverview, prepareLayerOverview } from '../virtualPages';
 
@@ -115,8 +115,8 @@ export type DocumentEditContext = {
   sketchStrokes?: PaintStrokes;
   /** Unpacked premultiplied sRGB RGBA8 pixels of a tile, reading paged-out tiles from storage. */
   readTile: (pixels: TileData) => Promise<Uint8Array>;
-  /** The file that the smart objects of `id` show; see the document's `pictures`. */
-  readPicture?: (id: string) => Promise<Blob>;
+  /** Decodes the picture that a smart object shows; the caller closes it. */
+  openPicture?: (smartObject: SmartObject) => Promise<ImageBitmap>;
   /** The stored coverage of `mask` at tile `key`, one byte per pixel, `outside` where it has no tile. */
   readCoverage: (mask: LayerMask, key: string) => Promise<Uint8Array>;
   /** Whether the document blends its layers in linear light; see `mergeTilePixels`. */

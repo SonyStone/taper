@@ -9,7 +9,7 @@ export const checkPhotoshop26Save: (a: number, b: number, c: number, d: number) 
 export const computeTypeGlyphInk26: (a: any, b: any, c: number, d: number) => [number, number, number, number];
 export const computeTypeHorizontalPens26: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => [number, number, number, number];
 export const computeTypeManualBaselines26: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number, number];
-export const decoratePsdLayers: (a: number, b: number, c: any, d: number, e: number, f: number) => [number, number, number, number];
+export const decoratePsdLayers: (a: number, b: number, c: any, d: number, e: number, f: number, g: any) => [number, number, number, number];
 export const formatTypeEngineReal26: (a: number) => [number, number, number, number];
 export const generatePhotoshop26Thumbnail: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
 export const projectTypeEngineGeometry26: (a: number, b: number, c: any) => [number, number, number, number];
@@ -19,6 +19,8 @@ export const projectTypeEngineSelection26: (a: number, b: number, c: any) => [nu
 export const psdAdjustmentTable: (a: number, b: number, c: number) => [number, number, number];
 export const psdEffectCoverage: (a: any, b: number, c: number, d: number) => [number, number, number, number];
 export const psdEffectReach: (a: any) => [number, number, number];
+export const psdLinkedFile: (a: number, b: number, c: number, d: number) => [number, number, number];
+export const psdPicture: (a: number, b: number) => [number, number, number];
 export const psdSettingsTable: (a: any) => [number, number, number];
 export const psdallocationcontext_new: (a: any) => [number, number, number];
 export const psdallocationcontext_retainedBytes: (a: number) => bigint;

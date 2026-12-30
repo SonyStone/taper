@@ -177,6 +177,7 @@ export async function psd(
         source: document.psdSource,
         corner,
         texts,
+        pictures: document.pictures,
         keepsOutside: command.frame !== undefined,
         compose: composer?.compose
       }),

@@ -21,7 +21,7 @@ import { dirtyDocumentLayers } from './receiptDocument';
 import type { EditTransaction } from './transactions';
 import { currentEffectPreview, finishOwnEffects, type CoverageRuntime } from './effectService';
 import { loadTile, stage } from './storageService';
-import { pictureBlob } from '../smartObject';
+import { smartObjectFiles } from '../smartObject';
 import { forgetStrokes, keepBrushImages } from './strokeLayerService';
 import { changeStrokes } from './strokeRefinement';
 import { sketchStrokes } from './strokeSketch';
@@ -386,14 +386,7 @@ async function runEdit(runtime: EditRuntime, command: Command<'edit'>, op: EditT
         sketchStrokes: (before, next) => sketchStrokes(runtime, before, next),
         readTile: async (pixels) =>
           unpackTile(pixels instanceof Uint8Array ? pixels : await requireStore(runtime).read(pixels)),
-        async readPicture(id) {
-          const picture = document.pictures.get(id);
-          if (!picture) {
-            throw new Error('The picture of this smart object is missing.');
-          }
-
-          return pictureBlob(picture, (tile) => loadTile(runtime, tile));
-        },
+        openPicture: (smartObject) => smartObjectFiles(document, (tile) => loadTile(runtime, tile)).open(smartObject),
         readCoverage: coverageReader((tile) => loadTile(runtime, tile)),
         linearBlending: document.linearBlending(),
         selection: previousSelection,

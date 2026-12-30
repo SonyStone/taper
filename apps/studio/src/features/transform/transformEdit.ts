@@ -19,7 +19,7 @@ import {
 } from '@taperpaint/core/layerMask';
 import { movePsdText } from '@taperpaint/core/psdText';
 import { bitmapTiles } from '@taperpaint/core/imageTiles';
-import type { SmartObject } from '@taperpaint/core/smartObject';
+import { cornersOf, type SmartObject } from '@taperpaint/core/smartObject';
 import { captureSelection, editSelection } from '@taperpaint/core/selection';
 import {
   invertSelection,
@@ -83,7 +83,7 @@ export const transformEdit = defineDocumentEdit({
         layerId, bounds, tiles: (shown ?? started).tiles, matrix: identity, interpolation: started.interpolation,
         ...(shown && { masked: true })
       });
-      return { changes: [], reply: { bounds, ...(shapes && { shapes: true }), ...(smartObject && { smartObject: true }) } };
+      return { changes: [], reply: { bounds: smartObject ? pictureBounds(smartObject.source) : bounds, ...(shapes && { shapes: true }), ...(smartObject && { smartObject: true }) } };
     }
 
     if (!session) {
@@ -298,7 +298,7 @@ function openPicture(context: DocumentEditContext, source: SmartObject): NonNull
   let decoded: Promise<ImageBitmap> | undefined;
   return {
     source,
-    bitmap: () => (decoded ??= context.readPicture!(source.file).then((file) => createImageBitmap(file))),
+    bitmap: () => (decoded ??= context.openPicture!(source)),
     release: () => void decoded?.then((bitmap) => bitmap.close(), () => undefined)
   };
 }
@@ -599,6 +599,17 @@ async function materialize(
   }
 
   return { changes: [...changes, ...moved], ...content };
+}
+
+/**
+ * The rectangle around the whole picture of a smart object, transparent margins included. Its pixels lie on whole
+ * places, and a box around those would be off by as much as the picture is made larger again.
+ */
+function pictureBounds(source: SmartObject): TransformBounds {
+  const corners = cornersOf(source);
+  const xs = corners.filter((_, index) => index % 2 === 0);
+  const ys = corners.filter((_, index) => index % 2 === 1);
+  return { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) };
 }
 
 /** `source` where `matrix` puts it. */

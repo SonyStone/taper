@@ -3,13 +3,15 @@ PSD test fixtures for Taper
 type-with-layer-styles.psd   photoshop/text/text-with-layer-styles.psd
 adjustment-stack.psd         photoshop/adjustments/rgb8/stack-levels-curves-hue-posterize.psd
 cmyk-levels.psd              photoshop/adjustments/cmyk8/levels.psd
+smart-object.psd             photoshop/smart-filters/sf-none-transformed.psd
 
   From the PhotoCraft Corpus (https://github.com/storytold/photocraft-corpus).
   Original SHA-256 values verified against SHA256SUMS at c3abfc1c794409a71ade6a22283caab4ba4d2aa8
     4e5bd113f2b825df7d5385c51ebfbf3e05aba1fd4bf6fcdb7e5d7a3f657bb3e3  text-with-layer-styles.psd
     d0abafbb1109b0e619e2a950b2fc7c20e4a43c2211bb73760ab78f1272ae6745  stack-levels-curves-hue-posterize.psd
     878459305a4eca17ed51e80f40ad47802308708dd792720da820196085dda18e  levels.psd (cmyk8)
-  The last two are unchanged. type-with-layer-styles.psd was re-saved in Photoshop with default Color Settings.
+    c4698d699e525fed9ad37fc1b4d694b494c366264df77217ca51104789ee3484  sf-none-transformed.psd
+  The last three are unchanged. type-with-layer-styles.psd was re-saved in Photoshop with default Color Settings.
   SHA-256 of the modified file
     9f82145cdd957c3eeb1dccff306c061d35812786228119691a266442840357e7  type-with-layer-styles.psd
   Copyright (c) 2026 ArtCraft Team and the PhotoCraft contributors.

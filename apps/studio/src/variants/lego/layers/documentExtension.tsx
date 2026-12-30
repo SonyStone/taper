@@ -199,7 +199,7 @@ export function createDocumentExtension(
         },
         body: () => (
           <div class={styles.originPage}>
-            <p>The drawing keeps the picture as it came. However often it is scaled or turned, it is drawn from that and loses nothing.</p>
+            <p>The drawing keeps the picture as it came. However often it is scaled or turned, it is drawn from that and loses nothing. A saved PSD has it as a smart object, too.</p>
             <p>Turned into pixels it can be painted on, at the size it has now.</p>
           </div>
         ),
@@ -217,7 +217,7 @@ export function createDocumentExtension(
           return (
             <div class={styles.originPage}>
               <Show when={effectList(node())}>{(names) => <p>Effects: {names()}. They follow what you paint.</p>}</Show>
-              <Show when={contents[origin()?.content === 'text' && origin()?.text ? 'editable-text' : (origin()?.content ?? 'none')]}>
+              <Show when={!smartObject(layer().id) && contents[origin()?.content === 'text' && origin()?.text ? 'editable-text' : (origin()?.content ?? 'none')]}>
                 {(text) => <p>{text()}</p>}
               </Show>
               <Show when={notShown(origin()).length}>
@@ -248,7 +248,9 @@ function badge(node: DocumentNode | undefined): { text: string; title: string } 
   const missing = notShown(origin);
   // An adjustment edited here is its settings, whatever document it came from.
   const editable = node?.kind === 'raster' && !!node.adjustmentSettings;
-  const kind = origin?.content && !editable ? kinds[origin.content] : undefined;
+  // A smart object that can be drawn anew has a mark and a page of its own.
+  const smart = node?.kind === 'raster' && !!node.smartObject;
+  const kind = origin?.content && !editable && !smart ? kinds[origin.content] : undefined;
   const effects = effectList(node);
   if (!kind && !effects && !missing.length) {
     return undefined;

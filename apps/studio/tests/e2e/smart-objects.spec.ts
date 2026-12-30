@@ -1,4 +1,6 @@
+import { psdLinkedFile, readPsdLayers } from '@taperpaint/psd';
 import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import { PNG } from 'pngjs';
 import { dropFiles } from './support/dropFiles';
 import { expect, test, type PaintPage } from './support/fixtures';
@@ -17,10 +19,11 @@ test('a picture dropped over a drawing is placed with the transform, and scaled 
   const sharp = await contrast(paint);
   expect(sharp).toBeGreaterThan(200);
 
+  const { matrix } = await smartObject(paint);
   await scale(paint, 0.05);
   expect((await smartObject(paint)).matrix[0]).toBeCloseTo(0.05);
   await scale(paint, 20);
-  expect((await smartObject(paint)).matrix.map((value) => Math.round(value * 1e6) / 1e6)).toMatchObject({ 0: 1, 1: 0, 3: 0, 4: 1 });
+  (await smartObject(paint)).matrix.forEach((value, index) => expect(value).toBeCloseTo(matrix[index]!, 6));
   expect(await contrast(paint)).toBe(sharp);
   // Turned and back is the picture again as well.
   await place(paint, { offset: { x: 0, y: 0 }, scale: { x: 1, y: 1 }, angle: 0.4 });
@@ -61,6 +64,32 @@ test('a smart object keeps its picture through a reload and a Paint file, and is
   await stroke(paint);
   expect(await revision()).toBeGreaterThan(before);
   await expect(notice).toHaveCount(0);
+});
+
+test('smart objects go to a PSD and come back as such, one of Photoshop drawn anew from its contents', async ({ paint }) => {
+  const { page } = paint;
+  await paint.goto();
+  await dropFiles(paint, [{ name: 'motif.psd', bytes: await readFile(fileURLToPath(new URL('../../../../tests/fixtures/psd/smart-object.psd', import.meta.url))) }]);
+  await expect.poll(async () => (await active(paint))?.smartObject?.linked).toBe(true);
+  await paint.waitSettled();
+  const drawn = await pixels(paint);
+  await scale(paint, 0.05);
+  expect(await pixels(paint)).not.toEqual(drawn);
+  await scale(paint, 20);
+  // Photoshop and Taper resample alike, though not to the same value.
+  const redrawn = await pixels(paint);
+  const far = drawn.map((value, index) => Math.abs(value - redrawn[index]!));
+  expect(far.reduce((sum, value) => sum + value, 0) / far.length).toBeLessThan(8);
+
+  await dropFiles(paint, [{ name: 'Checks.webp', bytes: await webp(paint), type: 'image/webp' }]);
+  await page.getByRole('toolbar', { name: 'Transform actions' }).getByRole('button', { name: 'Done', exact: true }).click();
+  await paint.waitSettled();
+  const [download] = await Promise.all([page.waitForEvent('download'), dispatch(paint, 'file.exportPsd')]);
+  const { nodes, source } = await readPsdLayers(await readFile(await download.path()));
+  const smart = nodes.flatMap(({ smartObject }) => (smartObject ? [smartObject] : []));
+  expect(smart).toHaveLength(2);
+  // Photoshop documents hold a WebP as a PNG.
+  expect((await psdLinkedFile(source!, smart[1]!.file))!.name).toBe('Checks.png');
 });
 
 /** Scales the active layer about its middle, as one transform. */
@@ -110,6 +139,30 @@ async function contrast(paint: PaintPage) {
     return reds;
   }, center);
   return Math.max(...values) - Math.min(...values);
+}
+
+/** The colors on a grid over the canvas of the opened sample, 128 pixels wide. */
+function pixels({ page }: PaintPage) {
+  return page.evaluate(async () => {
+    const colors: number[] = [];
+    for (let y = 30; y < 100; y += 14) {
+      for (let x = 30; x < 100; x += 14) {
+        colors.push(...(await window.__paintDebug!.inspectPixel({ x, y })).finalRgba);
+      }
+    }
+
+    return colors;
+  });
+}
+
+async function webp({ page }: PaintPage) {
+  return Buffer.from(await page.evaluate(async () => {
+    const canvas = new OffscreenCanvas(40, 30);
+    const context = canvas.getContext('2d')!;
+    context.fillStyle = 'red';
+    context.fillRect(0, 0, 40, 30);
+    return [...new Uint8Array(await (await canvas.convertToBlob({ type: 'image/webp' })).arrayBuffer())];
+  }));
 }
 
 async function stroke(paint: PaintPage) {

@@ -1,4 +1,4 @@
-import type { PsdAdjustmentSettings, PsdLayerDecoration, PsdLayeredDocument, PsdLayerEffect } from '../wasm/psd_codec_wasm.js';
+import type { PsdAdjustmentSettings, PsdEmbeddedFile, PsdLayerDecoration, PsdLayeredDocument, PsdLayerEffect } from '../wasm/psd_codec_wasm.js';
 import { loadPsd } from './index';
 
 export type {
@@ -6,11 +6,13 @@ export type {
   PsdAdjustmentTable,
   PsdContour,
   PsdCurve,
+  PsdEmbeddedFile,
   PsdLayerDecoration,
   PsdLayeredDocument,
   PsdLayerEffect,
   PsdLayerNode,
   PsdNodeMask,
+  PsdSmartObject,
   PsdText,
   PsdTextRun
 } from '../wasm/psd_codec_wasm.js';
@@ -31,16 +33,30 @@ export async function readPsdLayers(bytes: ArrayBuffer | Uint8Array): Promise<Ps
  * {@link readPsdLayers}, everything the caller does not edit comes back: effects, Blend If, patterns, linked files,
  * guides and the color profile, and text, smart objects, shapes, fills and mask settings where the pixels or the
  * coverage are still the ones read. A decoration with `text` makes a type layer that other programs can edit, whose
- * pixels show until they do. `sameCanvas` tells whether the canvas has the source's origin and size.
+ * pixels show until they do, and one with `smartObject` a smart object, whose file `files` have where the source does
+ * not. `sameCanvas` tells whether the canvas has the source's origin and size.
  */
 export async function decoratePsdLayers(
   file: Uint8Array,
   decorations: readonly PsdLayerDecoration[],
   source: Uint8Array | undefined,
-  sameCanvas: boolean
+  sameCanvas: boolean,
+  files: readonly PsdEmbeddedFile[] = []
 ): Promise<Uint8Array> {
   const codec = await loadPsd();
-  return codec.decoratePsdLayers(file, decorations, source, sameCanvas);
+  return codec.decoratePsdLayers(file, decorations, source, sameCanvas, files);
+}
+
+/** The file that smart objects of `source` name `id`, a PNG, JPEG, PSD or PSB; undefined when it has none. */
+export async function psdLinkedFile(source: Uint8Array, id: string): Promise<{ name: string; bytes: Uint8Array } | undefined> {
+  const codec = await loadPsd();
+  return codec.psdLinkedFile(source, id);
+}
+
+/** The straight RGBA of a PSD or PSB as its flattened image shows it, such as that of a smart object's contents. */
+export async function psdPicture(bytes: Uint8Array): Promise<{ width: number; height: number; pixels: Uint8Array }> {
+  const codec = await loadPsd();
+  return codec.psdPicture(bytes);
 }
 
 /**

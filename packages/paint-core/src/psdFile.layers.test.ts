@@ -8,6 +8,7 @@ import { composeStack, quantized, tileSources } from './layerStack';
 import { shownLayers } from './layerTree';
 import { readPaintFile, writePaintFile } from './paintFile';
 import { readPsdFile, writePsdFile } from './psdFile';
+import { cornersOf, pictureFile, smartObjectFiles } from './smartObject';
 import { snapshotDocument } from './storage';
 import { TILE_BYTES, type TileData } from './tilePixels';
 
@@ -30,6 +31,55 @@ const bytesOf = async (blob: Blob) => new Uint8Array(await blob.arrayBuffer());
 type Drawing = Awaited<ReturnType<typeof readPsdFile>>;
 
 describe('Photoshop documents as drawings', () => {
+  it('opens a smart object with its picture, and saves it as one wherever it went', async () => {
+    const drawing = await open('smart-object.psd');
+    const layer = drawing.layers.find(({ smartObject }) => smartObject)!;
+    expect(layer).toMatchObject({ name: 'motif', smartObject: { linked: true, width: 128, height: 125 }, psd: { content: 'smart-object' } });
+    const corners = [31.921, 8.852, 118.855, 32.146, 96.079, 117.148, 9.145, 93.854];
+    cornersOf(layer.smartObject!).forEach((value, index) => expect(value).toBeCloseTo(corners[index]!, 3));
+    const { bytes } = await smartObjectFiles({ pictures: new Map(), psdSource: drawing.psdSource }, read).bytes(layer.smartObject!);
+    expect(String.fromCharCode(...bytes.subarray(0, 4))).toBe('8BPS');
+
+    const doc = createDocument();
+    doc.replace(drawing.nodes, layer.id, false, undefined, false, undefined, drawing.psdSource);
+    const [key, before] = [...layer.tiles][0]!;
+    const painted = [{ layerId: layer.id, key, before, after: new Uint8Array(TILE_BYTES).fill(255) }];
+    const next = { ...layer.smartObject!, matrix: [1, 0, 0, 0, 1, 3, 0.001, 0, 1] as const };
+    doc.commit(painted, undefined, { layerId: layer.id, smartObject: next });
+    const portable = await writePaintFile(snapshotDocument(doc.nodes, layer.id, defaultCamera(), {}, false, undefined, false, doc.psdSource), read);
+    const kept = await readPaintFile(portable, async (tile) => tile);
+    expect(kept.nodes).toContainEqual(expect.objectContaining({ id: layer.id, smartObject: next }));
+
+    const saved = (nodes: readonly DocumentNode[]) => writePsdFile(nodes, read, undefined, false, undefined, { source: drawing.psdSource });
+    const again = (await readPsdFile(await saved(doc.nodes), view)).layers.find(({ name }) => name === 'motif')!;
+    expect(again.smartObject).toMatchObject({ file: next.file, linked: true });
+    cornersOf(again.smartObject!).forEach((value, index) => expect(value).toBeCloseTo(cornersOf(next)[index]!, 6));
+
+    // Turned into pixels it is none any more, also where they still look as Photoshop drew them.
+    doc.undo();
+    doc.changeLayer({ type: 'rasterize', id: layer.id });
+    const plain = (await readPsdFile(await saved(doc.nodes), view)).layers.find(({ name }) => name === 'motif')!;
+    expect(plain).not.toHaveProperty('smartObject');
+    expect(plain.psd).not.toHaveProperty('content');
+  });
+
+  it('saves a placed picture as a smart object with its file, relative to the canvas', async () => {
+    const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, ...Array.from({ length: 5000 }, (_, index) => index % 251)]);
+    const [file, picture] = await pictureFile(new Blob([png], { type: 'image/png' }), 'Photo');
+    const smartObject = { file, width: 40, height: 20, matrix: [2, 0, 300, 0, 2, 200, 0, 0, 1] as const };
+    const layer = (id: string): Layer => ({
+      id, name: id, visible: true, opacity: 1, blend: 'normal', smartObject, tiles: new Map([['1,0', new Uint8Array(TILE_BYTES).fill(255)]])
+    });
+    const pictures = new Map([[file, picture]]);
+    const region = { left: 256, top: 0, width: 256, height: 256 };
+    const blob = await writePsdFile([layer('a'), layer('b')], read, region, false, undefined, { pictures });
+    const { layers, psdSource } = await readPsdFile(blob, view);
+    expect(layers.map(({ smartObject }) => smartObject && cornersOf(smartObject))).toEqual(Array(2).fill([44, 200, 124, 200, 124, 240, 44, 240]));
+    expect(new Set(layers.map(({ smartObject }) => smartObject!.file)).size).toBe(1);
+    expect(await smartObjectFiles({ pictures: new Map(), psdSource }, read).bytes(layers[0]!.smartObject!)).toMatchObject({ name: 'Photo.png', bytes: png });
+    await expect(writePsdFile([layer('a')], read, region)).rejects.toThrow('missing');
+  });
+
   it.each(Object.keys(samples))('%s keeps its look in Photoshop through an untouched save', async (name) => {
     const drawing = await open(name);
     const saved = await bytesOf(

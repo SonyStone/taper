@@ -86,6 +86,9 @@ import { hasDashes, hasGradient, hasOwnFinish, hasOwnFont, hasOwnWidths, isMixed
  *
  * Version 20 has the shape of version 19 with smart objects, a raster's `smartObject`, and `pictures`, the files they
  * show, whose pieces are saved as tiles are. Written only for a drawing with such a layer.
+ *
+ * Version 21 has the shape of version 20 with smart objects whose file is in `psdSource`, written only for a drawing
+ * with one.
  */
 export type SavedDocument = ReturnType<typeof snapshotDocument>;
 
@@ -135,10 +138,11 @@ export function snapshotDocument(
   const brushed = nodes.some((node) => node.kind !== 'group' && node.strokes);
   const images = [...brushImages].map(([id, image]) => ({ id, ...image }));
   const smart = nodes.some((node) => node.kind !== 'group' && node.smartObject);
+  const linked = nodes.some((node) => node.kind !== 'group' && node.smartObject?.linked);
   const files = [...pictures].map(([id, picture]) => ({ id, ...picture }));
   const shaded = nodes.some((node) => node.kind !== 'group' && node.shapes?.some(hasGradient));
   return {
-    version: (smart || files.length ? 20 : dashed ? 19 : brushed ? 18 : shaded ? 17 : looked ? 16 : tapered ? 15 : finished ? 14 : spaced ? 13 : mixed ? 12 : lettered ? 11 : written ? 10 : drawn ? 9 : framed ? 8 : blendsAnew ? 7 : masked ? 6 : clipsToFolder ? 5 : 4) as 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20,
+    version: (linked ? 21 : smart || files.length ? 20 : dashed ? 19 : brushed ? 18 : shaded ? 17 : looked ? 16 : tapered ? 15 : finished ? 14 : spaced ? 13 : mixed ? 12 : lettered ? 11 : written ? 10 : drawn ? 9 : framed ? 8 : blendsAnew ? 7 : masked ? 6 : clipsToFolder ? 5 : 4) as 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21,
     ...(psdIdentity ? { psdIdentity: structuredClone(psdIdentity) } : {}),
     tileSize: TILE_SIZE,
     activeId,
@@ -606,6 +610,8 @@ const rasterFields = {
   /** From version 20. */
   smartObject: z.object({
     file: z.string().min(1).max(128),
+    /** From version 21. */
+    linked: z.literal(true).optional(),
     width: z.number().int().positive(),
     height: z.number().int().positive(),
     matrix: z.tuple([
@@ -686,7 +692,7 @@ const savedSchema = z.union([
   }),
   z.object({
     ...savedFields,
-    version: z.union([z.literal(6), z.literal(7), z.literal(8), z.literal(9), z.literal(10), z.literal(11), z.literal(12), z.literal(13), z.literal(14), z.literal(15), z.literal(16), z.literal(17), z.literal(18), z.literal(19), z.literal(20)]),
+    version: z.union([z.literal(6), z.literal(7), z.literal(8), z.literal(9), z.literal(10), z.literal(11), z.literal(12), z.literal(13), z.literal(14), z.literal(15), z.literal(16), z.literal(17), z.literal(18), z.literal(19), z.literal(20), z.literal(21)]),
     activeMask: z.boolean().optional(),
     psdSource: z
       .object({

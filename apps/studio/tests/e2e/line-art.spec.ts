@@ -65,6 +65,40 @@ test('a drawing made of shapes goes along a line, bends as that does, is remembe
   }).toPass();
 });
 
+test('the pencil draws with a drawing at once, as thick as the pen presses', async ({ paint }) => {
+  const { page } = paint;
+  await paint.goto();
+  await dispatch(paint, 'color.set', { color: '#a03020' });
+  await dispatch(paint, 'shape.configure', { kind: 'pencil', width: 60, smoothing: 2 });
+  await dispatch(paint, 'tool.choosePencil');
+  await dispatch(paint, 'shape.setLineArt', { art: 'Leaves' });
+  const pen = (events: [type: string, x: number, pressure: number][]) => page.evaluate((events) => {
+    const canvas = document.querySelector('main canvas')!;
+    canvas.setPointerCapture = () => undefined;
+    canvas.hasPointerCapture = () => true;
+    canvas.releasePointerCapture = () => undefined;
+    for (const [type, x, pressure] of events) {
+      canvas.dispatchEvent(new PointerEvent(type, {
+        pointerId: 7, pointerType: 'pen', isPrimary: true, bubbles: true, cancelable: true, clientX: x, clientY: 300, pressure, button: type === 'pointermove' ? -1 : 0, buttons: 1
+      }));
+    }
+  }, events);
+  await pen([['pointerdown', 400, 0.2], ...Array.from({ length: 60 }, (_, step): [string, number, number] => ['pointermove', 405 + step * 5, step < 30 ? 0.2 : 1])]);
+  const drawn = page.locator('[data-art]');
+  await expect(drawn).toHaveCount(1);
+  const box = (await drawn.boundingBox())!;
+  expect([box.width > 270, box.height > 45]).toEqual([true, true]);
+
+  await pen([['pointerup', 700, 0]]);
+  await paint.waitSettled();
+  await expect(drawn).toHaveCount(0);
+  const shape = await page.evaluate(() => window.__paintDebug!.getState().layers.flatMap(({ shapes = [] }) => shapes).at(-1)!);
+  expect(shape.stroke).toMatchObject({ color: '#a03020', width: 60, art: { name: 'Leaves', repeats: { gap: 0 } } });
+  // Rows of the drawing beside the line, near its thin start and its thick end.
+  const inkIn = async (from: number, y: number) => (await Promise.all(Array.from({ length: 20 }, (_, index) => colorAt(paint, from + index * 4, y)))).filter(Boolean).length;
+  expect([await inkIn(410, 280), (await inkIn(600, 280)) > 5]).toEqual([0, true]);
+});
+
 function dispatch({ page }: PaintPage, id: string, params?: unknown) {
   return page.evaluate(([id, params]) => window.__paintDebug!.dispatch(id as string, params), [id, params] as const);
 }

@@ -98,7 +98,9 @@ export function createPencil(options: {
           const goal = goalOf(contact, shown);
           setClosing(goal && away(goal, point) <= endReach / options.scale() ? goal : undefined);
           if (shown.length > 1) {
-            shapes.draw(shapeOf(contact.id, contact.end?.shape ?? shapes.nextPaint(), asDrawn(shown, 1 / options.scale(), widens(shown))));
+            const paint = contact.end?.shape ?? shapes.nextPaint();
+            // A drawing bends along the path that will be kept, not along every shake of the hand.
+            shapes.draw(shapeOf(contact.id, paint, paint.stroke?.art ? fitted(shown, false) : asDrawn(shown, 1 / options.scale(), widens(shown))));
           }
         }
       },
@@ -138,10 +140,7 @@ export function createPencil(options: {
     const goal = goalOf({ points: drawn, start, end }, drawn);
     const closes = !!goal && away(goal, last) <= reach;
     const closed = closes && !end;
-    const nodes = fitPath(drawn, precision(shapes.settings().smoothing) / options.scale(), closed);
-    const line: PathLine = {
-      closed, nodes, ...(widens(drawn) && { widths: pressureWidths(drawn, lineParts({ closed, nodes }), closed) })
-    };
+    const line = fitted(drawn, closed);
     if (!end) {
       void shapes.add(shapeOf(id, shapes.nextPaint(), line));
       return;
@@ -155,6 +154,12 @@ export function createPencil(options: {
       const lines = path.lines.with(end.line, goneOn(end.first ? reversed(before) : before, line, closes));
       void shapes.put({ layerId: held.layerId, shape: path.close(lines) });
     }
+  }
+
+  /** The path of few points that a line drawn like this becomes. */
+  function fitted(drawn: readonly Sample[], closed: boolean): PathLine {
+    const nodes = fitPath(drawn, precision(shapes.settings().smoothing) / options.scale(), closed);
+    return { closed, nodes, ...(widens(drawn) && { widths: pressureWidths(drawn, lineParts({ closed, nodes }), closed) }) };
   }
 
   /** Whether a line drawn like this is as wide as the pen pressed. */

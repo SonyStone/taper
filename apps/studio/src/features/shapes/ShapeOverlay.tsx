@@ -1,5 +1,5 @@
 import type { Point } from '@taperpaint/core/camera';
-import { applyMatrix, filledParts, placedOutline, strokeBand, textLine, type Curves, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { applyMatrix, artAreas, filledParts, placedOutline, strokeBand, textLine, type Curves, type VectorShape } from '@taperpaint/core/vectorShapes';
 import { isGradient, type Paint } from '@taperpaint/core/vectorPaint';
 import { bandData } from '@taperpaint/core/vectorTiles';
 import type { CanvasMark } from '@taperpaint/core/canvasMarks';
@@ -100,14 +100,15 @@ export function ShapeOverlay(props: {
             <PaintDefinition id={fillId} paint={shape().fill} toScreen={props.toScreen} />
             <PaintDefinition id={lineId} paint={shape().stroke?.color} toScreen={props.toScreen} />
             <For each={filledParts(shape())}>{({ fill, part }) => <path d={screenPath(part, props.toScreen)} fill={paintName(fill, fillId)} />}</For>
-            <Show when={strokeBand(shape())}>
+            <For each={artAreas(shape())}>{({ fill, curves }) => <path data-art d={screenCurves(curves, props.toScreen)} fill={paintName(fill, lineId)} />}</For>
+            <Show when={!shape().stroke?.art && strokeBand(shape())}>
               {(line) => <path d={bandPath(line().band, props.toScreen)} fill={paintName(shape().stroke?.color, lineId)} />}
             </Show>
             <path
               data-drawing
               d={linePath(shape(), props.toScreen)}
               fill="none"
-              stroke={paintName(shape().stroke?.color, lineId)}
+              stroke={shape().stroke?.art ? 'none' : paintName(shape().stroke?.color, lineId)}
               stroke-width={(shape().stroke?.width ?? 0) * props.scale}
               stroke-linecap={shape().stroke?.cap ?? 'round'}
               stroke-linejoin={shape().stroke?.join ?? 'round'}

@@ -88,8 +88,7 @@ export function createVirtualPages(
       overview?: { maxPages: number; pages: VirtualPage[] };
     }
   >();
-  const hashes = new Map<string, { revision: number; value: Promise<string> }>();
-  const arrayIds = new WeakMap<Uint8Array, string>();
+  const hashes = new Map<string, { revision: number; value: Promise<string | undefined> }>();
   let restoredPages = 0;
   const cache = new Map<string, Uint8Array>();
   const pending = new Map<string, Promise<Uint8Array>>();
@@ -116,18 +115,16 @@ export function createVirtualPages(
 
     return value;
   };
-  const contentKey = (page: VirtualPage): Promise<string> => {
+  /**
+   * The key of what a page holds, or undefined while some of its tiles are not in storage themselves, as those of a
+   * preview: a page made of these could not be found again.
+   */
+  const contentKey = (page: VirtualPage): Promise<string | undefined> => {
     const index = layers.get(page.layerId);
     if (!index?.counts.has(address(page))) return Promise.resolve(emptyKey);
     if (page.level === 0) {
       const source = index.source.get(`${page.x},${page.y}`)!;
-      if (!(source instanceof Uint8Array)) return Promise.resolve(source.storageId);
-      let id = arrayIds.get(source);
-      if (!id) {
-        id = crypto.randomUUID();
-        arrayIds.set(source, id);
-      }
-      return Promise.resolve(id);
+      return Promise.resolve(source instanceof Uint8Array ? undefined : source.storageId);
     }
     const node = `${page.layerId}/${address(page)}`;
     const revision = index.versions.get(address(page))!;
@@ -137,6 +134,10 @@ export function createVirtualPages(
       // Break cold metadata walks into budgeted nodes before descending the sparse tree.
       await work.run(() => {});
       const ids = await partKeys(page);
+      if (!ids) {
+        return undefined;
+      }
+
       const digest = await crypto.subtle.digest(
         'SHA-256',
         new TextEncoder().encode(JSON.stringify(['paint-overview-box-v1', page.level, ...ids]))
@@ -147,19 +148,22 @@ export function createVirtualPages(
     return value;
   };
 
-  /** The content keys of the four pages one level finer that make up `page`. */
+  /** The content keys of the four pages one level finer that make up `page`, if all have one. */
   async function partKeys(page: VirtualPage) {
     const ids: string[] = [];
     // Limit cold hash traversal to one child per root; do not queue the entire tree at once.
     for (let i = 0; i < 4; i++) {
-      ids.push(
-        await contentKey({
-          ...page,
-          level: page.level - 1,
-          x: page.x * 2 + (i % 2),
-          y: page.y * 2 + Math.floor(i / 2)
-        })
-      );
+      const id = await contentKey({
+        ...page,
+        level: page.level - 1,
+        x: page.x * 2 + (i % 2),
+        y: page.y * 2 + Math.floor(i / 2)
+      });
+      if (id === undefined) {
+        return undefined;
+      }
+
+      ids.push(id);
     }
 
     return ids;
@@ -167,9 +171,9 @@ export function createVirtualPages(
 
   /** Stores a derived page with what it was made of. The parts hashed for `key` answer from memory. */
   async function store(page: VirtualPage, key: string, pixels: Uint8Array) {
-    const parts = (await partKeys(page)).filter((part) => part !== emptyKey);
+    const parts = (await partKeys(page))?.filter((part) => part !== emptyKey);
     // An edit during the wait makes other parts, which must not be taken for those of the old key.
-    if ((await contentKey(page)) === key) {
+    if (parts && (await contentKey(page)) === key) {
       await storage!.write(key, pixels, parts);
     }
   }
@@ -392,8 +396,10 @@ export function createVirtualPages(
     /** Keeps the current coarse roots durable when older derived versions are pruned. */
     async retain(pages: VirtualPage[], prepared?: PreparedOverview) {
       const keys = storage && (storage.retain || prepared) ? await Promise.all(pages.map(contentKey)) : undefined;
-      if (keys) {
-        storage?.retain?.(keys);
+      const stored = keys?.filter((key) => key !== undefined);
+      // Those of a preview come and go, and the drawing keeps its own.
+      if (stored && stored.length === keys!.length) {
+        storage?.retain?.(stored);
       }
 
       if (prepared) {
@@ -405,8 +411,9 @@ export function createVirtualPages(
           const pixels = prepared.interiors.get(address(page));
           if (pixels) {
             remember(pixelToken(page), pixels);
-            if (storage && keys) {
-              await store(page, keys[i]!, await work.run(() => packTile(pixels)));
+            const key = keys?.[i];
+            if (storage && key !== undefined) {
+              await store(page, key, await work.run(() => packTile(pixels)));
             }
           }
         }

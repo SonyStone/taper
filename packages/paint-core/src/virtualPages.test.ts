@@ -1,8 +1,9 @@
-import { it, expect } from 'vitest';
+import { it, expect, vi } from 'vitest';
+import { TILE_SIZE } from './brush';
 import { createVirtualPages, prepareLayerOverview, viewLod } from './virtualPages';
 import { createDocument } from './document';
 import { defaultCamera } from './camera';
-import { unpackTile } from './tilePixels';
+import { unpackTile, type TileData } from './tilePixels';
 
 it('combines four children, including negative tile coordinates, and refreshes after undo', async () => {
   const doc = createDocument();
@@ -258,4 +259,22 @@ it('keeps storage identities when preparing the overview of a tile-aligned move'
   expect(prepared!.tiles.get('0,0')).toBe(changes[0]!.after);
   const row = prepared!.interiors.get('4/0,0')!;
   expect([row[0], row[16 * 4], row[255 * 4]]).toEqual([1, 2, 16]);
+});
+
+it('stores no pages of tiles that are not in storage themselves, as those a preview shows', async () => {
+  const pixels = new Uint8Array(TILE_SIZE * TILE_SIZE * 4).fill(200);
+  const storage = { read: vi.fn(async () => undefined), write: vi.fn(), retain: vi.fn() };
+  const pages = createVirtualPages(async (data) => (data instanceof Uint8Array ? data : pixels), 1 << 24, storage);
+  const saved = { storageId: 'saved', byteLength: pixels.byteLength };
+  const page = { layerId: 'layer', level: 1, x: 0, y: 0 };
+  pages.sync([{ id: 'layer', tiles: new Map<string, TileData>([['0,0', saved], ['1,0', pixels]]) }]);
+  expect((await pages.pagePixels(page))[0]).toBe(200);
+  await pages.retain([page]);
+  expect(storage.write).not.toHaveBeenCalled();
+  expect(storage.retain).not.toHaveBeenCalled();
+  pages.sync([{ id: 'layer', tiles: new Map<string, TileData>([['0,0', saved]]) }]);
+  await pages.pagePixels(page);
+  await pages.retain([page]);
+  expect(storage.write).toHaveBeenCalledWith(expect.any(String), expect.any(Uint8Array), ['saved']);
+  expect(storage.retain).toHaveBeenCalledOnce();
 });

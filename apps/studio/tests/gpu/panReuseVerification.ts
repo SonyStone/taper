@@ -126,6 +126,49 @@ export async function verifyManyLayers(report: (message: string) => void) {
   await showLayers(400, 1, report);
   // Four pages of every level meet at the origin.
   await showLayers(300, -1, report);
+  await crowd(report);
+}
+
+/**
+ * Moves over more layers than there is room for at the sharpness of the screen, so that how sharp each is changes from
+ * step to step. No step may draw the whole view for it, and once the view rests all of it must be as sharp as if it had
+ * never moved.
+ */
+async function crowd(report: (message: string) => void) {
+  const doc = createDocument();
+  for (let index = 0; index < 700; index++) {
+    if (index) {
+      doc.changeLayer({ type: 'add' });
+    }
+
+    const [x, y] = [index % 5, Math.floor(index / 5) % 4];
+    paint(doc, doc.activeId, [index % 256, (index * 7) % 256, 90], (x, y) => ((x >> 3) + (y >> 3) + index) % 11 ? 0 : 90, [`${x},${y}`, `${x + 1},${y}`, `${x},${y + 1}`, `${x + 1},${y + 1}`]);
+  }
+
+  const view = await open();
+  const fresh = await open();
+  try {
+    let camera: Camera = { x: 500, y: 500, zoom: 0.5, angle: 0, mirrored: false };
+    await view.settle(doc.layers, camera);
+    let whole = 0;
+    for (let step = 0; step < 12; step++) {
+      camera = { ...camera, x: camera.x + 34, y: camera.y + 10 };
+      await view.render(doc.layers, camera);
+      whole += Number(view.update().full);
+    }
+
+    await view.settle(doc.layers, camera);
+    await fresh.settle(doc.layers, camera);
+    const difference = largest(await view.pixels(), await fresh.pixels());
+    const message = `700 layers in little room: ${whole} of 12 steps drew the whole view, ${difference} from the view that never moved`;
+    report(message);
+    if (whole || difference > 1) {
+      throw new Error(message);
+    }
+  } finally {
+    view.destroy();
+    fresh.destroy();
+  }
 }
 
 /** `count` layers, each on the tiles from `corner` on. */

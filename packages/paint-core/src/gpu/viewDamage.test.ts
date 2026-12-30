@@ -100,7 +100,7 @@ it('redraws the place of a page that came in, with what else changed', () => {
   view.presented(plan(view));
   view.markArea({ minX: 0, minY: 0, maxX: 256, maxY: 256 });
   const page = plan(view);
-  expect([page.full, page.untouched]).toEqual([false, false]);
+  expect([page.full, page.changed]).toEqual([false, { region: page.region }]);
   expect(page.region).toEqual({ x: 508, y: 508, width: 264, height: 264 });
 
   view.markArea({ minX: -256, minY: 0, maxX: 0, maxY: 256 });
@@ -108,5 +108,5 @@ it('redraws the place of a page that came in, with what else changed', () => {
   const next = plan(view);
   expect(next.region).toEqual({ x: 252, y: 508, width: 264, height: 264 });
   view.presented(next);
-  expect(plan(view).untouched).toBe(true);
+  expect(plan(view).changed).toEqual({ region: undefined });
 });

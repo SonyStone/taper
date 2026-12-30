@@ -269,9 +269,16 @@ export function createFrameComposer(
     const overlay = exact || deps.floating.masked() ? undefined : deps.overlay();
     const appearance = `${exact}|${compositionSignature(layers)}${overlay ? `|overlay${maskSignature(overlay.mask)}` : ''}`;
     const signature = `${cameraSignature}|${appearance}`;
-    const damage = target.damage.plan(signature, camera, size, pixels);
     const inHand = !!stroke.current || deps.floating.layerId() !== undefined;
-    const open = shift && damage.full && damage.untouched && !inHand && target.shown?.appearance === appearance ? uncovered(shift.x, shift.y, pixels) : [];
+    if (!exact && !inHand && target.mixed && target.complete && cameraSignature === target.presented) {
+      // The view rests, with all of its pages there.
+      target.damage.recompose();
+    }
+
+    const damage = target.damage.plan(signature, camera, size, pixels);
+    const moved = shift && (shift.x || shift.y) && damage.changed && !inHand && target.shown?.appearance === appearance;
+    // What the moved picture leaves open, and what changed under it.
+    const open = moved ? [...uncovered(shift.x, shift.y, pixels), ...(damage.changed!.region ? [damage.changed!.region] : [])] : [];
     const plan = open.length ? { ...damage, full: false, region: open.at(-1) } : damage;
     const { region } = plan;
     stats.previewTileDraws = 0;
@@ -314,7 +321,6 @@ export function createFrameComposer(
       shifted: open.length > 0,
       lastPart: false
     };
-    const shownLevels = target.shown?.levels;
     target.shown = undefined;
     const viewport = { x: 0, y: 0, width, height };
     const observers = {
@@ -348,19 +354,27 @@ export function createFrameComposer(
       }
     }
 
-    if (!exact && !overlay && !inHand && !state.refining && !state.held && !view.refinesShapes()) {
-      target.shown = { appearance, camera: { ...camera }, size: { ...size }, pixels, levels: pages?.levels };
+    if (region) {
+      // Layers may have room for another sharpness here than where the rest of the picture was drawn.
+      const { levels } = target;
+      target.mixed = !plan.full && (target.mixed || [...(pages?.levels ?? [])].some(([layer, level]) => (levels?.get(layer) ?? level) !== level));
+      target.levels = pages?.levels;
+    }
+
+    // Where a page is missing its place is drawn again as it comes in, but not over an earlier view.
+    const plain = !state.refining || !target.fallback?.active();
+    if (!exact && !overlay && !inHand && plain && !state.held && !view.refinesShapes()) {
+      target.shown = { appearance, camera: { ...camera }, size: { ...size }, pixels };
+      if (target.mixed) {
+        // The frame that this calls for comes once the view rests, or as the next step of its movement.
+        deps.redraw();
+      }
     }
 
     if (state.swapchain) {
       // A held view shows what it did before, so everything stays due.
       if (!state.held) {
         target.damage.presented(plan);
-        if (state.shifted && shownLevels && [...(pages?.levels ?? [])].some(([layer, level]) => (shownLevels.get(layer) ?? level) !== level)) {
-          // Layers have room for another sharpness here than where most of the picture was drawn.
-          target.damage.recompose();
-          deps.redraw();
-        }
       }
 
       if (state.notifyPresent) {

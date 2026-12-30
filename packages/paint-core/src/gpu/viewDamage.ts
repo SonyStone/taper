@@ -56,7 +56,7 @@ export function createViewDamage(limit = 4096) {
         revision,
         content,
         signature: nextSignature,
-        untouched: !due.full && !due.tiles.size && !due.area,
+        changed: due.full ? undefined : { region: dirtyRegion(due.tiles, camera, size, pixels, due.area) },
         full: redraw,
         region: redraw ? { x: 0, y: 0, ...pixels } : dirtyRegion(due.tiles, camera, size, pixels, due.area)
       };
@@ -116,8 +116,11 @@ export type DamagePlan = {
   /** Equal in two frames of a target when every pixel of every layer is the same in both. */
   content: number;
   signature: string;
-  /** Nothing was drawn anew since the last presented frame: only what the signature names may differ. */
-  untouched: boolean;
+  /**
+   * What changed since the last presented frame besides what the signature names, and where in this view that is, if it
+   * is in it; undefined when all of the view may have changed.
+   */
+  changed: { region: DirtyRegion | undefined } | undefined;
   full: boolean;
   region: DirtyRegion | undefined;
 };

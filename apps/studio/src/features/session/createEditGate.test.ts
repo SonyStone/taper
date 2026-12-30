@@ -437,7 +437,7 @@ function setupOverlays(run: Parameters<typeof createTransform>[0]['run']) {
     dispose,
     overlay: createSessionOverlays({
       engine: {
-        send: vi.fn(), runEdit: run, state, canEdit: () => true, isDrawing: () => false,
+        send: vi.fn(), runEdit: run, state, canEdit: () => true, switchingContents: createSignal<undefined>()[0], isDrawing: () => false,
         session,
         onReceipt(listener) {
           listeners.add(listener);

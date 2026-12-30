@@ -1,10 +1,10 @@
 import type { Point, ViewSize } from '../camera';
 import { bitmapTiles, placeImage } from '../imageTiles';
-import { pictureFile } from '../smartObject';
+import { decodePicture, pictureFile } from '../smartObject';
 import { defineDocumentEdit } from './documentEdit';
 
 /**
- * Places a decodable image as a new layer above the active one, centered on `center` in document pixels and scaled
+ * Places a decodable image, or a Photoshop document, as a new layer above the active one, centered on `center` in document pixels and scaled
  * down to fit `fit`, as one undoable change named `name`. The layer is a smart object: the drawing keeps the file, so
  * that the layer can be made larger again.
  */
@@ -19,7 +19,7 @@ export const placeImageEdit = defineDocumentEdit({
     return command as PlaceImageCommand;
   },
   async run({ allocateId = () => crypto.randomUUID() }, command) {
-    const bitmap = await createImageBitmap(command.file).catch(() => {
+    const bitmap = await decodePicture(command.file).catch(() => {
       throw new Error('This file is not an image Paint can read.');
     });
     const { width, height } = bitmap;

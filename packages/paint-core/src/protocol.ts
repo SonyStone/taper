@@ -299,6 +299,8 @@ export type PaintEvent =
       maskOverlay?: boolean;
       /** What strokes and fills on a mask paint; see the `mask-paint` command. */
       maskPaint?: 'reveal' | 'hide';
+      /** Whether the drawing around the open contents of a smart object is dimmed; absent while none are open. */
+      shadesAround?: boolean;
       /** Ids of the layers with tiles in the primary view, in layer order; see `layersInView`. */
       layersInView?: string[];
       /** Strokes of the layers `layerIds` show only roughly until this many steps are done of those there were at most; see `refineStrokes`. */

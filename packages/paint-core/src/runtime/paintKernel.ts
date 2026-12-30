@@ -20,6 +20,7 @@ import type { EngineHandoff } from '../storage';
 import { createFailureReporter, systemClock, type Command, type RuntimeClock } from './context';
 import { drawBlendPictures } from './blendPictures';
 import { drawDrawingPicture } from './drawingPicture';
+import * as contents from './contentsService';
 import * as edit from './editService';
 import * as effectService from './effectService';
 import * as io from './ioService';
@@ -502,6 +503,15 @@ export function assemblePaintKernel(
         case documentOperations.maskPaint.id:
           viewport.setMaskPaint(runtime, { type: 'mask-paint', ...operation.params });
           return { status: 'committed' };
+        case documentOperations.openContents.id:
+          await transactions.run('import', (op) => contents.openContents(runtime, operation.params, op), requestId);
+          return { status: 'committed' };
+        case documentOperations.closeContents.id:
+          await transactions.run('import', (op) => contents.closeContents(runtime, op), requestId);
+          return { status: 'committed' };
+        case documentOperations.shadeAround.id:
+          viewport.setShadesAround(runtime, operation.params.on);
+          return { status: 'committed' };
         case documentOperations.blending.id:
           await edit.setBlending(runtime, { type: 'blending', ...operation.params }, requestId);
           return settleOperationChange(execution.committed, 'The blending mode is unchanged.');
@@ -827,6 +837,7 @@ export function assemblePaintKernel(
       case 'warm-frame': return viewport.warmFrame(runtime);
       case 'prepare-strokes': return strokeSketch.prepareStrokes(runtime);
       case 'refine-strokes': return strokeRefinement.refineStrokes(runtime);
+      case 'surround': return viewport.retakeSurround(runtime);
       case 'autosave': return storage.autosave(runtime);
       case 'effects': return effectService.updateEffects(runtime);
       case 'save-view': return storage.persistView(runtime, work.timer);
@@ -893,8 +904,8 @@ function takesPixels(command: PaintRuntimeCommand): boolean {
 }
 
 function operationTakesPixels(operation: DocumentOperation): boolean {
-  const { png, psd, download, selectionPixels, layer } = documentOperations;
-  return [png.id, psd.id, download.id, selectionPixels.id].includes(operation.id as never) ||
+  const { png, psd, download, selectionPixels, layer, openContents, closeContents } = documentOperations;
+  return [png.id, psd.id, download.id, selectionPixels.id, openContents.id, closeContents.id].includes(operation.id as never) ||
     (operation.id === layer.id && layerActionTakesPixels(operation.params as LayerAction));
 }
 

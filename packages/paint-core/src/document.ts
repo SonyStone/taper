@@ -32,7 +32,8 @@ import { isRough, packTile, type TileData } from './tilePixels';
 import { movePsdText } from './psdText';
 import { moveShapeBy, type VectorShape } from './vectorShapes';
 import type { BrushImage } from './brushImages';
-import type { PictureFile, SmartObject } from './smartObject';
+import type { Camera } from './camera';
+import { cameraWithin, sizedAs, type PictureFile, type SmartContents, type SmartObject } from './smartObject';
 import { canonicalJson, snapshotFeatures } from './documentFeatures';
 export type { BlendMode } from '@taperpaint/gpu/blendModes';
 export type { LayerAction } from './operations/layerAction';
@@ -263,6 +264,38 @@ type HistoryEntry = {
   bytes: number;
 };
 
+/** A smart object whose contents are the drawing being worked on, and the one it is in the drawing around them. */
+export type OpenContents = Pick<SmartContents, 'name' | 'width' | 'height'> & {
+  /** The smart object's layer in the drawing around. */
+  layerId: string;
+  /** What the view showed of that drawing as the contents were opened. */
+  camera: Camera;
+  /** They are not what the smart object shows any more, whatever the history here says. */
+  changed?: true;
+};
+
+/** Whether `contents`, open as `open` says, are not what the smart object shows any more. */
+function wereChanged(open: OpenContents, contents: Pick<Level, 'undo' | 'baseHistoryId'>) {
+  return !!open.changed || contents.undo.length > 0 || contents.baseHistoryId > 0;
+}
+
+/** One of the drawings of a document: that of its contents worked on, or one around it, which waits. */
+type Level = {
+  nodes: DocumentNode[];
+  active: string;
+  maskTarget: boolean;
+  psdSource?: PsdSource;
+  linearBlending: boolean;
+  features: Readonly<Record<string, unknown>>;
+  undo: HistoryEntry[];
+  redo: HistoryEntry[];
+  historyBytes: number;
+  nextHistoryId: number;
+  baseHistoryId: number;
+  historySource: HistorySource;
+  effectCoverage: EffectCoverage;
+};
+
 /** Creation identity and allocated layer IDs retained in Paint checkpoints and portable drawings. */
 export type PsdDocumentIdentity = {
   /** Original Paint creation facts; opening a legacy/imported drawing starts a new Paint identity. */
@@ -279,6 +312,9 @@ export type PsdDocumentIdentity = {
  * The tree is one list of nodes, raster layers and folders, in canonical order (see `layerTree`). Every command that
  * changes it, or a node's properties, is one undo step that records the whole list before and after; history replays
  * those lists, so undoing restores structure and pixels together.
+ *
+ * While the contents of a smart object are open (`enter`), they are what all of this is about: they have a tree, features
+ * and history of their own, and the drawing around them waits until `leave`. Contents may have smart objects to open again.
  */
 export function createDocument({ paged, allocateId = () => crypto.randomUUID(), features: initialFeatures }: {
   paged?: boolean;
@@ -313,6 +349,23 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
     redo: HistoryEntry[] = [];
   let historyBytes = 0;
   let effectCoverage: EffectCoverage = new Map();
+  /** The drawings around the open contents, the outermost first, each with the contents that are open in it. */
+  let outer: (Level & { open: OpenContents })[] = [];
+  const level = (): Level => ({
+    nodes, active, maskTarget, ...(psdSource && { psdSource }), linearBlending, features, undo: [...undo], redo: [...redo],
+    historyBytes, nextHistoryId, baseHistoryId, historySource, effectCoverage
+  });
+  const resume = (next: Level) => {
+    ({ nodes, active, maskTarget, linearBlending, features, historyBytes, nextHistoryId, baseHistoryId, historySource, effectCoverage } = next);
+    psdSource = next.psdSource;
+    undo.splice(0, undo.length, ...next.undo);
+    redo.splice(0, redo.length, ...next.redo);
+    advanceLayers();
+  };
+  /** Every list of nodes that a state of some level has, or that undo or redo brings back. */
+  const nodeLists = () => [level(), ...outer].flatMap(({ nodes, undo, redo }) => [
+    nodes as readonly (DocumentNode | LayerInfo)[], ...[...undo, ...redo].flatMap(({ before, after }) => [before, after])
+  ]);
   /** `shownLayers` of `nodes`, made again whenever a change replaces `nodes` or the coverage of effects. */
   let shown = { nodes, layers: shownLayers(nodes) };
   const shownNow = () => {
@@ -424,19 +477,29 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
     },
     /** Replaces resident snapshots with immutable disk references, including history. */
     persist(capture: (pixels: TileData) => TileData) {
-      for (const tiles of [...planes(nodes).values(), ...historySource.layers.map((layer) => layer.tiles)])
+      const captureAll = (tiles: Map<string, TileData>) => {
         for (const [key, pixels] of tiles) tiles.set(key, capture(pixels));
-      for (const entry of [...undo, ...redo])
-        for (const tile of entry.tiles) {
-          if (tile.before) tile.before = capture(tile.before);
-          if (tile.after) tile.after = capture(tile.after);
-        }
-      if (psdSource) {
-        psdSource = { ...psdSource, pieces: psdSource.pieces.map(capture) };
+      };
+      const captured = <Cut extends { pieces: readonly TileData[] }>(cut: Cut) => ({ ...cut, pieces: cut.pieces.map(capture) });
+      for (const { nodes, historySource, undo, redo } of [level(), ...outer]) {
+        [...planes(nodes).values(), ...historySource.layers.map((layer) => layer.tiles)].forEach(captureAll);
+        for (const entry of [...undo, ...redo])
+          for (const tile of entry.tiles) {
+            if (tile.before) tile.before = capture(tile.before);
+            if (tile.after) tile.after = capture(tile.after);
+          }
       }
 
-      brushImages = new Map([...brushImages].map(([id, image]) => [id, { ...image, pieces: image.pieces.map(capture) }]));
-      pictures = new Map([...pictures].map(([id, picture]) => [id, { ...picture, pieces: picture.pieces.map(capture) }]));
+      psdSource = psdSource && captured(psdSource);
+      outer = outer.map((level) => ({ ...level, ...(level.psdSource && { psdSource: captured(level.psdSource) }) }));
+      brushImages = new Map([...brushImages].map(([id, image]) => [id, captured(image)]));
+      pictures = new Map([...pictures].map(([id, { contents, ...picture }]) => {
+        [...planes(contents?.nodes ?? []).values()].forEach(captureAll);
+        return [id, {
+          ...captured(picture),
+          ...(contents && { contents: { ...contents, ...(contents.psdSource && { psdSource: captured(contents.psdSource) }) } })
+        }];
+      }));
     },
     /**
      * Puts the tiles `to` in place of `from`, which only showed about the same (see `isRough`), in the layer and in every
@@ -505,19 +568,27 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
     },
     /** Current, undoable and selected-source versions that must survive storage garbage collection. */
     *snapshots(): Generator<TileData> {
-      for (const tiles of [...planes(nodes).values(), ...historySource.layers.map((layer) => layer.tiles)])
-        yield* tiles.values();
-      for (const entry of [...undo, ...redo])
-        for (const tile of entry.tiles) {
-          if (tile.before) yield tile.before;
-          if (tile.after) yield tile.after;
-        }
-      if (psdSource) {
-        yield* psdSource.pieces;
+      for (const { nodes, historySource, undo, redo, psdSource } of [level(), ...outer]) {
+        for (const tiles of [...planes(nodes).values(), ...historySource.layers.map((layer) => layer.tiles)])
+          yield* tiles.values();
+        for (const entry of [...undo, ...redo])
+          for (const tile of entry.tiles) {
+            if (tile.before) yield tile.before;
+            if (tile.after) yield tile.after;
+          }
+        yield* psdSource?.pieces ?? [];
       }
 
       for (const { pieces } of [...brushImages.values(), ...pictures.values()]) {
         yield* pieces;
+      }
+
+      for (const { contents } of pictures.values()) {
+        for (const tiles of planes(contents?.nodes ?? []).values()) {
+          yield* tiles.values();
+        }
+
+        yield* contents?.psdSource?.pieces ?? [];
       }
     },
     /**
@@ -664,6 +735,11 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
          * and pixel edits refused.
          */
         activePaintable: maskTarget ? nodeShows(nodes, active) : !!layer?.visible && !drawnFromContent(layer),
+        /**
+         * The contents of a smart object that are open, which all of this is about, whether the view shows them in their
+         * place in the drawing around them, and how many levels deep they are.
+         */
+        ...(outer.length && { contents: { ...outer.at(-1)!.open, inPlace: !!cameraWithin(outer.at(-1)!.open.camera, this.openObject!), depth: outer.length } }),
         /** Layers blend in linear light ("Smooth color") rather than in encoded sRGB; see `setLinearBlending`. */
         linearBlending,
         canUndo: undo.length > 0,
@@ -676,10 +752,12 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
      * Commits pixels and an optional new raster layer, which goes right above the active node in the same folder, or
      * into the active frame, as one atomic history entry. `content` gives a layer its next shapes, whose pixels `tiles`
      * has, or says where the text of a Photoshop document went with them; pixels without it make it an ordinary layer.
+     * Several say so of a layer each.
      * `hides` is a layer that no longer shows, as the added one stands in for it.
      */
-    commit(tiles: TileChange[], addedLayer?: RasterInfo, content?: LayerContent, hides?: string) {
-      if (!tiles.length && !content) return;
+    commit(tiles: TileChange[], addedLayer?: RasterInfo, content?: LayerContent | readonly LayerContent[], hides?: string) {
+      const contents = new Map((Array.isArray(content) ? content as readonly LayerContent[] : content ? [content as LayerContent] : []).map((content) => [content.layerId, content]));
+      if (!tiles.length && !contents.size) return;
       if (addedLayer && (rasters(nodes).length >= MAX_LAYERS || node(addedLayer.id)))
         throw new Error(`Cannot add this layer. A drawing can contain at most ${MAX_LAYERS} unique layers.`);
       const masks = maskOwners(nodes);
@@ -719,7 +797,8 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
       const painted = new Set(tiles.map(({ layerId }) => layerId));
       entry.after = entry.after.map((info) => {
         const next = painted.has(info.id) ? withoutContent(info) : info;
-        if (info.id !== content?.layerId) {
+        const content = contents.get(info.id);
+        if (!content) {
           return next;
         }
 
@@ -1276,7 +1355,8 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
     },
     /** Those that strokes of the drawing name, or of a state that undo or redo brings back, for a checkpoint. */
     neededBrushImages(): ReadonlyMap<string, BrushImage> {
-      const lists = new Set([nodes, ...[...undo, ...redo].flatMap(({ before, after }) => [before, after])]
+      const contents = [...this.neededPictures().values()].flatMap(({ contents }) => (contents ? [contents.nodes] : []));
+      const lists = new Set([...nodeLists(), ...contents]
         .flatMap((nodes) => nodes.flatMap((node) => (node.kind !== 'group' && node.strokes ? [node.shapes!] : []))));
       const strokes = new Set([...lists].flatMap((shapes) => shapes));
       const named = new Set([...strokes].flatMap(({ stroke }) => stroke?.brush?.images ?? []));
@@ -1293,11 +1373,113 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
     get pictures(): ReadonlyMap<string, PictureFile> {
       return pictures;
     },
-    /** Those that smart objects of the drawing name, or of a state that undo or redo brings back, for a checkpoint. */
+    /**
+     * Those that smart objects of the drawing name, or of a state that undo or redo brings back, for a checkpoint, and
+     * those that the contents of these name in turn.
+     */
     neededPictures(): ReadonlyMap<string, PictureFile> {
-      const named = new Set([nodes, ...[...undo, ...redo].flatMap(({ before, after }) => [before, after])]
-        .flatMap((nodes) => nodes.flatMap((node) => (node.kind !== 'group' && node.smartObject ? [node.smartObject.file] : []))));
-      return new Map([...pictures].filter(([id]) => named.has(id)));
+      const needed = new Map<string, PictureFile>();
+      const visit = (nodes: readonly (DocumentNode | LayerInfo)[]) => {
+        for (const node of nodes) {
+          const file = node.kind === 'group' ? undefined : node.smartObject?.file;
+          const picture = file === undefined || needed.has(file) ? undefined : pictures.get(file);
+          if (picture) {
+            needed.set(file!, picture);
+            visit(picture.contents?.nodes ?? []);
+          }
+        }
+      };
+      nodeLists().forEach(visit);
+      return needed;
+    },
+    /** The contents that are open, if any: what this document is about then; see {@link createDocument}. */
+    get openContents(): OpenContents | undefined {
+      return outer.at(-1)?.open;
+    },
+    /** Where the smart object whose contents are open lies in the drawing around them, in pixels of the contents. */
+    get openObject(): SmartObject | undefined {
+      const around = outer.at(-1);
+      const layer = around?.nodes.find((node): node is Layer => node.id === around.open.layerId);
+      return layer && sizedAs(layer.smartObject!, around!.open);
+    },
+    /** What shows of the drawing around the open contents, without the smart object itself, and how it blends. */
+    get around(): { layers: ShownLayer[]; linearBlending: boolean } | undefined {
+      const around = outer.at(-1);
+      return around && {
+        layers: [...shownLayers(around.nodes.filter(({ id }) => id !== around.open.layerId), around.effectCoverage)],
+        linearBlending: around.linearBlending
+      };
+    },
+    /** The whole drawing, whatever is open in it: its nodes, how they show and blend, and the active one. */
+    get whole(): { nodes: readonly DocumentNode[]; layers: ShownLayer[]; activeId: string; linearBlending: boolean } {
+      const [first] = outer;
+      return first
+        ? { nodes: first.nodes, layers: [...shownLayers(first.nodes, first.effectCoverage)], activeId: first.active, linearBlending: first.linearBlending }
+        : { nodes, layers: [...shownNow()], activeId: active, linearBlending };
+    },
+    /**
+     * Makes the `contents` of smart object `layerId` what is worked on, with an empty history, until `leave`. Not a change
+     * of the drawing. `changed` ones are not what the object shows, as they were changed before they were saved. Throws for a layer that is no smart object, and for contents that `replace` would refuse.
+     */
+    enter(layerId: string, contents: SmartContents, camera: Camera, changed = false) {
+      const object = node(layerId);
+      if (!object || object.kind === 'group' || !object.smartObject) {
+        throw new Error('This layer is no smart object.');
+      }
+
+      const inside = orderLayerTree(contents.nodes);
+      if (!rasters(inside).length || !inside.some(({ id }) => id === contents.activeId)) {
+        throw new Error('Invalid layer identifiers.');
+      }
+
+      checkMasks(inside);
+      checkFrames(inside);
+      const { name, width, height, activeId, psdSource } = contents;
+      outer.push({ ...level(), open: { layerId, name, width, height, camera, ...(changed && { changed }) } });
+      // The tiles of the stored contents stay as they are: undo may bring them back.
+      const copied = inside.map((node): DocumentNode => {
+        const mask = node.mask && { mask: { ...node.mask, tiles: new Map(node.mask.tiles) } };
+        return node.kind === 'group' ? { ...node, ...mask } : { ...node, ...mask, tiles: new Map(node.tiles) };
+      });
+      resume({
+        nodes: copied, active: activeId, maskTarget: false, ...(psdSource && { psdSource }), linearBlending: contents.linearBlending,
+        features: snapshotFeatures(initialFeatures ?? {}), undo: [], redo: [], historyBytes: 0, nextHistoryId: 0, baseHistoryId: 0,
+        historySource: { id: 0, label: 'Opened document', layers: cloneLayers(rasters(copied)) }, effectCoverage: new Map()
+      });
+    },
+    /** Whether the open contents are not what the smart object shows any more. */
+    get contentsChanged() {
+      return outer.length > 0 && wereChanged(outer.at(-1)!.open, { undo, baseHistoryId });
+    },
+    /**
+     * Goes back to the drawing around the open contents, which stays as it was. Returns them as they are now, and `undo`,
+     * which opens them again with their history while the drawing is still as it was.
+     */
+    leave(): { contents: SmartContents; open: OpenContents; undo: () => void } {
+      const around = outer.pop();
+      if (!around) {
+        throw new Error('No contents are open.');
+      }
+
+      const { open } = around;
+      const { name, width, height } = open;
+      const contents: SmartContents = { name, width, height, nodes, activeId: active, linearBlending, ...(psdSource && { psdSource }) };
+      const inside = level();
+      resume(around);
+      return {
+        contents, open,
+        undo() {
+          outer.push(around);
+          resume(inside);
+        }
+      };
+    },
+    /** All levels for a checkpoint, the whole drawing first, then each of the open contents in the one before. */
+    levels(): { nodes: readonly DocumentNode[]; activeId: string; maskTarget: boolean; psdSource?: PsdSource; linearBlending: boolean; features: Readonly<Record<string, unknown>>; opened?: OpenContents }[] {
+      return [...outer, level()].map(({ nodes, active, maskTarget, psdSource, linearBlending, features, undo, baseHistoryId }, index) => ({
+        nodes, activeId: active, maskTarget: maskTarget && !!nodes.find(({ id }) => id === active)?.mask, ...(psdSource && { psdSource }), linearBlending, features,
+        ...(index && { opened: { ...outer[index - 1]!.open, ...(wereChanged(outer[index - 1]!.open, { undo, baseHistoryId }) && { changed: true as const }) } })
+      }));
     },
     /** Adds `files` to those. It is no step of its own: the smart objects that need them are. */
     keepPictures(files: ReadonlyMap<string, PictureFile>) {
@@ -1312,6 +1494,10 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
     setLinearBlending(linear: boolean) {
       if (linear !== linearBlending) {
         linearBlending = linear;
+        if (outer.length) {
+          outer.at(-1)!.open.changed = true;
+        }
+
         advanceLayers();
       }
     },
@@ -1352,6 +1538,7 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
       active = selected;
       maskTarget = paintMask && !!node(selected)?.mask;
       linearBlending = linear;
+      outer = [];
       undo.length = redo.length = 0;
       historyBytes = 0;
       nextHistoryId = baseHistoryId = 0;
@@ -1364,44 +1551,22 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
      * rather than pixels. Structured-cloneable; shares the immutable tile versions.
      */
     history(): DocumentHistory {
-      const copy = (entry: HistoryEntry) => ({ ...entry, tiles: entry.tiles.map((tile) => ({ ...tile })) });
-      return {
-        checkpoint: new Map(Array.from(planes(nodes), ([id, tiles]) => [id, new Map(tiles)])),
-        undo: undo.map(copy),
-        redo: redo.map(copy),
-        nextId: nextHistoryId,
-        baseId: baseHistoryId,
-        bytes: historyBytes,
-        source: { ...historySource, layers: cloneLayers(historySource.layers) }
-      };
+      return { ...historyOf(level()), ...(outer.length && { around: outer.map(historyOf) }) };
     },
     /**
      * Continues the session `history` came from, on the document it ended with, as loaded after `replace`. Throws,
      * changing nothing, when the current layers are not the ones its latest step ended with.
      */
     restoreHistory(next: DocumentHistory) {
-      const latest = next.undo.at(-1);
-      const ids = (infos: readonly { id: string }[]) => infos.map((layer) => layer.id).join('\n');
-      if (
-        latest &&
-        (ids(latest.after) !== ids(nodes) ||
-          ids(latest.after.flatMap((node) => (node.mask ? [node.mask] : []))) !==
-            ids(nodes.flatMap((node) => (node.mask ? [node.mask] : []))))
-      ) {
+      const { around = [] } = next;
+      if (around.length !== outer.length) {
         throw new Error('This history belongs to another drawing.');
       }
 
-      if (next.checkpoint && !sameCheckpoint(next.checkpoint, planes(nodes))) {
-        throw new Error('This history belongs to another drawing.');
-      }
-
-      undo.splice(0, undo.length, ...next.undo);
-      redo.splice(0, redo.length, ...next.redo);
-      nextHistoryId = next.nextId;
-      baseHistoryId = next.baseId;
-      historyBytes = next.bytes;
-      historySource = { ...next.source, layers: cloneLayers(next.source.layers) };
-      advanceLayers();
+      checkHistory(next, nodes);
+      around.forEach((history, index) => checkHistory(history, outer[index]!.nodes));
+      outer = outer.map((level, index) => ({ ...level, ...levelHistory(around[index]!) }));
+      resume({ ...level(), ...levelHistory(next) });
     }
   };
 }
@@ -1421,7 +1586,44 @@ export type DocumentHistory = {
   /** Tile bytes the steps hold, counted against the history budget. */
   bytes: number;
   source: HistorySource;
+  /** Those of the drawings around open contents, the outermost first. */
+  around?: Omit<DocumentHistory, 'around'>[];
 };
+
+/** The history of `level` with immutable tile versions, for `restoreHistory` of {@link createDocument}. */
+function historyOf({ nodes, undo, redo, nextHistoryId, baseHistoryId, historyBytes, historySource }: Level): DocumentHistory {
+  const copy = (entry: HistoryEntry) => ({ ...entry, tiles: entry.tiles.map((tile) => ({ ...tile })) });
+  return {
+    checkpoint: new Map(Array.from(planes(nodes), ([id, tiles]) => [id, new Map(tiles)])),
+    undo: undo.map(copy),
+    redo: redo.map(copy),
+    nextId: nextHistoryId,
+    baseId: baseHistoryId,
+    bytes: historyBytes,
+    source: { ...historySource, layers: cloneLayers(historySource.layers) }
+  };
+}
+
+/** What `history` gives a level. */
+function levelHistory({ undo, redo, nextId, baseId, bytes, source }: DocumentHistory) {
+  return {
+    undo, redo, nextHistoryId: nextId, baseHistoryId: baseId, historyBytes: bytes,
+    historySource: { ...source, layers: cloneLayers(source.layers) }
+  };
+}
+
+/** Throws unless `history` ended with `nodes`. */
+function checkHistory({ undo, checkpoint }: DocumentHistory, nodes: readonly DocumentNode[]) {
+  const latest = undo.at(-1);
+  const ids = (infos: readonly { id: string }[]) => infos.map((layer) => layer.id).join('\n');
+  const masks = (infos: readonly { mask?: { id: string } }[]) => ids(infos.flatMap(({ mask }) => (mask ? [mask] : [])));
+  if (
+    (latest && (ids(latest.after) !== ids(nodes) || masks(latest.after) !== masks(nodes))) ||
+    (checkpoint && !sameCheckpoint(checkpoint, planes(nodes)))
+  ) {
+    throw new Error('This history belongs to another drawing.');
+  }
+}
 
 /** What strokes and pixel edits change; see `activeTarget` of {@link createDocument}. */
 export type ActiveTarget = { type: 'pixels' } | { type: 'mask'; id: string } | { type: 'none' };

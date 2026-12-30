@@ -1,6 +1,8 @@
-import { TILE_SIZE } from '@taperpaint/core/brush';
-import { TILE_BYTES, tileCoordinates, unpackTile } from '@taperpaint/core/tilePixels';
-import type { TransformBounds } from './transformEdit';
+import { TILE_SIZE } from '../brush';
+import { TILE_BYTES, tileCoordinates, unpackTile } from '../tilePixels';
+
+/** Bounds of transformed pixels in document pixels, right and bottom exclusive. */
+export type TransformBounds = { left: number; top: number; right: number; bottom: number };
 
 /** Premultiplied color or single-channel coverage, with tight per-tile extents for sparse projection. */
 export type TransformRaster = {

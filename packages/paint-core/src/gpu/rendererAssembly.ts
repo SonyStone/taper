@@ -30,6 +30,7 @@ import { paperColor } from './shaders';
 import { createPrintLayer } from './strokePrints';
 import { createStrokeRaster } from './strokeRaster';
 import { createStrokeData, createStrokeState } from './strokeState';
+import { createSurround } from './surround';
 import { createTargetViews } from './targetView';
 import { createTileMipmaps } from './tileMipmaps';
 import type { PaintRendererOptions } from './renderer';
@@ -83,6 +84,9 @@ export type RendererComparisons = {
   /** Share one submission across up to eight small-footprint Smudge dabs; false submits every dab. */
   batchSmudgeDabs?: boolean;
 };
+
+/** How much more than the view the picture of the drawing around open contents shows, along each side. */
+const surroundReach = 1.5;
 
 /** Builds the renderer, registering every allocation in `resources` so a failed build releases all of them. */
 async function assemblePaintRenderer(
@@ -204,6 +208,7 @@ async function assemblePaintRenderer(
 
   const selection = resources.keep(createSelectionOverlay(root, format));
   const marks = resources.keep(createMarksOverlay(root, format));
+  const surround = resources.keep(createSurround(root, format));
   let animateSelection = true;
   /** Magnified pixels blend smoothly; off, they are flat squares, as `setPixelView` says. */
   let smoothPixels = true;
@@ -303,6 +308,7 @@ async function assemblePaintRenderer(
       virtual,
       floating,
       marks,
+      surround,
       animateSelection: () => animateSelection,
       smoothPixels: () => smoothPixels,
       pixelGrid: () => pixelGrid,
@@ -315,6 +321,22 @@ async function assemblePaintRenderer(
     }
   );
   resources.keep(composer);
+
+  /**
+   * Renders exactly, in `target`, another drawing than the one the views show, whose layers blend in linear light if
+   * `linear`. It leaves what is kept for the views as it is.
+   */
+  async function renderApart(
+    layers: ShownLayer[], camera: Camera, size: ViewSize, dpr: number, linear: boolean, target: OffscreenCanvas
+  ) {
+    const own = linearBlending;
+    linearBlending = linear;
+    try {
+      await composer.render(targets.attach(target), layers, camera, size, dpr, true);
+    } finally {
+      linearBlending = own;
+    }
+  }
 
   function recomposite() {
     for (const target of targets.all()) {
@@ -417,6 +439,26 @@ async function assemblePaintRenderer(
     previewSelection(preview: SelectionPreview | undefined) {
       selection.preview(preview);
     },
+    /** The drawing around the open contents of a smart object, shown under them in the view with marks. */
+    surround: {
+      /**
+       * Takes a picture of `layers` as `camera` shows them on and beyond a view of `size`, for a view of the contents by
+       * camera `within` to lie on. `linear` is how that drawing blends.
+       */
+      async take(layers: ShownLayer[], camera: Camera, within: Camera, size: ViewSize, dpr: number, linear: boolean) {
+        const wide = { width: size.width * surroundReach, height: size.height * surroundReach };
+        const picture = new OffscreenCanvas(1, 1);
+        try {
+          await renderApart(layers, camera, wide, dpr, linear, picture);
+          surround.take(root.unwrap(targets.get(picture)!.view!.composed), within, wide);
+        } finally {
+          targets.release(picture);
+        }
+      },
+      covers: surround.covers.bind(surround),
+      setShaded: surround.setShaded.bind(surround),
+      clear: surround.clear.bind(surround)
+    },
     /** Replaces what one part of the editor draws over the views rendered with `marks`; see `CanvasMark`. */
     setMarks(next: CanvasMarks) {
       marks.set(next);
@@ -471,6 +513,7 @@ async function assemblePaintRenderer(
         selection: selection.bytes(),
         floating: floating.bytes(),
         marks: marks.bytes(),
+        surround: surround.bytes(),
         virtual: virtualStats?.gpuBytes ?? 0,
         targets: targets.bytes(),
         display: display.bytes
@@ -711,6 +754,7 @@ async function assemblePaintRenderer(
         options.onRefine?.();
       }
     },
+    renderApart,
     /**
      * Renders `target`, a small picture of the drawing that is read once, at one backing pixel per pixel of `size`: as
      * the canvas shows it, from the streamed pages, and again once those it lacks have loaded, for a moment at most.

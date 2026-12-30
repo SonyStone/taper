@@ -1,4 +1,4 @@
-import type { Point } from '@taperpaint/core/camera';
+import type { Point } from '../camera';
 
 /**
  * A 2D affine transform `[a, b, c, d, e, f]` mapping a document point `(x, y)` to `(a x + c y + e, b x + d y + f)`,

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { fromAffine } from './projective';
+import { fromAffine } from '@taperpaint/core/resample/projective';
 import { boxPoints, moveWarpPoint } from './transformDrag';
 import {
   bendWarp,
@@ -12,7 +12,7 @@ import {
   warpOutline,
   warpPoint,
   warpTriangles
-} from './warp';
+} from '@taperpaint/core/resample/warp';
 
 const bounds = { left: 10, top: 20, right: 70, bottom: 50 };
 const box = { offset: { x: 0, y: 0 }, scale: { x: 1, y: 1 }, angle: 0 };

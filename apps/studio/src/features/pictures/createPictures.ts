@@ -209,7 +209,12 @@ export function isPicture(file: File) {
  * systems may give no type.
  */
 export function isDrawing(file: File) {
-  return /photoshop/.test(file.type) || /\.(?:paint|json|ps[db])$/i.test(file.name);
+  return isPhotoshopFile(file) || /\.(?:paint|json)$/i.test(file.name);
+}
+
+/** Whether `file` is a Photoshop document. */
+export function isPhotoshopFile(file: File) {
+  return /photoshop/.test(file.type) || /\.ps[db]$/i.test(file.name);
 }
 
 /** Steps of half a picture to the right before one is laid over what is there. */

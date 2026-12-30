@@ -18,8 +18,8 @@ import {
   type LayerMask
 } from '@taperpaint/core/layerMask';
 import { movePsdText } from '@taperpaint/core/psdText';
-import { bitmapTiles } from '@taperpaint/core/imageTiles';
 import { cornersOf, type SmartObject } from '@taperpaint/core/smartObject';
+import { replacedTiles, smartObjectTiles } from '@taperpaint/core/smartObjectPixels';
 import { captureSelection, editSelection } from '@taperpaint/core/selection';
 import {
   invertSelection,
@@ -41,10 +41,10 @@ import {
 import { transformShape, type ShapeMatrix, type VectorShape } from '@taperpaint/core/vectorShapes';
 import { redrawnTiles } from '@taperpaint/core/vectorTiles';
 import { z } from 'zod';
-import { invertProjective, multiplyProjective, stretchOf, type Projective } from './projective';
-import { placeRaster } from './transformPlacement';
-import { tileDecoder, transformRaster, workYield, type TransformRaster } from './transformRaster';
-import { maxWarpCells, warpNumbers, type Warp } from './warp';
+import { invertProjective, multiplyProjective, type Projective } from '@taperpaint/core/resample/projective';
+import { placeRaster } from '@taperpaint/core/resample/transformPlacement';
+import { tileDecoder, transformRaster, workYield, type TransformBounds, type TransformRaster } from '@taperpaint/core/resample/transformRaster';
+import { maxWarpCells, warpNumbers, type Warp } from '@taperpaint/core/resample/warp';
 
 /**
  * The engine half of the transform: moves, scales, rotates, flips, distorts in perspective and warps the pixels of the
@@ -160,8 +160,7 @@ export const transformEdit = defineDocumentEdit({
 /** A transform command; see {@link transformEdit}. */
 export type TransformCommand = z.infer<typeof transformCommandSchema>;
 
-/** Bounds of the transformed pixels in document pixels, right and bottom exclusive. */
-export type TransformBounds = { left: number; top: number; right: number; bottom: number };
+export type { TransformBounds };
 
 const point = z.object({ x: z.number().finite(), y: z.number().finite() });
 const transformCommandSchema = z.discriminatedUnion('phase', [
@@ -617,46 +616,15 @@ function placedAt(source: SmartObject, matrix: Projective): SmartObject {
   return { ...source, matrix: multiplyProjective(matrix, [...source.matrix]) };
 }
 
-/**
- * The picture of a smart object drawn where the transform puts it, as changes of its layer. Where it shows smaller than
- * it is, it is first made that much smaller, since resampling reads only the pixels next to each point.
- */
+/** The picture of a smart object drawn where the transform puts it, as changes of its layer. */
 async function redrawnPicture(
-  context: DocumentEditContext, session: TransformSession, { source, bitmap }: NonNullable<TransformSession['smartObject']>,
-  check?: () => void
+  context: DocumentEditContext, { layerId, original, matrix, interpolation }: TransformSession,
+  { source, bitmap }: NonNullable<TransformSession['smartObject']>, check?: () => void
 ): Promise<TileChange[]> {
   const picture = await bitmap();
   check?.();
-  const { matrix } = placedAt(source, session.matrix);
-  const stretch = session.interpolation === 'smooth' ? stretchOf([...matrix], source) : { x: 1, y: 1 };
-  const width = Math.max(1, Math.round(source.width * Math.min(1, stretch.x)));
-  const height = Math.max(1, Math.round(source.height * Math.min(1, stretch.y)));
-  const placement = multiplyProjective([...matrix], [source.width / width, 0, 0, 0, source.height / height, 0, 0, 0, 1]);
-  const at = wholeOffset(placement);
-  const pause = workYield(check);
-  const tiles = await bitmapTiles(picture, { left: at?.x ?? 0, top: at?.y ?? 0, width, height }, pause);
-  const drawn = new Map<string, TileData>(at ? tiles : []);
-  if (!at) {
-    const raster = await transformRaster(tiles, 4, check);
-    const lone = { ...session, ...raster, matrix: placement, original: new Map<string, TileData>(), selection: undefined };
-    for (const { key, after } of raster ? await transformed(context, lone, check) : []) {
-      if (after) {
-        drawn.set(key, after);
-      }
-    }
-  }
-
-  return Array.from(new Set([...session.original.keys(), ...drawn.keys()]), (key) => ({
-    layerId: session.layerId, key, before: session.original.get(key), after: drawn.get(key)
-  }));
-}
-
-/** Where `matrix` moves everything by whole pixels, but for rounding of its numbers, without changing it otherwise. */
-function wholeOffset(matrix: Projective): Point | undefined {
-  const [a, b, x, d, e, y, g, h, i] = matrix.map((value) => value / matrix[8]) as unknown as Projective;
-  const offset = { x: Math.round(x), y: Math.round(y) };
-  const rounding = 1e-6;
-  return [a - 1, b, x - offset.x, d, e - 1, y - offset.y, g, h, i - 1].every((value) => Math.abs(value) < rounding) ? offset : undefined;
+  const { resampleTiles } = context.floating;
+  return replacedTiles(layerId, original, await smartObjectTiles(picture, placedAt(source, matrix), { interpolation, resampleTiles, check }));
 }
 
 /** An affine `matrix` as shapes have it. */

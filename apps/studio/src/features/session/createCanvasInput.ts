@@ -27,34 +27,37 @@ import type { SessionTools } from './createSessionTools';
  * Builds the declarative canvas contact router for a Paint session.
  *
  * Priority rules (highest to lowest):
- * 1. `color-picker` — Armed eyedropper or Alt/Option on color-painting tools samples color even while transforming or
+ * 1. `contents` — While the contents of a smart object are being opened or put back, pen/mouse contacts do nothing: they
+ *    would land in the other drawing.
+ * 2. `color-picker` — Armed eyedropper or Alt/Option on color-painting tools samples color even while transforming or
  *    over a hidden layer.
- * 2. `layer-picker` — The next contact after arming it chooses a layer by its paint, also from a hidden layer.
- * 3. `transform` — An active transform consumes non-touch contacts (dragging outside a warp moves it) so tool actions,
+ * 3. `layer-picker` — The next contact after arming it chooses a layer by its paint, also from a hidden layer.
+ * 4. `transform` — An active transform consumes non-touch contacts (dragging outside a warp moves it) so tool actions,
  *    Mixer loads and strokes cannot start mid-transform.
- * 4. `trace` — While shapes show in place of the picture they are made of, pen/mouse contacts show the picture and
+ * 5. `trace` — While shapes show in place of the picture they are made of, pen/mouse contacts show the picture and
  *    draw nothing.
- * 5. `hidden-layer` — Non-Alt contacts of the brush, eraser, fill or gradient on a hidden layer, folder or
+ * 6. `hidden-layer` — Non-Alt contacts of the brush, eraser, fill or gradient on a hidden layer, folder or
  *    adjustment show a refusal notice instead of silently dropping them.
- * 6. `mixer` — Mixer Brush Alt/Option or armed canvas-load samples paint into the reservoir. Color-painting tools
+ * 7. `mixer` — Mixer Brush Alt/Option or armed canvas-load samples paint into the reservoir. Color-painting tools
  *    never enable it, so it cannot shadow the color picker.
- * 7. `local-undo` — Active local-undo tool claims pen/mouse contacts for mask brushing, lassoing, or tapping ahead of
+ * 8. `local-undo` — Active local-undo tool claims pen/mouse contacts for mask brushing, lassoing, or tapping ahead of
  *    the fallback paint brush.
- * 8. `fill` — Active fill tool claims non-Alt pen/mouse contacts for bucket fills.
- * 9. `gradient` — Active gradient tool claims non-Alt pen/mouse contacts for gradient drags.
- * 10. `text` — Active text tool, or text being written with the shape tool, claims non-Alt pen/mouse contacts to write.
- * 11. `parallel` — An outline that shows beside shapes claims non-Alt pen/mouse contacts, which lead it.
- * 12. `pen` — The pen of the shape tool claims non-Alt pen/mouse contacts to place, pick and move points.
- * 13. `pencil` — The pencil of the shape tool claims non-Alt pen/mouse contacts to draw and cut lines.
- * 14. `line-width` — The widths of the shape tool claim non-Alt pen/mouse contacts to change a line's width.
- * 15. `reshape` — The reshaping of the shape tool claims non-Alt pen/mouse contacts to push outlines.
- * 16. `areas` — The areas of the shape tool claim non-Alt pen/mouse contacts to fill, join and cut what lies between outlines.
- * 17. `shape` — Active shape tool claims non-Alt pen/mouse contacts to draw, select and move shapes.
+ * 9. `fill` — Active fill tool claims non-Alt pen/mouse contacts for bucket fills.
+ * 10. `gradient` — Active gradient tool claims non-Alt pen/mouse contacts for gradient drags.
+ * 11. `text` — Active text tool, or text being written with the shape tool, claims non-Alt pen/mouse contacts to write.
+ * 12. `parallel` — An outline that shows beside shapes claims non-Alt pen/mouse contacts, which lead it.
+ * 13. `pen` — The pen of the shape tool claims non-Alt pen/mouse contacts to place, pick and move points.
+ * 14. `pencil` — The pencil of the shape tool claims non-Alt pen/mouse contacts to draw and cut lines.
+ * 15. `line-width` — The widths of the shape tool claim non-Alt pen/mouse contacts to change a line's width.
+ * 16. `reshape` — The reshaping of the shape tool claims non-Alt pen/mouse contacts to push outlines.
+ * 17. `areas` — The areas of the shape tool claim non-Alt pen/mouse contacts to fill, join and cut what lies between outlines.
+ * 18. `shape` — Active shape tool claims non-Alt pen/mouse contacts to draw, select and move shapes.
  *
  * Unmatched contacts fall through in `attachInput` to selection gestures (when `lasso` is active), touch navigation,
  * or standard brush/eraser painting. Brush drag-adjustment (`adjust`) runs ahead of `canvasAction` inside `attachInput`.
  */
 export function createSessionCanvasRouter(actions: {
+  contents: CanvasAction;
   mixer: CanvasAction;
   colorPicker: CanvasAction;
   layerPicker: CanvasAction;
@@ -75,6 +78,11 @@ export function createSessionCanvasRouter(actions: {
   shape: CanvasAction;
 }, active: () => ReadonlySet<ActiveModal>) {
   const routes: readonly CanvasInteractionRoute<SessionCanvasRouteId>[] = [
+    {
+      id: 'contents',
+      priority: 'contents that are being opened or put back hold every contact that would change a drawing',
+      action: actions.contents
+    },
     {
       id: 'color-picker',
       priority: 'Alt/Option or armed eyedropper picks color even while transforming or on a hidden layer',
@@ -179,6 +187,7 @@ export function createSessionCanvasRouter(actions: {
 
 /** Named canvas interaction routes handled by {@link createSessionCanvasRouter}. */
 export type SessionCanvasRouteId =
+  | 'contents'
   | 'color-picker'
   | 'layer-picker'
   | 'transform'
@@ -206,7 +215,7 @@ export function createCanvasInput(options: {
   camera: Pick<ReturnType<typeof createPaintCamera>, 'current' | 'navigate'>;
   size: Accessor<ViewSize>;
   tools: Pick<ReturnType<typeof createBrushTools>, 'brush' | 'eraser' | 'tool'>;
-  engine: Pick<PaintEngine, 'canEdit'>;
+  engine: Pick<PaintEngine, 'canEdit' | 'switchingContents'>;
   selection: Pick<Selection, 'begin' | 'move' | 'end' | 'cancel'>;
   selectionGuard?: Pick<ReturnType<typeof createSelectionGuard>, 'observe'>;
   transform: Pick<Transform, 'canvasAction'>;
@@ -295,6 +304,7 @@ export function createCanvasInput(options: {
       drawn: (event, brush) => (strokeGuide.guiding() ? guards.inkTrail.withheld(event) : guards.inkTrail.drawn(event, brush)),
       withheld: guards.inkTrail.withheld,
       canvasAction: createSessionCanvasRouter({
+        contents: { enabled: ({ pointerType }) => pointerType !== 'touch' && !!engine.switchingContents(), run: () => {} },
         mixer: toolset.mixer.canvasAction,
         colorPicker: toolset.colorPicker.canvasAction,
         layerPicker: toolset.layerPicker.canvasAction,

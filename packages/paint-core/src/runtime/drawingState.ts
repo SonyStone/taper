@@ -11,16 +11,26 @@ export function publishCommit({ emit }: Pick<RuntimeState, 'emit'>, captured = f
 export function replaceDocument({ document, modules }: Pick<RuntimeState, 'document' | 'modules'>, next: ReturnType<typeof restoreDocument>) {
   document.replace(next.nodes, next.activeId, next.linearBlending, next.psdIdentity, next.maskTarget,
     restoreFeatureData(modules.features, next.features), next.psdSource, next.brushImages, next.pictures);
+  // What was open when the drawing was saved is open again.
+  for (const { layerId, camera, contents, changed } of next.opened ?? []) {
+    document.enter(layerId, contents, camera, changed);
+  }
 }
 
-/** Captures the current drawing and camera for persistence, export or replay. */
+/** Captures the whole drawing, with what is open in it, and the camera for persistence, export or replay. */
 export function snapshot({ document, view }: {
-  document: Pick<RuntimeState['document'], 'nodes' | 'activeId' | 'features' | 'linearBlending' | 'psdIdentity' | 'activeTarget' | 'psdSource' | 'neededBrushImages' | 'neededPictures'>;
+  document: Pick<RuntimeState['document'], 'levels' | 'psdIdentity' | 'neededBrushImages' | 'neededPictures'>;
   view: Pick<RuntimeState['view'], 'camera'>;
 }) {
+  const [drawing, ...inside] = document.levels();
+  const { nodes, activeId, maskTarget, psdSource, linearBlending, features } = drawing!;
+  const opened = inside.map(({ opened, nodes, activeId, linearBlending, psdSource }) => {
+    const { name, width, height } = opened!;
+    return { open: opened!, contents: { name, width, height, nodes, activeId, linearBlending, ...(psdSource && { psdSource }) } };
+  });
   return snapshotDocument(
-    document.nodes, document.activeId, view.camera, document.features, document.linearBlending(),
-    document.psdIdentity(), document.activeTarget.type === 'mask', document.psdSource, document.neededBrushImages(), document.neededPictures()
+    nodes, activeId, view.camera, features, linearBlending, document.psdIdentity(), maskTarget, psdSource,
+    document.neededBrushImages(), document.neededPictures(), opened
   );
 }
 

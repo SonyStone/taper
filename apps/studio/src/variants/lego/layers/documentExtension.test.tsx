@@ -315,7 +315,7 @@ function mount(nodes: DocumentNode[], refining: Parameters<typeof createDocument
         >[0]['layerProperties']['bind']
       }
     });
-    const extension = createDocumentExtension({ state, blendPictures: undefined, refining }, model, { rasterize: vi.fn(), setLook, canTrace: () => true, trace });
+    const extension = createDocumentExtension({ state, blendPictures: undefined, refining }, model, { rasterize: vi.fn(), editContents: vi.fn(), setLook, canTrace: () => true, trace });
     return <LayersStripPart model={model} extension={extension} wide={false} interactive />;
   }, host);
   flush();

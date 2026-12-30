@@ -12,7 +12,7 @@ import type { DocumentRect } from '@taperpaint/core/layersInView';
 import type { LiveListing, LiveTileBytes } from '@taperpaint/core/liveDrawing';
 import type { ObserverCommand, ObserverEvent, PaintConnectionEvent, PaintEvent, PsdOpened, TelemetryEvent } from '@taperpaint/core/protocol';
 import { err, ok, type Result } from 'neverthrow';
-import { createEffect, untrack, type Accessor } from 'solid-js';
+import { createEffect, createSignal, untrack, type Accessor } from 'solid-js';
 import { brushError, engineError, type PaintError } from '../../shared/errors';
 import { createEngineConnection } from './createEngineConnection';
 import { createEngineEvents, type EditReply } from './createEngineEvents';
@@ -66,6 +66,7 @@ export function createPaintEngine(options: {
   /** Resource ids resident in the current connection's cache; a new engine starts empty. */
   const resident = new Set<string>();
   const events = createEngineEvents(options, debug, rpc.receive, rpc.receivePreview);
+  const [switchingContents, setSwitchingContents] = createSignal<'opening' | 'closing'>();
 
   const {
     onPrepare,
@@ -152,6 +153,10 @@ export function createPaintEngine(options: {
      * strokes and fills on a mask reveal or hide (`mask-paint`).
      */
     maskView: events.maskView,
+    /** Whether the drawing around the open contents of a smart object is dimmed. */
+    shadesAround: events.shadesAround,
+    /** The contents of a smart object are being opened or put back, which takes a while for large ones. */
+    switchingContents,
     /** Occupied tile keys while the canvas wireframe is enabled; empty while it is off. */
     debugTiles: events.debugTiles,
     /** Camera and symmetry of a loaded, imported or replaced document; UI state resets from it. */
@@ -264,6 +269,20 @@ export function createPaintEngine(options: {
 
   /** Posts a document operation and waits for its correlated result from the current connection. */
   async function operate(command: OperationCommand): Promise<OperationSettlement> {
+    const switching = contentsOperations[command.operation.id];
+    if (!switching) {
+      return request(command);
+    }
+
+    setSwitchingContents(switching);
+    try {
+      return await request(command);
+    } finally {
+      setSwitchingContents(undefined);
+    }
+  }
+
+  async function request(command: OperationCommand): Promise<OperationSettlement> {
     if (isSwitchRequested()) {
       return { status: 'refused', code: 'disabled', reason: 'Wait for the drawing engine to finish switching.' };
     }
@@ -275,7 +294,7 @@ export function createPaintEngine(options: {
       return sent;
     }, {
       requestId: command.requestId,
-      ...(command.operation.id === documentOperations.import.id ? { timeoutMs: importTimeoutMs } : {})
+      ...(command.operation.id === documentOperations.import.id || contentsOperations[command.operation.id] ? { timeoutMs: importTimeoutMs } : {})
     });
 
     if (result.isOk()) {
@@ -444,6 +463,11 @@ const requestTimeoutMs = 30_000;
  * a hung engine; large PSDs on tablets take far longer than other requests to decode.
  */
 const importTimeoutMs = 10 * 60_000;
+/** What the operations that open the contents of a smart object and put them back do meanwhile. */
+const contentsOperations: Partial<Record<string, 'opening' | 'closing'>> = {
+  [documentOperations.openContents.id]: 'opening',
+  [documentOperations.closeContents.id]: 'closing'
+};
 
 /** How masks are painted; see `maskView` of `createPaintEngine`. */
 export type MaskView = { overlay: boolean; paint: 'reveal' | 'hide' };

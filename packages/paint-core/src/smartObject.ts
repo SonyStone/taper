@@ -1,10 +1,32 @@
 import { psdLinkedFile, psdPicture } from '@taperpaint/psd';
 import { cutBytes, joinBytes } from './bytePieces';
-import type { PsdSource } from './document';
+import { screenToWorld, type Camera, type Point } from './camera';
+import type { DocumentNode, PsdSource } from './document';
+import { applyProjective, invertProjective, multiplyProjective } from './resample/projective';
 import { TILE_BYTES, type TileData } from './tilePixels';
 
 /** A file as it was brought into the drawing, in the pieces of `cutBytes`, which are stored and saved like tiles. */
-export type PictureFile = { name: string; type: string; length: number; pieces: readonly TileData[] };
+export type PictureFile = {
+  name: string;
+  type: string;
+  length: number;
+  pieces: readonly TileData[];
+  /** The layers the picture was made of here; the file is what they look like together. */
+  contents?: SmartContents;
+};
+
+/** What a smart object holds as a drawing of its own, whose canvas has its top-left corner at the origin. */
+export type SmartContents = {
+  name: string;
+  width: number;
+  height: number;
+  /** The layer tree in canonical order; see `layerTree`. */
+  nodes: readonly DocumentNode[];
+  activeId: string;
+  linearBlending: boolean;
+  /** The Photoshop document the nodes' `psd` refers to. */
+  psdSource?: PsdSource;
+};
 
 /**
  * What makes a layer a smart object: the picture it shows and where that lies. The pixels of the layer are drawn from
@@ -63,13 +85,64 @@ export function smartObjectFiles(
 
   async function open(smartObject: Pick<SmartObject, 'file' | 'linked'>): Promise<ImageBitmap> {
     const { type, bytes: file } = await bytes(smartObject);
-    if (startsWith(file, photoshopSignature)) {
-      const { width, height, pixels } = await psdPicture(file);
-      return createImageBitmap(new ImageData(new Uint8ClampedArray(pixels), width, height));
-    }
-
-    return createImageBitmap(new Blob([file as Uint8Array<ArrayBuffer>], { type }));
+    return decodePicture(new Blob([file as Uint8Array<ArrayBuffer>], { type }));
   }
+}
+
+/** The picture in `file`: that of a Photoshop document is its flattened image. Throws for a file that is no picture. */
+export async function decodePicture(file: Blob): Promise<ImageBitmap> {
+  if (startsWith(new Uint8Array(await file.slice(0, 4).arrayBuffer()), photoshopSignature)) {
+    const { width, height, pixels } = await psdPicture(new Uint8Array(await file.arrayBuffer()));
+    return createImageBitmap(new ImageData(new Uint8ClampedArray(pixels), width, height));
+  }
+
+  return createImageBitmap(file);
+}
+
+/** `object` where it is, for a picture `width` by `height`: its file may have other pixels than the object says. */
+export function sizedAs(object: SmartObject, { width, height }: { width: number; height: number }): SmartObject {
+  return width === object.width && height === object.height
+    ? object
+    : { ...object, width, height, matrix: multiplyProjective(object.matrix, [object.width / width, 0, 0, 0, object.height / height, 0, 0, 0, 1]) };
+}
+
+/**
+ * The camera that shows the contents of a smart object where `camera` shows the object itself, or undefined for an object
+ * that is stretched, skewed or in perspective, which no camera does.
+ */
+export function cameraWithin(camera: Camera, { matrix }: Pick<SmartObject, 'matrix'>): Camera | undefined {
+  return isEven(matrix) ? followed(camera, invertProjective(matrix)!) : undefined;
+}
+
+/** The camera on the drawing that shows a smart object where `camera` shows its contents; the inverse of {@link cameraWithin}. */
+export function cameraAround(camera: Camera, { matrix }: Pick<SmartObject, 'matrix'>): Camera | undefined {
+  return isEven(matrix) ? followed(camera, matrix) : undefined;
+}
+
+/** Whether `matrix` only moves, turns, mirrors and scales alike in all directions. */
+function isEven([a, b, , d, e, , g, h, i]: SmartObject['matrix']) {
+  const size = Math.hypot(a, d);
+  const rounding = size * 1e-4;
+  return Math.abs(g / i) < 1e-9 && Math.abs(h / i) < 1e-9 && size > 0 &&
+    Math.abs(size - Math.hypot(b, e)) < rounding && Math.abs(a * b + d * e) < rounding * size;
+}
+
+/** `camera` after what it looks at went through `matrix`, which is even: it shows the same. */
+function followed(camera: Camera, matrix: SmartObject['matrix']): Camera {
+  const { x, y } = applyProjective(matrix, camera);
+  // Where a step to the right and one down on the screen lead, seen from there.
+  const view = { width: 0, height: 0 };
+  const origin = applyProjective(matrix, screenToWorld({ x: 0, y: 0 }, camera, view));
+  const right = applyProjective(matrix, screenToWorld({ x: 1, y: 0 }, camera, view));
+  const down = applyProjective(matrix, screenToWorld({ x: 0, y: 1 }, camera, view));
+  const across = { x: right.x - origin.x, y: right.y - origin.y };
+  const along = { x: down.x - origin.x, y: down.y - origin.y };
+  return {
+    x, y,
+    zoom: 1 / Math.hypot(along.x, along.y),
+    angle: Math.atan2(-across.y, along.y),
+    mirrored: across.x * along.y - across.y * along.x < 0
+  };
 }
 
 /** Whether Photoshop documents hold a file with these bytes as it is: a PNG, a JPEG or a Photoshop document. */
@@ -83,6 +156,13 @@ export function cornersOf({ width, height, matrix: [a, b, c, d, e, f, g, h, i] }
     const w = g * x! + h * y! + i;
     return [(a * x! + b * y! + c) / w, (d * x! + e * y! + f) / w];
   }) as [number, number, number, number, number, number, number, number];
+}
+
+/** Whether `point` of the drawing lies on the picture. */
+export function liesOn({ width, height, matrix }: Pick<SmartObject, 'width' | 'height' | 'matrix'>, point: Point) {
+  const inverse = invertProjective(matrix);
+  const { x, y } = inverse ? applyProjective(inverse, point) : { x: -1, y: -1 };
+  return x >= 0 && y >= 0 && x <= width && y <= height;
 }
 
 /** The matrix that puts the corners of a picture `width` by `height` at `corners`, as {@link cornersOf} gives them. */

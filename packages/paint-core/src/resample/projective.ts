@@ -1,6 +1,6 @@
-import type { Point } from '@taperpaint/core/camera';
+import type { Point } from '../camera';
 import type { Affine } from './affine';
-import type { TransformBounds } from './transformEdit';
+import type { TransformBounds } from './transformRaster';
 
 /**
  * A projective transform (homography) `[a, b, c, d, e, f, g, h, i]`, row by row, mapping a document point `(x, y)` to

@@ -1,5 +1,6 @@
 import { attempt } from '../asyncResult';
-import { screenToWorld } from '../camera';
+import { screenToWorld, type Camera } from '../camera';
+import { cameraAround } from '../smartObject';
 import { averageOpaque, defaultColorSample, sampleLayer, type PickedColor } from '../colorSample';
 import { layersAt } from '../layersAt';
 import { layersInRect, layersInView } from '../layersInView';
@@ -255,7 +256,7 @@ function syncBlending(runtime: Pick<RuntimeState, 'document' | 'emit' | 'frame' 
   }
 }
 
-type DrawRuntime = StatusRuntime & Pick<RuntimeState, 'batch' | 'edit' | 'failure' | 'runClock' | 'selection'>;
+type DrawRuntime = StatusRuntime & Pick<RuntimeState, 'batch' | 'edit' | 'enqueue' | 'failure' | 'runClock' | 'selection'>;
 
 /**
  * Presents the primary frame before secondary targets and keeps at most two frames on their way. A frame cut short by
@@ -277,6 +278,11 @@ export async function draw(runtime: DrawRuntime, exact = false) {
   }
   // The overlay follows the mask being painted, which edits replace with new objects.
   frameState.renderer.setMaskOverlay(viewState.maskOverlay ? document.activeMask : undefined);
+  // Another drawing may have taken the place of the one with open contents.
+  if (!document.openContents) {
+    frameState.renderer.surround.clear();
+  }
+
   const layers = shownLayers(runtime);
   const start = clock.now();
   const revision = document.revision;
@@ -366,6 +372,7 @@ export async function draw(runtime: DrawRuntime, exact = false) {
       throw result.error;
     }
   }
+  scheduleSurround(runtime);
   frameState.presentedAt = clock.now();
   if (drawing && pipelined) {
     runtime.stroke.frameBudget?.presented(frameState.presentedAt - waitStart);
@@ -375,6 +382,68 @@ export async function draw(runtime: DrawRuntime, exact = false) {
     framePresented(runtime, frameState.renderer, frameState.lost);
   }
 }
+
+type SurroundRuntime = Pick<RuntimeState, 'clock' | 'document' | 'emit' | 'enqueue' | 'frame' | 'view'>;
+
+/** Shows the drawing around open contents in full or stepped back behind them. */
+export function setShadesAround({ emit, frame, view }: Pick<RuntimeState, 'emit' | 'frame' | 'view'>, on: boolean) {
+  view.shadesAround = on;
+  frame.renderer?.surround.setShaded(on);
+  emit({ statusChanged: true, frameDirty: true });
+}
+
+/**
+ * Has the renderer show the drawing around the open contents under them, as `camera` of the contents looks at it, or
+ * nothing where none are open or the view does not show them in their place there; see `openContents` of the document.
+ */
+export async function takeSurround({ document, frame, view }: Pick<SurroundRuntime, 'document' | 'frame' | 'view'>, camera: Camera) {
+  const { around, openObject } = document;
+  const own = openObject && cameraAround(camera, openObject);
+  if (!frame.renderer || frame.lost) {
+    return;
+  }
+
+  if (!around || !own) {
+    frame.renderer.surround.clear();
+    return;
+  }
+
+  frame.renderer.surround.setShaded(view.shadesAround);
+  await frame.renderer.surround.take(around.layers, own, camera, view.size, view.dpr, around.linearBlending);
+}
+
+/** Takes it again where the view now rests, unless a stroke is under way, whose end calls for it again. */
+export async function retakeSurround(runtime: SurroundRuntime & Pick<RuntimeState, 'stroke'>) {
+  const { emit, stroke, view } = runtime;
+  if (!stroke.strokeSession && lacksSurround(runtime)) {
+    await takeSurround(runtime, view.camera);
+    emit({ frameDirty: true });
+  }
+}
+
+/** Calls for it once the view rests somewhere that the picture does not show, or not as sharp as the view. */
+function scheduleSurround(runtime: Omit<SurroundRuntime, 'emit'>) {
+  const { clock, enqueue, frame, view } = runtime;
+  if (frame.surroundTimer?.camera === view.camera || !lacksSurround(runtime)) {
+    return;
+  }
+
+  clock.clearTimeout(frame.surroundTimer?.timer);
+  const timer = clock.setTimeout(() => {
+    frame.surroundTimer = undefined;
+    enqueue({ kind: 'surround' });
+  }, restsAfterMs);
+  frame.surroundTimer = { timer, camera: view.camera };
+}
+
+function lacksSurround({ document, frame, view }: Pick<SurroundRuntime, 'document' | 'frame' | 'view'>) {
+  const { openObject } = document;
+  return !!openObject && !!cameraAround(view.camera, openObject) && !!frame.renderer && !frame.lost &&
+    !frame.renderer.surround.covers(view.camera, view.size);
+}
+
+/** A view that did not change for this long rests. */
+const restsAfterMs = 200;
 
 /** A frame starting this soon after the one before belongs to the same movement. */
 const successiveFrameMs = 100;
@@ -402,7 +471,7 @@ export function armRedraw({ clock, enqueue, frame, lifetime }: FrameSchedule) {
   frame.renderTimer = clock.setTimeout(() => enqueue({ kind: 'redraw' }), 0);
 }
 
-type RedrawRuntime = DrawRuntime & Pick<RuntimeState, 'enqueue'>;
+type RedrawRuntime = DrawRuntime;
 
 /** Drains the dirty frame and rearms its timer if a newer view arrived during submission. */
 export async function redraw(runtime: RedrawRuntime) {
@@ -466,6 +535,7 @@ function warmDue(runtime: FrameSchedule) {
 export function stopFrames({ clock, frame, view }: Pick<RuntimeState, 'clock' | 'frame' | 'view'>) {
   clock.clearTimeout(frame.renderTimer);
   clock.clearTimeout(frame.warmTimer);
+  clock.clearTimeout(frame.surroundTimer?.timer);
   view.telemetryPending = false;
 }
 
@@ -675,6 +745,7 @@ export function status(runtime: StatusRuntime) {
     camera: viewState.camera,
     maskOverlay: viewState.maskOverlay,
     maskPaint: viewState.maskPaint,
+    ...(document.openContents && { shadesAround: viewState.shadesAround }),
     layersInView: viewState.inView.ids,
     layersInRegions: viewState.watched.layers,
     features: reportedFeatures(runtime),

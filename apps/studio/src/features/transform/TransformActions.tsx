@@ -5,7 +5,7 @@ import { HintCard, hintDemo, type Hint } from '../../shared/ui/HintCard';
 import { SketchIcon } from '../../shared/ui/SketchIcon';
 import type { TransformSettings } from './createTransform';
 import styles from './Transform.module.css';
-import { maxWarpCells } from './warp';
+import { maxWarpCells } from '@taperpaint/core/resample/warp';
 
 /**
  * Compact transform actions next to the box: flips, a quarter turn, distort and warp, exact values, the proportions and

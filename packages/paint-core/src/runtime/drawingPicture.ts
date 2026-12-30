@@ -22,14 +22,21 @@ export async function drawDrawingPicture(
       throw new Error('The drawing engine is not ready.');
     }
 
-    const area = paintedArea(document.nodes);
+    // Also while the contents of a smart object are open in it.
+    const { nodes, layers, linearBlending } = document.whole;
+    const area = paintedArea(nodes);
     if (!area) {
       return null;
     }
 
     const target = new OffscreenCanvas(1, 1);
     try {
-      await renderer.renderRefined(document.layers, pictureCamera(area, size), size, target);
+      if (document.openContents) {
+        await renderer.renderApart(layers, pictureCamera(area, size), size, 1, linearBlending, target);
+      } else {
+        await renderer.renderRefined(layers, pictureCamera(area, size), size, target);
+      }
+
       const { width, height, data } = await renderer.readPresented(target);
       const image = new OffscreenCanvas(width, height);
       image.getContext('2d')!.putImageData(new ImageData(data, width, height), 0, 0);

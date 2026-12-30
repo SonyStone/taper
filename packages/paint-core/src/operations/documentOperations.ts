@@ -57,6 +57,22 @@ export const documentOperations = {
     id: 'layer.setMaskOverlay', label: 'Set mask overlay', description: 'Shows or hides the active layer mask overlay.',
     modal: 'edit', scope: 'view', params: z.object({ enabled: z.boolean() })
   },
+  /**
+   * Opens the contents of the smart object on layer `id` to be worked on in place of the drawing, or goes back to the
+   * drawing around them, where every copy of the object then shows them as they became, as one step.
+   */
+  openContents: {
+    id: 'smartObject.openContents', label: 'Edit contents', description: 'Opens the contents of a smart object in its place.',
+    modal: 'edit', scope: 'document', params: z.object({ id: z.string().min(1) })
+  },
+  closeContents: {
+    id: 'smartObject.closeContents', label: 'Back to the drawing', description: 'Puts the open contents back into the drawing around them.',
+    modal: 'edit', scope: 'document', params: noOperationParams
+  },
+  shadeAround: {
+    id: 'smartObject.shadeAround', label: 'Dim the drawing around', description: 'Dims the drawing around open contents, or shows it in full.',
+    modal: 'view', scope: 'view', params: z.object({ on: z.boolean() })
+  },
   maskPaint: {
     id: 'layer.setMaskPaint', label: 'Set mask painting mode', description: 'Chooses whether mask strokes reveal or hide pixels.',
     modal: 'edit', scope: 'view', params: z.object({ paint: z.enum(['reveal', 'hide']) })
@@ -192,6 +208,9 @@ export const documentOperationSchema = z.discriminatedUnion('id', [
   z.object({ id: z.literal(documentOperations.layer.id), params: documentOperations.layer.params }),
   wireOperation(documentOperations.maskOverlay),
   wireOperation(documentOperations.maskPaint),
+  wireOperation(documentOperations.openContents),
+  z.object({ id: z.literal(documentOperations.closeContents.id) }),
+  wireOperation(documentOperations.shadeAround),
   wireOperation(documentOperations.previewAdjustment),
   wireOperation(documentOperations.previewEffects),
   z.object({ id: z.literal(documentOperations.undo.id) }),

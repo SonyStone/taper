@@ -1,9 +1,9 @@
 import { createPaintRenderer } from '@taperpaint/core/gpu/renderer';
 import { TILE_BYTES, packTile } from '@taperpaint/core/tilePixels';
-import { type Projective } from '../../src/features/transform/projective';
-import { placeRaster } from '../../src/features/transform/transformPlacement';
-import { transformRaster, type TransformRaster } from '../../src/features/transform/transformRaster';
-import { warpFromMatrix, type Warp } from '../../src/features/transform/warp';
+import { type Projective } from '@taperpaint/core/resample/projective';
+import { placeRaster } from '@taperpaint/core/resample/transformPlacement';
+import { transformRaster, type TransformRaster } from '@taperpaint/core/resample/transformRaster';
+import { warpFromMatrix, type Warp } from '@taperpaint/core/resample/warp';
 
 /** Compare the actual GPU batches to CPU bicubic sampling across negative origins, seams and missing tiles. */
 export async function verifyTransform(report: (message: string) => void) {

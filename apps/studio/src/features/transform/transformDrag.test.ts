@@ -2,7 +2,7 @@
 import { ok } from 'neverthrow';
 import { createRoot, flush } from 'solid-js';
 import { expect, it, vi } from 'vitest';
-import { applyAffine } from './affine';
+import { applyAffine } from '@taperpaint/core/resample/affine';
 import { boxMatrix, createTransform, type BoxState, type Quad } from './createTransform';
 import { boxPoints, distortBox, moveBox, movePivot, rotateBox } from './transformDrag';
 import type { TransformCommand } from './transformEdit';

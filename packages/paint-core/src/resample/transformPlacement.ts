@@ -1,10 +1,9 @@
-import { TILE_SIZE } from '@taperpaint/core/brush';
-import type { Point } from '@taperpaint/core/camera';
-import { MAX_DOCUMENT_TILES } from '@taperpaint/core/document';
-import { tileCoordinates } from '@taperpaint/core/tilePixels';
+import { TILE_SIZE } from '../brush';
+import type { Point } from '../camera';
+import { MAX_DOCUMENT_TILES } from '../document';
+import { tileCoordinates } from '../tilePixels';
 import { applyProjective, invertProjective, type Projective } from './projective';
-import type { TransformBounds } from './transformEdit';
-import { rasterSampler, union, workYield, type TransformRaster } from './transformRaster';
+import { rasterSampler, union, workYield, type TransformBounds, type TransformRaster } from './transformRaster';
 import { warpCells, warpTriangles, type Warp } from './warp';
 
 /**

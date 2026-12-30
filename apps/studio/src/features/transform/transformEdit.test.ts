@@ -12,10 +12,10 @@ import {
 } from '@taperpaint/core/selectionMask';
 import { TILE_BYTES, packTile, unpackTile } from '@taperpaint/core/tilePixels';
 import { expect, it, vi } from 'vitest';
-import { applyAffine, boxAffine, identity, invertAffine, multiplyAffine, type Affine } from './affine';
-import { fromAffine, rectToQuad } from './projective';
+import { applyAffine, boxAffine, identity, invertAffine, multiplyAffine, type Affine } from '@taperpaint/core/resample/affine';
+import { fromAffine, rectToQuad } from '@taperpaint/core/resample/projective';
 import { transformEdit, type TransformCommand } from './transformEdit';
-import { warpFromMatrix, warpNumbers } from './warp';
+import { warpFromMatrix, warpNumbers } from '@taperpaint/core/resample/warp';
 
 it('lifts the pixels as floating pixels and moves them without changing the document', async () => {
   const { run, floating } = setup(square(10, 20, 4, 6, [0, 0, 255, 255]));

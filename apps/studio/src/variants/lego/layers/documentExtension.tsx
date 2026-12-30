@@ -20,7 +20,7 @@ import { LegoSlider } from './LegoSlider';
  * - the drawing in each blend mode, over the mode's name;
  * - a badge and a page on a layer of shapes, which chooses how they show and can turn them into pixels, and on one of
  *   strokes, which also tells while some of them show only roughly;
- * - the same badge on a smart object, whose page says what it shows and can turn it into pixels;
+ * - the same badge on a smart object, whose page says what it shows, opens its contents and can turn it into pixels;
  * - a button on a layer of pixels, which makes shapes of them;
  * - one small badge on a layer that has effects or is more than pixels in the Photoshop document it came from, and one
  *   popover row that opens the details, in place of a control for every such setting.
@@ -34,6 +34,8 @@ export function createDocumentExtension(
   shapeLayers: {
     /** Turns the shapes of a vector layer, or a smart object, into pixels. */
     rasterize: (id: string) => void;
+    /** Opens the contents of a smart object to be painted on. */
+    editContents: (id: string) => void;
     /** Changes how a vector layer shows its shapes; see `ShapeLook`. */
     setLook: (id: string, look: { pixels: boolean; hard: boolean }) => void;
     /** Whether a layer has pixels to make shapes of, and shows shapes made of them, to be kept or dropped. */
@@ -204,11 +206,17 @@ export function createDocumentExtension(
           const picture = smartObject(layer().id);
           return picture && `${picture.width} × ${picture.height} px`;
         },
-        body: () => (
-          <div class={styles.originPage}>
-            <p>The drawing keeps the picture as it came. However often it is scaled or turned, it is drawn from that and loses nothing. A saved PSD has it as a smart object, too.</p>
-            <p>Turned into pixels it can be painted on, at the size it has now.</p>
-          </div>
+        body: (layer) => (
+          <>
+            <button type="button" class={styles.actionTile} onClick={() => shapeLayers.editContents(layer().id)}>
+              <SketchIcon name="edit" size={16} />
+              <span>Edit contents</span>
+            </button>
+            <div class={styles.originPage}>
+              <p>The drawing keeps the picture as it came. However often it is scaled or turned, it is drawn from that and loses nothing. A saved PSD has it as a smart object, too.</p>
+              <p>Its contents have layers of their own to paint on. Every copy of the object then shows them. Turned into pixels it can be painted on at the size it has now.</p>
+            </div>
+          </>
         ),
         headerAction: { label: 'Turn into pixels', icon: 'pixels', run: ({ id }) => shapeLayers.rasterize(id) }
       },

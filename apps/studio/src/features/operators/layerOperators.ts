@@ -290,6 +290,31 @@ export function createLayerOperators(): readonly AnyOperator<LayerOperatorContex
         runLayer(s, { type: 'rasterize', id: activeLayerId(s, params?.id) }, requestId)
     }),
     documentOperator({
+      ...documentOperations.openContents,
+      category: 'layer',
+      description: 'Opens the contents of the active or specified smart object to be painted on, in their place in the drawing.',
+      params: z.object({ id: z.string().optional() }).optional(),
+      when: (s, params) => {
+        const id = activeLayerId(s, params?.id);
+        const node = s.engine.state().nodes.find((node) => node.id === id);
+        return s.ready() && node?.kind === 'raster' && !!node.smartObject;
+      },
+      run: (s, params, requestId) =>
+        s.operate({ id: documentOperations.openContents.id, params: { id: activeLayerId(s, params?.id) } }, requestId)
+    }),
+    documentOperator({
+      ...documentOperations.closeContents,
+      category: 'layer',
+      when: (s) => s.ready() && !!s.engine.state().contents,
+      run: (s, _params, requestId) => s.operate({ id: documentOperations.closeContents.id }, requestId)
+    }),
+    documentOperator({
+      ...documentOperations.shadeAround,
+      category: 'view',
+      when: (s) => !!s.engine.state().contents,
+      run: (s, params, requestId) => s.operate({ id: documentOperations.shadeAround.id, params }, requestId)
+    }),
+    documentOperator({
       ...documentOperations.maskOverlay,
       gremlin: standardGremlinOperators['layer.setMaskOverlay'],
       run: (s, params, requestId) => s.operate({ id: documentOperations.maskOverlay.id, params }, requestId)

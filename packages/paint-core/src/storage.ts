@@ -17,13 +17,14 @@ import {
   type Layer,
   type LayerGroup,
   type PsdDocumentIdentity,
+  type OpenContents,
   type PsdSource
 } from './document';
 import { coverageTile, unpackMaskTile, type LayerMask } from './layerMask';
 import { blendsWithClipped, clipBases, MAX_FOLDERS, orderLayerTree } from './layerTree';
 import { packTile, unpackTile, type TileData, type TileReference } from './tilePixels';
 import type { BrushImage } from './brushImages';
-import { pieceCount, type PictureFile } from './smartObject';
+import { pieceCount, type PictureFile, type SmartContents } from './smartObject';
 import { psdTextSchema } from './psdText';
 import { hasDashes, hasGradient, hasOwnFinish, hasOwnFont, hasOwnWidths, isMixedText, isSpacedText, isTextOnLine, vectorShapesSchema } from './vectorShapes';
 
@@ -91,6 +92,10 @@ import { hasDashes, hasGradient, hasOwnFinish, hasOwnFont, hasOwnWidths, isMixed
  * with one.
  *
  * Version 22 has the shape of version 21 with text that stands on lines, written only for a drawing with some.
+ *
+ * Version 23 has the shape of version 22 with smart objects that hold layers, the `contents` of a picture, whose tiles
+ * and `psdSource` are saved as those of the drawing are, and with the contents that were `opened`, each in the one
+ * before. Written only for a drawing with such.
  */
 export type SavedDocument = ReturnType<typeof snapshotDocument>;
 
@@ -110,7 +115,9 @@ export function snapshotDocument(
   maskTarget = false,
   psdSource?: PsdSource,
   brushImages: ReadonlyMap<string, BrushImage> = new Map(),
-  pictures: ReadonlyMap<string, PictureFile> = new Map()
+  pictures: ReadonlyMap<string, PictureFile> = new Map(),
+  /** The contents that are open, the outermost first, each in a smart object of the one before; the rest is the drawing. */
+  opened: readonly { open: OpenContents; contents: SmartContents }[] = []
 ) {
   const clipsToFolder = [...clipBases(nodes).values()].some((base) => base.kind === 'group');
   const masked = nodes.some((node) => node.mask);
@@ -142,10 +149,11 @@ export function snapshotDocument(
   const images = [...brushImages].map(([id, image]) => ({ id, ...image }));
   const smart = nodes.some((node) => node.kind !== 'group' && node.smartObject);
   const linked = nodes.some((node) => node.kind !== 'group' && node.smartObject?.linked);
-  const files = [...pictures].map(([id, picture]) => ({ id, ...picture }));
+  const files = [...pictures].map(([id, { contents, ...picture }]) => ({ id, ...picture, ...(contents && { contents: savedContents(contents) }) }));
+  const layered = opened.length > 0 || files.some(({ contents }) => contents);
   const shaded = nodes.some((node) => node.kind !== 'group' && node.shapes?.some(hasGradient));
   return {
-    version: (bent ? 22 : linked ? 21 : smart || files.length ? 20 : dashed ? 19 : brushed ? 18 : shaded ? 17 : looked ? 16 : tapered ? 15 : finished ? 14 : spaced ? 13 : mixed ? 12 : lettered ? 11 : written ? 10 : drawn ? 9 : framed ? 8 : blendsAnew ? 7 : masked ? 6 : clipsToFolder ? 5 : 4) as 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22,
+    version: (layered ? 23 : bent ? 22 : linked ? 21 : smart || files.length ? 20 : dashed ? 19 : brushed ? 18 : shaded ? 17 : looked ? 16 : tapered ? 15 : finished ? 14 : spaced ? 13 : mixed ? 12 : lettered ? 11 : written ? 10 : drawn ? 9 : framed ? 8 : blendsAnew ? 7 : masked ? 6 : clipsToFolder ? 5 : 4) as 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23,
     ...(psdIdentity ? { psdIdentity: structuredClone(psdIdentity) } : {}),
     tileSize: TILE_SIZE,
     activeId,
@@ -156,9 +164,17 @@ export function snapshotDocument(
     ...(psdSource ? { psdSource } : {}),
     ...(images.length ? { brushImages: images } : {}),
     ...(files.length ? { pictures: files } : {}),
+    ...(opened.length ? { opened: opened.map(({ open: { layerId, camera, changed }, contents }) => ({ layerId, camera, ...(changed && { changed }), contents: savedContents(contents) })) } : {}),
     layers: nodes.map(savedNode)
   };
 }
+
+/** The contents of a smart object as `snapshotDocument` saves them. */
+function savedContents({ nodes, ...contents }: SmartContents) {
+  return { ...contents, layers: nodes.map(savedNode) };
+}
+
+type SavedContents = ReturnType<typeof savedContents>;
 
 /**
  * A node as `snapshotDocument` saves it: a folder as it is, a raster with `kind` and its tiles as a list, and a mask
@@ -210,18 +226,26 @@ export type SavedNode = SavedDocument['layers'][number];
  * the stored version `capture` names, so it holds no pixels.
  */
 export function checkpointDocument(snapshot: SavedDocument, capture: (pixels: TileData) => TileReference) {
-  const { psdSource, brushImages, pictures } = snapshot;
+  const { psdSource, brushImages, pictures, opened } = snapshot;
+  const captured = <Cut extends { pieces: readonly TileData[] }>(cut: Cut) => ({ ...cut, pieces: cut.pieces.map(capture) });
+  const nodes = (layers: readonly SavedNode[]) => layers.map(
+    (node) =>
+      mapSavedTiles(node, (tiles) =>
+        tiles.map((tile) => ({ ...tile, pixels: capture(tile.pixels) as TileData }))
+      ) as typeof node
+  );
+  const contentsOf = ({ psdSource, layers, ...contents }: SavedContents) => ({
+    ...contents, ...(psdSource ? { psdSource: captured(psdSource) } : {}), layers: nodes(layers)
+  });
   return {
     ...snapshot,
-    ...(psdSource ? { psdSource: { ...psdSource, pieces: psdSource.pieces.map(capture) } } : {}),
-    ...(brushImages ? { brushImages: brushImages.map((image) => ({ ...image, pieces: image.pieces.map(capture) })) } : {}),
-    ...(pictures ? { pictures: pictures.map((picture) => ({ ...picture, pieces: picture.pieces.map(capture) })) } : {}),
-    layers: snapshot.layers.map(
-      (node) =>
-        mapSavedTiles(node, (tiles) =>
-          tiles.map((tile) => ({ ...tile, pixels: capture(tile.pixels) as TileData }))
-        ) as typeof node
-    )
+    ...(psdSource ? { psdSource: captured(psdSource) } : {}),
+    ...(brushImages ? { brushImages: brushImages.map(captured) } : {}),
+    ...(pictures ? {
+      pictures: pictures.map(({ contents, ...picture }) => ({ ...captured(picture), ...(contents ? { contents: contentsOf(contents) } : {}) }))
+    } : {}),
+    ...(opened ? { opened: opened.map(({ contents, ...at }) => ({ ...at, contents: contentsOf(contents) })) } : {}),
+    layers: nodes(snapshot.layers)
   };
 }
 
@@ -230,9 +254,15 @@ export function checkpointDocument(snapshot: SavedDocument, capture: (pixels: Ti
  * the pixels of its layers and the coverage of its masks.
  */
 export function* savedTiles(saved: unknown): Generator<unknown> {
-  const { layers, psdSource, brushImages, pictures } = (saved ?? {}) as {
-    layers?: unknown; psdSource?: { pieces?: unknown }; brushImages?: unknown; pictures?: unknown;
+  const { layers, psdSource, brushImages, pictures, opened } = (saved ?? {}) as {
+    layers?: unknown; psdSource?: { pieces?: unknown }; brushImages?: unknown; pictures?: unknown; opened?: unknown;
   };
+  for (const list of [pictures, opened]) {
+    for (const { contents } of Array.isArray(list) ? (list as { contents?: unknown }[]) : []) {
+      yield* savedTiles(contents);
+    }
+  }
+
   for (const cut of [psdSource, ...[brushImages, pictures].flatMap((list) => (Array.isArray(list) ? (list as { pieces?: unknown }[]) : []))]) {
     if (Array.isArray(cut?.pieces)) {
       yield* cut.pieces;
@@ -276,6 +306,8 @@ export function restoreDocument(
   psdSource?: PsdSource;
   brushImages?: ReadonlyMap<string, BrushImage>;
   pictures?: ReadonlyMap<string, PictureFile>;
+  /** The contents that were open, the outermost first; see `snapshotDocument`. */
+  opened?: { layerId: string; camera: Camera; changed?: true; contents: SmartContents }[];
 } {
   const parsed = savedSchema.parse(value);
   if (
@@ -326,7 +358,7 @@ export function restoreDocument(
   const files = 'pictures' in parsed ? parsed.pictures : undefined;
   const restoreMask = (mask: SavedMask | undefined): { mask?: LayerMask } =>
     mask ? { mask: { ...mask, tiles: restoreTiles(mask.tiles, mask.outside) } } : {};
-  const nodes = entries.map((entry): DocumentNode => {
+  const restoreNodes = (entries: readonly (LegacyLayer | SavedRaster | SavedGroup)[]) => entries.map((entry): DocumentNode => {
     if ('kind' in entry && entry.kind === 'group') {
       const { mask, ...group } = entry as SavedGroup & { mask?: SavedMask };
       return { ...group, ...restoreMask(mask) };
@@ -342,6 +374,17 @@ export function restoreDocument(
       ...restoreMask(mask)
     };
   });
+  const nodes = restoreNodes(entries);
+  const restoreContents = ({ layers, psdSource, ...contents }: SavedContentsData): SmartContents => {
+    checkMasks(layers as { id: string; mask?: SavedMask }[]);
+    const nodes = orderLayerTree(restoreNodes(layers as (SavedRaster | SavedGroup)[]));
+    checkFrames(nodes);
+    if (!nodes.some(({ kind }) => kind !== 'group') || !nodes.some(({ id }) => id === contents.activeId)) {
+      throw new Error('Invalid layer identifiers.');
+    }
+
+    return { ...contents, nodes, ...(psdSource && { psdSource: { ...psdSource, pieces: restorePieces(psdSource) } }) };
+  };
   const { frames, ...features } = parsed.features;
   let ordered = orderLayerTree([...nodes, ...featureFrames(frames)]);
   if (parsed.version === 4) {
@@ -371,7 +414,14 @@ export function restoreDocument(
     maskTarget: 'activeMask' in parsed && !!parsed.activeMask,
     ...(source && pieces ? { psdSource: { ...source, pieces } } : {}),
     ...(images ? { brushImages: new Map(images.map(({ id, ...image }) => [id, { ...image, pieces: restorePieces(image) }])) } : {}),
-    ...(files ? { pictures: new Map(files.map(({ id, ...file }) => [id, { ...file, pieces: restorePieces(file) }])) } : {})
+    ...(files ? {
+      pictures: new Map(files.map(({ id, contents, ...file }) => [id, {
+        ...file, pieces: restorePieces(file), ...(contents && { contents: restoreContents(contents) })
+      }]))
+    } : {}),
+    ...('opened' in parsed && parsed.opened ? {
+      opened: parsed.opened.map(({ contents, ...at }) => ({ ...at, contents: restoreContents(contents) }))
+    } : {})
   };
 }
 
@@ -679,6 +729,31 @@ const savedFields = {
   blending: z.enum(['linear', 'classic']).optional(),
   camera: cameraSchema
 };
+const psdSourceSchema = z
+  .object({
+    width: z.number().int().positive(),
+    height: z.number().int().positive(),
+    length: z.number().int().positive(),
+    pieces: z.array(tileData).min(1).max(MAX_DOCUMENT_TILES)
+  })
+  .refine(({ length, pieces }) => Math.ceil(length / TILE_BYTES) === pieces.length, {
+    message: 'The Photoshop data of this drawing is incomplete.'
+  });
+const maskedNodesSchema = z
+  .array(z.discriminatedUnion('kind', [maskedRasterSchema, maskedGroupSchema]))
+  .min(1)
+  .max(MAX_LAYERS + MAX_FOLDERS + MAX_FRAMES);
+/** `SmartContents`, from version 23. */
+const contentsSchema = z.object({
+  name: z.string().max(500),
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+  activeId: z.string(),
+  linearBlending: z.boolean(),
+  psdSource: psdSourceSchema.optional(),
+  layers: maskedNodesSchema
+});
+type SavedContentsData = z.infer<typeof contentsSchema>;
 const savedSchema = z.union([
   z.object({
     ...savedFields,
@@ -695,19 +770,9 @@ const savedSchema = z.union([
   }),
   z.object({
     ...savedFields,
-    version: z.union([z.literal(6), z.literal(7), z.literal(8), z.literal(9), z.literal(10), z.literal(11), z.literal(12), z.literal(13), z.literal(14), z.literal(15), z.literal(16), z.literal(17), z.literal(18), z.literal(19), z.literal(20), z.literal(21), z.literal(22)]),
+    version: z.union([z.literal(6), z.literal(7), z.literal(8), z.literal(9), z.literal(10), z.literal(11), z.literal(12), z.literal(13), z.literal(14), z.literal(15), z.literal(16), z.literal(17), z.literal(18), z.literal(19), z.literal(20), z.literal(21), z.literal(22), z.literal(23)]),
     activeMask: z.boolean().optional(),
-    psdSource: z
-      .object({
-        width: z.number().int().positive(),
-        height: z.number().int().positive(),
-        length: z.number().int().positive(),
-        pieces: z.array(tileData).min(1).max(MAX_DOCUMENT_TILES)
-      })
-      .refine(({ length, pieces }) => Math.ceil(length / TILE_BYTES) === pieces.length, {
-        message: 'The Photoshop data of this drawing is incomplete.'
-      })
-      .optional(),
+    psdSource: psdSourceSchema.optional(),
     brushImages: z
       .array(z.object({
         id: z.string().min(1).max(512),
@@ -724,14 +789,13 @@ const savedSchema = z.union([
         name: z.string().max(500),
         type: z.string().max(200),
         length: z.number().int().positive(),
-        pieces: z.array(tileData).min(1).max(MAX_DOCUMENT_TILES)
+        pieces: z.array(tileData).min(1).max(MAX_DOCUMENT_TILES),
+        contents: contentsSchema.optional()
       }).refine(({ length, pieces }) => pieceCount(length) === pieces.length, {
         message: 'A picture of this drawing is incomplete.'
       }))
       .optional(),
-    layers: z
-      .array(z.discriminatedUnion('kind', [maskedRasterSchema, maskedGroupSchema]))
-      .min(1)
-      .max(MAX_LAYERS + MAX_FOLDERS + MAX_FRAMES)
+    opened: z.array(z.object({ layerId: nodeId, camera: cameraSchema, changed: z.literal(true).optional(), contents: contentsSchema })).optional(),
+    layers: maskedNodesSchema
   })
 ]);

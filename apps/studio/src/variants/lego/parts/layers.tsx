@@ -65,6 +65,7 @@ export const layerParts = [
         extension: createDocumentExtension(s.document, model, {
           canTrace: (id) => s.operators.canRun('trace.start', { id }),
           trace: (id) => void s.operators.dispatch('trace.start', { id }, { source: 'part' }),
+          editContents: (id) => void s.operators.dispatch('smartObject.openContents', { id }, { source: 'part' }),
           rasterize: (id) => void s.operators.dispatch('layer.rasterize', { id }, { source: 'part' }),
           setLook: (layerId, look) => void s.operators.dispatch('shape.edit', { action: 'look', layerId, ...look }, { source: 'part' })
         }),

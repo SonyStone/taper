@@ -18,7 +18,7 @@ import { createModalFinishes } from './createEditGate';
  * Must be created within a Solid owner.
  */
 export function createSessionOverlays(options: {
-  engine: Pick<PaintEngine, 'send' | 'runEdit' | 'state' | 'canEdit' | 'isDrawing' | 'onReceipt' | 'session'>;
+  engine: Pick<PaintEngine, 'send' | 'runEdit' | 'state' | 'canEdit' | 'switchingContents' | 'isDrawing' | 'onReceipt' | 'session'>;
   camera: { camera: () => Camera; current: () => Camera };
   size: Accessor<ViewSize>;
   cursor: Accessor<Point | undefined>;
@@ -60,7 +60,7 @@ export function createSessionOverlays(options: {
   );
 
   /** Whether a new modal edit (transform, local undo, image placement) may start now. */
-  const canStartEdit = () => engine.canEdit() && !finishes.pending() &&
+  const canStartEdit = () => engine.canEdit() && !engine.switchingContents() && !finishes.pending() &&
     modalEditPolicy({ modal: 'start-preview' }, activeModals()).action === 'allow';
 
   const transform = createTransform({

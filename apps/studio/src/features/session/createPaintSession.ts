@@ -24,8 +24,9 @@ import { saveFile } from '../native-shell';
 import { vectorEdit } from '../shapes';
 import { createSvgFiles } from '../svg';
 import { createTextFiles } from '../text';
+import { createContentsPress } from '../smart-objects';
 import { createPerformanceMonitor } from '../performance';
-import { createPictures } from '../pictures';
+import { createPictures, isPhotoshopFile } from '../pictures';
 import { createPenPressureProbe, createPressureCalibration } from '../pressure-calibration';
 import { createBrushStrength } from '../properties';
 import { createStrokeRedraw } from '../stroke-redraw';
@@ -247,6 +248,20 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
     });
   }
 
+  createContentsPress({
+    canvas,
+    refused() {
+      const notice = toolset.hiddenLayer.notice();
+      const node = latest(engine.state).nodes.find(({ id }) => id === notice?.id);
+      return notice?.smartObject && node?.kind === 'raster' && node.smartObject ? { id: node.id, object: node.smartObject } : undefined;
+    },
+    toDocument: (point) => screenToWorld(point, camera.current(), size()),
+    open(id) {
+      toolset.hiddenLayer.dismiss();
+      void operators.dispatch('smartObject.openContents', { id }, { source: 'session' });
+    }
+  });
+
   /** Hands each of `files` to command `id`, one after another, and says what became of one that it did not take. */
   const takeWith = (id: string) => async (files: File[]) => {
     for (const file of files) {
@@ -256,24 +271,36 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
       }
     }
   };
+  /** Puts `files` into the drawing. One of them is placed at once, as its size and place are only a guess. */
+  const placeInDrawing = async (files: File[]) => {
+    const before = latest(engine.state).activeId;
+    await takeWith('file.placeImage')(files);
+    const state = latest(engine.state);
+    const added = state.nodes.find(({ id }) => id === state.activeId && id !== before);
+    if (files.length === 1 && added?.kind === 'raster' && added.smartObject) {
+      await operators.dispatch('transform.toggle', undefined, { source: 'session' });
+    }
+  };
   const dropped = createDroppedFiles({
     canTake: canStartEdit,
     take: {
       brushes: takeWith('brush.importFile'),
       // On an empty view a picture is brought to be drawn over; over a drawing it becomes a part of it.
       pictures: async (files) => {
-        const opens = await pictures.viewIsEmpty();
-        const before = latest(engine.state).activeId;
-        await takeWith(opens ? 'file.openPicture' : 'file.placeImage')(files);
-        const state = latest(engine.state);
-        const added = state.nodes.find(({ id }) => id === state.activeId && id !== before);
-        // One that was put into the drawing is placed at once, as its size and place are only a guess.
-        if (!opens && files.length === 1 && added?.kind === 'raster' && added.smartObject) {
-          await operators.dispatch('transform.toggle', undefined, { source: 'session' });
+        if (await pictures.viewIsEmpty()) {
+          await takeWith('file.openPicture')(files);
+        } else {
+          await placeInDrawing(files);
         }
       },
       texts: takeWith('file.placeText'),
-      drawings: takeWith('file.import'),
+      // A Photoshop document dropped on a drawing becomes a part of it as well, as in Photoshop.
+      drawings: async (files) => {
+        const { tileCount, contents } = latest(engine.state);
+        const placed = tileCount || contents ? files.filter(isPhotoshopFile) : [];
+        await placeInDrawing(placed);
+        await takeWith('file.import')(files.filter((file) => !placed.includes(file)));
+      },
       // A font is brought to be written with.
       fonts: async (files) => {
         try {

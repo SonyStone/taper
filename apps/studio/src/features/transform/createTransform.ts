@@ -5,8 +5,8 @@ import type { Result } from 'neverthrow';
 import { createEffect, createMemo, getOwner, isDisposed, onCleanup } from 'solid-js';
 import { createTransactionalStore } from '../../shared/createTransactionalStore';
 import type { PaintError } from '../../shared/errors';
-import { applyAffine, boxAffine, type Affine } from './affine';
-import { applyProjective, fromAffine, rectToQuad, type Projective } from './projective';
+import { applyAffine, boxAffine, type Affine } from '@taperpaint/core/resample/affine';
+import { applyProjective, fromAffine, rectToQuad, type Projective } from '@taperpaint/core/resample/projective';
 import { transformEdit, type TransformBounds, type TransformCommand } from './transformEdit';
 import {
   flipWarp,
@@ -17,7 +17,7 @@ import {
   warpFromMatrix,
   warpFromQuad,
   type Warp
-} from './warp';
+} from '@taperpaint/core/resample/warp';
 
 /**
  * Controls one `transformEdit` preview over the selected pixels or the whole active layer. The box updates at once,

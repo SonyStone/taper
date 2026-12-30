@@ -122,7 +122,8 @@ export async function psd(
   const identity = document.psdIdentity();
   const { nodes: exported, layers, region, corner } = exportedPart(document, command);
   // Most drawings have no text, and need no canvas for it.
-  const { nodes, texts } = separateTexts(exported, (shapes, key) => (painter ??= createVectorPainter()).tile(shapes, key));
+  const separate = (nodes: readonly DocumentNode[]) => separateTexts(nodes, (shapes, key) => (painter ??= createVectorPainter()).tile(shapes, key));
+  const { nodes, texts } = separate(exported);
   const records = psdRecords(nodes);
   const layerTimes = records.map(({ node }) => identity.layers[node.id]?.time ?? Date.parse(identity.creation.when) / 1000);
   // Folders, and the layers a layer of shapes becomes for its texts, have no identity of their own: their records take
@@ -177,6 +178,7 @@ export async function psd(
         source: document.psdSource,
         corner,
         texts,
+        separate,
         pictures: document.pictures,
         keepsOutside: command.frame !== undefined,
         compose: composer?.compose
@@ -193,7 +195,7 @@ export async function psd(
 let painter: ReturnType<typeof createVectorPainter> | undefined;
 
 /** Composites rectangles of the drawing on the GPU at 100%, premultiplied, in a target of its own until released. */
-function regionComposer(renderer: PaintRenderer, layers: Layer[]) {
+export function regionComposer(renderer: PaintRenderer, layers: Layer[]) {
   let target: OffscreenCanvas | undefined;
   return {
     async compose({ left, top, width, height }: DocumentRect) {

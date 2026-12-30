@@ -20,7 +20,7 @@ import {
   type BoxHandle
 } from './transformDrag';
 import type { TransformBounds } from './transformEdit';
-import { locateOnWarp, warpCells, warpOutline, warpSide } from './warp';
+import { locateOnWarp, warpCells, warpOutline, warpSide } from '@taperpaint/core/resample/warp';
 
 /**
  * The transform box over the canvas, with its actions next to it: drag inside to move, drag a corner or edge handle to

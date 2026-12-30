@@ -17,7 +17,7 @@ import { TILE_SIZE } from './brush';
 import { cutBytes, joinBytes } from './bytePieces';
 import type { Camera, ViewSize } from './camera';
 import type { ColorTable } from './colorTable';
-import { frameClip, type LayerFrame } from './frame';
+import { frameClip, frameContents, type LayerFrame } from './frame';
 import {
   MAX_LAYERS,
   type DocumentNode,
@@ -34,7 +34,8 @@ import type { DocumentRect } from './layersInView';
 import { composeStack, quantized, tileSources } from './layerStack';
 import { paintBlend, psdBlend } from './psdBlend';
 import { movePsdText } from './psdText';
-import { cornersOf, embedsInPsd, matrixTo, smartObjectFiles, type PictureFile, type SmartObject } from './smartObject';
+import type { separateTexts } from './psdTextLayers';
+import { cornersOf, embedsInPsd, matrixTo, smartObjectFiles, type PictureFile, type SmartContents, type SmartObject } from './smartObject';
 import { layerTree, MAX_FOLDERS, parentKey, shownLayers, type ShownLayer } from './layerTree';
 import { packTile, unpackTile, type TileData } from './tilePixels';
 import { writeLargePsd } from './writeLargePsd';
@@ -47,7 +48,8 @@ import { writeLargePsd } from './writeLargePsd';
  * and mask settings where the pixels or the mask are still the ones opened. Its layers keep pixels outside the canvas,
  * as they do with `options.keepsOutside`; they are cropped otherwise. What a frame clips to is written as its folder's
  * mask. `options.texts` become type layers, whose pixels are those of the layer, and smart objects are ones in the file,
- * with their pictures from `options.pictures` or `source`. A canvas over 30,000 pixels on a side
+ * with their pictures from `options.pictures` or `source`; one whose contents were edited here holds a document with their
+ * layers. A canvas over 30,000 pixels on a side
  * is written as PSB.
  *
  * The flattened image in the file shows the drawing. For a stack of ordinary layers it is what Photoshop composites
@@ -78,6 +80,8 @@ export async function writePsdFile(
     texts?: ReadonlyMap<string, PsdText>;
     /** The files of smart objects; see the document's `pictures`. */
     pictures?: ReadonlyMap<string, PictureFile>;
+    /** Gives the layers of a smart object's contents and the text of those; without it their text is written as pixels. */
+    separate?: (nodes: readonly DocumentNode[]) => ReturnType<typeof separateTexts>;
     /** Premultiplied RGBA of the drawing in `rect`, at most {@link composeSide} pixels on a side, as the canvas shows it. */
     compose?: (rect: DocumentRect) => Promise<Uint8Array>;
   } = {}
@@ -156,7 +160,7 @@ export async function writePsdFile(
       const text = texts.get(node.id) ?? (node.psd?.placed && node.psd.text);
       const smartObject = node.kind === 'group' ? undefined : node.smartObject;
       if (smartObject && !smartObject.linked && !embedded.has(smartObject.file)) {
-        embedded.set(smartObject.file, await embeddable(smartObject, files));
+        embedded.set(smartObject.file, await embeddable(smartObject, files, read, options));
       }
 
       decorations.push({
@@ -286,8 +290,19 @@ function placedIn(canvas: DocumentRect, { file, linked, ...picture }: SmartObjec
   return { file: linked ? file : contentId(file), width: picture.width, height: picture.height, quad };
 }
 
-/** The file of `smartObject` for a Photoshop document, as a PNG where those do not hold its format. */
-async function embeddable(smartObject: SmartObject, files: ReturnType<typeof smartObjectFiles>): Promise<PsdEmbeddedFile> {
+/**
+ * The file of `smartObject` for a Photoshop document: a document with the layers of its contents, where they were edited
+ * here, and its own otherwise, as a PNG where those do not hold its format.
+ */
+async function embeddable(
+  smartObject: SmartObject, files: ReturnType<typeof smartObjectFiles>, read: Parameters<typeof writePsdFile>[1],
+  options: NonNullable<Parameters<typeof writePsdFile>[5]>
+): Promise<PsdEmbeddedFile> {
+  const contents = options.pictures?.get(smartObject.file)?.contents;
+  if (contents) {
+    return { id: contentId(smartObject.file), name: `${contents.name}.psd`, bytes: await writeContents(contents, await files.open(smartObject), read, options) };
+  }
+
   const { name, type, bytes } = await files.bytes(smartObject);
   const id = contentId(smartObject.file);
   const title = name || 'Picture';
@@ -304,9 +319,45 @@ async function embeddable(smartObject: SmartObject, files: ReturnType<typeof sma
   return { id, name: `${title.replace(/\.\w+$/, '')}.png`, bytes: new Uint8Array(png) };
 }
 
-/** The UUID that a Photoshop document names a file of the drawing with, whose id is a SHA-256 digest. */
+/** `contents` as a Photoshop document, which look like `picture`. */
+async function writeContents(
+  { nodes, width, height, linearBlending, psdSource }: SmartContents, picture: ImageBitmap, read: Parameters<typeof writePsdFile>[1],
+  { pictures, separate }: NonNullable<Parameters<typeof writePsdFile>[5]>
+) {
+  const [root, ...others] = nodes.filter(({ parentId }) => parentId === undefined);
+  // The frame that is the canvas of the contents is that of the file.
+  const layers = root?.kind === 'group' && root.frame && !others.length ? frameContents(nodes, root.id) : nodes;
+  const { nodes: separated, texts } = separate?.(layers) ?? { nodes: layers };
+  const canvas = new OffscreenCanvas(1, 1);
+  const context = canvas.getContext('2d', { willReadFrequently: true })!;
+  try {
+    const file = await writePsdFile(separated, read, { left: 0, top: 0, width, height }, linearBlending, undefined, {
+      ...(psdSource && { source: psdSource }), ...(texts && { texts }), ...(pictures && { pictures }), ...(separate && { separate }),
+      keepsOutside: true,
+      async compose(rect) {
+        canvas.width = rect.width;
+        canvas.height = rect.height;
+        context.drawImage(picture, -rect.left, -rect.top);
+        const pixels = context.getImageData(0, 0, rect.width, rect.height).data;
+        for (let at = 0; at < pixels.length; at += 4) {
+          const alpha = pixels[at + 3]!;
+          for (let channel = at; alpha < 255 && channel < at + 3; channel++) {
+            pixels[channel] = (pixels[channel]! * alpha) / 255;
+          }
+        }
+
+        return new Uint8Array(pixels.buffer);
+      }
+    });
+    return new Uint8Array(await file.arrayBuffer());
+  } finally {
+    picture.close();
+  }
+}
+
+/** The UUID that a Photoshop document names a file of the drawing with, whose id is that or a SHA-256 digest. */
 function contentId(file: string) {
-  return file.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12}).*$/, '$1-$2-$3-$4-$5');
+  return file.replaceAll('-', '').replace(/^(.{8})(.{4})(.{4})(.{4})(.{12}).*$/, '$1-$2-$3-$4-$5');
 }
 
 /**

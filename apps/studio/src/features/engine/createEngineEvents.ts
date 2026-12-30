@@ -62,6 +62,7 @@ export function createEngineEvents(
     { overlay: false, paint: 'reveal' },
     { equals: (a, b) => a.overlay === b.overlay && a.paint === b.paint }
   );
+  const [shadesAround, setShadesAround] = createSignal(true);
   /** Tile keys last reported by the engine; toggling the wireframe and switching engines clear them. */
   const [debugTiles, setDebugTiles] = createSignal<string[]>(() => {
     options.settings.debug();
@@ -93,6 +94,7 @@ export function createEngineEvents(
     subscribeTelemetry,
     telemetryEnabled,
     maskView,
+    shadesAround,
     debugTiles,
     restored,
     layersInView,
@@ -204,6 +206,7 @@ export function createEngineEvents(
         setLayersInRegions(event.layersInRegions);
       }
 
+      setShadesAround(event.shadesAround ?? true);
       setMaskView({ overlay: event.maskOverlay ?? false, paint: event.maskPaint ?? 'reveal' });
       if (event.saveState !== 'saved') {
         requestPersistentStorage();

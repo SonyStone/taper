@@ -11,6 +11,7 @@ import { createFrameLayerDraw } from './frameLayerDraw';
 import { createFrameLayerStack, type PixelPlacement } from './frameLayerStack';
 import { createGpuTimer, type PassTiming } from './gpuTiming';
 import type { createMarksOverlay } from './marksOverlay';
+import type { createSurround } from './surround';
 import { createPixelGrid } from './pixelGrid';
 import {
   createRenderGraph, createRenderGraphDiagnostics, type GraphPass, type RenderClip, type RenderGraphPass,
@@ -79,6 +80,8 @@ export function createFrameComposer(
     virtual: ReturnType<typeof createVirtualTexture> | undefined;
     /** What the editor draws over the views that show it. */
     marks: Pick<ReturnType<typeof createMarksOverlay>, 'render'>;
+    /** What the views with marks show under the drawing while the contents of a smart object are open. */
+    surround: Pick<ReturnType<typeof createSurround>, 'shown' | 'draw'>;
     /** Whether the selection outline animates; read at presentation. */
     animateSelection: () => boolean;
     /** Whether the pixel grid shows over presented frames, from `pixelGridZoom`. */
@@ -119,6 +122,18 @@ export function createFrameComposer(
       vertex: shader.fullscreenVertex,
       fragment: shader.presentFragment,
       targets: { format }
+    }),
+    /** The drawing over what is there. */
+    presentOver: root.createRenderPipeline({
+      vertex: shader.fullscreenVertex,
+      fragment: shader.resolveFragment,
+      targets: {
+        format,
+        blend: {
+          color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' },
+          alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }
+        }
+      }
     }),
     rubylith: root.createRenderPipeline({
       vertex: shader.fullscreenVertex,
@@ -250,7 +265,8 @@ export function createFrameComposer(
       target.view && target.view.width === width && target.view.height === height
         ? target.view
         : target.resize(width, height);
-    const pages = target.pages();
+    // An exact frame reads whole tiles: it leaves the pages of what the view shows alone.
+    const pages = exact ? undefined : target.pages();
     const cameraSignature = viewSignature(camera, size, width, height);
     // An exact render, for an export or a capture, never shows the overlay, nor does a mask on the move.
     const overlay = exact || deps.floating.masked() ? undefined : deps.overlay();
@@ -436,10 +452,15 @@ export function createFrameComposer(
     state.swapchain = texture;
     const swapchain = texture.createView();
     const encoder = frame.encoder();
+    const over = !exact && state.marks && deps.surround.shown;
+    if (over) {
+      deps.surround.draw(encoder, swapchain, camera, size, width, height);
+    }
+
     const pass = encoder.beginRenderPass({
-      colorAttachments: [{ view: swapchain, loadOp: 'clear', storeOp: 'store' }]
+      colorAttachments: [{ view: swapchain, loadOp: over ? 'load' : 'clear', storeOp: 'store' }]
     });
-    pipelines.present.with(pass).with(view.present).draw(3);
+    (over ? pipelines.presentOver : pipelines.present).with(pass).with(view.present).draw(3);
     pass.end();
     if (overlay) {
       const { settings, binding } = view.overlay();

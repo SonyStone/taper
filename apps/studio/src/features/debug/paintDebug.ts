@@ -149,6 +149,8 @@ export type PaintDebugState = {
     /** Of a node of an opened Photoshop document. */
     psd?: PsdOrigin;
   }[];
+  /** The contents of a smart object that are open; the layers are theirs then. */
+  contents?: ReturnType<PaintEngine['state']>['contents'];
   activeId: string;
   activeTarget: 'layer' | 'mask';
   activePaintable: boolean;
@@ -477,6 +479,7 @@ export function installPaintDebug(
             ...(frame ? { frame } : {}), ...(shapes ? { shapes: structuredClone(shapes) } : {}), ...(shapeLook ? { shapeLook: { ...shapeLook } } : {}), ...(strokes ? { strokes } : {}), ...(smartObject ? { smartObject: structuredClone(smartObject) } : {}), ...(psd ? { psd: structuredClone(psd) } : {})
           };
         }),
+        ...(document.contents && { contents: structuredClone(document.contents) }),
         activeId: document.activeId,
         activeTarget: document.activeTarget.type === 'mask' ? 'mask' : 'layer',
         activePaintable: document.activePaintable,

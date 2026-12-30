@@ -68,6 +68,8 @@ export type ViewState = {
   marks: Map<string, CanvasMarks>;
   maskOverlay: boolean;
   maskPaint: 'reveal' | 'hide';
+  /** Whether the drawing around the open contents of a smart object steps back behind them. */
+  shadesAround: boolean;
   diagnostics: boolean;
   telemetry: boolean;
   telemetryPending: boolean;
@@ -92,6 +94,8 @@ export type FrameState = {
   warmUntil: number;
   warmTimer?: Timer;
   warming: boolean;
+  /** Takes the picture of the drawing around open contents once the view rests, and what camera it waits for. */
+  surroundTimer?: { timer: Timer; camera: Camera };
   presentedAt: number;
   oldestInputTime?: number;
 };
@@ -256,7 +260,7 @@ export function createRuntimeTables(generation: number, document: PaintDocument,
       camera: defaultCamera(), size: { width: 1, height: 1 }, dpr: 1,
       targets: new Map(), failedTargets: new WeakSet(), primaryAttached: true,
       debug: false, debugAt: 0, rendererLinear: false, pixelView: { smooth: true, grid: false }, marks: new Map(),
-      maskOverlay: false, maskPaint: 'reveal', diagnostics: false, telemetry: false, telemetryPending: false,
+      maskOverlay: false, maskPaint: 'reveal', shadesAround: true, diagnostics: false, telemetry: false, telemetryPending: false,
       documentState, inView: { signature: '', ids: [] }, watched: { regions: {}, revision: -1, layers: {} }
     } satisfies ViewState,
     frame: { rendererEpoch: 0, lost: false, renderMs: 0, redraw: false, warmUntil: 0, warming: false, presentedAt: now } satisfies FrameState,

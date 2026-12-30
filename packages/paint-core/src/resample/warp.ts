@@ -1,6 +1,6 @@
-import type { Point } from '@taperpaint/core/camera';
+import type { Point } from '../camera';
 import { applyProjective, type Projective } from './projective';
-import type { TransformBounds } from './transformEdit';
+import type { TransformBounds } from './transformRaster';
 
 /**
  * A warp, as Photoshop's Warp: the control points of an `n` × `n` grid of bicubic Bézier patches that share their

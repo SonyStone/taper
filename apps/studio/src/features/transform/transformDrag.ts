@@ -1,5 +1,5 @@
 import type { Point } from '@taperpaint/core/camera';
-import { applyAffine, invertAffine } from './affine';
+import { applyAffine, invertAffine } from '@taperpaint/core/resample/affine';
 import {
   boxMatrix,
   boxPivot,
@@ -9,9 +9,9 @@ import {
   type Quad,
   type TransformSettings
 } from './createTransform';
-import { applyProjective, isConvex } from './projective';
+import { applyProjective, isConvex } from '@taperpaint/core/resample/projective';
 import type { TransformBounds } from './transformEdit';
-import { bendWarp, moveWarp, warpSide } from './warp';
+import { bendWarp, moveWarp, warpSide } from '@taperpaint/core/resample/warp';
 
 /** A box handle: -1, 0 or 1 per axis, from the left/top edge through the middle to the right/bottom edge. */
 export type BoxHandle = { x: -1 | 0 | 1; y: -1 | 0 | 1 };

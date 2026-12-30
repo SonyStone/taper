@@ -19,6 +19,7 @@ function action(enabled = false) {
 describe('createSessionCanvasRouter', () => {
   it('declares routes in explicit priority order with documented rules', () => {
     const router = createSessionCanvasRouter({
+      contents: action(),
       mixer: action(),
       colorPicker: action(),
       layerPicker: action(),
@@ -40,6 +41,7 @@ describe('createSessionCanvasRouter', () => {
     }, () => new Set());
 
     expect(router.routes.map((route) => route.id)).toEqual([
+      'contents',
       'color-picker',
       'layer-picker',
       'transform',
@@ -68,6 +70,7 @@ describe('createSessionCanvasRouter', () => {
     const transform = action(true);
     const active = new Set<ActiveModal>(['transform']);
     const router = createSessionCanvasRouter({
+      contents: action(),
       mixer,
       colorPicker,
       layerPicker: action(),
@@ -114,6 +117,7 @@ describe('createSessionCanvasRouter', () => {
     const localUndo = action(true);
     const fill = action(true);
     const router = createSessionCanvasRouter({
+      contents: action(),
       mixer: action(false),
       colorPicker: action(false),
       layerPicker: action(),

@@ -6,14 +6,16 @@ import { FreshTabNotice } from '../fresh-tab';
 import { HiddenLayerNotice } from '../hidden-layer';
 import { OutsideSelectionNotice } from '../selection';
 import { PsdOpenedNotice } from '../psd';
+import { ContentsBar } from '../smart-objects';
 import { MissingTilesNotice, StorageLockNotice } from '../storage-lock';
+import { NoticeBar } from '../../shared/ui/FloatingBar';
 import type { PaintSession } from './createPaintSession';
 import { ErrorNotice } from './ErrorNotice';
 import styles from './SessionNotices.module.css';
 
 /**
  * Notices the editor must show, because the drawing cannot be used or saved correctly without the user's answer:
- * drawing folder access, painting on a hidden layer, lost tiles, what opening a Photoshop document changed, the pen hover lost in this tab, the drawing open in
+ * the open contents of a smart object, drawing folder access, painting on a hidden layer, lost tiles, what opening a Photoshop document changed, the pen hover lost in this tab, the drawing open in
  * another tab, and failures.
  * Place it over the canvas, inside the editor's UI layer.
  */
@@ -49,6 +51,18 @@ export function SessionNotices(props: {
         style={{ left: `${props.area?.left ?? 0}px`, width: props.area ? `${props.area.width}px` : '100%' }}
       >
         {props.children}
+        <Show when={engine.state().contents}>
+          {(contents) => (
+            <ContentsBar
+              name={contents().name}
+              inPlace={contents().inPlace}
+              closing={engine.switchingContents() === 'closing'}
+              shaded={engine.shadesAround()}
+              onShade={(on) => void operators.dispatch(documentOperations.shadeAround.id, { on }, { source: 'session' })}
+              onBack={() => void operators.dispatch(documentOperations.closeContents.id, undefined, { source: 'session' })}
+            />
+          )}
+        </Show>
         <Show when={props.session.host.error()}>
           {(current) => (
             <ErrorNotice
@@ -67,7 +81,12 @@ export function SessionNotices(props: {
             />
           )}
         </Show>
-        <Show when={hiddenLayer.notice()}>
+        <Show when={engine.switchingContents() === 'opening'}>
+          <NoticeBar label="Opening contents">
+            <span role="status">Opening the contents of the smart object…</span>
+          </NoticeBar>
+        </Show>
+        <Show when={!engine.switchingContents() && hiddenLayer.notice()}>
           {(notice) => (
             <HiddenLayerNotice
               name={notice().name}
@@ -80,6 +99,10 @@ export function SessionNotices(props: {
               onShow={() => {
                 const id = notice().hiddenFolder?.id ?? notice().id;
                 void operators.dispatch(documentOperations.layer.id, { type: 'update', id, patch: { visible: true } });
+                hiddenLayer.dismiss();
+              }}
+              onEditContents={() => {
+                void operators.dispatch(documentOperations.openContents.id, { id: notice().id }, { source: 'session' });
                 hiddenLayer.dismiss();
               }}
               onRasterize={() => {

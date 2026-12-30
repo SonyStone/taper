@@ -6,7 +6,7 @@ import { SketchIcon } from '../../shared/ui/SketchIcon';
  * A notice over the canvas that the active layer cannot be painted on, with a button to show what hides it,
  * and one to close the notice: the layer is hidden, or `hiddenFolder` is, or the active node is a `folder` or an
  * `adjustment`, which offer no button to show. A layer that holds `shapes` or `strokes`, or a
- * `smartObject`, offers to become one of plain pixels.
+ * `smartObject`, offers to become one of plain pixels, and the latter to open its contents.
  */
 export function HiddenLayerNotice(props: {
   /** The active layer's or folder's name. */
@@ -24,6 +24,8 @@ export function HiddenLayerNotice(props: {
   /** The name of the hidden folder the layer is in. */
   hiddenFolder?: string;
   onShow: () => void;
+  /** Opens the contents of the smart object. */
+  onEditContents: () => void;
   /** Turns the layer's shapes or picture into pixels. */
   onRasterize: () => void;
   onDismiss: () => void;
@@ -48,7 +50,7 @@ export function HiddenLayerNotice(props: {
           <span role="status">“{props.name}” holds shapes. Turn them into pixels to paint here, or use another layer.</span>
         </Match>
         <Match when={props.smartObject}>
-          <span role="status">“{props.name}” is a smart object. Turn it into pixels to paint here, or use another layer.</span>
+          <span role="status">“{props.name}” is a smart object. Paint on its contents, or turn it into pixels.</span>
         </Match>
         <Match when={props.strokes}>
           <span role="status">“{props.name}” holds strokes, which only brushes paint. Turn them into pixels to fill here, or use another layer.</span>
@@ -61,8 +63,13 @@ export function HiddenLayerNotice(props: {
           )}
         </Match>
       </Switch>
+      <Show when={props.smartObject}>
+        <button class={floatingBarPrimary} onClick={() => props.onEditContents()}>
+          Edit contents
+        </button>
+      </Show>
       <Show when={props.shapes || props.smartObject || props.strokes}>
-        <button class={floatingBarPrimary} onClick={() => props.onRasterize()}>
+        <button class={props.smartObject ? undefined : floatingBarPrimary} onClick={() => props.onRasterize()}>
           Turn into pixels
         </button>
       </Show>

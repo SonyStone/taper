@@ -1,11 +1,13 @@
 import { z } from 'zod';
 import { packMaskTile, unpackMaskTile } from './layerMask';
+import type { DocumentNode } from './document';
+import type { SmartContents } from './smartObject';
 import { bytesAsText, decodeDocument, restoreDocument, type SavedDocument } from './storage';
 import { compressTile, restoreTile } from './tileCodec';
 import { packTile, TILE_BYTES, unpackTile, type TileData } from './tilePixels';
 
 /**
- * Portable binary drawing, version 5 to 23: the drawing's tiles, each stored once however many layers share it and
+ * Portable binary drawing, version 5 to 24: the drawing's tiles, each stored once however many layers share it and
  * compressed by `compressTile`, then the metadata with an index of the tiles, then a trailer locating the metadata.
  * The metadata of version 5 is a version 4 document (`SavedDocument`), that of version 6 a version 5 one, written for
  * a drawing with a layer clipped to a folder, and that of version 7 a version 6 one, written for a drawing with a
@@ -21,7 +23,8 @@ import { packTile, TILE_BYTES, unpackTile, type TileData } from './tilePixels';
  * `brushImages` list their pieces as tiles too, version 20 a version 19 one, for one with dashed lines,
  * version 21 a version 20 one, for one with smart objects, whose `pictures` list their pieces as tiles too,
  * and version 22 a version 21 one, for one with smart objects of a Photoshop document,
- * and version 23 a version 22 one, for one with text on lines. Version 4 files had the same layout with a flat list of raster layers. Builds refuse the versions after their own. Tiles are read one at a
+ * and version 23 a version 22 one, for one with text on lines,
+ * and version 24 a version 23 one, for one with smart objects that hold layers, whose `contents` list their tiles likewise. Version 4 files had the same layout with a flat list of raster layers. Builds refuse the versions after their own. Tiles are read one at a
  * time through `read`; each Blob part holds one tile, so no whole-document buffer is built.
  */
 export async function writePaintFile(
@@ -29,8 +32,8 @@ export async function writePaintFile(
   read: (data: TileData) => Promise<Uint8Array>,
   maxBytes = Infinity
 ): Promise<Blob> {
-  const version = (snapshot.version + 1) as 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23;
-  const magic = { 5: MAGIC_V5, 6: MAGIC_V6, 7: MAGIC_V7, 8: MAGIC_V8, 9: MAGIC_V9, 10: MAGIC_V10, 11: MAGIC_V11, 12: MAGIC_V12, 13: MAGIC_V13, 14: MAGIC_V14, 15: MAGIC_V15, 16: MAGIC_V16, 17: MAGIC_V17, 18: MAGIC_V18, 19: MAGIC_V19, 20: MAGIC_V20, 21: MAGIC_V21, 22: MAGIC_V22, 23: MAGIC_V23 }[version];
+  const version = (snapshot.version + 1) as 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24;
+  const magic = { 5: MAGIC_V5, 6: MAGIC_V6, 7: MAGIC_V7, 8: MAGIC_V8, 9: MAGIC_V9, 10: MAGIC_V10, 11: MAGIC_V11, 12: MAGIC_V12, 13: MAGIC_V13, 14: MAGIC_V14, 15: MAGIC_V15, 16: MAGIC_V16, 17: MAGIC_V17, 18: MAGIC_V18, 19: MAGIC_V19, 20: MAGIC_V20, 21: MAGIC_V21, 22: MAGIC_V22, 23: MAGIC_V23, 24: MAGIC_V24 }[version];
   const parts: BlobPart[] = [magic];
   const index: { offset: number; length: number; byteLength: number }[] = [];
   /** Index entries by tile version: a stored reference's id, or the packed pixels themselves. */
@@ -60,38 +63,52 @@ export async function writePaintFile(
 
     return tiles;
   };
-  const layers = [];
-  for (const layer of snapshot.layers) {
-    const mask = layer.mask && { ...layer.mask, tiles: await indexTiles(layer.mask.tiles) };
-    if (layer.kind === 'group') {
-      layers.push(mask ? { ...layer, mask } : layer);
-      continue;
+  const indexLayers = async (saved: SavedDocument['layers']) => {
+    const layers = [];
+    for (const layer of saved) {
+      const mask = layer.mask && { ...layer.mask, tiles: await indexTiles(layer.mask.tiles) };
+      if (layer.kind === 'group') {
+        layers.push(mask ? { ...layer, mask } : layer);
+        continue;
+      }
+
+      const tiles = await indexTiles(layer.tiles);
+      layers.push(mask ? { ...layer, tiles, mask } : { ...layer, tiles });
     }
 
-    const tiles = await indexTiles(layer.tiles);
-    layers.push(mask ? { ...layer, tiles, mask } : { ...layer, tiles });
+    return layers;
+  };
+  const indexCut = async <Cut extends { pieces: readonly TileData[] }>({ pieces, ...cut }: Cut) => ({
+    ...cut, pieces: (await indexTiles(pieces.map((pixels, piece) => ({ key: `${piece}`, pixels })))).map(({ tile }) => tile)
+  });
+  const indexContents = async ({ layers, psdSource, ...contents }: NonNullable<SavedDocument['opened']>[number]['contents']) => ({
+    ...contents, layers: await indexLayers(layers), ...(psdSource ? { psdSource: await indexCut(psdSource) } : {})
+  });
+  const layers = await indexLayers(snapshot.layers);
+  const psdSource = snapshot.psdSource && (await indexCut(snapshot.psdSource));
+  const images = [];
+  for (const image of snapshot.brushImages ?? []) {
+    images.push(await indexCut(image));
   }
 
-  const { psdSource } = snapshot;
-  const pieces = psdSource && (await indexTiles(psdSource.pieces.map((pixels, piece) => ({ key: `${piece}`, pixels }))));
-  const indexCut = async <Cut extends { pieces: readonly TileData[] }>(cuts: readonly Cut[] = []) => {
-    const indexed = [];
-    for (const { pieces, ...cut } of cuts) {
-      indexed.push({ ...cut, pieces: (await indexTiles(pieces.map((pixels, piece) => ({ key: `${piece}`, pixels })))).map(({ tile }) => tile) });
-    }
+  const pictures = [];
+  for (const { contents, ...picture } of snapshot.pictures ?? []) {
+    pictures.push({ ...(await indexCut(picture)), ...(contents ? { contents: await indexContents(contents) } : {}) });
+  }
 
-    return indexed;
-  };
-  const images = await indexCut(snapshot.brushImages);
-  const pictures = await indexCut(snapshot.pictures);
+  const opened = [];
+  for (const { contents, ...at } of snapshot.opened ?? []) {
+    opened.push({ ...at, contents: await indexContents(contents) });
+  }
 
   const header = new TextEncoder().encode(
     JSON.stringify(
       {
         ...snapshot,
-        ...(psdSource && pieces ? { psdSource: { ...psdSource, pieces: pieces.map(({ tile }) => tile) } } : {}),
+        ...(psdSource ? { psdSource } : {}),
         ...(images.length ? { brushImages: images } : {}),
         ...(pictures.length ? { pictures } : {}),
+        ...(opened.length ? { opened } : {}),
         version,
         layers,
         tiles: index
@@ -145,7 +162,8 @@ export async function readPaintFile(
     [20, MAGIC_V20],
     [21, MAGIC_V21],
     [22, MAGIC_V22],
-    [23, MAGIC_V23]
+    [23, MAGIC_V23],
+    [24, MAGIC_V24]
   ] as const) {
     if (magic.every((byte, index) => prefix[index] === byte)) {
       return readIndexed(file, version, capture);
@@ -182,9 +200,9 @@ export async function readPaintFile(
 /**
  * Reads a version 4 to 14 drawing: the trailer, the metadata and its tile index, then each indexed tile once. Version
  * 4 metadata is a flat version 3 document, version 5 a version 4 one with folders, version 6 a version 5 one and
- * so on up to version 23, a version 22 one. A tile is validated as the plane that lists it, pixels or coverage.
+ * so on up to version 24, a version 23 one. A tile is validated as the plane that lists it, pixels or coverage.
  */
-async function readIndexed(file: Blob, version: 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23, capture: (pixels: Uint8Array) => Promise<TileData>) {
+async function readIndexed(file: Blob, version: 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24, capture: (pixels: Uint8Array) => Promise<TileData>) {
   if (file.size < MAGIC_V4.byteLength + TRAILER_BYTES) throw new Error('Truncated drawing.');
   const trailer = new DataView(await file.slice(file.size - TRAILER_BYTES).arrayBuffer());
   const end = new Uint8Array(trailer.buffer, 12, 4);
@@ -206,28 +224,28 @@ async function readIndexed(file: Blob, version: 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 
   }
 
   // Validated as a checkpoint whose tiles are references, then filled in from the index.
-  const saved = (value as { layers: { id?: unknown; mask?: object }[] }).layers;
   const placeholder = (tile: number) => ({ storageId: PLACEHOLDER_ID, byteLength: indexed.tiles[tile]!.byteLength });
   const placeholders = (tiles: readonly { key: string; tile: number }[]) =>
     tiles.map(({ key, tile }) => ({ key, pixels: placeholder(tile) }));
-  const { psdSource, brushImages, pictures } = indexed;
-  const savedSource = (value as { psdSource?: object }).psdSource;
+  const withPlaceholders = <Cut extends { pieces: readonly number[] }>(cut: Cut) => ({ ...cut, pieces: cut.pieces.map(placeholder) });
+  const layersWith = (layers: readonly IndexedLayer[]) => layers.map(({ tiles, mask, ...layer }) => ({
+    ...layer, ...(tiles ? { tiles: placeholders(tiles) } : {}), ...(mask ? { mask: { ...mask, tiles: placeholders(mask.tiles) } } : {})
+  }));
+  const contentsWith = ({ layers, psdSource, ...contents }: IndexedContents) => ({
+    ...contents, layers: layersWith(layers), ...(psdSource ? { psdSource: withPlaceholders(psdSource) } : {})
+  });
+  const { psdSource, brushImages, pictures, opened } = indexed;
   const drawing = restoreDocument({
     ...(value as object),
-    ...(psdSource ? { psdSource: { ...savedSource, pieces: psdSource.pieces.map(placeholder) } } : {}),
-    ...(brushImages ? { brushImages: brushImages.map((image) => ({ ...image, pieces: image.pieces.map(placeholder) })) } : {}),
-    ...(pictures ? { pictures: pictures.map((picture) => ({ ...picture, pieces: picture.pieces.map(placeholder) })) } : {}),
+    ...(psdSource ? { psdSource: withPlaceholders(psdSource) } : {}),
+    ...(brushImages ? { brushImages: brushImages.map(withPlaceholders) } : {}),
+    ...(pictures ? {
+      pictures: pictures.map(({ contents, ...picture }) => ({ ...withPlaceholders(picture), ...(contents ? { contents: contentsWith(contents) } : {}) }))
+    } : {}),
+    ...(opened ? { opened: opened.map(({ contents, ...at }) => ({ ...at, contents: contentsWith(contents) })) } : {}),
     version: version - 1,
-    layers: indexed.layers.map((layer, index) => ({
-      ...saved[index],
-      ...(layer.tiles ? { tiles: placeholders(layer.tiles) } : {}),
-      ...(layer.mask && saved[index]?.mask
-        ? { mask: { ...saved[index].mask, tiles: placeholders(layer.mask.tiles) } }
-        : {})
-    }))
+    layers: layersWith(indexed.layers)
   });
-  // Restoring puts the nodes in canonical order, so the index is matched by id, which it has checked are unique.
-  const tilesOf = new Map(indexed.layers.map((layer, index) => [saved[index]!.id, layer]));
   const readRange = createRangeReader(file, offset);
   /** Captured versions by index entry, for pixels and for coverage apart. */
   const captured = { pixels: new Map<number, TileData>(), coverage: new Map<number, TileData>() };
@@ -243,52 +261,63 @@ async function readIndexed(file: Blob, version: 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 
 
     return pixels;
   };
-  for (const node of drawing.nodes) {
-    const listed = tilesOf.get(node.id)!;
-    if (node.kind !== 'group') {
-      for (const { key, tile } of listed.tiles ?? []) node.tiles.set(key, await load(tile, 'pixels'));
-    }
-
-    if (node.mask) {
-      // Coverage tiles of only `outside` are left out by `restoreDocument`; those listed are read.
-      const kept = new Set(node.mask.tiles.keys());
-      node.mask.tiles.clear();
-      for (const { key, tile } of listed.mask?.tiles ?? []) {
-        if (kept.has(key)) node.mask.tiles.set(key, await load(tile, 'coverage'));
-      }
-    }
-  }
-
-  if (drawing.psdSource && psdSource) {
-    const pieces: TileData[] = [];
-    for (const tile of psdSource.pieces) {
-      pieces.push(await load(tile, 'pixels'));
-    }
-
-    drawing.psdSource = { ...drawing.psdSource, pieces };
-  }
-
-  const loadCut = async <Cut extends { pieces: readonly TileData[] }>(
-    cuts: ReadonlyMap<string, Cut>, listed: readonly { id: string; pieces: readonly number[] }[]
-  ) => {
-    const loaded = new Map(cuts);
-    for (const { id, pieces } of listed) {
-      const tiles: TileData[] = [];
-      for (const tile of pieces) {
-        tiles.push(await load(tile, 'pixels'));
+  /** Fills in `nodes`. Restoring puts them in canonical order, so the index is matched by id, which it has checked are unique. */
+  const loadNodes = async (nodes: readonly DocumentNode[], layers: readonly IndexedLayer[]) => {
+    const tilesOf = new Map(layers.map((layer) => [layer.id, layer]));
+    for (const node of nodes) {
+      const listed = tilesOf.get(node.id)!;
+      if (node.kind !== 'group') {
+        for (const { key, tile } of listed.tiles ?? []) node.tiles.set(key, await load(tile, 'pixels'));
       }
 
-      loaded.set(id, { ...loaded.get(id)!, pieces: tiles });
+      if (node.mask) {
+        // Coverage tiles of only `outside` are left out by `restoreDocument`; those listed are read.
+        const kept = new Set(node.mask.tiles.keys());
+        node.mask.tiles.clear();
+        for (const { key, tile } of listed.mask?.tiles ?? []) {
+          if (kept.has(key)) node.mask.tiles.set(key, await load(tile, 'coverage'));
+        }
+      }
     }
-
-    return loaded;
   };
-  if (drawing.brushImages && brushImages) {
-    drawing.brushImages = await loadCut(drawing.brushImages, brushImages);
+  const loadCut = async <Cut extends { pieces: readonly TileData[] }>(cut: Cut, pieces: readonly number[]): Promise<Cut> => {
+    const loaded: TileData[] = [];
+    for (const tile of pieces) {
+      loaded.push(await load(tile, 'pixels'));
+    }
+
+    return { ...cut, pieces: loaded };
+  };
+  const loadContents = async (contents: SmartContents, listed: IndexedContents): Promise<SmartContents> => {
+    await loadNodes(contents.nodes, listed.layers);
+    return { ...contents, ...(contents.psdSource && { psdSource: await loadCut(contents.psdSource, listed.psdSource!.pieces) }) };
+  };
+  await loadNodes(drawing.nodes, indexed.layers);
+  if (drawing.psdSource) {
+    drawing.psdSource = await loadCut(drawing.psdSource, psdSource!.pieces);
   }
 
-  if (drawing.pictures && pictures) {
-    drawing.pictures = await loadCut(drawing.pictures, pictures);
+  if (drawing.brushImages) {
+    const images = new Map(drawing.brushImages);
+    for (const { id, pieces } of brushImages!) {
+      images.set(id, await loadCut(images.get(id)!, pieces));
+    }
+
+    drawing.brushImages = images;
+  }
+
+  if (drawing.pictures) {
+    const files = new Map(drawing.pictures);
+    for (const { id, pieces, contents } of pictures!) {
+      const file = await loadCut(files.get(id)!, pieces);
+      files.set(id, contents ? { ...file, contents: await loadContents(file.contents!, contents) } : file);
+    }
+
+    drawing.pictures = files;
+  }
+
+  for (const [index, at] of (drawing.opened ?? []).entries()) {
+    at.contents = await loadContents(at.contents, opened![index]!.contents);
   }
 
   return drawing;
@@ -322,12 +351,22 @@ const indexedTiles = z.array(z.object({ key: z.string(), tile: z.number().int().
  * The version 4 to 14 tile index and the layers' references into it; the rest is validated by `restoreDocument`. A
  * folder has no `tiles`.
  */
+const indexedLayer = z.looseObject({
+  id: z.string(),
+  tiles: indexedTiles.optional(),
+  mask: z.looseObject({ tiles: indexedTiles }).optional()
+});
+const indexedPieces = z.looseObject({ pieces: z.array(z.number().int().nonnegative()) });
+const indexedContents = z.looseObject({ layers: z.array(indexedLayer), psdSource: indexedPieces.optional() });
+type IndexedLayer = z.infer<typeof indexedLayer>;
+type IndexedContents = z.infer<typeof indexedContents>;
 const indexSchema = z
   .object({
-    version: z.union([z.literal(4), z.literal(5), z.literal(6), z.literal(7), z.literal(8), z.literal(9), z.literal(10), z.literal(11), z.literal(12), z.literal(13), z.literal(14), z.literal(15), z.literal(16), z.literal(17), z.literal(18), z.literal(19), z.literal(20), z.literal(21), z.literal(22), z.literal(23)]),
-    psdSource: z.object({ pieces: z.array(z.number().int().nonnegative()) }).optional(),
-    brushImages: z.array(z.looseObject({ id: z.string(), pieces: z.array(z.number().int().nonnegative()) })).optional(),
-    pictures: z.array(z.looseObject({ id: z.string(), pieces: z.array(z.number().int().nonnegative()) })).optional(),
+    version: z.union([z.literal(4), z.literal(5), z.literal(6), z.literal(7), z.literal(8), z.literal(9), z.literal(10), z.literal(11), z.literal(12), z.literal(13), z.literal(14), z.literal(15), z.literal(16), z.literal(17), z.literal(18), z.literal(19), z.literal(20), z.literal(21), z.literal(22), z.literal(23), z.literal(24)]),
+    psdSource: indexedPieces.optional(),
+    brushImages: z.array(indexedPieces.extend({ id: z.string() })).optional(),
+    pictures: z.array(indexedPieces.extend({ id: z.string(), contents: indexedContents.optional() })).optional(),
+    opened: z.array(z.looseObject({ contents: indexedContents })).optional(),
     tiles: z.array(
       z.object({
         offset: z.number().int().nonnegative(),
@@ -335,19 +374,17 @@ const indexSchema = z
         byteLength: z.number().int().min(8).max(TILE_BYTES)
       })
     ),
-    layers: z.array(
-      z.object({
-        tiles: indexedTiles.optional(),
-        mask: z.object({ tiles: indexedTiles }).optional()
-      })
-    )
+    layers: z.array(indexedLayer)
   })
   .refine(
-    ({ tiles, layers, psdSource, brushImages = [], pictures = [] }) =>
-      [...(psdSource?.pieces ?? []), ...[...brushImages, ...pictures].flatMap(({ pieces }) => pieces)].every((tile) => tile < tiles.length) &&
-      layers.every((layer) =>
-        [...(layer.tiles ?? []), ...(layer.mask?.tiles ?? [])].every(({ tile }) => tile < tiles.length)
-      ),
+    ({ tiles, layers, psdSource, brushImages = [], pictures = [], opened = [] }) => {
+      const contents = [...pictures, ...opened].flatMap(({ contents }) => (contents ? [contents as IndexedContents] : []));
+      const cuts = [psdSource, ...brushImages, ...pictures, ...contents.map(({ psdSource }) => psdSource)];
+      return cuts.every((cut) => cut?.pieces.every((tile) => tile < tiles.length) ?? true) &&
+        [layers, ...contents.map(({ layers }) => layers)].flat().every((layer) =>
+          [...(layer.tiles ?? []), ...(layer.mask?.tiles ?? [])].every(({ tile }) => tile < tiles.length)
+        );
+    },
     {
       message: 'A layer refers to a missing tile.'
     }
@@ -374,6 +411,7 @@ const MAGIC_V20 = new TextEncoder().encode('PAINT20\n');
 const MAGIC_V21 = new TextEncoder().encode('PAINT21\n');
 const MAGIC_V22 = new TextEncoder().encode('PAINT22\n');
 const MAGIC_V23 = new TextEncoder().encode('PAINT23\n');
+const MAGIC_V24 = new TextEncoder().encode('PAINT24\n');
 /** The metadata's offset (64 bits), its length (32 bits), then this end marker. */
 const TRAILER_MAGIC = new TextEncoder().encode('P4IX');
 const TRAILER_BYTES = 16;

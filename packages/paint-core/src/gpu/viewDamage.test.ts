@@ -26,8 +26,11 @@ it('retains refinement or newer tile changes that arrive while an earlier frame 
   view.mark('0,0');
   const old = plan(view);
   view.mark('-1,-1');
-  view.presented(old);
+  // The frame may not get to show what it was planned for; then all of it stays due.
   expect(plan(view).region!.width).toBeGreaterThan(old.region!.width!);
+  view.presented(old);
+  view.mark('-1,-1');
+  expect(plan(view).region!.x).toBeLessThan(old.region!.x);
   const pending = plan(view);
   view.invalidate();
   view.presented(pending);
@@ -54,7 +57,7 @@ it('bounds dormant-view bookkeeping and keeps full invalidation until successful
   expect(plan(view).region).toBeUndefined();
 });
 
-it('unions disjoint writes until the latest frame is presented, including writes during a render', () => {
+it('leaves due what was written during a render, and only that once the frame is presented', () => {
   const view = createViewDamage();
   view.presented(plan(view));
   view.mark('0,0', { x: 10, y: 20, width: 6, height: 8 });
@@ -63,7 +66,7 @@ it('unions disjoint writes until the latest frame is presented, including writes
 
   view.mark('0,0', { x: 80, y: 12, width: 4, height: 4 });
   view.presented(pending);
-  expect(plan(view).region).toEqual({ x: 519, y: 521, width: 80, height: 22 });
+  expect(plan(view).region).toEqual({ x: 589, y: 521, width: 10, height: 10 });
 });
 
 it('never narrows a whole-tile change to a later write rectangle', () => {
@@ -90,4 +93,20 @@ it('tells a change of pixels from another way of compositing them', () => {
   view.invalidate();
   expect(plan(view)).toMatchObject({ full: true });
   expect(plan(view).content).not.toBe(marked);
+});
+
+it('redraws the place of a page that came in, with what else changed', () => {
+  const view = createViewDamage();
+  view.presented(plan(view));
+  view.markArea({ minX: 0, minY: 0, maxX: 256, maxY: 256 });
+  const page = plan(view);
+  expect([page.full, page.untouched]).toEqual([false, false]);
+  expect(page.region).toEqual({ x: 508, y: 508, width: 264, height: 264 });
+
+  view.markArea({ minX: -256, minY: 0, maxX: 0, maxY: 256 });
+  view.presented(page);
+  const next = plan(view);
+  expect(next.region).toEqual({ x: 252, y: 508, width: 264, height: 264 });
+  view.presented(next);
+  expect(plan(view).untouched).toBe(true);
 });

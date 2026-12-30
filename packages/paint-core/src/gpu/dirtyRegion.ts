@@ -6,12 +6,19 @@ import type { PaintBounds } from './paintBounds';
 /** Integer framebuffer rectangle covering changed tiles, clipped to the viewport. */
 export type DirtyRegion = { x: number; y: number; width: number; height: number };
 
-/** Includes a two-pixel raster/filter margin and handles rotated/mirrored tiles. Offscreen changes return undefined. */
+/** A rectangle of the drawing along its axes, in its pixels. */
+export type DrawingArea = { minX: number; minY: number; maxX: number; maxY: number };
+
+/**
+ * Includes a two-pixel raster/filter margin and handles rotated/mirrored tiles. Offscreen changes return undefined.
+ * `area` is a further part of the drawing that changed.
+ */
 export function dirtyRegion(
   tiles: ReadonlyMap<string, PaintBounds | undefined>,
   camera: Camera,
   size: ViewSize,
-  pixels: ViewSize
+  pixels: ViewSize,
+  area?: DrawingArea
 ): DirtyRegion | undefined {
   let minX = pixels.width,
     minY = pixels.height,
@@ -23,6 +30,23 @@ export function dirtyRegion(
   const scale = camera.zoom * Math.min(pixels.width / size.width, pixels.height / size.height);
   const texel = Math.min(TILE_SIZE, Math.max(1, 2 ** (Math.floor(-Math.log2(scale)) + 1)));
 
+  const reach = (x: number, y: number) => {
+    const point = worldToScreen({ x, y }, camera, size);
+    const [px, py] = [(point.x * pixels.width) / size.width, (point.y * pixels.height) / size.height];
+    minX = Math.min(minX, Math.floor(px) - 2);
+    minY = Math.min(minY, Math.floor(py) - 2);
+    maxX = Math.max(maxX, Math.ceil(px) + 2);
+    maxY = Math.max(maxY, Math.ceil(py) + 2);
+  };
+
+  if (area) {
+    for (const x of [area.minX - texel, area.maxX + texel]) {
+      for (const y of [area.minY - texel, area.maxY + texel]) {
+        reach(x, y);
+      }
+    }
+  }
+
   for (const [key, bounds] of tiles) {
     const [tx, ty] = tileCoordinates(key);
     const left = bounds ? lower(bounds.x, texel) : 0;
@@ -32,13 +56,7 @@ export function dirtyRegion(
 
     for (const dx of [left, right]) {
       for (const dy of [top, bottom]) {
-        const point = worldToScreen({ x: tx * TILE_SIZE + dx, y: ty * TILE_SIZE + dy }, camera, size);
-        const x = (point.x * pixels.width) / size.width,
-          y = (point.y * pixels.height) / size.height;
-        minX = Math.min(minX, Math.floor(x) - 2);
-        minY = Math.min(minY, Math.floor(y) - 2);
-        maxX = Math.max(maxX, Math.ceil(x) + 2);
-        maxY = Math.max(maxY, Math.ceil(y) + 2);
+        reach(tx * TILE_SIZE + dx, ty * TILE_SIZE + dy);
       }
     }
   }

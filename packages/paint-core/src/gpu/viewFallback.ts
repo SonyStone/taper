@@ -27,6 +27,8 @@ export function createViewFallback(root: TgpuRoot) {
     saved = undefined;
   };
   return {
+    /** Whether `draw` would put an earlier view over the target. */
+    active: () => !!saved,
     /** The source must contain a complete, current document view, never a previous reprojection. */
     capture(source: GPUTexture, camera: Camera, size: ViewSize) {
       clear();

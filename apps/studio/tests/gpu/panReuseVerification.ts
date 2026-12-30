@@ -88,6 +88,36 @@ export async function verifyPanReuse(report: (message: string) => void) {
   }
 }
 
+/**
+ * Opens the same drawing cold, so that its pages come in while the view rests: a frame draws anew only where they lie,
+ * and once all are there the view must look as one drawn whole does.
+ */
+export async function verifyPageLoading(report: (message: string) => void) {
+  for (const zoom of [1, 0.4]) {
+    const { doc } = drawing();
+    const view = await open();
+    try {
+      const camera: Camera = { x: 300, y: 260, zoom, angle: 0, mirrored: false };
+      const updates: { full: boolean; pixels: number }[] = [];
+      await view.watch(doc.layers, camera, () => updates.push(view.update()));
+      const shown = await view.pixels();
+      // Look elsewhere and back: that draws all of the view.
+      await view.render(doc.layers, { ...camera, zoom: zoom * 1.01 });
+      await view.settle(doc.layers, camera);
+      const difference = largest(shown, await view.pixels());
+      const partial = updates.filter(({ full, pixels }) => !full && pixels);
+      const share = partial.reduce((sum, { pixels }) => sum + pixels, 0) / Math.max(1, partial.length) / side ** 2;
+      const message = `zoom ${zoom}: ${updates.length} frames, ${updates.filter(({ full }) => full).length} of them whole, the others ${(share * 100).toFixed(1)}% of the view; ${difference} from the view drawn whole`;
+      report(message);
+      if (difference > 1 || updates.filter(({ full }) => full).length > 1 || !partial.length) {
+        throw new Error(message);
+      }
+    } finally {
+      view.destroy();
+    }
+  }
+}
+
 const side = 256;
 const span = [-1, 0, 1, 2, 3];
 const everywhere = span.flatMap((x) => span.map((y) => `${x},${y}`));
@@ -155,6 +185,20 @@ async function open() {
     destroy: () => renderer.destroy(),
     restore: renderer.restore,
     blended: () => renderer.stats().blendedPixels,
+    /** What the latest frame drew anew. */
+    update: () => renderer.stats().viewportUpdate,
+    /** Draws a frame for the pages that came in since the last one, as the editor does, until all are there. */
+    async watch(layers: Layers, camera: Camera, drawn: () => void) {
+      for (let seen = -1; seen !== refined || renderer.stats().virtual!.pending;) {
+        if (seen !== refined) {
+          seen = refined;
+          await render(layers, camera);
+          drawn();
+        }
+
+        await new Promise((resolve) => setTimeout(resolve));
+      }
+    },
     /** Draws until every page is on the screen. */
     async settle(layers: Layers, camera: Camera) {
       let seen: number;

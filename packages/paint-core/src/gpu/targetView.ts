@@ -8,6 +8,7 @@ import {
   type UniformFlag
 } from 'typegpu';
 import { BlendSettings, blendLayout, type createDissolveNoise } from '@taperpaint/gpu/layerBlend';
+import { TILE_SIZE } from '../brush';
 import type { Camera, ViewSize } from '../camera';
 import type { PaintBounds } from './paintBounds';
 import { createTransientPool } from './renderGraph';
@@ -69,14 +70,20 @@ export function createTargetViews(
     },
 
     /**
-     * Forces a full rebuild of the targets that show `page` of the atlas or miss it. Returns whether there are any:
-     * many pages load for places that no view shows yet.
+     * Has the targets that show `page` of the atlas or miss it draw its place anew, or everything where an earlier view
+     * covers what is not there yet. Returns whether there are any: many pages load for places that no view shows yet.
      */
     refine(page: VirtualPage) {
       let any = false;
       for (const target of targets.values()) {
         if (target.pages()?.showsBetter(page)) {
-          target.damage.invalidate();
+          if (target.fallback?.active()) {
+            target.damage.invalidate();
+          } else {
+            const span = TILE_SIZE * 2 ** page.level;
+            target.damage.markArea({ minX: page.x * span, minY: page.y * span, maxX: (page.x + 1) * span, maxY: (page.y + 1) * span });
+          }
+
           any = true;
         }
       }

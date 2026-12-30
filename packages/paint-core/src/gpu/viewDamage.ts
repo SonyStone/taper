@@ -1,5 +1,5 @@
 import type { Camera, ViewSize } from '../camera';
-import { dirtyRegion, type DirtyRegion } from './dirtyRegion';
+import { dirtyRegion, type DirtyRegion, type DrawingArea } from './dirtyRegion';
 import type { PaintBounds } from './paintBounds';
 
 /** Tracks one viewport independently. A dormant view falls back to a full redraw after 4096 distinct tiles.
@@ -10,35 +10,34 @@ export function createViewDamage(limit = 4096) {
   /** Counts the changes of pixels alone: another way of compositing the same pixels leaves it as it is. */
   let content = 0;
   let signature: string | undefined;
-  let full = true;
-  const tiles = new Map<string, PaintBounds | undefined>();
+  /** All that the next frame has to draw. */
+  let due = nothing();
+  due.full = true;
+  /** The part of it that came after the latest plan, which the frame of that plan may lack. */
+  let later = nothing();
+  const change = (act: (damage: Damage) => void) => {
+    revision++;
+    for (const damage of [due, later]) {
+      act(damage);
+      if (damage.tiles.size > limit) {
+        everything(damage);
+      }
+    }
+  };
   return {
     /** Accumulates tile-local writes. A whole-tile invalidation dominates until presentation. */
     mark(key: string, bounds?: PaintBounds) {
-      revision++;
       content++;
-      if (full) {
-        return;
-      }
-
-      const previous = tiles.get(key);
-      if (!bounds || !tiles.has(key)) {
-        tiles.set(key, bounds);
-      } else if (previous) {
-        const x = Math.min(previous.x, bounds.x);
-        const y = Math.min(previous.y, bounds.y);
-        tiles.set(key, {
-          x,
-          y,
-          width: Math.max(previous.x + previous.width, bounds.x + bounds.width) - x,
-          height: Math.max(previous.y + previous.height, bounds.y + bounds.height) - y
-        });
-      }
-
-      if (tiles.size > limit) {
-        full = true;
-        tiles.clear();
-      }
+      change((damage) => markTile(damage, key, bounds));
+    },
+    /** Accumulates a part of the drawing whose pixels show another way, as when a page of it came in. */
+    markArea(area: DrawingArea) {
+      content++;
+      change((damage) => {
+        if (!damage.full) {
+          damage.area = damage.area ? around(damage.area, area) : area;
+        }
+      });
     },
     /** Invalidates the whole view: any of its pixels may have changed, as when page coverage was refined. */
     invalidate() {
@@ -47,33 +46,68 @@ export function createViewDamage(limit = 4096) {
     },
     /** Redraws the whole view because its layers composite in another way; their pixels are the same but for marks. */
     recompose() {
-      revision++;
-      full = true;
-      tiles.clear();
+      change(everything);
     },
     /** Captures the work for one frame; camera, layer settings and backing dimensions belong in signature. */
     plan(nextSignature: string, camera: Camera, size: ViewSize, pixels: ViewSize): DamagePlan {
-      const redraw = full || signature !== nextSignature;
+      const redraw = due.full || signature !== nextSignature;
+      later = nothing();
       return {
         revision,
         content,
         signature: nextSignature,
+        untouched: !due.full && !due.tiles.size && !due.area,
         full: redraw,
-        untouched: !full && !tiles.size,
-        region: redraw ? { x: 0, y: 0, ...pixels } : dirtyRegion(tiles, camera, size, pixels)
+        region: redraw ? { x: 0, y: 0, ...pixels } : dirtyRegion(due.tiles, camera, size, pixels, due.area)
       };
     },
-    /** Call only after successful presentation, including a cached view with exclusively offscreen changes. */
+    /**
+     * Call only after successful presentation, including a cached view with exclusively offscreen changes. What came
+     * after the plan stays due.
+     */
     presented(plan: DamagePlan) {
-      if (plan.revision !== revision) {
-        return;
-      }
-
       signature = plan.signature;
-      full = false;
-      tiles.clear();
+      due = later;
+      later = nothing();
     }
   };
+}
+
+/** What a view does not show yet. */
+type Damage = { full: boolean; tiles: Map<string, PaintBounds | undefined>; area?: DrawingArea };
+
+function nothing(): Damage {
+  return { full: false, tiles: new Map() };
+}
+
+function everything(damage: Damage) {
+  damage.full = true;
+  damage.tiles.clear();
+  damage.area = undefined;
+}
+
+function markTile({ full, tiles }: Damage, key: string, bounds: PaintBounds | undefined) {
+  if (full) {
+    return;
+  }
+
+  const previous = tiles.get(key);
+  if (!bounds || !tiles.has(key)) {
+    tiles.set(key, bounds);
+  } else if (previous) {
+    const x = Math.min(previous.x, bounds.x);
+    const y = Math.min(previous.y, bounds.y);
+    tiles.set(key, {
+      x,
+      y,
+      width: Math.max(previous.x + previous.width, bounds.x + bounds.width) - x,
+      height: Math.max(previous.y + previous.height, bounds.y + bounds.height) - y
+    });
+  }
+}
+
+function around(a: DrawingArea, b: DrawingArea): DrawingArea {
+  return { minX: Math.min(a.minX, b.minX), minY: Math.min(a.minY, b.minY), maxX: Math.max(a.maxX, b.maxX), maxY: Math.max(a.maxY, b.maxY) };
 }
 
 /** Immutable frame decision, retained across asynchronous tile reads. */

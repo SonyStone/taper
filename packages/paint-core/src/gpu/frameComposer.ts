@@ -68,6 +68,8 @@ type FrameState = {
   held: boolean;
   /** The image of an earlier frame shows here at another place, and only what it left open is composited. */
   shifted: boolean;
+  /** Whether the part of the view composited now is the last one of the frame, after which missing pages are asked for. */
+  lastPart: boolean;
   /** Whether fallback reprojection should follow a partial resolve. Snapshotted alongside `held`. */
   reproject: boolean;
 };
@@ -171,7 +173,7 @@ export function createFrameComposer(
         stack.clear(frame, composition.image, clip, plan.full);
       }
     },
-    'compose-layers': (state, clip) => compose(state, clip),
+    'compose-layers': compose,
     'resolve-viewport': resolve,
     'present-viewport': present,
     'schedule-present-callback'(state) {
@@ -209,6 +211,8 @@ export function createFrameComposer(
   const outputs: FrameResource[] = ['notification', 'refinement'];
   const damaged = graph.plan(outputs, true);
   const cached = graph.plan(outputs, false);
+  /** Brings one part of a shifted view up to date, before the last one, which presents. */
+  const uncover = graph.plan(['composed'], true);
   const damagedCapture = paintDebugEnabled ? graph.plan([...outputs, 'capture'], true) : undefined;
   const cachedCapture = paintDebugEnabled ? graph.plan([...outputs, 'capture'], false) : undefined;
   let timing: {
@@ -305,29 +309,29 @@ export function createFrameComposer(
       refining: false,
       held: false,
       reproject: false,
-      shifted: open.length > 0
+      shifted: open.length > 0,
+      lastPart: false
     };
     target.shown = undefined;
+    const viewport = { x: 0, y: 0, width, height };
+    const observers = {
+      profiler: profile,
+      onPass: passes && (({ name, inputs, outputs }: RenderGraphPass) => { passes.push({ name, inputs, outputs }); })
+    };
 
     const endFrame = deps.virtual?.beginFrame();
     try {
       if (shift && open.length) {
         moveComposed(state, shift.x, shift.y);
         for (const part of open.slice(0, -1)) {
-          const close = openComposition(state);
-          runPass['clear-composition'](state, part);
-          await compose(state, part, false);
-          resolve(state, part);
+          await uncover.run(state, viewport, part, observers);
           // The next part writes the same settings and instances.
           frame.flush();
-          close();
         }
       }
 
-      await execution.run(state, { x: 0, y: 0, width, height }, region, {
-        profiler: profile,
-        onPass: passes && (({ name, inputs, outputs }) => { passes.push({ name, inputs, outputs }); })
-      });
+      state.lastPart = true;
+      await execution.run(state, viewport, region, observers);
     } finally {
       try {
         cpuTimings = profile?.finish();
@@ -346,7 +350,11 @@ export function createFrameComposer(
     }
 
     if (state.swapchain) {
-      target.damage.presented(plan);
+      // A held view shows what it did before, so everything stays due.
+      if (!state.held) {
+        target.damage.presented(plan);
+      }
+
       if (state.notifyPresent) {
         options.onPresent?.(target.canvas);
       }
@@ -361,7 +369,7 @@ export function createFrameComposer(
     timing = undefined;
     stats.passTimings = undefined;
     if (subscription) {
-      const timer = createGpuTimer(device, damagedCapture?.passCount ?? damaged.passCount, (sample) => {
+      const timer = createGpuTimer(device, uncover.passCount + (damagedCapture?.passCount ?? damaged.passCount), (sample) => {
         stats.passTimings = sample;
         subscription.onSample();
       });
@@ -401,8 +409,7 @@ export function createFrameComposer(
     encoder.copyTextureToTexture({ texture: scratch, origin: from }, { texture: composed, origin: [Math.max(0, x), Math.max(0, y)] }, size);
   }
 
-  /** Composites the layers in `region`. Pages that did not come in are asked for with the `last` region of a frame. */
-  async function compose(state: FrameState, region: RenderClip, last = true) {
+  async function compose(state: FrameState, region: RenderClip) {
     const { target, frame, view, layers, pages, camera, size, scale, exact, overlay, cameraSignature } = state;
     const stream = !!deps.virtual?.streams(layers);
     const composition = state.composition!;
@@ -436,7 +443,7 @@ export function createFrameComposer(
       stack.copyRegion(frame, await sources.drawMask(overlay.mask), view.overlay().image, region);
     }
 
-    if (last) {
+    if (state.lastPart) {
       pages?.end();
     }
 

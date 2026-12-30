@@ -14,7 +14,7 @@ import { verifyLayerEffects } from '../gpu/layerEffectVerification';
 import { verifyIsolatedFolders } from '../gpu/isolatedFolderVerification';
 import { verifyLayerFolders } from '../gpu/layerFolderVerification';
 import { verifySmallLayers } from '../gpu/smallLayerVerification';
-import { verifyPanReuse } from '../gpu/panReuseVerification';
+import { verifyPageLoading, verifyPanReuse } from '../gpu/panReuseVerification';
 import { verifyStackReuse } from '../gpu/stackReuseVerification';
 import { verifyLayerMasks } from '../gpu/layerMaskVerification';
 import { verifyLayerMerge } from '../gpu/layerMergeVerification';
@@ -89,6 +89,7 @@ export const verifications = {
   'layer-folders': verifyLayerFolders,
   'stack-reuse': verifyStackReuse,
   'pan-reuse': verifyPanReuse,
+  'page-loading': verifyPageLoading,
   'small-layers': verifySmallLayers,
   'blend-modes': verifyBlendModes,
   'layer-effects': verifyLayerEffects,

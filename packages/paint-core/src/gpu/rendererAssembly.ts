@@ -498,6 +498,8 @@ async function assemblePaintRenderer(
         }
       }
     },
+    /** Settles once the pages that views asked for in their latest frames are in; undefined when none are awaited. */
+    loadingPages: () => virtual?.loading(),
     /** Makes the current low-resolution image resident, rebuilding only edited branches. */
     prepareOverview: async (layers: Layer[], prepared?: PreparedOverview) => {
       await virtual?.prepare(layers, prepared);

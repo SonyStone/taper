@@ -548,8 +548,22 @@ export function createVirtualTexture(
     };
     return view;
   }
+  /** Waits for the current targets' queued and in-flight page work. */
+  function whenIdle() {
+    if (disposed || (!inflight.size && !demand.pending())) {
+      return Promise.resolve();
+    }
+
+    return new Promise<void>((resolve) => {
+      (idleWaiters ??= []).push(resolve);
+      pump();
+    });
+  }
+
   return {
     streams,
+    /** Settles once the pages that the latest frames asked for are in, or cannot be; undefined when none are awaited. */
+    loading: () => (disposed || (!inflight.size && !demand.pending()) ? undefined : whenIdle()),
     /** Opens a frame's atlas read scope. Close it after submission, with the remaining upload allowance. */
     beginFrame() {
       encoding++;
@@ -621,17 +635,7 @@ export function createVirtualTexture(
       coverageLayers = undefined;
       pages.invalidate();
     },
-    /** Waits for the current targets' queued and in-flight page work. */
-    whenIdle() {
-      if (disposed || (!inflight.size && !demand.pending())) {
-        return Promise.resolve();
-      }
-
-      return new Promise<void>((resolve) => {
-        (idleWaiters ??= []).push(resolve);
-        pump();
-      });
-    },
+    whenIdle,
     stats: () => ({
       ...pages.stats(),
       ...work.stats(),

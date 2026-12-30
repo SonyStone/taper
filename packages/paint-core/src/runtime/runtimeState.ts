@@ -217,8 +217,10 @@ export type EffectState = {
   covered?: CoverageTarget;
   /** What it is being made of; `shows` once it is done in view. */
   target?: CoverageTarget & { shows?: boolean };
-  /** An update waits in the queue or runs. */
+  /** An update waits in the queue or runs, or for `pages`. */
   queued: boolean;
+  /** Pages of the view that are loaded before the update goes on. */
+  pages?: Promise<void>;
   /** Settles once the update under way, if any, stops. */
   work: Promise<void>;
 };

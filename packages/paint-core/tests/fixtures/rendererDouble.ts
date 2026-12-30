@@ -40,6 +40,7 @@ export function createRendererDouble<Overrides extends Partial<Record<keyof Pain
     surround: { take: vi.fn(async () => {}), covers: vi.fn(() => true), setShaded: vi.fn(), clear: vi.fn() },
     redraw: vi.fn(),
     setPassTiming: vi.fn<PaintRenderer['setPassTiming']>(),
+    loadingPages: vi.fn((): Promise<void> | undefined => undefined),
     prepareOverview: vi.fn(async (..._args: unknown[]) => {}),
     snapshotTools: vi.fn(async () => ({ version: 1 as const })),
     restoreTools: vi.fn(),

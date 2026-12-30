@@ -12,12 +12,13 @@ type EffectRuntime = CoverageRuntime & Pick<RuntimeState, 'clock' | 'enqueue' | 
 /**
  * Queues an update of where layer effects paint when the drawing changed since the last one, or when effects are being
  * dragged. Runs between strokes, a few milliseconds at a time, so that input and frames get their turn; until it is
- * done the canvas shows the effects as they were.
+ * done the canvas shows the effects as they were. A view that is still loading comes first: both take the same thread, and
+ * a sharp picture is of more use than effects on a blurred one. Effects being dragged wait for nothing.
  */
 export function scheduleEffects(runtime: EffectRuntime) {
-  const { effects, enqueue, stroke } = runtime;
+  const { effects, enqueue, frame, stroke } = runtime;
   const latest = latestTarget(runtime);
-  if (effects.queued || stroke.strokeSession || sameTarget(effects.covered, latest)) {
+  if ((effects.queued && !(effects.pages && latest.preview)) || stroke.strokeSession || sameTarget(effects.covered, latest)) {
     return;
   }
 
@@ -27,7 +28,20 @@ export function scheduleEffects(runtime: EffectRuntime) {
   }
 
   effects.queued = true;
-  enqueue({ kind: 'effects' });
+  const pages = latest.preview ? undefined : frame.renderer?.loadingPages();
+  effects.pages = pages;
+  if (!pages) {
+    enqueue({ kind: 'effects' });
+    return;
+  }
+
+  void pages.then(() => {
+    // A preview may have gone ahead meanwhile.
+    if (effects.pages === pages) {
+      effects.pages = undefined;
+      enqueue({ kind: 'effects' });
+    }
+  });
 }
 
 /** Runs one part of the queued update and queues the next. */

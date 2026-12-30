@@ -566,6 +566,32 @@ it('covers the effects of a drawing after a change, redraws where they paint, an
   expect(document.layers[0]!.group?.coats).toHaveLength(1);
 });
 
+it('covers effects once the view has loaded, but those being dragged at once', async () => {
+  const { runtime, renderer, document, waitFor } = await start();
+  const id = document.active.id;
+  document.commit([{ layerId: id, key: '0,0', before: undefined, after: new Uint8Array(TILE_BYTES).fill(255) }]);
+  const far = { ...shadowEffect, distance: 300 };
+  let loaded!: () => void;
+  const pages = new Promise<void>((resolve) => { loaded = resolve; });
+  renderer.loadingPages.mockReturnValue(pages);
+  runtime.send({ type: 'layer', action: { type: 'update', id, patch: { effects: [shadowEffect] } } });
+  await waitFor(() => renderer.loadingPages.mock.calls.length > 0);
+  await vi.advanceTimersByTimeAsync(20);
+  expect(document.effectCoverage.size).toBe(0);
+
+  runtime.send({ type: 'operation', requestId: 'preview', operation: { id: 'layer.previewEffects', params: { id, effects: [far] } } });
+  await waitFor(() => document.effectCoverage.size > 0);
+  runtime.send({ type: 'operation', requestId: 'cancelled', operation: { id: 'layer.previewEffects', params: { id } } });
+  const rows = () => [...document.effectCoverage.get(id)![0]!.tiles.keys()].map((key) => Number(key.split(',')[1])).sort();
+  await vi.advanceTimersByTimeAsync(20);
+  expect(rows()).toEqual([1, 2]);
+
+  renderer.loadingPages.mockReturnValue(undefined);
+  loaded();
+  await waitFor(() => rows()[0] === 0);
+  expect(rows()).toEqual([0, 1]);
+});
+
 it('previews effects without changing the drawing, and orders and compares the ones it is given', async () => {
   const { runtime, renderer, document, events, waitFor } = await start({ debugBridge: true });
   const id = document.active.id;

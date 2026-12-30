@@ -1,12 +1,13 @@
 import type { Sample } from '@taperpaint/core/brush';
 import type { createPaintRuntime } from '@taperpaint/core/paintRuntime';
-import type { PaintInputEnvelope, PaintOutputEnvelope } from '@taperpaint/core/protocol';
+import type { PaintInputEnvelope } from '@taperpaint/core/protocol';
+import type { StateWithShapes } from './sharedShapes';
 
 /** Worker-only additions to the v1 wire. The kernel sees ordinary envelopes. */
 export type PaintWorkerInput = (PaintInputEnvelope & { sampleBuffer?: SharedArrayBuffer }) | SampleRange;
 
 /** Only the worker adds this acknowledgement to the ready envelope once it has mapped the offered buffer. */
-export type PaintWorkerOutput = PaintOutputEnvelope & { sampleBufferAdopted?: true };
+export type PaintWorkerOutput = StateWithShapes & { sampleBufferAdopted?: true };
 
 type Samples = Extract<PaintInputEnvelope['payload'], { type: 'samples' }>;
 type EnvelopeHeader = Pick<PaintInputEnvelope, 'version' | 'generation' | 'seq'>;

@@ -7,6 +7,7 @@ import { err, ok, type Result } from 'neverthrow';
 import { engineError, type EngineError } from '../../shared/errors';
 import { openLocalEngine } from './openLocalEngine';
 import { createSharedPaintSamples, type PaintWorkerInput } from './sharedPaintSamples';
+import { createShapeReceiver } from './sharedShapes';
 import PaintWorker from './paint.worker?worker';
 import { notifyPaintCanvas } from '../../shared/paintCanvasUpdates';
 
@@ -86,8 +87,9 @@ function openPaintWorker(
 ): Result<PaintTransport, EngineError> {
   let ring: ReturnType<typeof createSharedPaintSamples>;
   let ringReady = false;
+  const withShapes = createShapeReceiver();
   const opened = openWorker(createPaintWorker, {
-    message: ({ data }) => wire.receive(data, (event) => {
+    message: ({ data }) => wire.receive(withShapes(data), (event) => {
       if (event.payload.type === 'ready') {
         ringReady = 'sampleBufferAdopted' in event && event.sampleBufferAdopted === true;
         if (!ringReady) {

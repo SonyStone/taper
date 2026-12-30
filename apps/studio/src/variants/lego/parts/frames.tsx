@@ -85,6 +85,9 @@ export const framesPart = definePart({
               { source: 'part' }
             )
         ),
+        onExportArtboards: f.command((ids: readonly string[]) =>
+          s.operators.dispatch(documentOperations.psd.id, { frames: [...ids], name: 'Frames.psd' }, { source: 'part' })
+        ),
         onCopyLink: (id: string) =>
           navigator.clipboard.writeText(s.document.frames.linkTo(id)).then(
             () => true,

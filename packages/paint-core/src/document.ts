@@ -204,7 +204,7 @@ export type PsdOrigin = {
   /** Layer effects the canvas does not show; a saved PSD keeps them. */
   effects?: readonly string[];
   /** Other settings the canvas does not show; a saved PSD keeps them. */
-  hidden?: readonly ('blend-if' | 'knockout' | 'channels' | 'artboard' | 'clipped-folder' | 'blend-mode' | 'adjustment')[];
+  hidden?: readonly ('blend-if' | 'knockout' | 'channels' | 'artboard' | 'artboard-background' | 'clipped-folder' | 'blend-mode' | 'adjustment')[];
 };
 
 /**

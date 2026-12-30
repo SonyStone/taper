@@ -96,9 +96,16 @@ test('several frames are ticked, moved, clipped and exported together', async ({
   expect([await painted(-310), await painted(-110), await painted(90)]).toEqual([true, false, true]);
 
   const files: string[] = [];
-  page.on('download', (download) => files.push(download.suggestedFilename()));
+  let boards = '';
+  page.on('download', async (download) => {
+    files.push(download.suggestedFilename());
+    if (files.at(-1)!.endsWith('.psd')) boards = await download.path();
+  });
   await popup.getByRole('button', { name: 'Export the frames as PNG' }).click();
   await expect.poll(() => files.toSorted()).toEqual(['One.png', 'Three.png']);
+  // As Photoshop documents they are the artboards of one.
+  await popup.getByRole('button', { name: 'Export the frames as PSD' }).click();
+  await expect.poll(() => files.slice(2)).toEqual(['Frames.psd']);
 
   await popup.getByRole('button', { name: 'Move the frames', exact: true }).click();
   await paint.waitSettled();
@@ -123,6 +130,23 @@ test('several frames are ticked, moved, clipped and exported together', async ({
   expect([await paintedAt(-70, 0), await paintedAt(-290, 260), await paintedAt(110, 0)]).toEqual([true, true, false]);
   await page.keyboard.press('ControlOrMeta+z');
   await expect.poll(corners).toEqual([[-300, -100], [-100, -100], [100, -100]]);
+
+  // The document opens as the frames it was made of, and all of them go into the next one.
+  await expect.poll(() => boards).not.toBe('');
+  for (const name of ['Boards', 'Again']) {
+    await page.keyboard.press('Escape');
+    await openPart(paint, 'action:file');
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('menuitem', { name: /Open drawing/ }).click()]);
+    await chooser.setFiles({ name: `${name}.psd`, mimeType: 'image/vnd.adobe.photoshop', buffer: await readFile(boards) });
+    await expect.poll(places).toEqual([['One', 0, true], ['Three', 400, true]]);
+    await paint.waitSettled();
+    expect(await paintedAt(20, 100)).toBe(true);
+    boards = '';
+    await openPart(paint, 'action:file');
+    await page.getByRole('menuitem', { name: /Export layers/ }).click();
+    await expect.poll(() => files.at(-1)).toBe(`${name}.psd`);
+    await expect.poll(() => boards).not.toBe('');
+  }
 });
 
 test('an opened Photoshop file is a frame with its layers, which is exported with its canvas', async ({ paint }) => {

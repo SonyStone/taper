@@ -34,6 +34,8 @@ export function FramesSection(props: {
   onArrange: (ids: readonly string[], gap: number) => void;
   onClipAll: (ids: readonly string[], clips: boolean) => void;
   onRemoveAll: (ids: readonly string[]) => void;
+  /** Exports them as one PSD with an artboard for each. */
+  onExportArtboards: (ids: readonly string[]) => void;
 }) {
   const [several, setSeveral] = createSignal(() => untrack(() => props.chosen.length > 0));
   const [copied, setCopied] = createSignal(false);
@@ -165,7 +167,7 @@ export function FramesSection(props: {
 
 /** The frames to tick, topmost first, and what can be done with those that are. */
 function SeveralFrames(props: Pick<Parameters<typeof FramesSection>[0],
-  'frames' | 'chosen' | 'disabled' | 'onChoose' | 'onGoTo' | 'onAdjustAll' | 'onArrange' | 'onClipAll' | 'onExport' | 'onRemoveAll'
+  'frames' | 'chosen' | 'disabled' | 'onChoose' | 'onGoTo' | 'onAdjustAll' | 'onArrange' | 'onClipAll' | 'onExport' | 'onExportArtboards' | 'onRemoveAll'
 >) {
   const [gap, setGap] = createSignal(100);
   const ids = () => props.chosen.map(({ id }) => id);
@@ -219,7 +221,7 @@ function SeveralFrames(props: Pick<Parameters<typeof FramesSection>[0],
           <button aria-label="Export the frames as PNG" title="Export each of these frames as a PNG at 100%" onClick={() => props.chosen.forEach((frame) => props.onExport(frame, 'png'))}>
             PNG
           </button>
-          <button aria-label="Export the frames as PSD" title="Export the layers of each of these frames as a Photoshop document" onClick={() => props.chosen.forEach((frame) => props.onExport(frame, 'psd'))}>
+          <button aria-label="Export the frames as PSD" title="Export these frames with their layers as the artboards of one Photoshop document" onClick={() => props.onExportArtboards(ids())}>
             PSD
           </button>
           <button aria-label="Remove the frames" title="Remove these frames; their layers stay" disabled={props.disabled} onClick={() => props.onRemoveAll(ids())}>

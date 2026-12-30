@@ -4,9 +4,9 @@ import type { PaintRenderer } from '../composition/contracts';
 import type { DocumentNode, Layer } from '../document';
 import { frameContents } from '../frame';
 import type { DocumentRect } from '../layersInView';
-import { shownLayers } from '../layerTree';
+import { shownLayers, subtreeIds } from '../layerTree';
 import { readPaintFile, writePaintFile } from '../paintFile';
-import { isPsdFile, psdRecords, writePsdFile, type PsdOpened } from '../psdFile';
+import { artboardNodes, hasArtboards, isPsdFile, psdRecords, writePsdFile, type PsdOpened } from '../psdFile';
 import { emptySelection } from '../selectionMask';
 import { separateTexts } from '../psdTextLayers';
 import { decodeDocument, type restoreDocument } from '../storage';
@@ -71,7 +71,8 @@ export async function png(runtime: ExportRuntime, command: Command<'png'>) {
 
 /**
  * What of the drawing an export takes: with a `frame`, the frame's rectangle and its layers on their own, or the whole
- * drawing there for a frame without layers; else all of it, in `region` when given. Throws for a missing frame.
+ * drawing there for a frame without layers; else all of it, in `region` when given, or around the canvas of an opened
+ * document with artboards and all frames. Throws for a missing frame.
  */
 function exportedPart(
   document: RuntimeState['document'],
@@ -82,11 +83,18 @@ function exportedPart(
   region?: DocumentRect;
   /** Where the canvas of the opened Photoshop document lies. */
   corner?: { left: number; top: number };
+  /** The frames at the root are artboards. */
+  artboards?: boolean;
 } {
-  const { nodes, layers } = document;
+  const { nodes, layers, psdSource } = document;
   if (id === undefined) {
-    const corner = nodes.flatMap((node) => (node.kind === 'group' && node.frame?.psdCorner) || []).at(0);
-    return { nodes, layers, region, corner };
+    const corner = openedCorner(nodes);
+    if (!hasArtboards(nodes)) {
+      return { nodes, layers, region, corner };
+    }
+
+    const opened = corner && psdSource ? [{ ...corner, width: psdSource.width, height: psdSource.height }] : [];
+    return { ...withArtboards(document, nodes), region: region ?? around([...opened, ...rootFrames(nodes)]), corner };
   }
 
   const node = document.node(id);
@@ -100,6 +108,49 @@ function exportedPart(
   return contents.some(({ kind }) => kind !== 'group')
     ? { nodes: contents, layers: shownLayers(contents, document.effectCoverage) as Layer[], region: rect, corner }
     : { nodes, layers, region: rect, corner };
+}
+
+/** The same for the frames `ids`, each an artboard of one document, on a canvas around all of them. */
+function exportedFrames(document: RuntimeState['document'], ids: readonly string[]): ReturnType<typeof exportedPart> {
+  const inside = new Set(ids.flatMap((id) => subtreeIds(document.nodes, id)));
+  const wanted = new Set(ids);
+  const nodes = document.nodes.flatMap((node): DocumentNode[] => {
+    if (!inside.has(node.id)) {
+      return [];
+    }
+
+    const { parentId: _parentId, ...root } = node;
+    return [wanted.has(node.id) ? (root as DocumentNode) : node];
+  });
+  const frames = rootFrames(nodes);
+  if (frames.length !== wanted.size) {
+    throw new Error('There is no such frame.');
+  }
+
+  return { ...withArtboards(document, nodes), region: around(frames), corner: openedCorner(nodes) };
+}
+
+/** `nodes`, a tree, with the frames at its root as artboards. */
+function withArtboards(document: RuntimeState['document'], tree: readonly DocumentNode[]) {
+  const nodes = artboardNodes(tree);
+  return { nodes, layers: shownLayers(nodes, document.effectCoverage) as Layer[], artboards: true };
+}
+
+/** Where the canvas of the opened Photoshop document lies, by the first of its frames in `nodes`. */
+function openedCorner(nodes: readonly DocumentNode[]) {
+  return nodes.flatMap((node) => (node.kind === 'group' && node.frame?.psdCorner) || []).at(0);
+}
+
+function rootFrames(nodes: readonly DocumentNode[]) {
+  return nodes.flatMap((node) => (node.kind === 'group' && node.parentId === undefined && node.frame) || []);
+}
+
+function around(rects: readonly DocumentRect[]): DocumentRect {
+  const [left, top] = [Math.min(...rects.map(({ left }) => left)), Math.min(...rects.map(({ top }) => top))];
+  return {
+    left, top, width: Math.max(...rects.map(({ left, width }) => left + width)) - left,
+    height: Math.max(...rects.map(({ top, height }) => top + height)) - top
+  };
 }
 
 /** Exports the committed document and its PSD identity after settling the current interaction. */
@@ -120,7 +171,7 @@ export async function psd(
 
   const profile = new Uint8Array(await profileResponse.arrayBuffer());
   const identity = document.psdIdentity();
-  const { nodes: exported, layers, region, corner } = exportedPart(document, command);
+  const { nodes: exported, layers, region, corner, artboards = false } = command.frames ? exportedFrames(document, command.frames) : exportedPart(document, command);
   // Most drawings have no text, and need no canvas for it.
   const separate = (nodes: readonly DocumentNode[]) => separateTexts(nodes, (shapes, key) => (painter ??= createVectorPainter()).tile(shapes, key));
   const { nodes, texts } = separate(exported);
@@ -180,7 +231,8 @@ export async function psd(
         texts,
         separate,
         pictures: document.pictures,
-        keepsOutside: command.frame !== undefined,
+        keepsOutside: command.frame !== undefined || artboards,
+        artboards,
         compose: composer?.compose
       }),
       name,

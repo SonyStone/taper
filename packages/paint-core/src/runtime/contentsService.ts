@@ -112,8 +112,7 @@ async function unpacked(runtime: ContentsRuntime, object: SmartObject): Promise<
   const name = fileName.replace(/\.[^.]+$/, '') || 'Contents';
   const file = new File([bytes as Uint8Array<ArrayBuffer>], fileName, { type });
   if (await isPsdFile(file)) {
-    const { nodes, activeId, linearBlending, psdSource } = await stagePsd(runtime, file);
-    const { width, height } = nodes.flatMap((node) => (node.kind === 'group' && node.frame) || [])[0]!;
+    const { nodes, canvas: { width, height }, activeId, linearBlending, psdSource } = await stagePsd(runtime, file);
     return { name, width, height, nodes, activeId, linearBlending, ...(psdSource && { psdSource }) };
   }
 

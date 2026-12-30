@@ -2,18 +2,6 @@
 /* tslint:disable */
 /* eslint-disable */
 /**
- * Writes a selected, explicitly ordered library using Rust's composition rules.
- */
-export function compose_document(input: any): Uint8Array;
-/**
- * Decodes an independent sample to raw storage bytes.
- */
-export function decode_sample(bytes: Uint8Array, layout: number): any;
-/**
- * Validates and writes a portable readable document entirely in Rust.
- */
-export function write_document(document: any): Uint8Array;
-/**
  * Parses a source archive directly into the Rust-owned readable document model.
  */
 export function parse_document(bytes: Uint8Array): any;
@@ -21,6 +9,18 @@ export function parse_document(bytes: Uint8Array): any;
  * Constructs an independent set of computed brushes, using the checked Rust authoring interface.
  */
 export function create_computed(brushes: any): Uint8Array;
+/**
+ * Validates and writes a portable readable document entirely in Rust.
+ */
+export function write_document(document: any): Uint8Array;
+/**
+ * Writes a selected, explicitly ordered library using Rust's composition rules.
+ */
+export function compose_document(input: any): Uint8Array;
+/**
+ * Loads an editor library in one Rust operation, with shared primary images and lazy auxiliary sources.
+ */
+export function read_library(bytes: Uint8Array, max_bytes: number): any;
 /**
  * Resolves primary, secondary and pattern references in the Rust readable model.
  */
@@ -30,9 +30,9 @@ export function resolve_resources(resources: any, brush: any): any;
  */
 export function decode_resource(source: any, max_bytes: number): any;
 /**
- * Loads an editor library in one Rust operation, with shared primary images and lazy auxiliary sources.
+ * Decodes an independent sample to raw storage bytes.
  */
-export function read_library(bytes: Uint8Array, max_bytes: number): any;
+export function decode_sample(bytes: Uint8Array, layout: number): any;
 /**
  * Temporary native archive. Portable documents contain bytes rather than this handle.
  */

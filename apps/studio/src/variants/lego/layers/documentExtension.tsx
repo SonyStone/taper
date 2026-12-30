@@ -301,6 +301,7 @@ const settings = {
   knockout: 'Knockout',
   channels: 'Channel restrictions',
   artboard: 'Artboard',
+  'artboard-background': 'Artboard background',
   'clipped-folder': 'Clipping of the folder',
   'blend-mode': 'Its blend mode',
   adjustment: 'This adjustment'

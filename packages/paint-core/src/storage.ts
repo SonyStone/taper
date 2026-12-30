@@ -641,7 +641,7 @@ const psdOriginSchema = z.object({
   label: z.string().max(100).optional(),
   effects: z.array(z.string().max(100)).max(100).optional(),
   hidden: z
-    .array(z.enum(['blend-if', 'knockout', 'channels', 'artboard', 'clipped-folder', 'blend-mode', 'adjustment']))
+    .array(z.enum(['blend-if', 'knockout', 'channels', 'artboard', 'artboard-background', 'clipped-folder', 'blend-mode', 'adjustment']))
     .optional()
     .catch(undefined),
   text: psdTextSchema.optional().catch(undefined),

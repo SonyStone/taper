@@ -47,7 +47,7 @@ import { writeLargePsd } from './writeLargePsd';
  * goes back into the file: layer effects, adjustments and the document's own settings, and text, smart objects, shapes
  * and mask settings where the pixels or the mask are still the ones opened. Its layers keep pixels outside the canvas,
  * as they do with `options.keepsOutside`; they are cropped otherwise. What a frame clips to is written as its folder's
- * mask. `options.texts` become type layers, whose pixels are those of the layer, and smart objects are ones in the file,
+ * mask, or with `options.artboards` as an artboard. `options.texts` become type layers, whose pixels are those of the layer, and smart objects are ones in the file,
  * with their pictures from `options.pictures` or `source`; one whose contents were edited here holds a document with their
  * layers. A canvas over 30,000 pixels on a side
  * is written as PSB.
@@ -76,6 +76,8 @@ export async function writePsdFile(
     /** Where the canvas of `source` has its top-left corner; by default at the drawing's origin. */
     corner?: { left: number; top: number };
     keepsOutside?: boolean;
+    /** Writes the frames that are folders at the root as artboards. */
+    artboards?: boolean;
     /** The text of layers that are to be type layers, by layer; see `separateTexts`. */
     texts?: ReadonlyMap<string, PsdText>;
     /** The files of smart objects; see the document's `pictures`. */
@@ -164,7 +166,7 @@ export async function writePsdFile(
       }
 
       decorations.push({
-        ...(await decoration(node, canvas, read)),
+        ...(await decoration(node, canvas, read, options.artboards && node.parentId === undefined)),
         ...(smartObject ? { smartObject: placedIn(canvas, smartObject) } : {}),
         ...(text ? { text: movePsdText(text, [1, 0, 0, 1, -canvas.left, -canvas.top]) } : {})
       });
@@ -207,6 +209,36 @@ export async function writePsdFile(
 function withLine({ effects = [] }: Layer, drawn: DocumentRect | undefined): DocumentRect | undefined {
   const reach = Math.max(0, ...effects.map((effect) => (effect.kind === 'stroke' && !effect.hidden ? Math.ceil(effect.position === 'center' ? effect.size / 2 : effect.size) : 0)));
   return drawn && { left: drawn.left - reach, top: drawn.top - reach, width: drawn.width + 2 * reach, height: drawn.height + 2 * reach };
+}
+
+/**
+ * `nodes`, a tree, for `options.artboards` of {@link writePsdFile}: its frames at the root hide what is outside of them.
+ * An artboard has no opacity of its own, so a frame that has one, or a blend mode, effects or a mask, holds a folder
+ * with them.
+ */
+export function artboardNodes(nodes: readonly DocumentNode[]): DocumentNode[] {
+  return nodes.flatMap((node): DocumentNode[] => {
+    if (node.kind !== 'group' || !node.frame || node.parentId !== undefined) {
+      return [node];
+    }
+
+    const { frame: own, psd, ...folder } = node;
+    const frame = { ...own, clips: true };
+    if (['normal', 'pass-through'].includes(node.blend) && node.opacity === 1 && (node.fill ?? 1) === 1 && !node.mask && !node.effects?.length) {
+      return [{ ...node, frame }];
+    }
+
+    // What the artboard has in the opened document stays its own, but for the effects, which the folder has now.
+    const origin = own.artboard && psd ? { psd, effects: [] } : {};
+    const board: LayerGroup = { kind: 'group', id: `${node.id}:artboard`, name: node.name, visible: node.visible, opacity: 1, blend: 'normal', ...origin, frame };
+    // Its coverage of effects is known by the id it has in the drawing.
+    return [{ ...folder, ...(own.artboard || !psd ? {} : { psd }), visible: true, parentId: board.id }, board];
+  });
+}
+
+/** Whether `nodes` are, or were added to, those of a document with artboards. */
+export function hasArtboards(nodes: readonly DocumentNode[]) {
+  return nodes.some((node) => node.kind === 'group' && node.frame?.artboard && node.parentId === undefined);
 }
 
 /** The longest side of an area `writePsdFile` asks its `compose` for. */
@@ -263,16 +295,19 @@ function isOrdinary(node: DocumentNode) {
   return node.kind !== 'group' && !node.mask && !node.adjustment && !node.alphaFills && !node.clipsApart && !node.effects?.length && !node.psd && !node.smartObject;
 }
 
-/** What `node`'s record has beyond the flat document's: its folder, mask and further blending, relative to `canvas`. */
+/** What `node`'s record has beyond the flat document's: its folder, mask and further blending, relative to `canvas`. With `artboards` a frame is one. */
 async function decoration(
   node: DocumentNode,
   canvas: DocumentRect,
-  read: (data: TileData) => Promise<Uint8Array>
+  read: (data: TileData) => Promise<Uint8Array>,
+  artboards = false
 ): Promise<PsdLayerDecoration> {
   const mask = node.mask && (await psdMask(node.mask, canvas, read));
-  const frame = node.kind === 'group' && frameClip(node.frame) ? node.frame : undefined;
+  const board = artboards && node.kind === 'group' ? node.frame : undefined;
+  const frame = !board && node.kind === 'group' && frameClip(node.frame) ? node.frame : undefined;
   return {
     ...(node.kind === 'group' ? { section: 'openFolder' as const, passThrough: node.blend === 'pass-through' } : {}),
+    ...(board ? { artboard: { left: board.left - canvas.left, top: board.top - canvas.top, width: board.width, height: board.height } } : {}),
     clipsApart: !!node.clipsApart,
     alphaFills: !!node.alphaFills,
     ...(frame ? { mask: frameMask(frame, mask, canvas) } : mask ? { mask } : {}),
@@ -325,15 +360,16 @@ async function writeContents(
   { pictures, separate }: NonNullable<Parameters<typeof writePsdFile>[5]>
 ) {
   const [root, ...others] = nodes.filter(({ parentId }) => parentId === undefined);
+  const artboards = hasArtboards(nodes);
   // The frame that is the canvas of the contents is that of the file.
-  const layers = root?.kind === 'group' && root.frame && !others.length ? frameContents(nodes, root.id) : nodes;
+  const layers = artboards ? artboardNodes(nodes) : root?.kind === 'group' && root.frame && !others.length ? frameContents(nodes, root.id) : nodes;
   const { nodes: separated, texts } = separate?.(layers) ?? { nodes: layers };
   const canvas = new OffscreenCanvas(1, 1);
   const context = canvas.getContext('2d', { willReadFrequently: true })!;
   try {
     const file = await writePsdFile(separated, read, { left: 0, top: 0, width, height }, linearBlending, undefined, {
       ...(psdSource && { source: psdSource }), ...(texts && { texts }), ...(pictures && { pictures }), ...(separate && { separate }),
-      keepsOutside: true,
+      keepsOutside: true, artboards,
       async compose(rect) {
         canvas.width = rect.width;
         canvas.height = rect.height;
@@ -470,7 +506,7 @@ export async function isPsdFile(file: Blob) {
 /**
  * Reads a Photoshop document as a drawing: a frame named after the file that is its canvas, the top-left corner at the
  * document origin, with its layers and folders, their masks and blending, the top layer active, and a camera that fits the
- * canvas into `view`. Adjustment layers recolor what is below them; text, smart objects, shapes and fills show as
+ * canvas into `view`. A document with artboards has a frame for each of them instead of one for the canvas. Adjustment layers recolor what is below them; text, smart objects, shapes and fills show as
  * Photoshop last drew them. What the canvas does not show is named in each node's `psd`, and `psdSource` keeps it for
  * `writePsdFile`. `capture` stores each tile, as for `readPaintFile`, and `onLayer` gets every layer that has some, with
  * these unpacked, before the next is cut. Throws `readPsdLayers`' errors for documents it
@@ -485,6 +521,8 @@ export async function readPsdFile(
 ): Promise<{
   /** The layer tree in canonical order. */
   nodes: DocumentNode[];
+  /** The size of the document's canvas. */
+  canvas: { width: number; height: number };
   layers: Layer[];
   activeId: string;
   camera: Camera;
@@ -503,19 +541,20 @@ export async function readPsdFile(
 
   const ids = psd.nodes.map(allocateId);
   const { width, height, depth, mode, source } = psd;
-  const canvas = { left: 0, top: 0, width, height };
-  const frame: LayerGroup = {
+  const psdCorner = { left: 0, top: 0 };
+  const frame: LayerGroup | undefined = psd.nodes.some(({ artboard }) => artboard) ? undefined : {
     kind: 'group',
     id: allocateId(),
     name: (file instanceof File && file.name.replace(/\.[^.]+$/, '').slice(0, 200)) || 'Canvas',
     visible: true,
     opacity: 1,
     blend: 'normal',
-    frame: { ...canvas, clips: true, psdCorner: { left: 0, top: 0 } }
+    frame: { left: 0, top: 0, width, height, clips: true, psdCorner }
   };
+  const artboardFrame = ({ left, top, width, height }: NonNullable<PsdLayerNode['artboard']>): LayerFrame => ({ left, top, width, height, clips: true, psdCorner, artboard: true });
   const nodes: DocumentNode[] = [];
   for (const [index, source] of psd.nodes.entries()) {
-    const parentId = source.parent === undefined ? frame.id : ids[source.parent]!;
+    const parentId = source.parent === undefined ? frame?.id : ids[source.parent]!;
     const mask = source.mask && (await readMask(source.mask, allocateId(), capture));
     // Without the source an adjustment has no settings to show or save: it opens as an empty layer.
     const adjustment =
@@ -525,7 +564,7 @@ export async function readPsdFile(
     const origin = psdOrigin(source, adjustment === noChange);
     const common = {
       id: ids[index]!,
-      parentId,
+      ...(parentId === undefined ? {} : { parentId }),
       name: source.name.slice(0, 200) || (source.group ? `Group ${index + 1}` : `Layer ${index + 1}`),
       visible: source.visible,
       opacity: source.opacity,
@@ -539,6 +578,7 @@ export async function readPsdFile(
     if (source.group) {
       nodes.push({
         ...common,
+        ...(source.artboard ? { frame: artboardFrame(source.artboard) } : {}),
         kind: 'group',
         blend: source.blend === 'passThrough' ? 'pass-through' : paintBlend(source.blend)
       });
@@ -570,10 +610,14 @@ export async function readPsdFile(
   }
 
   const layers = nodes.filter((node): node is Layer => node.kind !== 'group');
-  nodes.push(frame);
+  if (frame) {
+    nodes.push(frame);
+  }
+
   const zoom = Math.max(0.05, Math.min(1, (0.9 * view.width) / width, (0.9 * view.height) / height));
   return {
     nodes,
+    canvas: { width, height },
     layers,
     activeId: (layers.findLast((layer) => !layer.adjustment) ?? layers.at(-1)!).id,
     camera: { x: width / 2, y: height / 2, zoom, angle: 0, mirrored: false },
@@ -667,7 +711,9 @@ function psdOrigin(node: PsdLayerNode, unknownAdjustment: boolean): PsdOrigin | 
   }
 
   const kebab = (name: string) => name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
-  const hidden = [...node.hidden.map(kebab), ...(unknownAdjustment ? ['adjustment'] : [])] as NonNullable<
+  const hidden = [
+    ...node.hidden.map(kebab), ...(node.artboard?.background ? ['artboard-background'] : []), ...(unknownAdjustment ? ['adjustment'] : [])
+  ] as NonNullable<
     PsdOrigin['hidden']
   >;
   return {

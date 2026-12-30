@@ -1,3 +1,4 @@
+import { readPsdLayers } from '@taperpaint/psd';
 import { openPsd } from '@taperpaint/psd/viewer';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -7,7 +8,7 @@ import { frameContents, type LayerFrame } from './frame';
 import { composeStack, quantized, tileSources } from './layerStack';
 import { shownLayers } from './layerTree';
 import { readPaintFile, writePaintFile } from './paintFile';
-import { readPsdFile, writePsdFile } from './psdFile';
+import { artboardNodes, hasArtboards, readPsdFile, writePsdFile } from './psdFile';
 import { cornersOf, pictureFile, smartObjectFiles } from './smartObject';
 import { restoreDocument, snapshotDocument } from './storage';
 import { TILE_BYTES, type TileData } from './tilePixels';
@@ -134,8 +135,9 @@ describe('Photoshop documents as drawings', () => {
 
   it.each(Object.keys(samples))('%s keeps its look in Photoshop through an untouched save', async (name) => {
     const drawing = await open(name);
+    const artboards = hasArtboards(drawing.nodes);
     const saved = await bytesOf(
-      await writePsdFile(inCanvas(drawing.nodes), read, undefined, false, undefined, { source: drawing.psdSource })
+      await writePsdFile(artboards ? drawing.nodes : inCanvas(drawing.nodes), read, undefined, false, undefined, { source: drawing.psdSource, artboards })
     );
     const reopened = await readPsdFile(new Blob([saved]), view);
     const facts = (nodes: ReturnType<typeof outline>) =>
@@ -247,6 +249,67 @@ describe('Photoshop documents as drawings', () => {
     });
     const saved = (await readPsdFile(file, view)).nodes.flatMap(({ psd }) => (psd?.text ? [psd.text] : []));
     expect(saved).toEqual([moved]);
+  });
+
+  it('writes frames as artboards of one document, each where it lies, with all that its layers have', async () => {
+    const doc = createDocument();
+    const red = new Uint8Array(TILE_BYTES).map((_, index) => (index % 4 === 0 || index % 4 === 3 ? 255 : 0));
+    for (const [name, left] of [['One', 0], ['Two', 600]] as const) {
+      doc.changeLayer({ type: 'add-frame', name, frame: { left, top: 20, width: 200, height: 100, clips: true } });
+      doc.commit([{ layerId: doc.activeId, key: `${Math.floor(left / 256)},0`, before: undefined, after: red }]);
+    }
+
+    const frames = doc.nodes.flatMap((node) => (node.kind === 'group' ? [node] : []));
+    doc.changeLayer({ type: 'delete', id: doc.nodes.find(({ name }) => name === 'Layer 1')!.id });
+    const nodes = artboardNodes(doc.nodes);
+    const canvas = { left: 0, top: 20, width: 800, height: 100 };
+    const write = async (artboards: boolean) => bytesOf(await writePsdFile(nodes, read, canvas, false, undefined, { keepsOutside: true, artboards }));
+    const boards = await readPsdLayers(await write(true));
+    expect([boards.width, boards.height]).toEqual([800, 100]);
+    expect(boards.nodes.map(({ name, artboard, mask }) => [name, artboard, !!mask])).toEqual([
+      ['Layer 2', undefined, false], ['One', { left: 0, top: 0, width: 200, height: 100 }, false],
+      ['Layer 3', undefined, false], ['Two', { left: 600, top: 0, width: 200, height: 100 }, false]
+    ]);
+    // Paint outside of the artboard is there, and only hidden.
+    expect(boards.nodes[0]).toMatchObject({ top: -20, height: 256, width: 256 });
+    // Photoshop reads an artboard as fully opaque, so what a frame has of that goes into a folder in it.
+    const faded = artboardNodes(doc.nodes.map((node) => (node === frames[0] ? { ...node, opacity: 0.5 } : node)));
+    const file = await writePsdFile(faded, read, canvas, false, undefined, { keepsOutside: true, artboards: true });
+    expect((await readPsdLayers(await bytesOf(file))).nodes.map(({ name, parent, artboard, opacity }) => [name, parent, !!artboard, Math.round(opacity * 100)])).toEqual([
+      ['Layer 2', 1, false, 100], ['One', 2, false, 50], ['One', undefined, true, 100], ['Layer 3', 4, false, 100], ['Two', undefined, true, 100]
+    ]);
+    // As folders they need masks for that.
+    expect((await readPsdLayers(await write(false))).nodes.filter(({ group }) => group).map(({ artboard, mask }) => [artboard, !!mask])).toEqual([[undefined, true], [undefined, true]]);
+    // The file opens as the frames it was made of, on its canvas.
+    const again = await readPsdFile(new Blob([(await write(true)) as Uint8Array<ArrayBuffer>]), view);
+    expect(again.nodes.map(({ name, parentId, ...node }) => [name, again.nodes.find(({ id }) => id === parentId)?.name, 'frame' in node ? node.frame : undefined])).toEqual([
+      ['Layer 2', 'One', undefined], ['One', undefined, { left: 0, top: 0, width: 200, height: 100, clips: true, psdCorner: { left: 0, top: 0 }, artboard: true }],
+      ['Layer 3', 'Two', undefined], ['Two', undefined, { left: 600, top: 0, width: 200, height: 100, clips: true, psdCorner: { left: 0, top: 0 }, artboard: true }]
+    ]);
+  });
+
+  it('saves the artboards of an opened document as they are now, with their backgrounds', async () => {
+    const drawing = await open('artboards.psd');
+    const doc = createDocument();
+    doc.replace(drawing.nodes, drawing.activeId, false, undefined, false, undefined, drawing.psdSource);
+    const board = (name: string) => doc.nodes.find((node) => node.name === name && node.kind === 'group' && node.frame)!;
+    expect(drawing.canvas).toEqual({ width: 900, height: 500 });
+    // What the canvas does not show is named.
+    expect([board('One').psd?.hidden, drawing.psdOpened.notShown]).toEqual([['artboard-background'], 2]);
+    // They are frames of a drawing that was saved in between.
+    const portable = await writePaintFile(snapshotDocument(doc.nodes, drawing.activeId, defaultCamera(), {}, false, undefined, false, doc.psdSource), read);
+    expect((await readPaintFile(portable, async (tile) => tile)).nodes.filter(({ kind }) => kind === 'group')).toEqual(doc.nodes.filter(({ kind }) => kind === 'group'));
+
+    doc.moveFrame([{ id: board('Two').id, dx: 100, dy: 50 }], new Map());
+    doc.changeLayer({ type: 'update', id: board('One').id, patch: { opacity: 0.5 } });
+    const saved = await writePsdFile(artboardNodes(doc.nodes), read, { left: 0, top: 0, width: 1000, height: 550 }, false, undefined, {
+      source: doc.psdSource, keepsOutside: true, artboards: true
+    });
+    const boards = (await readPsdLayers(await bytesOf(saved))).nodes.flatMap(({ name, artboard, opacity }) => (artboard ? [[name, artboard, opacity]] : []));
+    const background = [255, 255, 255];
+    expect(boards).toEqual([
+      ['One', { left: 0, top: 0, width: 400, height: 300, background }, 1], ['Two', { left: 600, top: 50, width: 400, height: 500, background }, 1]
+    ]);
   });
 
   it('does not paint on an adjustment, but on its mask', async () => {

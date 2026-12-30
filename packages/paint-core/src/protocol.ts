@@ -202,7 +202,8 @@ export type PaintCommand =
    * Exports the layers as a layered Photoshop document of `frame`, of `region`, or of everything drawn, named `name`; see
    * `writePsdFile`.
    */
-  | { type: 'psd'; requestId?: string; frame?: string; region?: DocumentRect; name?: string }
+  /** With `frames` the document has an artboard for each of them. */
+  | { type: 'psd'; requestId?: string; frame?: string; frames?: string[]; region?: DocumentRect; name?: string }
   | { type: 'layer'; action: LayerAction }
   | OperationCommand
   /**

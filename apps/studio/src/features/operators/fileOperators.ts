@@ -96,11 +96,12 @@ export function createFileOperators(): readonly AnyOperator<FileOperatorContext>
     }),
     documentOperator({
       ...documentOperations.psd,
-      description: 'Exports the layers of the frame worked in, or else of the whole drawing, as a PSD file.',
+      description: 'Exports the layers of the frame worked in, unless it is an artboard, or else of the whole drawing, as a PSD file.',
       run(s, params, requestId) {
         const frame = s.frames.activeFrame();
         const name = namedFile(s, 'psd');
-        const active = frame ? { frame: frame.id, name: `${frame.name}.psd` } : name ? { name } : undefined;
+        // The artboards of an opened document are saved together.
+        const active = frame && !frame.artboard ? { frame: frame.id, name: `${frame.name}.psd` } : name ? { name } : undefined;
         return s.operate({ id: documentOperations.psd.id, params: params ?? active }, requestId);
       }
     }),

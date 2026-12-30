@@ -18,7 +18,9 @@ export const layerFrameSchema = z.object({
   /** The frame holds a picture opened to be drawn over. */
   picture: z.literal(true).optional(),
   /** The Photoshop document of the drawing was opened in the frame, its canvas's top-left corner here. */
-  psdCorner: z.object({ left: coordinate, top: coordinate }).optional()
+  psdCorner: z.object({ left: coordinate, top: coordinate }).optional(),
+  /** It is an artboard of that document, and is saved as one. */
+  artboard: z.literal(true).optional()
 });
 
 /**

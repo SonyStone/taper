@@ -143,7 +143,10 @@ export const documentOperations = {
   },
   psd: {
     id: 'file.exportPsd', label: 'Export layers', description: 'Exports the drawing layers as a PSD file.',
-    modal: 'edit', scope: 'document', params: exportParams
+    modal: 'edit', scope: 'document', params: z.union([
+      /** Several frames, each an artboard of one document. */
+      z.object({ frames: z.array(z.string().min(1)).min(1), name: z.string().optional() }), exportParams
+    ])
   },
   historySource: {
     id: 'history.setSource', label: 'Set history source', description: 'Selects a Local Undo source.',

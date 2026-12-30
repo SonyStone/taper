@@ -1,6 +1,7 @@
 import { decodePremultiplied, encodePremultiplied, retouchColor } from '@taperpaint/abr-brush/effects';
 import { common, d, std, tgpu, type TgpuRoot } from 'typegpu';
 import type { createCanvasPickup } from './canvasPickup';
+import { commandBatch } from './commandBatch';
 
 /** Full-resolution one-pixel retouch filter. Leased outputs let adjacent tiles finish reading
  * their original halos before any result is applied. Strength/blend/brush coverage are applied
@@ -13,25 +14,45 @@ export function createCanvasFilter(root: TgpuRoot) {
     fragment: filter,
     targets: { format: 'rgba8unorm' }
   });
-  const free: ReturnType<typeof texture>[] = [];
-  const all: ReturnType<typeof texture>[] = [];
+  const free = new Map<string, ReturnType<typeof texture>[]>();
+  const all: { texture: ReturnType<typeof texture>; bytes: number }[] = [];
+  let written = '';
   return {
-    /** Requires an exact 258² capture around a 256² tile. Submit every consumer before releasing. */
+    /**
+     * Filters all of an exact capture but its outermost pixels, which only their neighbours read. Encodes into
+     * `commands` or submits at once. Encode every consumer into the same batch, or submit it, before releasing.
+     */
     render(
       patch: Awaited<ReturnType<ReturnType<typeof createCanvasPickup>['capture']>>,
       sharpen: boolean,
       protect: boolean,
-      linear = false
+      linear = false,
+      commands?: ReturnType<typeof commandBatch>
     ) {
-      if (patch.width !== 258 || patch.height !== 258) throw new Error('Retouch requires a full-resolution tile halo.');
-      let output = free.pop();
-      if (!output) {
-        output = texture(root);
-        all.push(output);
+      if (patch.width !== patch.region.width || patch.height !== patch.region.height) throw new Error('Retouch requires a full-resolution capture.');
+      const [width, height] = [patch.width - 2, patch.height - 2];
+      const size = `${width}x${height}`;
+      let spare = free.get(size);
+      if (!spare) {
+        free.set(size, spare = []);
       }
-      settings.write(d.vec4u(Number(sharpen), Number(protect), Number(linear), 0));
-      const encoder = root.device.createCommandEncoder();
-      const pass = encoder.beginRenderPass({
+
+      let output = spare.pop();
+      if (!output) {
+        output = texture(root, width, height);
+        all.push({ texture: output, bytes: width * height * 4 });
+      }
+
+      const wanted = `${sharpen} ${protect} ${linear}`;
+      if (written !== wanted) {
+        // Passes that are waiting in the batch read the settings as they are.
+        commands?.flush();
+        settings.write(d.vec4u(Number(sharpen), Number(protect), Number(linear), 0));
+        written = wanted;
+      }
+
+      const own = commands ?? commandBatch(root.device);
+      const pass = own.encoder().beginRenderPass({
         colorAttachments: [
           {
             view: root.unwrap(output).createView(),
@@ -45,30 +66,33 @@ export function createCanvasFilter(root: TgpuRoot) {
         .with(root.createBindGroup(layout, { image: patch.texture, settings }))
         .draw(3);
       pass.end();
-      root.device.queue.submit([encoder.finish()]);
+      if (!commands) {
+        own.flush();
+      }
+
       let released = false;
       return {
         texture: output,
-        width: 256,
-        height: 256,
-        region: { x: patch.region.x + 1, y: patch.region.y + 1, width: 256, height: 256 },
+        width,
+        height,
+        region: { x: patch.region.x + 1, y: patch.region.y + 1, width, height },
         release() {
           if (!released) {
             released = true;
-            free.push(output!);
+            spare.push(output!);
           }
         }
       };
     },
-    bytes: () => all.length * 256 * 256 * 4,
+    bytes: () => all.reduce((sum, { bytes }) => sum + bytes, 0),
     destroy() {
-      for (const value of all) value.destroy();
+      for (const { texture } of all) texture.destroy();
       settings.destroy();
     }
   };
 }
-function texture(root: TgpuRoot) {
-  return root.createTexture({ size: [256, 256], format: 'rgba8unorm' }).$usage('render', 'sampled');
+function texture(root: TgpuRoot, width: number, height: number) {
+  return root.createTexture({ size: [width, height], format: 'rgba8unorm' }).$usage('render', 'sampled');
 }
 const layout = tgpu.bindGroupLayout({ image: { texture: d.texture2d() }, settings: { uniform: d.vec4u } });
 const filter = tgpu.fragmentFn({ in: { position: d.builtin.position }, out: d.vec4f })((input) => {

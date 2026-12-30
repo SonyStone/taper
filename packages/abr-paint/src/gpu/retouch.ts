@@ -135,9 +135,9 @@ export function createAbrRetouch<Layer extends PickupLayer>(
       }
 
       smudgeSecondary.push(...dabs.filter((dab) => dab.abr?.secondary));
-      // Smudge and Mixer dabs depend on each other in order, but several can share one submission.
+      // Dabs depend on each other in order, but several can share one submission.
       const batchDabs =
-        !!(smudge || mixer) && sharedScratch && options.batchSmudgePasses !== false && options.batchSmudgeDabs !== false;
+        sharedScratch && options.batchSmudgePasses !== false && options.batchSmudgeDabs !== false;
       const shared = batchDabs ? commandBatch(device) : undefined;
       let pendingDabs = 0;
       let presentedAt = performance.now();
@@ -145,9 +145,15 @@ export function createAbrRetouch<Layer extends PickupLayer>(
         for (const dab of dabs) {
           if (dab.abr?.secondary) continue;
           if (filter) {
-            await paintFiltered(dab, smudgeSecondary);
+            const small = Math.max(1, dab.radius) <= TILE_SIZE / 4;
+            await paintFiltered(dab, smudgeSecondary, shared);
             smudgeSecondary = [];
-            if (options.onPaintProgress) await options.onPaintProgress();
+            if (!shared || !small || ++pendingDabs >= 8 || performance.now() - presentedAt >= 8) {
+              shared?.flush();
+              pendingDabs = 0;
+              if (options.onPaintProgress) await options.onPaintProgress();
+              presentedAt = performance.now();
+            }
             continue;
           }
           const first = !smudgeState.previous;
@@ -350,9 +356,31 @@ export function createAbrRetouch<Layer extends PickupLayer>(
     wells = undefined;
   }
 
-  /** Keep each source halo unchanged until every dependent tile has read it. Outputs stay GPU-owned. */
-  async function paintFiltered(dab: Dab, secondary: readonly Dab[]) {
+  /**
+   * Filters what lies under a dab as it was before the dab. One capture has all of it for a dab that a patch has room for;
+   * a larger one goes tile by tile, keeping each source halo unchanged until every dependent tile has read it.
+   */
+  async function paintFiltered(dab: Dab, secondary: readonly Dab[], commands?: ReturnType<typeof commandBatch>) {
     canvasFilter ??= createCanvasFilter(root);
+    const strength = 1 - (1 - filter!.strength) ** (dab.abr?.spacingRatio ?? 1);
+    // Sizes in steps, so that pressure does not have a texture made for every pixel of diameter.
+    const side = Math.ceil((Math.max(1, dab.radius) * 2 + 4) / patchStep) * patchStep;
+    if (side <= maxFilterPatch) {
+      const [x, y] = [Math.floor(dab.x - side / 2), Math.floor(dab.y - side / 2)];
+      const patch = await host.capture(
+        { x: x - 1, y: y - 1, width: side + 2, height: side + 2 }, filter!.layers, filter!.allLayers, true, retouchLinear, commands
+      );
+      const output = canvasFilter.render(patch, filter!.sharpen, filter!.protectDetail, retouchLinear, commands);
+      try {
+        await host.deposit([...secondary, dab], { patch: output, ...output.region, strength, fingerPainting: false }, undefined, commands);
+      } finally {
+        output.release();
+      }
+
+      return;
+    }
+
+    commands?.flush();
     const pending = new Map<string, ReturnType<typeof canvasFilter.render>>();
     try {
       for (const { key, release } of filterTiles(host.tileKeys(dab))) {
@@ -372,7 +400,7 @@ export function createAbrRetouch<Layer extends PickupLayer>(
             {
               patch: output,
               ...output.region,
-              strength: 1 - (1 - filter!.strength) ** (dab.abr?.spacingRatio ?? 1),
+              strength,
               fingerPainting: false
             },
             finished
@@ -386,6 +414,10 @@ export function createAbrRetouch<Layer extends PickupLayer>(
     }
   }
 }
+
+/** The steps in which the area under a dab grows that is filtered at once, and the largest that an exact capture has room for. */
+const patchStep = 32;
+const maxFilterPatch = 992;
 
 function hexColor(hex: string): [number, number, number] {
   return [

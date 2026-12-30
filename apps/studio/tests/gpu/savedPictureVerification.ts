@@ -14,7 +14,12 @@ import { createPaintEvents } from '../browser/paintEvents';
  * flattened image is that until the layers are there. The end has to be what the layers alone show.
  */
 export async function verifySavedPicture(report: (message: string) => void) {
-  const psd = await drawnPsd();
+  for (const linear of [false, true]) {
+    await verifyOpening(await drawnPsd(linear), (message) => report(`${linear ? 'linear' : 'encoded'} blending: ${message}`));
+  }
+}
+
+async function verifyOpening(psd: Blob, report: (message: string) => void) {
   const pictured = await opened(psd);
   const plain = await opened(await withoutPicture(psd));
 
@@ -87,11 +92,11 @@ async function opened(file: Blob) {
 }
 
 /** The drawing as a PSD that the engine wrote, with its flattened image. */
-async function drawnPsd() {
+async function drawnPsd(linear: boolean) {
   const engine = await start();
   try {
     const nodes = drawing();
-    const document = snapshotDocument(nodes, nodes.at(-1)!.id, defaultCamera(), {}, false);
+    const document = snapshotDocument(nodes, nodes.at(-1)!.id, defaultCamera(), {}, linear);
     await engine.open(await writePaintFile(document, async (tile) => tile as Uint8Array));
     const written = engine.events.wait('download');
     engine.send({ type: 'psd' });

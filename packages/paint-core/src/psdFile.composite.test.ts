@@ -1,4 +1,4 @@
-import { writePsd, type PsdNewDocumentContext } from '@taperpaint/psd';
+import { markPsdBlending, writePsd, type PsdNewDocumentContext } from '@taperpaint/psd';
 import { openPsd, type PsdRegionPixels, type PsdViewerDocument } from '@taperpaint/psd/viewer';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { Layer } from './document';
@@ -7,7 +7,9 @@ import { PsdExportCompositeError, writePsdFile } from './psdFile';
 
 vi.mock('@taperpaint/psd', async (original) => ({
   ...(await original<typeof import('@taperpaint/psd')>()),
-  writePsd: vi.fn()
+  writePsd: vi.fn(),
+  // The file it marks is a stand-in here.
+  markPsdBlending: vi.fn()
 }));
 vi.mock('@taperpaint/psd/viewer', () => ({ openPsd: vi.fn() }));
 
@@ -29,6 +31,7 @@ const image: PsdRegionPixels = {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.mocked(markPsdBlending).mockImplementation(async (file) => file);
   vi.mocked(writePsd).mockResolvedValueOnce(new Uint8Array([1])).mockResolvedValue(new Uint8Array([2]));
   // Only renderRegion and close are used by export; all other document APIs deliberately remain absent.
   vi.mocked(openPsd).mockResolvedValue({ ok: true, value: { renderRegion: render, close } as unknown as PsdViewerDocument });
@@ -40,6 +43,7 @@ it('writes the exact straight pixels with the same document and caller context t
   const context = {} as PsdNewDocumentContext;
   const blob = await writePsdFile([layer], async () => new Uint8Array(), undefined, false, context);
   expect(new Uint8Array(await blob.arrayBuffer())).toEqual(new Uint8Array([2]));
+  expect(vi.mocked(markPsdBlending).mock.lastCall?.[1]).toBe(false);
   const [first, final] = vi.mocked(writePsd).mock.calls;
   expect(final![0]).toBe(first![0]);
   expect(first![2]).toBe(context);

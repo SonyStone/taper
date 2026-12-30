@@ -1,5 +1,6 @@
 import {
   decoratePsdLayers,
+  markPsdBlending,
   psdAdjustmentTable,
   psdSavedPicture,
   readPsdLayers,
@@ -56,7 +57,7 @@ import { writeLargePsd } from './writeLargePsd';
  * The flattened image in the file shows the drawing. For a stack of ordinary layers it is what Photoshop composites
  * from them, with its byte opacity and `linearBlending`; Photoshop's application preference must match that setting
  * when recompositing the file. Otherwise, and where the codec cannot do that exactly, `options.compose` gives it, by
- * default Paint's own CPU compositor.
+ * default Paint's own CPU compositor. The file also tells `readPsdFile` of `linearBlending`, until Photoshop saves it.
  *
  * `context` selects complete first-save creation; its caller-owned IDs and layer clocks follow `psdRecords`, hidden
  * and empty layers and folder ends included. Omission retains the codec's identity-only compatibility mode. Invalid
@@ -198,12 +199,12 @@ export async function writePsdFile(
 
   // Split at the viewer's default 128 MiB allocation boundary, before a dense 8K write can exhaust WASM32.
   if (composite.byteLength >= 128 * 1024 * 1024) {
-    return writeLargePsd(document, composite, context, decorate);
+    return markPsdBlending(await writeLargePsd(document, composite, context, decorate), linearBlending);
   }
 
   const flat = await writePsd(document, composite, context);
   const final = decorate ? await decorate(flat) : flat;
-  return new Blob([final as Uint8Array<ArrayBuffer>], { type: 'image/vnd.adobe.photoshop' });
+  return markPsdBlending(new Blob([final as Uint8Array<ArrayBuffer>], { type: 'image/vnd.adobe.photoshop' }), linearBlending);
 }
 
 /** `drawn` with the line around the letters of a text layer, which is an effect in the file and no pixels. */
@@ -630,8 +631,8 @@ export async function readPsdFile(
     activeId: (layers.findLast((layer) => !layer.adjustment) ?? layers.at(-1)!).id,
     camera: fittingCamera(width, height, view),
     features: {},
-    // Photoshop blends in encoded sRGB unless its color settings say otherwise, which the file does not record.
-    linearBlending: false,
+    // Photoshop blends in encoded sRGB unless its color settings say otherwise, which its files do not record.
+    linearBlending: psd.linearBlending ?? false,
     psdOpened: {
       ...(depth > 8 ? { depth } : {}),
       ...(mode === 3 ? {} : { mode: colorModes[mode] ?? 'another color mode' }),

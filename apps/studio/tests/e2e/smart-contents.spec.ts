@@ -60,6 +60,14 @@ test('contents are painted on in their place, and every copy of the object then 
   await dispatch(paint, 'smartObject.closeContents');
   await dispatch(paint, 'smartObject.openContents');
   expect((await state(paint)).layers.filter(({ kind }) => kind === 'raster')).toHaveLength(2);
+
+  // In a PSD they go on blending as they do here.
+  await dispatch(paint, 'smartObject.closeContents');
+  const [download] = await Promise.all([page.waitForEvent('download'), dispatch(paint, 'file.exportPsd')]);
+  const saved = await readPsdLayers(await readFile(await download.path()));
+  const { file } = saved.nodes.flatMap(({ smartObject }) => (smartObject ? [smartObject] : []))[0]!;
+  const { bytes } = (await psdLinkedFile(saved.source!, file))!;
+  expect([saved.linearBlending, (await readPsdLayers(bytes)).linearBlending]).toEqual([true, true]);
 });
 
 test('open contents stay open over a reload, with the drawing around them, and end up in the drawing', async ({ paint }) => {
@@ -110,7 +118,9 @@ test('a Photoshop document dropped on a drawing is a smart object with its layer
   expect(file.name).toBe('Stack.psd');
   const inside = await readPsdLayers(file.bytes);
   expect(inside.nodes.filter(({ group }) => !group)).toHaveLength(names.length + 1);
-  expect(inside).toMatchObject({ width: object!.width, height: object!.height });
+  // Each blends as it did here: the drawing as Paint's own do, the contents as the document that was dropped.
+  expect(saved.linearBlending).toBe(true);
+  expect(inside).toMatchObject({ width: object!.width, height: object!.height, linearBlending: false });
 });
 
 test('the drawing around follows the view wherever it goes', async ({ paint }) => {
@@ -238,8 +248,8 @@ test('the layers in a smart object of Photoshop are painted on and go back into 
   const saved = await readPsdLayers(await readFile(await download.path()));
   const placed = saved.nodes.flatMap(({ smartObject }) => (smartObject ? [smartObject] : []));
   const files = await Promise.all(placed.map(({ file }) => psdLinkedFile(saved.source!, file)));
-  const counts = await Promise.all(files.map(async (file) => (await readPsdLayers(file!.bytes)).nodes.filter(({ group }) => !group).length));
-  expect(counts).toContain(layers);
+  const contents = await Promise.all(files.map((file) => readPsdLayers(file!.bytes)));
+  expect(contents.find(({ nodes }) => nodes.filter(({ group }) => !group).length === layers)).toMatchObject({ linearBlending: false });
 });
 
 type Spot = { x: number; y: number };

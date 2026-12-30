@@ -47,6 +47,25 @@ export async function decoratePsdLayers(
   return codec.decoratePsdLayers(file, decorations, source, sameCanvas, files);
 }
 
+/**
+ * `file`, a PSD or PSB, telling how its layers blend, `linear` or in encoded values, which the format has no place for and
+ * readers of the file otherwise have to take from their settings. The note is in the XMP metadata and only holds for this
+ * save: `readPsdLayers` does not give the `linearBlending` of a file that another program saved since, whose layers and
+ * flattened image were seen with the setting of that program.
+ */
+export async function markPsdBlending(file: Blob, linear: boolean): Promise<Blob> {
+  const codec = await loadPsd();
+  const word = async (at: number) => new DataView(await file.slice(at, at + 4).arrayBuffer()).getUint32(0);
+  // The resources and their length follow the header and the color mode data with its length.
+  const at = 30 + (await word(26));
+  const end = at + 4 + (await word(at));
+  const resources = new Uint8Array(await file.slice(at + 4, end).arrayBuffer());
+  const marked = codec.psdResourcesWithBlending(resources, linear, `xmp.iid:${crypto.randomUUID()}`);
+  const length = new DataView(new ArrayBuffer(4));
+  length.setUint32(0, marked.length);
+  return new Blob([file.slice(0, at), length, marked as Uint8Array<ArrayBuffer>, file.slice(end)], { type: file.type });
+}
+
 /** The file that smart objects of `source` name `id`, a PNG, JPEG, PSD or PSB; undefined when it has none. */
 export async function psdLinkedFile(source: Uint8Array, id: string): Promise<{ name: string; bytes: Uint8Array } | undefined> {
   const codec = await loadPsd();

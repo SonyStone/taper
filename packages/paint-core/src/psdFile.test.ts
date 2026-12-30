@@ -1,11 +1,12 @@
-import { readPsd, writePsd } from '@taperpaint/psd';
+import { markPsdBlending, readPsd, writePsd } from '@taperpaint/psd';
 import { openPsd } from '@taperpaint/psd/viewer';
 import { expect, it } from 'vitest';
 import type { Layer } from './document';
 import { threeLayerContext } from '../tests/fixtures/psdCreation';
 import { imageTiles } from './imageTiles';
 import { isPsdFile, readPsdFile, writePsdFile } from './psdFile';
-import { unpackTile } from './tilePixels';
+import { composeStack, quantized, tileSources } from './layerStack';
+import { TILE_BYTES, unpackTile } from './tilePixels';
 
 const read = async (data: unknown) => data as Uint8Array;
 
@@ -68,7 +69,8 @@ it('keeps a clipped layer attached to its empty base in the next band of a compl
   const document = await readPsd(bytes);
   const expected = new Uint8Array(513 * 4).fill(255);
   expected.set([255, 0, 0, 255], 511 * 4);
-  expect(bytes).toEqual(await writePsd(document, expected, context));
+  const plain = new Blob([(await writePsd(document, expected, context)) as Uint8Array<ArrayBuffer>]);
+  expect(bytes).toEqual(new Uint8Array(await (await markPsdBlending(plain, true)).arrayBuffer()));
 });
 
 // Two 513x514 strict renders plus the export exceed the 5 s default on shared CI runners.
@@ -106,6 +108,29 @@ it.each([false, true])('preserves the whole strict composite across 512-pixel ed
     document.close();
   }
 }, 60_000);
+
+it.each([true, false])('opens an exported PSD in the colors it was saved with, with linear blending %s', async (linearBlending) => {
+  const layers = [
+    solidLayer('Paper', [250, 210, 90, 255], 0, 0, 256, 256),
+    { ...solidLayer('Wash', [30, 90, 220, 128], 0, 0, 256, 256), opacity: 0.6 },
+    { ...solidLayer('Glow', [200, 40, 90, 200], 0, 0, 256, 256), blend: 'screen' as const }
+  ];
+  const shown = async (own: readonly Layer[], linear: boolean) => {
+    const { read: pixels, readMask } = tileSources('0,0', read);
+    return quantized(await composeStack(own, TILE_BYTES / 4, pixels, linear, undefined, readMask));
+  };
+  const before = await shown(layers, linearBlending);
+  expect(before).not.toEqual(await shown(layers, !linearBlending));
+
+  const file = await writePsdFile(layers, read, undefined, linearBlending);
+  const opened = await readPsdFile(file, { width: 100, height: 100 });
+
+  expect(opened.linearBlending).toBe(linearBlending);
+  const after = await shown(opened.layers, opened.linearBlending);
+  for (let channel = 0; channel < 4; channel++) {
+    expect(Math.abs(after[channel]! - before[channel]!)).toBeLessThanOrEqual(1);
+  }
+});
 
 it('opens an exported PSD as a drawing with its layers and settings', async () => {
   const paper = solidLayer('Paper', [255, 255, 255, 255], 0, 0, 200, 100);

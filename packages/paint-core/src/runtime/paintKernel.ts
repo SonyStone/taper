@@ -27,6 +27,7 @@ import { dirtyDocumentLayers } from './receiptDocument';
 import * as selection from './selectionService';
 import * as storage from './storageService';
 import * as stroke from './strokeService';
+import * as strokeSketch from './strokeSketch';
 import { createEditTransactions } from './transactions';
 import * as viewport from './viewportService';
 import type { PaintRuntimeMiddleware, RuntimeInput } from './middleware';
@@ -380,6 +381,7 @@ export function assemblePaintKernel(
           break;
         case 'selection-view': return selection.setView(runtime, command);
         case 'warm': return viewport.warmGpu(runtime);
+        case 'strokes-at-hand': return strokeSketch.setStrokesAtHand(runtime, command);
         case 'mask-overlay': return viewport.setMaskOverlay(runtime, command);
         case 'marks': return viewport.setMarks(runtime, command);
         case 'watch-regions': return viewport.watchRegions(runtime, command);
@@ -811,6 +813,7 @@ export function assemblePaintKernel(
       case 'target': return viewport.applyTarget(runtime, work.id, work.target);
       case 'redraw': return viewport.redraw(runtime);
       case 'warm-frame': return viewport.warmFrame(runtime);
+      case 'prepare-strokes': return strokeSketch.prepareStrokes(runtime);
       case 'autosave': return storage.autosave(runtime);
       case 'effects': return effectService.updateEffects(runtime);
       case 'save-view': return storage.persistView(runtime, work.timer);
@@ -824,6 +827,7 @@ export function assemblePaintKernel(
       // State callbacks and observers can inspect the commit immediately. Pin the pixels before either runs.
       storage.markUnsaved(runtime);
       document.persist(requireStore(runtime).capture);
+      strokeSketch.schedulePreparation(runtime);
     }
 
     viewport.applyCompositionEffects(runtime, effects);
@@ -871,7 +875,7 @@ export function assemblePaintKernel(
 
 let nextRuntimeGeneration = 0;
 
-type ImmediateType = 'selection-view' | 'marks' | 'warm' | 'mask-overlay' | 'watch-regions' | 'diagnostics' | 'telemetry';
+type ImmediateType = 'selection-view' | 'marks' | 'warm' | 'strokes-at-hand' | 'mask-overlay' | 'watch-regions' | 'diagnostics' | 'telemetry';
 type QueuedType = Exclude<PaintRuntimeCommand, ObserverCommand>['type'];
 type QueuedHandlers = {
   [Type in Exclude<QueuedType, ImmediateType | 'debug-probe' | 'receipts'>]: (runtime: RuntimeState, command: Command<Type>, policy?: MutationPolicy) => void | Promise<void>;

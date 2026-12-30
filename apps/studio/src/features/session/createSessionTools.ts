@@ -34,7 +34,7 @@ import { createPen } from '../pen';
 import { createPencil } from '../pencil';
 import { createTrace, openTracer, traceEdit } from '../trace';
 import { createReshape } from '../reshape';
-import { createStrokeBrushes, toolRefusal } from '../stroke-layers';
+import { createStrokeBrushes, createStrokesAtHand, toolRefusal } from '../stroke-layers';
 import { createShapes, vectorEdit, vectorLayersOf, type VectorCommand } from '../shapes';
 import { createFonts } from '../fonts';
 import { createText, photoshopTexts } from '../text';
@@ -54,7 +54,7 @@ import type { createSessionWindows } from './createSessionWindows';
 export function createSessionTools(options: {
   engine: Pick<
     PaintEngine,
-    'canEdit' | 'isDrawing' | 'isCommandBusy' | 'putResources' | 'runBrushCommand' | 'pickColor' | 'layersAt' | 'runEdit'
+    'ready' | 'send' | 'canEdit' | 'isDrawing' | 'isCommandBusy' | 'putResources' | 'runBrushCommand' | 'pickColor' | 'layersAt' | 'runEdit'
   > & { state: () => ReturnType<PaintEngine['state']> };
   camera: { camera: () => Camera; current: () => Camera };
   size: Accessor<ViewSize>;
@@ -194,6 +194,13 @@ export function createSessionTools(options: {
       return false;
     },
     reflow: (shape, handle, start, end) => text.reflow(shape, handle, start, end)
+  });
+
+  createStrokesAtHand({
+    layer: () => (shapes.active() ? vectorLayersOf(latest(engine.state)).find(({ id }) => id === latest(engine.state).activeId) : undefined),
+    chosen: shapes.chosen,
+    ready: engine.ready,
+    send: (command) => void engine.send(command)
   });
 
   /** Where the pointer is over the drawing while it does not draw. */

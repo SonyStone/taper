@@ -42,6 +42,7 @@ export function validInput(
     case 'telemetry': return bool(value.enabled) && optional(value.renderGraph, bool);
     case 'receipts': return bool(value.hash);
     case 'pixel-view': return bool(value.smooth) && bool(value.grid);
+    case 'strokes-at-hand': return id(value.layerId) && Array.isArray(value.ids) && value.ids.every(id);
     case 'mask-paint': return value.paint === 'reveal' || value.paint === 'hide';
     case 'view': return validCamera(value.camera) && validSize(value.size) && positive(value.dpr);
     case 'marks': return validCanvasMarks(value);

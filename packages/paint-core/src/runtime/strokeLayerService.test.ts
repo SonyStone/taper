@@ -4,7 +4,8 @@ import type { BrushEngine } from '../composition/contracts';
 import type { BrushStroke } from '../lineStrokes';
 import type { TileData } from '../tilePixels';
 import type { VectorShape } from '../vectorShapes';
-import { createStrokeLayerState, paintStrokes, sketchStrokes } from './strokeLayerService';
+import { createStrokeLayerState, paintStrokes } from './strokeLayerService';
+import { prepareStrokes, setStrokesAtHand, sketchStrokes } from './strokeSketch';
 
 const { color: _color, size: _size, ...settings } = { ...defaultBrush(), mixing: 'classic' as const };
 
@@ -88,12 +89,25 @@ function mount(limit = 64, colors = false) {
       cancel: () => renderer.cancel()
     };
   };
+  const queued: string[] = [];
+  const document = { revision: 1, brushImages: new Map(), layers: [] as unknown[] };
   const runtime = {
-    document: { revision: 1, brushImages: new Map() }, frame: { renderer, lost: false }, modules: { engines: { abr: engine }, selectEngine: () => 'abr' },
+    edit: {}, stroke: {}, enqueue: ({ kind }: { kind: string }) => queued.push(kind), document, frame: { renderer, lost: false }, modules: { engines: { abr: engine }, selectEngine: () => 'abr' },
     resources: { has: () => false }, save: {}, strokeLayers: createStrokeLayerState()
-  } as unknown as Parameters<typeof paintStrokes>[0];
+  } as unknown as Parameters<typeof prepareStrokes>[0];
   return {
     painted,
+    /** Has the strokes `ids` of `layer` made ready, and tells in how many goes. */
+    async atHand(layer: Painted, ...ids: string[]) {
+      document.layers = [{ id: 'layer', strokes: true, ...layer }];
+      setStrokesAtHand(runtime, { layerId: 'layer', ids });
+      let goes = 0;
+      for (; queued.shift(); goes++) {
+        await prepareStrokes(runtime);
+      }
+
+      return goes;
+    },
     paint: (before: Parameters<typeof paintStrokes>[1], next: readonly VectorShape[]) => paintStrokes(runtime, before, next),
     sketch: (before: Parameters<typeof paintStrokes>[1], next: readonly VectorShape[]) => sketchStrokes(runtime, before, next)
   };
@@ -169,13 +183,46 @@ describe('a layer of strokes', () => {
   });
 
   it('has a dragged stroke that blurs read what lies beside it, under others too', async () => {
-    const { paint, sketch } = mount(64, true);
+    const { paint, sketch, painted } = mount(64, true);
     const layer = changed(blank, await paint(blank, [
       stroke('base', 'PbTl', [0, 1], 0, 6), stroke('beside', 'PbTl', [3, 4], 0, 8), stroke('blur', 'BlTl', [2, 2], 0, 1), stroke('over', 'PbTl', [2, 2], 0, 2)
     ]));
+    await sketch(layer, layer.shapes.map((shape) => (shape.id === 'blur' ? stroke('blur', 'BlTl', [2, 2], 0, 10) : shape)));
+    painted.length = 0;
     const next = layer.shapes.map((shape) => (shape.id === 'blur' ? stroke('blur', 'BlTl', [2, 2], 0, 9) : shape));
-    const [shown, exact] = [await sketch(layer, next), await paint(layer, next)].map(({ tiles }) => channels(numberOf(tiles.get('2,0') as Uint8Array)));
+    const looks = [await sketch(layer, next)];
+    // What it reads is there from the step before.
+    expect(new Set(painted)).toEqual(new Set(['9']));
+    const [shown, exact] = [...looks, await paint(layer, next)].map(({ tiles }) => channels(numberOf(tiles.get('2,0') as Uint8Array)));
     exact!.forEach((channel, index) => expect(Math.abs(channel - shown![index]!)).toBeLessThanOrEqual(3));
+  });
+
+  it('paints only the stroke itself from the first step of a drag on, once it was at hand', async () => {
+    const { paint, sketch, painted, atHand } = mount(64, true);
+    let layer = changed(blank, await paint(blank, [
+      stroke('base', 'PbTl', [0, 5], 0, 6), stroke('a', 'PbTl', [0, 1], 0, 1), stroke('blur', 'BlTl', [0, 5], 0, 2), stroke('top', 'PbTl', [0, 5], 0, 4)
+    ]));
+    const drag = (to: [number, number], seed: number) => layer.shapes.map((shape) => (shape.id === 'a' ? stroke('a', 'PbTl', to, 0, seed) : shape));
+    // The two tiles it is on, and those around them, a few at a time.
+    expect(await atHand(layer, 'a')).toBe(3);
+    painted.length = 0;
+    await sketch(layer, drag([0, 2], 10));
+    expect(new Set(painted)).toEqual(new Set(['10']));
+
+    // Kept, it is ready for the next drag without painting what goes over it.
+    layer = changed(layer, await paint(layer, drag([0, 1], 11)));
+    painted.length = 0;
+    await atHand(layer, 'a');
+    expect(new Set(painted)).toEqual(new Set(['11']));
+    painted.length = 0;
+    await sketch(layer, drag([0, 1], 12));
+    expect(new Set(painted)).toEqual(new Set(['12']));
+    // The topmost one has only what lies under it to know.
+    await atHand(layer, 'top');
+    painted.length = 0;
+    await sketch(layer, layer.shapes.map((shape) => (shape.id === 'top' ? stroke('top', 'PbTl', [0, 5], 0, 13) : shape)));
+    expect(new Set(painted)).toEqual(new Set(['13']));
+    expect(await atHand(layer)).toBe(0);
   });
 
   it('leaves what smears over a dragged stroke as it is until the stroke is put down', async () => {

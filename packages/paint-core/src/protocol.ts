@@ -162,6 +162,12 @@ export type PaintCommand =
    */
   | { type: 'warm' }
   /**
+   * The strokes `ids` of a layer of them are likely to change soon, as those that are selected: in between other work the
+   * engine paints what lies under and over them, which the first step of a drag would wait for otherwise. Replaces those
+   * named before; with none it lets go of what it painted for that.
+   */
+  | { type: 'strokes-at-hand'; layerId: string; ids: string[] }
+  /**
    * Replaces everything the current stroke painted with `samples`: the stroke's pixels so far are discarded and the
    * same layer, brush, engine, random seed and stroke decorations, such as symmetry, paint `samples` instead. They
    * bypass the stroke processor's smoothing, keeping only its pressure calibration, and get no idle clock; a prediction

@@ -43,6 +43,8 @@ function setup() {
     const tools = createBrushTools({ library });
     const sessionTools = createSessionTools({
       engine: {
+        ready: () => true,
+        send: async () => ok(undefined),
         canEdit: () => true,
         isDrawing: () => false,
         isCommandBusy: () => false,

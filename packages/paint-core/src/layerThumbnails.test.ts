@@ -5,6 +5,7 @@ import { createIntentClock } from './intentLog/clock';
 import { MASK_TILE_PIXELS, newMask, packMaskTile, type LayerMask } from './layerMask';
 import {
   createLayerThumbnailer,
+  encodeThumbnailPng,
   resampleThumbnail,
   thumbnailFrame,
   thumbnailShape,
@@ -295,3 +296,18 @@ function solid(alpha: number) {
 
   return pixels;
 }
+
+it('encodes thumbnails on a canvas that is read without waiting for the GPU', async () => {
+  const getContext = vi.fn((_kind: string, _settings?: object) => ({ putImageData: vi.fn() }));
+  vi.stubGlobal('OffscreenCanvas', class {
+    getContext = getContext;
+    convertToBlob = async () => new Blob(['png']);
+  });
+  vi.stubGlobal('ImageData', class {});
+  try {
+    expect((await encodeThumbnailPng(new Uint8ClampedArray(4), 1, 1)).size).toBe(3);
+    expect(getContext).toHaveBeenCalledExactlyOnceWith('2d', { willReadFrequently: true });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

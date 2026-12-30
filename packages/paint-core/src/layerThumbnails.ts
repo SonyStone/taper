@@ -464,7 +464,8 @@ export async function encodeThumbnailPng(
   height: number
 ): Promise<Blob> {
   const canvas = new OffscreenCanvas(width, height);
-  const context = canvas.getContext('2d');
+  // One on the GPU would hold the drawing engine up until its few pixels are read back.
+  const context = canvas.getContext('2d', { willReadFrequently: true });
   if (!context) {
     throw new Error('Could not draw a layer thumbnail.');
   }

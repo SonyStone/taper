@@ -587,6 +587,11 @@ export function createVirtualTexture(
       // Keep bounded cooperative chunks, but don't throttle them as background streaming.
       return work.blocking(async () => {
         sync(layers);
+        // A drawing is prepared before the first frame that would grow the atlas for it.
+        while (banks.length * bankPages < pinned.size) {
+          addBank();
+        }
+
         await pages.retain(coverage, prepared);
         const refresh = new Map(
           [...views]

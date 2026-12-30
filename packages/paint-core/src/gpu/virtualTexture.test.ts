@@ -165,6 +165,20 @@ it('adds banks while the view needs more pages than the atlas has, and drops the
   expect(banks()).toBe(0);
 });
 
+it('makes room for the coarse views of more layers than one bank has pages, before any frame', async () => {
+  const { virtual, write, banks, document, coverage, overview } = fixture(0, false, 2048);
+  // Then an edit adds more of them than the atlas has grown for.
+  for (const [count, needed] of [[300, 2], [600, 3]] as const) {
+    overview.mockReturnValue(Array.from({ length: count }, (_, x) => ({ ...coverage, x })));
+    await Promise.all([virtual.prepare([...document.layers]), vi.advanceTimersByTimeAsync(1000)]);
+    expect(write).toHaveBeenCalledTimes(count);
+    expect(virtual.stats()).toMatchObject({ coveragePages: count, coveragePending: 0 });
+    expect(banks()).toBe(needed);
+  }
+
+  virtual.destroy();
+});
+
 it('keeps the atlas within its limit', () => {
   const { virtual, request, banks } = fixture(500, false, 512);
   request();
@@ -234,6 +248,7 @@ function fixture(detailCount: number, visibleCoverage = false, maxPages = 256) {
     bordered,
     document,
     coverage,
+    overview: pages.overview,
     /** Textures of the atlas that are alive. */
     banks: () => banks,
     /** Draws a frame of `layers`, which asks for the pages of the active one when it is among them. */

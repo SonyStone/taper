@@ -19,7 +19,7 @@ import { viewLod } from '../virtualPages';
 import { createDisplayCache } from './displayCache';
 import { createFloatingPixels, type FloatingPixels } from './floatingPixels';
 import { createStrokeClip } from './strokeClip';
-import { createFrameComposer, renderScale } from './frameComposer';
+import { createFrameComposer, type FramePace, renderScale } from './frameComposer';
 import { timingFeatures } from './gpuTiming';
 import { detectHalfRounding } from './halfRounding';
 import type { SelectionMask, SelectionPreview } from '../selectionMask';
@@ -309,7 +309,6 @@ async function assemblePaintRenderer(
       displayCache,
       ensureMipmaps,
       virtual,
-      redraw: () => options.onRefine?.(),
       floating,
       marks,
       surround,
@@ -745,20 +744,23 @@ async function assemblePaintRenderer(
     },
     /** Rebuilds changed screen regions of `target` (the construction canvas by default), attaching it on first
      * use; camera/layer changes rebuild the full view. Cached output survives tile eviction. `withMarks` shows the
-     * editor's marks over it, unless it is `exact`.
+     * editor's marks over it, unless it is `exact`. `pace` is what the frame may leave for later; the answer says whether
+     * all of the view was drawn, and whether nothing was left.
      */
-    async render(layers: ShownLayer[], camera: Camera, size: ViewSize, dpr: number, exact = false, target = canvas, withMarks = false) {
+    async render(layers: ShownLayer[], camera: Camera, size: ViewSize, dpr: number, exact = false, target = canvas, withMarks = false, pace: FramePace = 'rests') {
       if (disposed) {
         throw new Error('The renderer is disposed.');
       }
 
       await stroke.current?.solver.flush?.(false);
       const view = targets.attach(target);
-      await composer.render(view, layers, camera, size, dpr, exact, { marks: withMarks });
+      const drawn = await composer.render(view, layers, camera, size, dpr, exact, { marks: withMarks, pace });
       if (view.view?.refinesShapes()) {
         view.damage.invalidate();
         options.onRefine?.();
       }
+
+      return drawn;
     },
     renderApart,
     /**

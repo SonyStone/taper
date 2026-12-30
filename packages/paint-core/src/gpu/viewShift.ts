@@ -1,4 +1,4 @@
-import { worldToScreen, type Camera, type Point, type ViewSize } from '../camera';
+import { screenToWorld, worldToScreen, type Camera, type Point, type ViewSize } from '../camera';
 import type { DirtyRegion } from './dirtyRegion';
 
 /** How a view was drawn: `pixels` are its backing pixels. */
@@ -28,6 +28,26 @@ export function shiftedView(from: Drawn, camera: Camera, { size, pixels }: Omit<
   }
 
   return { camera: x || y ? movedBy(old, { x: x / perX, y: y / perY }) : old, x, y };
+}
+
+/**
+ * Whether the picture of a view drawn at `from` may stand in for the same view at `camera` while that moves: it covers
+ * most of it and is not magnified so much that little can be told.
+ */
+export function standsIn(from: Camera, camera: Camera, size: ViewSize): boolean {
+  if (camera.mirrored !== from.mirrored || camera.zoom > from.zoom * 2) {
+    return false;
+  }
+
+  const across = 16;
+  let covered = 0;
+  for (let index = 0; index < across ** 2; index++) {
+    const at = { x: (((index % across) + 0.5) / across) * size.width, y: ((Math.floor(index / across) + 0.5) / across) * size.height };
+    const { x, y } = worldToScreen(screenToWorld(at, camera, size), from, size);
+    covered += Number(x >= 0 && y >= 0 && x <= size.width && y <= size.height);
+  }
+
+  return covered * 3 >= across ** 2 * 2;
 }
 
 /** The parts of a view of `pixels` that a picture moved by `x` and `y` leaves open, none over another. */

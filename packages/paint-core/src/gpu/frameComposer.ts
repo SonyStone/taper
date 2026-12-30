@@ -21,7 +21,7 @@ import * as shader from './shaders';
 import type { TargetView, ViewTexture, ViewTextures } from './targetView';
 import { clearAttachment } from './tileTextures';
 import type { DamagePlan } from './viewDamage';
-import { shiftedView, uncovered } from './viewShift';
+import { shiftedView, standsIn, uncovered } from './viewShift';
 import type { createVirtualTexture } from './virtualTexture';
 
 type LayerDrawDependencies = Parameters<typeof createFrameLayerDraw>[1];
@@ -37,6 +37,12 @@ type TimingSubscription = {
   /** Observes the most recently presented frame and the latest resolved GPU sample. */
   onGraph?: (snapshot: RenderGraphSnapshot) => void;
 };
+
+/**
+ * What a frame may leave for later: nothing for a view that `rests`; that all of it is equally sharp for one that is
+ * `moving`; and for one in a `hurry`, whose whole frames take too long, to show more than an earlier picture of it.
+ */
+export type FramePace = 'rests' | 'moving' | 'hurry';
 
 /** View inputs and graph outputs for one command batch. */
 type FrameState = {
@@ -83,8 +89,6 @@ export function createFrameComposer(
   format: GPUTextureFormat,
   deps: LayerDrawDependencies & {
     virtual: ReturnType<typeof createVirtualTexture> | undefined;
-    /** Asks for another frame, which nothing else calls for. */
-    redraw: () => void;
     /** What the editor draws over the views that show it. */
     marks: Pick<ReturnType<typeof createMarksOverlay>, 'render'>;
     /** What the views with marks show under the drawing while the contents of a smart object are open. */
@@ -248,8 +252,8 @@ export function createFrameComposer(
     size: ViewSize,
     dpr: number,
     exact: boolean,
-    { marks = false, capture }: { marks?: boolean; capture?: FrameState['capture'] } = {}
-  ) {
+    { marks = false, capture, pace = 'rests' }: { marks?: boolean; capture?: FrameState['capture']; pace?: FramePace } = {}
+  ): Promise<{ whole: boolean; settled: boolean }> {
     const start = performance.now();
     const scale = renderScale(size, dpr, device.limits.maxTextureDimension2D);
     const width = Math.max(1, Math.round(size.width * scale));
@@ -270,8 +274,7 @@ export function createFrameComposer(
     const appearance = `${exact}|${compositionSignature(layers)}${overlay ? `|overlay${maskSignature(overlay.mask)}` : ''}`;
     const signature = `${cameraSignature}|${appearance}`;
     const inHand = !!stroke.current || deps.floating.layerId() !== undefined;
-    if (!exact && !inHand && target.mixed && target.complete && cameraSignature === target.presented) {
-      // The view rests, with all of its pages there.
+    if (pace === 'rests' && !exact && !inHand && target.mixed) {
       target.damage.recompose();
     }
 
@@ -280,14 +283,18 @@ export function createFrameComposer(
     // What the moved picture leaves open, and what changed under it.
     const open = moved ? [...uncovered(shift.x, shift.y, pixels), ...(damage.changed!.region ? [damage.changed!.region] : [])] : [];
     const plan = open.length ? { ...damage, full: false, region: open.at(-1) } : damage;
-    const { region } = plan;
+    const source = target.standIn ?? target.picture;
+    const standsFor = pace === 'hurry' && plan.full && !exact && !overlay && !inHand && !capture && !!target.fallback && !!damage.changed && !damage.changed.painted &&
+      source?.appearance === appearance && source.size.width === size.width && source.size.height === size.height &&
+      source.pixels.width === width && source.pixels.height === height && standsIn(source.camera, camera, size);
+    const region = standsFor ? undefined : plan.region;
     stats.previewTileDraws = 0;
     stats.sourceTileDraws = 0;
     stats.folderLevels = 0;
     stats.scratchTextures = 0;
     stats.blendedPixels = 0;
     stats.reusedLayers = 0;
-    stats.viewportUpdate = { full: plan.full, pixels: (open.length ? open : region ? [region] : []).reduce((sum, part) => sum + part.width * part.height, 0) };
+    stats.viewportUpdate = { full: plan.full && !standsFor, pixels: (open.length ? open : region ? [region] : []).reduce((sum, part) => sum + part.width * part.height, 0) };
 
     // Resource recycling and helpers that submit their own work can flush this shared batch early.
     const frame = commandBatch(device);
@@ -322,6 +329,7 @@ export function createFrameComposer(
       lastPart: false
     };
     target.shown = undefined;
+    target.picture = undefined;
     const viewport = { x: 0, y: 0, width, height };
     const observers = {
       profiler: profile,
@@ -330,6 +338,20 @@ export function createFrameComposer(
 
     const endFrame = deps.virtual?.beginFrame();
     try {
+      if (standsFor) {
+        if (!target.standIn) {
+          target.fallback!.capture(root.unwrap(view.composed), source.camera, size);
+          target.standIn = source;
+        }
+
+        clearAttachment(frame.encoder(), view.composedRender);
+        // The picture is drawn by commands of its own.
+        frame.flush();
+        target.fallback!.draw(root.unwrap(view.composed), camera, size);
+        target.complete = undefined;
+        target.presented = '';
+      }
+
       if (shift && open.length) {
         moveComposed(state, shift.x, shift.y);
         for (const part of open.slice(0, -1)) {
@@ -361,19 +383,15 @@ export function createFrameComposer(
       target.levels = pages?.levels;
     }
 
-    // Where a page is missing its place is drawn again as it comes in, but not over an earlier view.
-    const plain = !state.refining || !target.fallback?.active();
-    if (!exact && !overlay && !inHand && plain && !state.held && !view.refinesShapes()) {
-      target.shown = { appearance, camera: { ...camera }, size: { ...size }, pixels };
-      if (target.mixed) {
-        // The frame that this calls for comes once the view rests, or as the next step of its movement.
-        deps.redraw();
-      }
+    if (!exact && !overlay && !inHand && !state.held && !standsFor) {
+      target.picture = { appearance, camera: { ...camera }, size: { ...size }, pixels };
+      // Where a page is missing its place is drawn again as it comes in, but not over an earlier view.
+      target.shown = view.refinesShapes() || (state.refining && target.fallback?.active()) ? undefined : target.picture;
     }
 
     if (state.swapchain) {
       // A held view shows what it did before, so everything stays due.
-      if (!state.held) {
+      if (!state.held && !standsFor) {
         target.damage.presented(plan);
       }
 
@@ -384,6 +402,12 @@ export function createFrameComposer(
         resolveGraph = graph.present(++graphFrame, passes, cpuTimings);
       }
     }
+
+    if (!standsFor && region) {
+      target.standIn = undefined;
+    }
+
+    return { whole: plan.full && !standsFor, settled: !standsFor && !target.mixed };
   }
 
   function setPassTiming(subscription?: TimingSubscription) {

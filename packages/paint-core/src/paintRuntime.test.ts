@@ -270,6 +270,48 @@ it('redraws an immediate same-camera view update without saving the camera again
   expect(storage.saveView).toHaveBeenCalledExactlyOnceWith(camera);
 });
 
+it('hurries a movement whose whole frames take long, and draws in full once the view rests', async () => {
+  const { runtime, renderer, waitFor } = await start();
+  const paces = () => renderer.render.mock.calls.map((call) => call[7]);
+  const move = async (x: number) => {
+    const drawn = renderer.render.mock.calls.length;
+    runtime.send({ type: 'view', camera: { ...defaultCamera(), x }, size: { width: 256, height: 256 }, dpr: 1 });
+    await waitFor(() => renderer.render.mock.calls.length > drawn);
+  };
+  renderer.render.mockImplementation(async (...call) => {
+    const whole = call[7] !== 'hurry';
+    if (whole) {
+      renderer.submitted.mockImplementationOnce(() => new Promise((resolve) => setTimeout(resolve, 200)));
+    }
+
+    return { whole, settled: whole };
+  });
+
+  renderer.render.mockClear();
+  await move(1);
+  await vi.advanceTimersByTimeAsync(300);
+  for (const x of [2, 3, 4]) {
+    await move(x);
+    await vi.advanceTimersByTimeAsync(50);
+  }
+
+  expect(paces()).toEqual(['moving', 'hurry', 'hurry', 'hurry']);
+  await vi.advanceTimersByTimeAsync(300);
+  expect(paces()).toEqual(['moving', 'hurry', 'hurry', 'hurry', 'rests']);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(paces()).toHaveLength(5);
+});
+
+it('settles a movement by the frame that draws the view in full', async () => {
+  const { runtime, renderer, events, waitFor } = await start({ debugBridge: true });
+  renderer.render.mockImplementation(async (...call) => ({ whole: call[7] === 'rests', settled: call[7] === 'rests' }));
+  renderer.render.mockClear();
+  runtime.send({ type: 'view', camera: { ...defaultCamera(), x: 5 }, size: { width: 256, height: 256 }, dpr: 1 });
+  runtime.send({ type: 'debug-probe', requestId: 'settled', probe: { kind: 'settle', persisted: false } });
+  await waitFor(() => events.some((event) => event.type === 'debug-probed'));
+  expect(renderer.render.mock.calls.map((call) => call[7])).toEqual(['moving', 'rests']);
+});
+
 it.each(['debounced', 'in flight'])('waits for a %s camera save during persisted settlement', async (phase) => {
   const { runtime, storage, events, waitFor } = await start({ debugBridge: true });
   const camera = { ...defaultCamera(), x: 120, zoom: 2 };

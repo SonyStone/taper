@@ -47,7 +47,8 @@ export function createCameraMotion(lookaheadMs = 250) {
   };
 }
 
-function sameView(a: Camera, b: Camera) {
+/** Whether two cameras show the same. */
+export function sameView(a: Camera, b: Camera) {
   return a.x === b.x && a.y === b.y && a.zoom === b.zoom && a.angle === b.angle && a.mirrored === b.mirrored;
 }
 

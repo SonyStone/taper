@@ -20,7 +20,7 @@ export function createRendererDouble<Overrides extends Partial<Record<keyof Pain
     reset: vi.fn(),
     restore: vi.fn(),
     refreshTiles: vi.fn(),
-    render: vi.fn(async (..._args: unknown[]) => {}),
+    render: vi.fn(async (..._args: unknown[]): Promise<Awaited<ReturnType<PaintRenderer['render']>> | void> => {}),
     submitted: vi.fn(async () => {}),
     invalidateView: vi.fn(),
     recomposite: vi.fn(),

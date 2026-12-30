@@ -37,7 +37,7 @@ export type MiddlewareHost = Pick<RuntimeState, 'post' | 'clock' | 'failure' | '
   document: Readonly<Pick<RuntimeState['document'], 'nodes' | 'activeId' | 'activeTarget' | 'effectCoverage' | 'features' |
     'revision' | 'layerRevision' | 'linearBlending' | 'psdIdentity' | 'psdSource' | 'neededBrushImages' | 'neededPictures' | 'levels' | 'history' | 'node'>>;
   modules: Readonly<PaintModules>;
-  frame: Readonly<Pick<RuntimeState['frame'], 'renderer' | 'lost' | 'redraw' | 'previousFrame'>>;
+  frame: Readonly<Pick<RuntimeState['frame'], 'renderer' | 'lost' | 'redraw' | 'previousFrame' | 'restTimer'>>;
   view: Readonly<Pick<ViewState, 'canvas' | 'camera' | 'size' | 'dpr' | 'primaryAttached' | 'pixelView' | 'maskOverlay' | 'maskPaint'>>;
   save: Readonly<Pick<RuntimeState['save'], 'tileStore' | 'pendingSaves' | 'viewTimer' | 'saved'>>;
   stroke: Readonly<Pick<StrokeState, 'strokeSession' | 'liveTail' | 'adaptiveQuality'>> & Pick<StrokeState, 'latest'>;
@@ -48,6 +48,8 @@ export type MiddlewareHost = Pick<RuntimeState, 'post' | 'clock' | 'failure' | '
   shownLayers: () => ReturnType<typeof shownLayers>;
   /** Draws a dirty frame while the probe holds the queue and waits for its fence. */
   flushFrame: () => Promise<void>;
+  /** Ends the movement of the view, so that the next frame draws all that its frames left. */
+  restView: () => void;
   saveView: () => Promise<void>;
   /** Saves now, optionally invalidating the checkpoint after a probe arms an injected failure. */
   saveCheckpoint: (injectFailure?: () => void) => Promise<void>;

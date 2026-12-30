@@ -56,7 +56,7 @@ export function createViewDamage(limit = 4096) {
         revision,
         content,
         signature: nextSignature,
-        changed: due.full ? undefined : { region: dirtyRegion(due.tiles, camera, size, pixels, due.area) },
+        changed: due.full ? undefined : { region: dirtyRegion(due.tiles, camera, size, pixels, due.area), painted: due.tiles.size > 0 },
         full: redraw,
         region: redraw ? { x: 0, y: 0, ...pixels } : dirtyRegion(due.tiles, camera, size, pixels, due.area)
       };
@@ -118,9 +118,9 @@ export type DamagePlan = {
   signature: string;
   /**
    * What changed since the last presented frame besides what the signature names, and where in this view that is, if it
-   * is in it; undefined when all of the view may have changed.
+   * is in it; undefined when all of the view may have changed. `painted` when tiles did, not only the pages of them.
    */
-  changed: { region: DirtyRegion | undefined } | undefined;
+  changed: { region: DirtyRegion | undefined; painted: boolean } | undefined;
   full: boolean;
   region: DirtyRegion | undefined;
 };

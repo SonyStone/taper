@@ -245,13 +245,17 @@ export function createDebugService(
 
     do {
       progress('draw');
+      if (frame.restTimer !== undefined) {
+        host.restView();
+      }
+
       if (frame.redraw) {
         await wait(host.flushFrame(), 'the frame draw');
       }
 
       progress('overview');
       await wait(current.whenOverviewIdle?.(), 'overview refinement');
-    } while (frame.redraw && !frame.lost);
+    } while ((frame.redraw || frame.restTimer !== undefined) && !frame.lost);
 
     progress('gpu');
     if (frame.previousFrame) {

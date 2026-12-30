@@ -15,6 +15,7 @@ import { reportedFeatures } from './drawingState';
 import { requireStore, saveStatus, type PrimarySubmission, type RuntimeState } from './runtimeState';
 import type { RuntimeInitialState } from './middleware';
 import type { PhaseEffects } from './phaseWork';
+import { sameView } from '../gpu/cameraMotion';
 
 /** Hooks at renderer creation, loss, and pass-timing configuration. */
 export type ViewportHooks = {
@@ -292,10 +293,14 @@ export async function draw(runtime: DrawRuntime, exact = false) {
   const primary: PrimarySubmission | undefined = viewState.primaryAttached && lifecycle?.needsPresentation
     ? { canvas: viewState.canvas!, revision, epoch }
     : undefined;
+  const moved = !!frameState.drawnCamera && !sameView(frameState.drawnCamera, viewState.camera);
+  const pace = exact || (!moved && frameState.restTimer === undefined) ? 'rests' : (frameState.wholeFrameMs ?? 0) > continuousFrameMs ? 'hurry' : 'moving';
+  frameState.drawnCamera = viewState.camera;
+  let drawn: { whole: boolean; settled: boolean } | undefined;
   if (viewState.primaryAttached) {
     frameState.primarySubmission = primary;
     try {
-      await frameRenderer.render(layers, viewState.camera, viewState.size, viewState.dpr, exact, viewState.canvas, true);
+      drawn = await frameRenderer.render(layers, viewState.camera, viewState.size, viewState.dpr, exact, viewState.canvas, true, pace) ?? undefined;
     } catch (error) {
       lifecycle?.noPresentation(frameState.lost ? 'device-lost' : 'failed', revision);
       if (!exact && lossReported()) {
@@ -307,6 +312,10 @@ export async function draw(runtime: DrawRuntime, exact = false) {
     }
   } else {
     lifecycle?.noPresentation('no-primary', revision);
+  }
+
+  if (drawn && !exact) {
+    drawAtRest(runtime, drawn.settled, moved);
   }
 
   // Present and report the editing view before optional targets can wait or fail.
@@ -340,6 +349,12 @@ export async function draw(runtime: DrawRuntime, exact = false) {
   frameState.oldestInputTime = undefined;
   const completion = attempt(async () => {
     await (primaryOnly && primary?.fence ? primary.fence : frameRenderer.submitted());
+    const done = clock.now();
+    if (drawn?.whole && primaryOnly) {
+      frameState.wholeFrameMs = done - Math.max(start, frameState.doneAt ?? 0);
+    }
+
+    frameState.doneAt = done;
     if (viewState.diagnostics && lifetime.active && frameState.rendererEpoch === epoch && frameState.renderer === frameRenderer) {
       post({ type: 'frame', ...timing, queueWaitMs: clock.now() - waitStart });
     }
@@ -442,6 +457,30 @@ function lacksSurround({ document, frame, view }: Pick<SurroundRuntime, 'documen
     !frame.renderer.surround.covers(view.camera, view.size);
 }
 
+/** Calls for the frame that draws what those of a moving view leave for later, once it rests. */
+function drawAtRest(runtime: FrameSchedule, settled: boolean, moved: boolean) {
+  const { clock, frame } = runtime;
+  if (!settled && !moved && frame.restTimer !== undefined) {
+    return;
+  }
+
+  clock.clearTimeout(frame.restTimer);
+  frame.restTimer = settled ? undefined : clock.setTimeout(() => {
+    frame.restTimer = undefined;
+    scheduleDraw(runtime);
+  }, restsAfterMs);
+}
+
+/** Takes the view to rest now: the next frame draws all that those of its movement left. */
+export function restView(runtime: Pick<RuntimeState, 'clock' | 'frame' | 'lifetime'>) {
+  runtime.clock.clearTimeout(runtime.frame.restTimer);
+  runtime.frame.restTimer = undefined;
+  markFrameDirty(runtime);
+}
+
+/** A movement whose frames take longer than this looks like separate pictures. */
+const continuousFrameMs = 33;
+
 /** A view that did not change for this long rests. */
 const restsAfterMs = 200;
 
@@ -535,6 +574,7 @@ function warmDue(runtime: FrameSchedule) {
 export function stopFrames({ clock, frame, view }: Pick<RuntimeState, 'clock' | 'frame' | 'view'>) {
   clock.clearTimeout(frame.renderTimer);
   clock.clearTimeout(frame.warmTimer);
+  clock.clearTimeout(frame.restTimer);
   clock.clearTimeout(frame.surroundTimer?.timer);
   view.telemetryPending = false;
 }

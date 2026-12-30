@@ -96,6 +96,14 @@ export type FrameState = {
   warming: boolean;
   /** Takes the picture of the drawing around open contents once the view rests, and what camera it waits for. */
   surroundTimer?: { timer: Timer; camera: Camera };
+  /** The camera of the latest frame. */
+  drawnCamera?: Camera;
+  /** Runs while a moving view shows something left for when it rests. */
+  restTimer?: Timer;
+  /** How long the latest frame that drew all of the view took until the GPU was done, in milliseconds. */
+  wholeFrameMs?: number;
+  /** When the GPU was done with the latest frame. */
+  doneAt?: number;
   presentedAt: number;
   oldestInputTime?: number;
 };

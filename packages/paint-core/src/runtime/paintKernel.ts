@@ -170,6 +170,7 @@ export function assemblePaintKernel(
       ]),
       shownLayers: () => edit.shownLayers(runtime),
       flushFrame: () => viewport.flushDraw(runtime),
+      restView: () => viewport.restView(runtime),
       saveView: () => storage.startWrite(runtime, storage.saveView(runtime)),
       saveCheckpoint(injectFailure) {
         storage.clearScheduledSave(runtime);

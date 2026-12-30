@@ -119,6 +119,85 @@ export async function verifyPageLoading(report: (message: string) => void) {
 }
 
 /**
+ * Zooms and turns a view whose whole frames take too long: an earlier picture of it stands in, without blending any
+ * layer, as long as it covers most of the view. Paint shows at once, and a view that rests is as if it had never moved.
+ */
+export async function verifyStandIn(report: (message: string) => void) {
+  const { doc, ids } = drawing();
+  const view = await open();
+  const fresh = await open();
+  const expect = (holds: boolean, what: string) => {
+    if (!holds) {
+      throw new Error(what);
+    }
+  };
+  try {
+    let camera: Camera = { x: 300, y: 260, zoom: 1, angle: 0, mirrored: false };
+    await view.settle(doc.layers, camera);
+    const step = async (change: Partial<Camera>) => {
+      camera = { ...camera, ...change };
+      return { ...(await view.render(doc.layers, camera, false, 'hurry')), blended: view.blended() };
+    };
+    for (const change of [{ zoom: 1.1 }, { zoom: 1.3, x: 306 }, { zoom: 1.2, angle: 0.1 }, { zoom: 0.95, angle: 0 }]) {
+      const drawn = await step(change);
+      expect(!drawn.blended && !drawn.whole && !drawn.settled, `${JSON.stringify(change)} blended ${drawn.blended} pixels of layers.`);
+    }
+
+    const compare = async (what: string) => {
+      // The same places show, at another size or turned and so somewhat blurred. A strip along the edges is not covered.
+      const picture = await view.pixels();
+      await fresh.settle(doc.layers, camera);
+      const sharp = await fresh.pixels();
+      let [apart, values] = [0, 0];
+      for (let y = 32; y < side - 32; y++) {
+        for (let index = (y * side + 32) * 4; index < (y * side + side - 32) * 4; index++) {
+          apart += Math.abs(picture[index]! - sharp[index]!);
+          values++;
+        }
+      }
+
+      const mean = apart / values;
+      report(`The picture that stands in ${what} is ${mean.toFixed(1)} levels from the view on average`);
+      expect(mean < 5, `The picture that stands in ${what} is ${mean.toFixed(1)} levels from the view on average.`);
+    };
+    await compare('at another size');
+    await step({ angle: 0.25 });
+    await compare('turned');
+    await step({ angle: 0 });
+
+    expect(!!(await step({ zoom: 2.4 })).blended, 'A picture magnified more than twice stood in for the view.');
+    await view.settle(doc.layers, camera);
+    expect(!!(await step({ zoom: 0.6 })).blended, 'A picture that covers a small part stood in for the view.');
+    await view.settle(doc.layers, camera);
+    expect(!(await step({ zoom: 0.65 })).blended, 'The latest whole view did not stand in.');
+    // A whole frame that still lacks the pages of a new size is a picture as good as any for the next steps.
+    let whole = 0;
+    for (let zoom = 0.6; zoom > 0.1; zoom *= 0.94) {
+      whole += Number((await step({ zoom })).whole);
+    }
+
+    report(`Zooming out six times in 30 steps drew ${whole} whole views`);
+    expect(whole <= 11, `Zooming out six times drew ${whole} whole views.`);
+    await step({ zoom: 0.65 });
+    await view.settle(doc.layers, camera);
+    const changes = paint(doc, ids.Paper!, [40, 200, 90], () => 255, ['1,1']);
+    view.restore(changes, doc.layers);
+    fresh.restore(changes, doc.layers);
+    expect(!!(await step({ zoom: 0.66 })).blended, 'A picture from before a change stood in for the view.');
+
+    await step({ zoom: 0.7 });
+    await view.settle(doc.layers, camera);
+    await fresh.settle(doc.layers, camera);
+    const difference = largest(await view.pixels(), await fresh.pixels());
+    report(`Once it rests, the view is ${difference} from one that never moved`);
+    expect(difference <= 1, `Once it rests, the view is ${difference} from one that never moved.`);
+  } finally {
+    view.destroy();
+    fresh.destroy();
+  }
+}
+
+/**
  * Shows more layers than the atlas has room to keep sharp ahead of time. All of them must come from the atlas, not from
  * their tiles read anew for each frame, and look as an exact render does as long as each has room for its few pages.
  */
@@ -153,7 +232,7 @@ async function crowd(report: (message: string) => void) {
     let whole = 0;
     for (let step = 0; step < 12; step++) {
       camera = { ...camera, x: camera.x + 34, y: camera.y + 10 };
-      await view.render(doc.layers, camera);
+      await view.render(doc.layers, camera, false, 'moving');
       whole += Number(view.update().full);
     }
 
@@ -260,12 +339,14 @@ async function open() {
   let refined = 0;
   const renderer = await createPaintRenderer(canvas, (message) => errors.push(message), { virtualTexture: true, onRefine: () => refined++ });
   type Layers = Parameters<typeof renderer.render>[0];
-  const render = async (layers: Layers, camera: Camera, exact = false) => {
-    await renderer.render(layers, camera, { width: side, height: side }, 1, exact);
+  const render = async (layers: Layers, camera: Camera, exact = false, pace?: 'moving' | 'hurry') => {
+    const drawn = await renderer.render(layers, camera, { width: side, height: side }, 1, exact, undefined, false, pace);
     await renderer.submitted();
     if (errors.length) {
       throw new Error(errors.join('\n'));
     }
+
+    return drawn;
   };
 
   return {

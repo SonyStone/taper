@@ -163,6 +163,10 @@ function createTargetView(
      * its signature has besides the camera.
      */
     shown: undefined as { appearance: string; camera: Camera; size: ViewSize; pixels: ViewSize } | undefined,
+    /** How `view.composed` was drawn, also while parts of it show coarser or by an earlier picture for want of pages. */
+    picture: undefined as { appearance: string; camera: Camera; size: ViewSize; pixels: ViewSize } | undefined,
+    /** The view whose picture, kept in `fallback`, stands in for a moving one that would take too long to draw. */
+    standIn: undefined as { appearance: string; camera: Camera; size: ViewSize; pixels: ViewSize } | undefined,
     /** How coarse the layers of `view.composed` are, where the latest frame drew them. */
     levels: undefined as ReadonlyMap<string, number> | undefined,
     /** Parts of `view.composed` show some layers with other levels, which is for the time of a movement only. */
@@ -197,6 +201,8 @@ function createTargetView(
 
       this.complete = undefined;
       this.shown = undefined;
+      this.picture = undefined;
+      this.standIn = undefined;
       this.view?.destroy();
       canvas.width = width;
       canvas.height = height;

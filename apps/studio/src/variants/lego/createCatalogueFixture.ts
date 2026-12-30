@@ -222,7 +222,7 @@ export function createCatalogueFixture() {
       symmetry: context.symmetry,
       perspective: context.perspective,
       frames: { frames: () => [], activeFrame: () => undefined, linkTo: (id: string) => id },
-      engine: { state: engineState, maskView: createMemo(() => ({ overlay: false, paint: 'reveal' as const })) }
+      engine: { state: engineState, maskView: createMemo(() => ({ overlay: false, paint: 'reveal' as const })), refining: createMemo(() => undefined) }
     },
     tools: {
       tool: tools.tool,

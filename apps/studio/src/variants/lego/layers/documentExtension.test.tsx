@@ -74,6 +74,20 @@ it('chooses for a layer of shapes whether it shows its pixels and has smooth edg
   expect(setLook).toHaveBeenLastCalledWith('Drawn', { pixels: false, hard: true });
 });
 
+it('marks the layer whose strokes are still painted in full', () => {
+  const shapes: VectorShape[] = [];
+  const [refining, setRefining] = createSignal<{ layerIds: string[] } | undefined>(undefined);
+  const { tile } = mount([raster('Lines', { shapes, strokes: true }), raster('Wash', { shapes, strokes: true })], refining);
+  const marked = () => ['Lines', 'Wash'].filter((name) => tile(name).querySelector('[aria-label="Finishing strokes"]'));
+  expect(marked()).toEqual([]);
+  setRefining({ layerIds: ['Wash'] });
+  flush();
+  expect(marked()).toEqual(['Wash']);
+  setRefining(undefined);
+  flush();
+  expect(marked()).toEqual([]);
+});
+
 it('names the effects a layer shows apart from those it only keeps', () => {
   const color: [number, number, number] = [0, 0, 0];
   const stroke = {
@@ -262,7 +276,7 @@ function raster(id: string, patch: Partial<DocumentNode>): DocumentNode {
 }
 
 /** Mounts the strip over a drawing of `nodes`. */
-function mount(nodes: DocumentNode[]) {
+function mount(nodes: DocumentNode[], refining: Parameters<typeof createDocumentExtension>[0]['refining'] = () => undefined) {
   const drawing = createDocument();
   drawing.replace(nodes, nodes[0]!.id);
   const [state, setState] = createSignal(drawing.state());
@@ -301,7 +315,7 @@ function mount(nodes: DocumentNode[]) {
         >[0]['layerProperties']['bind']
       }
     });
-    const extension = createDocumentExtension({ state, blendPictures: undefined }, model, { rasterize: vi.fn(), setLook, canTrace: () => true, trace });
+    const extension = createDocumentExtension({ state, blendPictures: undefined, refining }, model, { rasterize: vi.fn(), setLook, canTrace: () => true, trace });
     return <LayersStripPart model={model} extension={extension} wide={false} interactive />;
   }, host);
   flush();
@@ -312,6 +326,7 @@ function mount(nodes: DocumentNode[]) {
     previewEffects,
     setLook,
     trace,
+    tile,
     drawing,
     refresh: () => setState(drawing.state()),
     badge: (name: string) => tile(name).querySelector('[class*="originBadge"]')?.textContent,

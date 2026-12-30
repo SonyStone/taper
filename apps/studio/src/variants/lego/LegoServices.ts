@@ -194,6 +194,8 @@ export function createLegoServices(
       canRedo: () => session.document.ready() && session.document.engine.state().canRedo,
       state: session.document.engine.state,
       maskView: session.document.engine.maskView,
+      /** What is left of painting changed strokes in full, and on which layers; undefined while nothing is rough. */
+      refining: session.document.engine.refining,
       /** Asks for layer images of `cssSize` while the returned release is not called; see `createLayerThumbnails`. */
       wantThumbnails: (cssSize?: number) => thumbnails?.want(cssSize) ?? (() => {}),
       thumbnail: (id: string) => thumbnails?.thumbnail(id)?.src,
@@ -285,7 +287,7 @@ export type LegoSession = {
       activeFrame: () => Frame | undefined;
       linkTo: (id: string) => string;
     };
-    engine: Pick<PaintSession['document']['engine'], 'state' | 'maskView'> &
+    engine: Pick<PaintSession['document']['engine'], 'state' | 'maskView' | 'refining'> &
       /** Without it blend modes show samples. */
       Partial<Pick<PaintSession['document']['engine'], 'blendPictures'>>;
     /** Layer images for the layer parts; without it they show none. */

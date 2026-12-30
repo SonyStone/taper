@@ -15,8 +15,8 @@ import { unknownStrokes } from './strokeSources';
 
 /** What is left to paint in full; see {@link refineStrokes}. */
 export type Refinement = {
-  /** The state of the drawing that was looked at last, and whether something was rough in it. */
-  revision: number; rough: boolean;
+  /** The state of the drawing that was looked at last, and the layers that something was rough on in it. */
+  revision: number; rough: string[];
   /** Whether `refineStrokes` is in the queue. */
   due: boolean;
   /** How many steps are left, and how many there were at most since nothing was. */
@@ -58,14 +58,14 @@ export async function changeStrokes(
 
 /** Has what is rough painted in full, in between other work. Called whenever that may have been held up or become needed. */
 export function scheduleRefinement({ document, enqueue, strokeLayers }: Pick<RefinementRuntime, 'document' | 'enqueue' | 'strokeLayers'>) {
-  const own = strokeLayers.refinement ??= { revision: -1, rough: false, due: false, left: 0, most: 0, tried: new WeakSet(), failed: false, followed: new Map() };
+  const own = strokeLayers.refinement ??= { revision: -1, rough: [], due: false, left: 0, most: 0, tried: new WeakSet(), failed: false, followed: new Map() };
   if (own.revision !== document.layerRevision) {
     own.revision = document.layerRevision;
-    own.rough = document.layers.some((layer) => layer.strokes && roughKeys(layer.tiles).length > 0);
+    own.rough = document.layers.flatMap((layer) => (layer.strokes && roughKeys(layer.tiles).length > 0 ? [layer.id] : []));
     own.failed = false;
   }
 
-  if (own.rough && !own.failed && !own.due) {
+  if (own.rough.length && !own.failed && !own.due) {
     own.due = true;
     enqueue({ kind: 'refine-strokes' });
   }
@@ -107,7 +107,7 @@ export async function finishRefinement(runtime: RefinementRuntime) {
   scheduleRefinement({ ...runtime, enqueue: () => {} });
   const own = runtime.strokeLayers.refinement!;
   own.due = false;
-  while (own.rough) {
+  while (own.rough.length) {
     report(runtime, own, unwrapResult(await attempt(() => step(runtime, own))));
     scheduleRefinement({ ...runtime, enqueue: () => {} });
     own.due = false;

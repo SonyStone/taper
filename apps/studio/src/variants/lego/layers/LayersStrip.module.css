@@ -484,6 +484,36 @@
   white-space: nowrap;
 }
 
+/* Turns beside the badge of a layer while its strokes are painted in full. What goes by faster would only flicker. */
+.finishing {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-left: 3px;
+  border: 1.5px solid rgb(255 255 255 / 0.4);
+  border-top-color: #ffffff;
+  border-radius: 50%;
+  corner-shape: round;
+  vertical-align: -1px;
+  animation: turn 900ms linear infinite, appear 1ms 500ms both;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: appear 1ms 500ms both;
+  }
+}
+
+@keyframes turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@keyframes appear {
+  from {
+    visibility: hidden;
+  }
+}
+
 .maskCorner {
   position: absolute;
   right: 5px;

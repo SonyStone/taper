@@ -301,8 +301,8 @@ export type PaintEvent =
       maskPaint?: 'reveal' | 'hide';
       /** Ids of the layers with tiles in the primary view, in layer order; see `layersInView`. */
       layersInView?: string[];
-      /** Strokes show only roughly until this many steps are done of those there were at most; see `refineStrokes`. */
-      refining?: { left: number; most: number };
+      /** Strokes of the layers `layerIds` show only roughly until this many steps are done of those there were at most; see `refineStrokes`. */
+      refining?: { left: number; most: number; layerIds: string[] };
       /** For each region named by `watch-regions`, the ids of the layers with tiles in it, in layer order. */
       layersInRegions?: Record<string, string[]>;
       saved: boolean;

@@ -148,7 +148,7 @@ function mount(limit = 64, colors = false) {
 
       queued.length = 0;
       runtime.strokeLayers.refinement!.due = false;
-      return { layer: { shapes: document.layers[0]!.shapes, tiles: document.layers[0]!.tiles }, taken };
+      return { layer: { shapes: document.layers[0]!.shapes, tiles: document.layers[0]!.tiles }, taken, rough: runtime.strokeLayers.refinement!.rough };
     },
     paint: (before: Parameters<typeof paintStrokes>[1], next: readonly VectorShape[]) => paintStrokes(runtime, before, next),
     sketch: (before: Parameters<typeof paintStrokes>[1], next: readonly VectorShape[]) => sketchStrokes(runtime, before, next)
@@ -378,11 +378,13 @@ describe('a layer of strokes', () => {
     layer = await change(layer, layer.shapes.map((shape) => (shape.id === 'low' ? stroke('low', 'PbTl', [0, 1], 0, 9) : shape)));
     expect(painted).not.toContain('3');
     expect([...layer.tiles.values()].some(isRough)).toBe(true);
-    ({ layer } = await refined(layer, 1));
-    layer = await change(layer, [...layer.shapes, stroke('last', 'PbTl', [0, 5], 0, 4)]);
+    const first = await refined(layer, 1);
+    expect(first.rough).toEqual(['layer']);
+    layer = await change(first.layer, [...layer.shapes, stroke('last', 'PbTl', [0, 5], 0, 4)]);
     expect([...layer.tiles.values()].some(isRough)).toBe(true);
-    const { layer: exact, taken } = await refined(layer);
+    const { layer: exact, taken, rough } = await refined(layer);
     expect(taken).toBeGreaterThan(1);
+    expect(rough).toEqual([]);
     expect([...exact.tiles.values()].some(isRough)).toBe(false);
     expect(numbers(exact)).toEqual(numbers(changed(blank, await mount(64, true).paint(blank, exact.shapes))));
   });

@@ -683,7 +683,7 @@ export function status(runtime: StatusRuntime) {
     ...(folder ? { folder } : {}),
     ...(missingTiles > 0 ? { missingTiles } : {}),
     ...(transaction ? { transaction } : {}),
-    ...(refinement?.left ? { refining: { left: refinement.left, most: refinement.most } } : {})
+    ...(refinement?.left ? { refining: { left: refinement.left, most: refinement.most, layerIds: refinement.rough } } : {})
   });
 
   if (viewState.telemetry) {

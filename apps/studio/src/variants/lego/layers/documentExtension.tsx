@@ -19,14 +19,17 @@ import { LegoSlider } from './LegoSlider';
  *   layer with effects, which Fill leaves alone, and where it was lowered already;
  * - the drawing in each blend mode, over the mode's name;
  * - a badge and a page on a layer of shapes, which chooses how they show and can turn them into pixels, and on one of
- *   strokes;
+ *   strokes, which also tells while some of them show only roughly;
  * - the same badge on a smart object, whose page says what it shows and can turn it into pixels;
  * - a button on a layer of pixels, which makes shapes of them;
  * - one small badge on a layer that has effects or is more than pixels in the Photoshop document it came from, and one
  *   popover row that opens the details, in place of a control for every such setting.
  */
 export function createDocumentExtension(
-  { state, blendPictures }: Pick<LegoServices['document'], 'state' | 'blendPictures'>,
+  { state, blendPictures, refining }: Pick<LegoServices['document'], 'state' | 'blendPictures'> & {
+    /** The layers whose strokes show only roughly so far; undefined while nothing does. */
+    refining: () => { layerIds: readonly string[] } | undefined;
+  },
   model: Pick<LayersModel, 'properties'>,
   shapeLayers: {
     /** Turns the shapes of a vector layer, or a smart object, into pixels. */
@@ -53,6 +56,7 @@ export function createDocumentExtension(
     const node = nodes().get(id);
     return node?.kind === 'raster' && !!node.strokes;
   };
+  const unfinished = createMemo(() => refining()?.layerIds ?? [], { equals: (a, b) => a.join() === b.join() });
   const look = (id: string) => {
     const node = nodes().get(id);
     const { pixels = false, hard = false } = (node?.kind === 'raster' && node.shapeLook) || {};
@@ -65,6 +69,9 @@ export function createDocumentExtension(
         {(mark) => (
           <span class={styles.originBadge} title={mark().title}>
             {mark().text}
+            <Show when={unfinished().includes(layer().id)}>
+              <span class={styles.finishing} role="img" aria-label="Finishing strokes" />
+            </Show>
           </span>
         )}
       </Show>

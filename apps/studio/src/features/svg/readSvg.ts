@@ -7,6 +7,7 @@ import { cornerReaches, geometryOf, verticesOf, type PlacedGeometry } from './sv
 import { blends, joined, lookOf, withLook, type NodeLook, type SvgCoverage, type SvgNode } from './svgLayers';
 import { emptyPage, hrefOf, isSvg, putInUses, sizeOf, svgSpace, useName, viewOf } from './svgPage';
 import { createPaintReader, diagonalOf, lengthIn, matrixOf, NoSuchPaint, ownMatrixOf, type PaintContext, type SvgPaint } from './svgPaint';
+import { ownShape } from './ownShape';
 import { softened } from './svgBlur';
 import { createPartPainter, isBehind } from './svgPicture';
 import { textOf } from './svgText';
@@ -163,6 +164,11 @@ async function readPage(
   async function filtered(element: SVGGraphicsElement, style: CSSStyleDeclaration, around: Around): Promise<SvgNode[]> {
     if (!style.filter || style.filter === 'none') {
       return content(element, style, around);
+    }
+
+    const own = around.clip ? undefined : ownShape(element);
+    if (own) {
+      return [{ kind: 'shapes', shapes: [own] }];
     }
 
     if (isBehind(element, style.filter)) {

@@ -81,6 +81,56 @@ test('a line made of a drawing has soft edges like any shape, and both are the s
   expect(await across()).toEqual(before);
 });
 
+test('soft lines of a changing width and of a drawing come back from an SVG file as they were, unless it was changed', async ({ paint }) => {
+  const { page } = paint;
+  await paint.goto();
+  await dispatch(paint, 'shape.configure', { kind: 'line', width: 40, snaps: false });
+  await page.keyboard.press('u');
+  await drag(paint, [460, 200], [800, 240]);
+  await dispatch(paint, 'shape.configure', { kind: 'width' });
+  await dispatch(paint, 'width.shape', { taper: true });
+  await paint.waitSettled();
+  await dispatch(paint, 'shape.deselect');
+  await dispatch(paint, 'shape.configure', { kind: 'line' });
+  const bar = page.getByRole('toolbar', { name: 'Shapes' });
+  await bar.getByRole('button', { name: 'Line style' }).click();
+  await page.getByRole('menuitemradio', { name: 'Leaves' }).click();
+  await page.keyboard.press('Escape');
+  await drag(paint, [460, 400], [800, 440]);
+  await dispatch(paint, 'shape.configure', { kind: 'select' });
+  await drag(paint, [420, 150], [860, 500]);
+  const field = bar.getByRole('spinbutton', { name: 'Soft edges' });
+  await field.fill('4');
+  await field.press('Enter');
+  await paint.waitSettled();
+  const before = await shapes(paint);
+  expect(before).toMatchObject([{ soft: 4, geometry: { subpaths: [{ widths: expect.any(Array) as unknown[] }] } }, { soft: 4, stroke: { art: { name: 'Leaves' } } }]);
+
+  const saving = page.waitForEvent('download');
+  await dispatch(paint, 'file.exportSvg');
+  const written = await readFile((await (await saving).path())!, 'utf8');
+  const place = async (text: string) => {
+    await page.evaluate(async (text) => {
+      await window.__paintDebug!.dispatch('file.placeImage', { file: new File([text], 'Again.svg', { type: 'image/svg+xml' }) });
+    }, text);
+    await paint.waitSettled();
+  };
+  await place(written);
+  // Elsewhere on the drawing, and new ones; all else is the same.
+  const same = ({ id: _, matrix: [a, b, c, d], ...shape }: (typeof before)[number]) => ({ ...shape, turn: [a, b, c, d] });
+  const again = await shapes(paint);
+  expect(again.map(same)).toEqual(before.map(same));
+  expect(new Set([...before, ...again].map(({ id }) => id)).size).toBe(4);
+  await dispatch(paint, 'history.undo');
+  await paint.waitSettled();
+
+  // Once another program gives them another color, what they show counts and not what they were.
+  await place(written.replaceAll(/fill="#[0-9a-f]{6}"/g, 'fill="#00aa00"'));
+  const changed = await shapes(paint);
+  expect(changed).toMatchObject([{ soft: 4, fill: '#00aa00' }, { soft: 4, fill: '#00aa00' }]);
+  expect(JSON.stringify(changed)).not.toMatch(/"(?:widths|art)"/);
+});
+
 test('edges that take long to make soft are sharp while a drag changes the shape, and soft as soon as it is over', async ({ paint }) => {
   const { page } = paint;
   await paint.goto();

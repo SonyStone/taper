@@ -3,6 +3,7 @@ import { isGradient, movedPaint, type Gradient, type Paint } from '@taperpaint/c
 import { artAreas, filledParts, invertMatrix, miterLimit, placedLines, placedOutline, shapeBounds, strokeBand, type ShapeBounds, type ShapeMatrix, type VectorGeometry, type VectorShape } from '@taperpaint/core/vectorShapes';
 import { outlineData, pathData } from '@taperpaint/core/vectorTiles';
 import { createLineWidths } from '@taperpaint/core/vectorWidths';
+import { shapeMarks } from './ownShape';
 
 /** A layer or a folder to write, bottom to top; `blend` is one of the drawing's blend modes. */
 export type SvgItem = SvgLayer | SvgFolder;
@@ -93,11 +94,12 @@ export function writeSvg(items: readonly SvgItem[], area?: Area, bands: Readonly
     }
 
     const { left, top, right, bottom } = shapeBounds(shape);
-    return element('g', {
-      filter: define('soft', (id) => element('filter', {
-        id, filterUnits: 'userSpaceOnUse', ...boxOf({ left, top, width: right - left, height: bottom - top }), 'color-interpolation-filters': 'sRGB'
-      }, element('feGaussianBlur', { stdDeviation: number(soft) })))
-    }, drawn);
+    const filter = define('soft', (id) => element('filter', {
+      id, filterUnits: 'userSpaceOnUse', ...boxOf({ left, top, width: right - left, height: bottom - top }), 'color-interpolation-filters': 'sRGB'
+    }, element('feGaussianBlur', { stdDeviation: number(soft) })));
+    const whole = element('g', { filter }, drawn);
+    // Of several elements nothing else would tell that they are one shape.
+    return drawn.startsWith('<g') ? element('g', { filter, ...shapeMarks(shape, whole, defs) }, drawn) : whole;
   }
 
   function maskName({ outside, ...picture }: NonNullable<ItemLook['mask']>) {

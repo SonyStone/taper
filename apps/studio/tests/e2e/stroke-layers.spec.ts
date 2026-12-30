@@ -280,6 +280,39 @@ for (const [name, id] of [['Smudge', 'builtin:smudge'], ['Blur', 'builtin:blur']
   });
 }
 
+test('a stroke shows under those over it while it is dragged, much as it will be once it is put down', async ({ paint }) => {
+  const { page } = paint;
+  await paint.goto();
+  await dispatch(paint, 'layer.addStrokes');
+  // Red, blue over it, and a green one that an eraser goes across.
+  await twoColors(paint, 'builtin:soft-round');
+  await dispatch(paint, 'tool.choose', { tool: 'eraser' });
+  await drag(paint, [600, 120], [600, 270]);
+  const drawn = await layerPixels(paint);
+  const [red] = await strokes(paint);
+  const layerId = await page.evaluate(() => window.__paintDebug!.getState().activeId);
+  const shown = async () => {
+    const data = await page.evaluate(async () => (
+      await window.__paintDebug!.readComposedPixels({ x: 380, y: 120, width: 360, height: 200 })
+    ).data);
+    return Buffer.from(data, 'base64');
+  };
+  const before = await shown();
+  for (const y of [10, 25, 40]) {
+    await dispatch(paint, 'shape.edit', { action: 'preview', layerId, shapes: [{ ...red!, matrix: [1, 0, 0, 1, 0, y] }] });
+  }
+  const dragged = await shown();
+  await dispatch(paint, 'shape.edit', { action: 'put', layerId, shapes: [{ ...red!, matrix: [1, 0, 0, 1, 0, 40] }] });
+  await paint.waitSettled();
+  const put = await shown();
+  expect(difference(put, before)).toBeGreaterThan(5);
+  expect(difference(put, dragged)).toBeLessThan(0.5);
+  // What the drawing keeps is painted in full, not what the drag showed.
+  await dispatch(paint, 'shape.edit', { action: 'put', layerId, shapes: [red] });
+  await paint.waitSettled();
+  expect(difference(await layerPixels(paint), drawn)).toBe(0);
+});
+
 test('a stroke of the Mixer Brush keeps the paint that was on the brush, picked up from the drawing', async ({ paint }) => {
   const { page } = paint;
   await paint.goto();

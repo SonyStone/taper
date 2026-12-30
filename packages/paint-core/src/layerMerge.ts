@@ -289,11 +289,12 @@ function clamp01(value: number) {
   return Math.min(1, Math.max(0, value));
 }
 
-/** sRGB transfer function, as in `@taperpaint/gpu/colorMixing`. */
-function decodeChannel(value: number) {
+/** The sRGB transfer function and its inverse, for a channel from 0 to 1, as in `@taperpaint/gpu/colorMixing`. */
+export function decodeChannel(value: number) {
   return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
 }
 
-function encodeChannel(value: number) {
+/** Back from linear light; see {@link decodeChannel}. */
+export function encodeChannel(value: number) {
   return value <= 0.0031308 ? value * 12.92 : 1.055 * value ** (1 / 2.4) - 0.055;
 }

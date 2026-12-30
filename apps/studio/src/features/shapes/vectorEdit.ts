@@ -51,7 +51,7 @@ export const vectorEdit = defineDocumentEdit({
 
         // What an earlier preview changed shows as it is in the drawing again.
         const { keys = [] } = (context.state.get() ?? {}) as { keys?: string[] };
-        const { tiles: drawn } = await redrawn(context, layer, next);
+        const { tiles: drawn } = await redrawn(context, layer, next, context.sketchStrokes);
         const tiles = new Map(keys.map((key) => [key, layer.tiles.get(key)] as const));
         drawn.forEach((draw, key) => tiles.set(key, draw()));
         context.state.set({ keys: [...drawn.keys()] });
@@ -182,14 +182,14 @@ function replaced(layer: VectorLayer, shapes: readonly VectorShape[]) {
 
 /** The shapes to keep and the tiles that showing `next` on `layer` changes, each with what draws it. */
 async function redrawn(
-  context: DocumentEditContext, layer: VectorLayer, next: readonly VectorShape[]
+  context: DocumentEditContext, layer: VectorLayer, next: readonly VectorShape[], paintStrokes = context.paintStrokes
 ): Promise<{ shapes: readonly VectorShape[]; tiles: Map<string, () => TileData | undefined> }> {
   if (next.length > maxShapes) {
     throw new Error(`A layer has room for 5,000 ${layer.strokes ? 'strokes' : 'shapes'}. Use another one.`);
   }
 
   if (layer.strokes) {
-    const { shapes, tiles } = await context.paintStrokes!(layer, next);
+    const { shapes, tiles } = await paintStrokes!(layer, next);
     return { shapes, tiles: new Map([...tiles].map(([key, pixels]) => [key, () => pixels] as const)) };
   }
 

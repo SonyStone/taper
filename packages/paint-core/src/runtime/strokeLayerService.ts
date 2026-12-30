@@ -11,9 +11,10 @@ import { isBrushStroke, lineStrokes, withoutStaleTrace, type BrushStroke } from 
 import type { SelectionMask } from '../selectionMask';
 import { createReplacementProcessor } from '../strokeProcessors';
 import { movedDab, supportsPaintSymmetry, symmetryPoint } from '../symmetry';
-import { tileCoordinates, type TileData } from '../tilePixels';
-import { brushReads, lineBrushRefusal, type LineBrush } from '../vectorBrush';
+import { tileCoordinates, unpackTile, type TileData } from '../tilePixels';
+import { brushErases, brushReads, lineBrushRefusal, paintingAs, type LineBrush } from '../vectorBrush';
 import type { ShapeBounds, VectorShape } from '../vectorShapes';
+import { shownThrough, type PaintOnTop } from '../shownThrough';
 import { reordered } from '../vectorTiles';
 import { record } from '../protocol/predicates';
 import type { RuntimeState } from './runtimeState';
@@ -30,6 +31,8 @@ export type StrokeLayerState = {
   reach: WeakMap<VectorShape, Reach>;
   /** What a tile held under a stroke that changed, for the next change of it, as while it is dragged. */
   under: Map<string, Fold>;
+  /** What the latest rough look at a change found out, for the next one of the same strokes; see `sketchStrokes`. */
+  sketch?: Sketch | undefined;
 };
 
 /** The tiles a stroke marks, and for one that changes the paint under it those it reads. */
@@ -57,27 +60,171 @@ export function createStrokeLayerState(): StrokeLayerState {
 export async function paintStrokes(
   runtime: StrokeLayerRuntime, before: Parameters<PaintStrokes>[0], next: readonly VectorShape[]
 ): ReturnType<PaintStrokes> {
-  const { under } = runtime.strokeLayers;
+  runtime.strokeLayers.sketch = undefined;
+  const strokes = await measuredAll(runtime, before.shapes, next);
+  return { shapes: strokes, tiles: await paintTiles(runtime, strokes, { ...await changesOf(runtime, before.shapes, strokes), before }) };
+}
+
+/**
+ * What {@link paintStrokes} would paint, roughly, to show a change while a pen makes it: however many strokes lie over
+ * those that change, only these are painted, and show through as much as the ones over them let show. That is nearly the
+ * same for strokes that paint or erase. What a stroke smeared stays as it was meanwhile, and hides what changes under it;
+ * one that blurs or sharpens leaves that alone.
+ */
+export async function sketchStrokes(
+  runtime: StrokeLayerRuntime, before: Parameters<PaintStrokes>[0], next: readonly VectorShape[]
+): ReturnType<PaintStrokes> {
+  const { strokeLayers } = runtime;
+  let same = 0;
+  while (same < Math.min(before.shapes.length, next.length) && before.shapes.at(-1 - same) === next.at(-1 - same)) {
+    same++;
+  }
+
+  if (!same) {
+    return paintStrokes(runtime, before, next);
+  }
+
+  const old = before.shapes.slice(0, before.shapes.length - same);
+  const over = before.shapes.slice(before.shapes.length - same);
+  const strokes = await measuredAll(runtime, old, next.slice(0, next.length - same));
+  let sketch = strokeLayers.sketch;
+  // Each look at a drag starts with the strokes of the drawing; only what it does to them differs.
+  if (sketch?.of !== before.shapes || sketch.old.length !== old.length || sketch.tiles.size > rememberedTiles) {
+    sketch = strokeLayers.sketch = { of: before.shapes, old, tiles: new Map() };
+  }
+
+  const change = await changesOf(runtime, old, strokes);
+  const missing = new Set([...change.altered].filter((key) => !sketch.tiles.has(key)));
+  if (missing.size) {
+    const kept = new Set<VectorShape>(strokes);
+    const under = await paintTiles(runtime, old.map(brushStroke), { altered: missing, affected: new Set(old.filter((stroke) => !kept.has(stroke))) });
+    const tops = await paintOnTop(runtime, over.map(brushStroke), missing);
+    for (const key of missing) {
+      const [whole, own] = await Promise.all([before.tiles.get(key), under.get(key)].map((tile) => tile && loadTile(runtime, tile)));
+      sketch.tiles.set(key, { under: own, top: tops.get(key), whole: whole && unpackTile(whole) });
+    }
+  }
+
+  const { tiles: known } = sketch;
+  const painted = await paintTiles(runtime, strokes, {
+    ...change, before: { shapes: old, tiles: new Map([...known].flatMap(([key, { under }]) => (under ? [[key, under] as const] : []))), known }
+  });
+  const tiles = new Map<string, TileData | undefined>();
+  for (const [key, own] of painted) {
+    const { under, top, whole } = known.get(key)!;
+    const pixels = own && (await loadTile(runtime, own));
+    tiles.set(key, top ? shownThrough(whole, under && unpackTile(under), pixels && unpackTile(pixels), top) : pixels);
+  }
+
+  return { shapes: [...strokes, ...over], tiles };
+}
+
+/** What stays the same while strokes of a layer change: the strokes `old`, up to the topmost one of these, and each tile looked at. */
+type Sketch = { of: readonly VectorShape[]; old: readonly VectorShape[]; tiles: Map<string, SketchTile> };
+
+/**
+ * A tile as the drawing has it, `whole`, and as the strokes up to the topmost one that changes left it, with the paint of
+ * those over them, undefined where there are none.
+ */
+type SketchTile = { whole: Uint8Array | undefined; under: Uint8Array | undefined; top: PaintOnTop | undefined };
+
+/** The paint of `strokes` on the tiles `keys`, without those that none of them reaches. */
+async function paintOnTop(runtime: StrokeLayerRuntime, strokes: readonly BrushStroke[], keys: ReadonlySet<string>): Promise<Map<string, PaintOnTop>> {
+  /** The tiles that strokes reach, those of them that erase, and those that smear or blur, which cannot be told apart from what is under them. */
+  const [altered, erased, mixed] = [new Set<string>(), new Set<string>(), new Set<string>()];
+  /** Those that a stroke reaches which mixes colors as they are encoded. */
+  const classic = new Set<string>();
+  for (const stroke of strokes) {
+    const { settings } = stroke.stroke.brush;
+    for (const key of (await reachOf(runtime, stroke)).marks) {
+      if (keys.has(key)) {
+        altered.add(key);
+        if (brushReads(settings)) {
+          mixed.add(key);
+        } else if (brushErases(settings)) {
+          erased.add(key);
+        }
+
+        if (settings.mixing !== 'linear') {
+          classic.add(key);
+        }
+      }
+    }
+  }
+
+  /** What stands for each stroke: one that smears hides what is under it as its paint would, one that filters does nothing. */
+  const own = strokes.flatMap((stroke) => {
+    const reads = brushReads(stroke.stroke.brush.settings);
+    return reads === 'filter' ? [] : reads ? [hiding(runtime, stroke)] : [stroke];
+  });
+  // Paint covers what is under it by its own alpha. What an eraser leaves is seen only on something to erase.
+  const covers = await paintTiles(runtime, own, { altered, affected: new Set(), under: new Map() });
+  const left = await paintTiles(runtime, own, { altered: erased, affected: new Set(), under: new Map(), ground: opaque });
+  const tops = new Map<string, PaintOnTop>();
+  for (const key of altered) {
+    const [cover, rest] = await Promise.all([covers.get(key), left.get(key)].map(async (tile) => tile && unpackTile(await loadTile(runtime, tile))));
+    const through = Uint8Array.from({ length: TILE_SIZE * TILE_SIZE }, (_, pixel) => (
+      Math.max(0, (erased.has(key) ? rest?.[pixel * 4 + 3] ?? 0 : 255) - (cover?.[pixel * 4 + 3] ?? 0))
+    ));
+    tops.set(key, { cover, through, linear: !classic.has(key), more: mixed.has(key) });
+  }
+
+  return tops;
+}
+
+/** A stroke of plain paint with the marks of `stroke`. */
+function hiding({ strokeLayers: { reach } }: StrokeLayerRuntime, stroke: BrushStroke): BrushStroke {
+  const { mixer: _, ...brush } = stroke.stroke.brush;
+  const own = { ...stroke, stroke: { ...stroke.stroke, brush: { ...brush, settings: paintingAs(brush.settings) } } };
+  reach.set(own, { marks: reach.get(stroke)!.marks });
+  return own;
+}
+
+/** A tile of paint that hides all, which strokes can erase from. */
+const opaque = new Uint8Array(TILE_SIZE * TILE_SIZE * 4).fill(255);
+
+/** `next` as strokes, each that is not among `before` with the box around its marks. */
+async function measuredAll(runtime: StrokeLayerRuntime, before: readonly VectorShape[], next: readonly VectorShape[]): Promise<BrushStroke[]> {
+  const known = new Set(before);
+  const strokes: BrushStroke[] = [];
+  for (const shape of next) {
+    strokes.push(known.has(shape) ? brushStroke(shape) : await measured(runtime, brushStroke(shape)));
+  }
+
+  return strokes;
+}
+
+function brushStroke(shape: VectorShape): BrushStroke {
+  if (!isBrushStroke(shape)) {
+    throw new Error('A layer of strokes holds strokes of brushes only.');
+  }
+
+  return shape;
+}
+
+/**
+ * Paints the tiles `altered` of a layer that holds `strokes`, by painting those that reach them one after another, from
+ * the latest state that is known of each: the tiles of the layer `before`, where `known` has them if that says which are
+ * right, those in `under`, or `ground` with nothing painted on it. Has `under` remember what the tiles hold below what is
+ * new or `affected`. Resolves to these tiles, undefined where nothing is painted.
+ */
+async function paintTiles(runtime: StrokeLayerRuntime, strokes: readonly BrushStroke[], { altered, affected, before, under = runtime.strokeLayers.under, ground }: {
+  altered: ReadonlySet<string>;
+  affected: ReadonlySet<VectorShape>;
+  before?: Parameters<PaintStrokes>[0] & { known?: ReadonlyMap<string, unknown> };
+  under?: Map<string, Fold>;
+  ground?: Uint8Array;
+}): Promise<Map<string, TileData | undefined>> {
   const { renderer, lost } = runtime.frame;
   if (!renderer || lost) {
     throw new Error('The drawing engine is not ready.');
   }
 
-  const known = new Set(before.shapes);
-  const strokes: BrushStroke[] = [];
-  for (const shape of next) {
-    if (!isBrushStroke(shape)) {
-      throw new Error('A layer of strokes holds strokes of brushes only.');
-    }
-
-    strokes.push(known.has(shape) ? shape : await measured(runtime, shape));
-  }
-
-  const { altered, affected } = await changesOf(runtime, before.shapes, strokes);
   if (!altered.size) {
-    return { shapes: strokes, tiles: new Map() };
+    return new Map();
   }
 
+  const nothing: Fold = { strokes: [], pixels: ground };
   const place = new Map(strokes.map((stroke, index) => [stroke, index]));
   const work = new Map<string, Work>();
   for (const key of altered) {
@@ -128,7 +275,7 @@ export async function paintStrokes(
     renderer.releaseLayer(id);
   }
 
-  return { shapes: strokes, tiles: new Map([...altered].map((key) => [key, state.get(key)])) };
+  return new Map([...altered].map((key) => [key, state.get(key)]));
 
   /**
    * Has the tile `key` painted, from the pixels that are known to have the most of its strokes, but no more than
@@ -137,12 +284,14 @@ export async function paintStrokes(
   async function take(key: string, most = Infinity) {
     let own = work.get(key);
     if (!own) {
-      own = { now: await reaching(strokes, key), had: await reaching(before.shapes, key), from: nothing, done: 0 };
+      const now = await reaching(strokes, key);
+      own = { now, had: before ? await reaching(before.shapes, key) : now, from: nothing, done: 0 };
       work.set(key, own);
     }
 
     const { now, had } = own;
-    const folds = [foldOf(had, before.shapes, before.tiles.get(key)), under.get(key), nothing].flatMap((fold) => (
+    const left = before && (before.known?.has(key) ?? true) ? foldOf(had, before.shapes, before.tiles.get(key)) : undefined;
+    const folds = [left, under.get(key), nothing].flatMap((fold) => (
       fold && fold.strokes.length <= most && startsWith(now, fold.strokes) && startsWith(strokes, fold.after ?? []) ? [fold] : []
     ));
     own.from = folds.reduce((best, fold) => (fold.strokes.length > best.strokes.length ? fold : best));
@@ -221,7 +370,6 @@ export async function paintStrokes(
   }
 }
 
-const nothing: Fold = { strokes: [], pixels: undefined };
 /** Stands for a tile whose pixels are on the GPU, where all that asks for them finds them first. */
 const onGpu = Uint8Array.of(1);
 /** How many tiles are remembered under strokes that change. */

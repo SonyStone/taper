@@ -83,7 +83,7 @@ export const topics = [
   { pattern: /\/features\/reshape\//, specs: ['reshape'] },
   { pattern: /\/features\/line-width\//, specs: ['line-width'] },
   { pattern: /\/features\/shape-gradient\//, specs: ['shape-gradient'] },
-  { pattern: /\/features\/stroke-layers\/|^packages\/paint-core\/src\/(?:lineStrokes|penTrace|brushImages|pressureWidths|vectorBrush|runtime\/strokeLayerService)/, specs: ['stroke-layers'] },
+  { pattern: /\/features\/stroke-layers\/|^packages\/paint-core\/src\/(?:lineStrokes|penTrace|brushImages|pressureWidths|vectorBrush|shownThrough|runtime\/strokeLayerService)/, specs: ['stroke-layers'] },
   { pattern: /\/features\/svg\//, specs: ['svg-files'] },
   { pattern: /\/features\/pen\/|^packages\/paint-core\/src\/(?:bezier|vectorCorners)/, specs: ['pen-paths', 'shapes'] },
   { pattern: /\/features\/perspective\//, specs: ['pen-buttons', 'perspective', 'session-features'] },

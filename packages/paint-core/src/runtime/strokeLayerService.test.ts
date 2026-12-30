@@ -4,9 +4,9 @@ import type { BrushEngine } from '../composition/contracts';
 import type { BrushStroke } from '../lineStrokes';
 import type { TileData } from '../tilePixels';
 import type { VectorShape } from '../vectorShapes';
-import { createStrokeLayerState, paintStrokes } from './strokeLayerService';
+import { createStrokeLayerState, paintStrokes, sketchStrokes } from './strokeLayerService';
 
-const { color: _color, size: _size, ...settings } = defaultBrush();
+const { color: _color, size: _size, ...settings } = { ...defaultBrush(), mixing: 'classic' as const };
 
 /** A stroke along a row of tiles, from the middle of one to that of another. */
 function stroke(id: string, tool: 'PbTl' | 'ErTl' | 'SmTl' | 'BlTl', [from, to]: [number, number], row = 0, seed = 1): BrushStroke {
@@ -20,14 +20,16 @@ function stroke(id: string, tool: 'PbTl' | 'ErTl' | 'SmTl' | 'BlTl', [from, to]:
 
 /**
  * The service over a renderer whose tiles hold a number instead of pixels, which stands for all that was painted there: a
- * mark makes another number of it and of the stroke, and one that smears or blurs of all the tiles it reads too.
+ * mark makes another number of it and of the stroke, and one that smears or blurs of all the tiles it reads too. With
+ * `colors` it is the color of the whole tile instead, which marks cover, erase or mix as those of a brush do.
  */
-function mount(limit = 64) {
+function mount(limit = 64, colors = false) {
   const residents = new Map<string, number>();
   let layer: { id: string; tiles: ReadonlyMap<string, TileData> } | undefined;
   let clip: ReadonlySet<string> | undefined;
   let touched = new Set<string>();
   const painted: string[] = [];
+  const bytesOf = colors ? tileOf : fourBytes;
   const valueOf = (key: string) => residents.get(key) ?? numberOf(layer!.tiles.get(key) as Uint8Array | undefined);
   const renderer = {
     supportsPaintRound: true,
@@ -42,7 +44,8 @@ function mount(limit = 64) {
       for (const dab of dabs) {
         const reads = [...dab.abr as unknown as ReadonlySet<string> ?? []].map(valueOf);
         for (const key of dabTiles(dab).filter((key) => !clip || clip.has(key))) {
-          residents.set(key, mixed([valueOf(key), dab.flow, dab.x, dab.y, ...reads]));
+          const { type } = dab.abr as unknown as { type: string };
+          residents.set(key, colors ? blended(valueOf(key), type, dab.flow, reads) : mixed([valueOf(key), dab.flow, dab.x, dab.y, ...reads]));
           touched.add(key);
         }
       }
@@ -75,7 +78,7 @@ function mount(limit = 64) {
             const [column, row] = key.split(',').map(Number) as [number, number];
             return [`${column - 1},${row}`, `${column + 1},${row}`, `${column},${row - 1}`, `${column},${row + 1}`];
           }) : [];
-          return { ...dab, abr: new Set(reads) as unknown as NonNullable<Dab['abr']> };
+          return { ...dab, abr: Object.assign(new Set(reads), { type }) as unknown as NonNullable<Dab['abr']> };
         });
         painted.push(...(dabs.length ? [`${seed}`] : []));
         await renderer.paint(dabs);
@@ -91,7 +94,8 @@ function mount(limit = 64) {
   } as unknown as Parameters<typeof paintStrokes>[0];
   return {
     painted,
-    paint: (before: Parameters<typeof paintStrokes>[1], next: readonly VectorShape[]) => paintStrokes(runtime, before, next)
+    paint: (before: Parameters<typeof paintStrokes>[1], next: readonly VectorShape[]) => paintStrokes(runtime, before, next),
+    sketch: (before: Parameters<typeof paintStrokes>[1], next: readonly VectorShape[]) => sketchStrokes(runtime, before, next)
   };
 }
 
@@ -143,7 +147,58 @@ describe('a layer of strokes', () => {
     expect([...under.tiles.keys()].sort()).toEqual(['3,0', '4,0', '5,0']);
   });
 
-  it.each([64, 0])('is as if painted from the start after any changes, keeping up to %s tiles on the GPU', async (limit) => {
+  it('shows a stroke under others while it is dragged without painting those again, much as it will be', async () => {
+    const { paint, sketch, painted } = mount(64, true);
+    const layer = changed(blank, await paint(blank, [
+      stroke('base', 'PbTl', [0, 3], 0, 6), stroke('a', 'PbTl', [0, 1], 0, 1), stroke('over', 'PbTl', [1, 2], 0, 2), stroke('eraser', 'ErTl', [1, 1], 0, 3), stroke('top', 'PbTl', [1, 1], 0, 4)
+    ]));
+    const drag = (to: [number, number], seed: number) => layer.shapes.map((shape) => (shape.id === 'a' ? stroke('a', 'PbTl', to, 0, seed) : shape));
+    await sketch(layer, drag([0, 2], 10));
+    painted.length = 0;
+    const shown = await sketch(layer, drag([0, 2], 11));
+    expect(new Set(painted)).toEqual(new Set(['11']));
+    expect([...shown.tiles.keys()].sort()).toEqual(['0,0', '1,0', '2,0']);
+
+    const exact = await paint(layer, drag([0, 2], 11));
+    expect([...exact.tiles.keys()].sort()).toEqual(['0,0', '1,0', '2,0']);
+    for (const [key, pixels] of exact.tiles) {
+      const [rough, right, before] = [shown.tiles.get(key), pixels, layer.tiles.get(key)].map((tile) => channels(numberOf(tile as Uint8Array)));
+      expect(right, key).not.toEqual(before);
+      right!.forEach((channel, index) => expect(Math.abs(channel - rough![index]!), key).toBeLessThanOrEqual(3));
+    }
+  });
+
+  it('has a dragged stroke that blurs read what lies beside it, under others too', async () => {
+    const { paint, sketch } = mount(64, true);
+    const layer = changed(blank, await paint(blank, [
+      stroke('base', 'PbTl', [0, 1], 0, 6), stroke('beside', 'PbTl', [3, 4], 0, 8), stroke('blur', 'BlTl', [2, 2], 0, 1), stroke('over', 'PbTl', [2, 2], 0, 2)
+    ]));
+    const next = layer.shapes.map((shape) => (shape.id === 'blur' ? stroke('blur', 'BlTl', [2, 2], 0, 9) : shape));
+    const [shown, exact] = [await sketch(layer, next), await paint(layer, next)].map(({ tiles }) => channels(numberOf(tiles.get('2,0') as Uint8Array)));
+    exact!.forEach((channel, index) => expect(Math.abs(channel - shown![index]!)).toBeLessThanOrEqual(3));
+  });
+
+  it('leaves what smears over a dragged stroke as it is until the stroke is put down', async () => {
+    const { paint, sketch, painted } = mount(64, true);
+    const layer = changed(blank, await paint(blank, [stroke('a', 'PbTl', [0, 0], 0, 1), stroke('smudge', 'SmTl', [0, 3], 0, 2), stroke('blur', 'BlTl', [0, 4], 0, 3)]));
+    painted.length = 0;
+    const next = [stroke('a', 'PbTl', [0, 1], 0, 9), ...layer.shapes.slice(1)];
+    const shown = await sketch(layer, next);
+    expect([...shown.tiles.keys()].sort()).toEqual(['0,0', '1,0']);
+    // Four marks of the smudge, each of which lets 135 of 255 through, leave a twelfth of a change to see.
+    for (const key of ['0,0', '1,0']) {
+      const [now, before] = [shown, layer].map(({ tiles }) => channels(numberOf(tiles.get(key) as Uint8Array)));
+      now!.forEach((channel, index) => expect(Math.abs(channel - before![index]!), key).toBeLessThanOrEqual(255 / 12));
+    }
+
+    // Nothing over it is painted for the next step.
+    painted.length = 0;
+    await sketch(layer, [stroke('a', 'PbTl', [0, 1], 0, 10), ...layer.shapes.slice(1)]);
+    expect(new Set(painted)).toEqual(new Set(['10']));
+    expect(numbers(changed(layer, await paint(layer, next)))).toEqual(numbers(changed(blank, await mount(64, true).paint(blank, next))));
+  });
+
+  it.each([[64, false], [0, false], [64, true]])('is as if painted from the start after any changes, keeping up to %s tiles on the GPU, and after rough looks: %s', async (limit, colors) => {
     let state = 7 + limit;
     const random = (below: number) => {
       state = (state * 48271) % 2147483647;
@@ -153,8 +208,8 @@ describe('a layer of strokes', () => {
       const from = random(6);
       return stroke(id, (['PbTl', 'ErTl', 'SmTl', 'BlTl'] as const)[random(4)]!, [from, from + random(4)], random(3), 1 + random(1000));
     };
-    for (let round = 0; round < 12; round++) {
-      const { paint } = mount(limit);
+    for (let round = 0; round < (colors ? 4 : 12); round++) {
+      const { paint, sketch } = mount(limit, colors);
       let layer = blank;
       for (let step = 0; step < 25; step++) {
         const shapes = [...layer.shapes];
@@ -167,14 +222,14 @@ describe('a layer of strokes', () => {
         } else if (kind < 4 && shapes[at]) {
           shapes[at] = any(shapes[at].id);
           // Shown first, as a drag is, and changed in the drawing after.
-          await paint(layer, shapes);
+          await (colors ? sketch : paint)(layer, shapes);
           shapes[at] = any(shapes[at].id);
         } else {
           shapes.splice(random(3) ? shapes.length : at, 0, any(`${round}-${step}`));
         }
 
         layer = changed(layer, await paint(layer, shapes));
-        const anew = changed(blank, await mount().paint(blank, shapes));
+        const anew = changed(blank, await mount(64, colors).paint(blank, shapes));
         expect(numbers(layer), `round ${round}, step ${step}`).toEqual(numbers(anew));
       }
     }
@@ -185,7 +240,7 @@ function numberOf(bytes: Uint8Array | undefined) {
   return bytes ? new DataView(bytes.buffer, bytes.byteOffset).getUint32(0) : 0;
 }
 
-function bytesOf(value: number) {
+function fourBytes(value: number) {
   const bytes = new Uint8Array(4);
   new DataView(bytes.buffer).setUint32(0, value);
   return bytes;
@@ -194,3 +249,26 @@ function bytesOf(value: number) {
 function mixed(values: readonly number[]) {
   return values.reduce((sum, value) => Math.imul(sum ^ Math.round(value * 16), 2654435761) >>> 0, 17);
 }
+
+/** A tile with `value` in every pixel. */
+function tileOf(value: number) {
+  const tile = new Uint8Array(TILE_SIZE * TILE_SIZE * 4);
+  tile.set(fourBytes(value));
+  for (let size = 4; size < tile.length; size *= 2) {
+    tile.copyWithin(size, 0, size);
+  }
+
+  return tile;
+}
+
+/** The premultiplied color `under` once a mark of the stroke `seed` went over it, which takes `reads` along if it mixes. */
+function blended(under: number, type: string, seed: number, reads: readonly number[]) {
+  const own = type === 'ErTl' ? [0, 0, 0, 0] : [seed * 53 % 120, seed * 91 % 120, seed * 17 % 120, 120];
+  return channels(under).reduce((value, channel, index) => {
+    const next = type === 'PbTl' || type === 'ErTl' ? channel * (1 - 120 / 255) + own[index]!
+      : reads.reduce((sum, read) => sum + channels(read)[index]!, channel) / (reads.length + 1);
+    return value * 256 + Math.round(next);
+  }, 0);
+}
+
+const channels = (value: number) => [24, 16, 8, 0].map((shift) => (value >>> shift) & 255);

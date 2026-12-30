@@ -65,6 +65,20 @@ export function brushReads(brush: Pick<Brush, 'engine'>): 'smear' | 'filter' | u
   return type === 'SmTl' || type === 'MixB' ? 'smear' : type === 'BlTl' || type === 'ShTl' ? 'filter' : undefined;
 }
 
+/** A brush with the tip and the marks of `settings`, those of a Photoshop tool, that lays its full paint with them. */
+export function paintingAs(settings: LineBrushSettings): LineBrushSettings {
+  const { engine } = settings;
+  const own = engine && record(engine.settings) ? engine.settings : {};
+  const values = record(own.values) ? own.values : {};
+  const tool = { ...toolOf(settings), type: 'PbTl', mode: 'Nrml', opacity: 100, flow: 100 };
+  return { ...settings, opacity: 1, flow: 1, engine: { ...engine!, settings: { ...own, values: { ...values, tool } } } };
+}
+
+/** Whether `brush` takes away what the strokes under it painted. */
+export function brushErases(brush: Pick<Brush, 'engine' | 'tool'>): boolean {
+  return (toolOf(brush)?.type ?? (brush.tool === 'eraser' ? 'ErTl' : undefined)) === 'ErTl';
+}
+
 /** Whether `brush` is a Mixer Brush, which goes on with the paint that strokes before left on it. */
 export function isMixer(brush: Pick<Brush, 'engine'>): boolean {
   return toolOf(brush)?.type === 'MixB';

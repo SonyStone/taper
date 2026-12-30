@@ -103,6 +103,8 @@ export type DocumentEditContext = {
   maskGoal?: number;
   /** Paints strokes of a layer of them (see `Layer.strokes`); it changes nothing of the drawing. */
   paintStrokes?: PaintStrokes;
+  /** Does so roughly and fast, for a preview: strokes over those that change are not painted anew. */
+  sketchStrokes?: PaintStrokes;
   /** Unpacked premultiplied sRGB RGBA8 pixels of a tile, reading paged-out tiles from storage. */
   readTile: (pixels: TileData) => Promise<Uint8Array>;
   /** The stored coverage of `mask` at tile `key`, one byte per pixel, `outside` where it has no tile. */

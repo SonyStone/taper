@@ -21,7 +21,7 @@ import { dirtyDocumentLayers } from './receiptDocument';
 import type { EditTransaction } from './transactions';
 import { currentEffectPreview, finishOwnEffects, type CoverageRuntime } from './effectService';
 import { loadTile, stage } from './storageService';
-import { keepBrushImages, paintStrokes } from './strokeLayerService';
+import { keepBrushImages, paintStrokes, sketchStrokes } from './strokeLayerService';
 import { publishCommit } from './drawingState';
 import { changeSelection } from './selectionService';
 import { requireStore, type RuntimeState } from './runtimeState';
@@ -379,6 +379,7 @@ async function runEdit(runtime: EditRuntime, command: Command<'edit'>, op: EditT
         mask: document.activeMask,
         maskGoal: runtime.view.maskPaint === 'reveal' ? 255 : 0,
         paintStrokes: (before, next) => paintStrokes(runtime, before, next),
+        sketchStrokes: (before, next) => sketchStrokes(runtime, before, next),
         readTile: async (pixels) =>
           unpackTile(pixels instanceof Uint8Array ? pixels : await requireStore(runtime).read(pixels)),
         readCoverage: coverageReader((tile) => loadTile(runtime, tile)),

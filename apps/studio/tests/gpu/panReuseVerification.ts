@@ -178,6 +178,21 @@ export async function verifyStandIn(report: (message: string) => void) {
 
     report(`Zooming out six times in 30 steps drew ${whole} whole views`);
     expect(whole <= 11, `Zooming out six times drew ${whole} whole views.`);
+    // Pages that come in for the latest whole frame are no change of the drawing.
+    const late = await open();
+    try {
+      const near = { ...camera, zoom: 1.6 };
+      await late.settle(doc.layers, { ...camera, zoom: 0.1 });
+      await late.render(doc.layers, near, false, 'hurry');
+      const missing = late.stats().virtual!.pending;
+      await late.loaded();
+      const next = await late.render(doc.layers, { ...near, zoom: 1.65 }, false, 'hurry');
+      report(`${missing} pages came in after a whole frame, and the next step ${next.whole ? 'drew the view again' : 'took its picture'}`);
+      expect(missing > 0 && !next.whole, `The next step drew the whole view again as ${missing} pages came in.`);
+    } finally {
+      late.destroy();
+    }
+
     await step({ zoom: 0.65 });
     await view.settle(doc.layers, camera);
     const changes = paint(doc, ids.Paper!, [40, 200, 90], () => 255, ['1,1']);
@@ -364,6 +379,8 @@ async function open() {
     restore: renderer.restore,
     blended: () => renderer.stats().blendedPixels,
     stats: () => renderer.stats(),
+    /** Resolves once the pages that the latest frame asked for are in. */
+    loaded: () => renderer.whenOverviewIdle?.(),
     /** What the latest frame drew anew. */
     update: () => renderer.stats().viewportUpdate,
     /** Draws a frame for the pages that came in since the last one, as the editor does, until all are there. */

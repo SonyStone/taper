@@ -12,7 +12,8 @@ export function createViewDamage(limit = 4096) {
   let signature: string | undefined;
   /** All that the next frame has to draw. */
   let due = nothing();
-  due.full = true;
+  everything(due);
+  due.painted = true;
   /** The part of it that came after the latest plan, which the frame of that plan may lack. */
   let later = nothing();
   const change = (act: (damage: Damage) => void) => {
@@ -28,7 +29,10 @@ export function createViewDamage(limit = 4096) {
     /** Accumulates tile-local writes. A whole-tile invalidation dominates until presentation. */
     mark(key: string, bounds?: PaintBounds) {
       content++;
-      change((damage) => markTile(damage, key, bounds));
+      change((damage) => {
+        damage.painted = true;
+        markTile(damage, key, bounds);
+      });
     },
     /** Accumulates a part of the drawing whose pixels show another way, as when a page of it came in. */
     markArea(area: DrawingArea) {
@@ -46,6 +50,14 @@ export function createViewDamage(limit = 4096) {
     },
     /** Redraws the whole view because its layers composite in another way; their pixels are the same but for marks. */
     recompose() {
+      change((damage) => {
+        damage.painted = true;
+        everything(damage);
+      });
+    },
+    /** Redraws the whole view of a drawing that stayed as it is, as when pages come in for one that an earlier view covers. */
+    refresh() {
+      content++;
       change(everything);
     },
     /** Captures the work for one frame; camera, layer settings and backing dimensions belong in signature. */
@@ -56,7 +68,8 @@ export function createViewDamage(limit = 4096) {
         revision,
         content,
         signature: nextSignature,
-        changed: due.full ? undefined : { region: dirtyRegion(due.tiles, camera, size, pixels, due.area), painted: due.tiles.size > 0 },
+        changed: due.full ? undefined : { region: dirtyRegion(due.tiles, camera, size, pixels, due.area) },
+        painted: due.painted,
         full: redraw,
         region: redraw ? { x: 0, y: 0, ...pixels } : dirtyRegion(due.tiles, camera, size, pixels, due.area)
       };
@@ -74,10 +87,16 @@ export function createViewDamage(limit = 4096) {
 }
 
 /** What a view does not show yet. */
-type Damage = { full: boolean; tiles: Map<string, PaintBounds | undefined>; area?: DrawingArea };
+type Damage = {
+  full: boolean;
+  tiles: Map<string, PaintBounds | undefined>;
+  area?: DrawingArea;
+  /** The drawing itself changed, or the way its layers composite, and not only the pages it shows from. */
+  painted: boolean;
+};
 
 function nothing(): Damage {
-  return { full: false, tiles: new Map() };
+  return { full: false, tiles: new Map(), painted: false };
 }
 
 function everything(damage: Damage) {
@@ -118,9 +137,11 @@ export type DamagePlan = {
   signature: string;
   /**
    * What changed since the last presented frame besides what the signature names, and where in this view that is, if it
-   * is in it; undefined when all of the view may have changed. `painted` when tiles did, not only the pages of them.
+   * is in it; undefined when all of the view has to be drawn.
    */
-  changed: { region: DirtyRegion | undefined; painted: boolean } | undefined;
+  changed: { region: DirtyRegion | undefined } | undefined;
+  /** Whether the drawing changed since then, and not only the pages it shows from: an earlier picture is out of date. */
+  painted: boolean;
   full: boolean;
   region: DirtyRegion | undefined;
 };

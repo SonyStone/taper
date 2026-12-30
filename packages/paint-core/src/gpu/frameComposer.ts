@@ -284,7 +284,7 @@ export function createFrameComposer(
     const open = moved ? [...uncovered(shift.x, shift.y, pixels), ...(damage.changed!.region ? [damage.changed!.region] : [])] : [];
     const plan = open.length ? { ...damage, full: false, region: open.at(-1) } : damage;
     const source = target.standIn ?? target.picture;
-    const standsFor = pace === 'hurry' && plan.full && !exact && !overlay && !inHand && !capture && !!target.fallback && !!damage.changed && !damage.changed.painted &&
+    const standsFor = pace === 'hurry' && plan.full && !exact && !overlay && !inHand && !capture && !!target.fallback && !damage.painted &&
       source?.appearance === appearance && source.size.width === size.width && source.size.height === size.height &&
       source.pixels.width === width && source.pixels.height === height && standsIn(source.camera, camera, size);
     const region = standsFor ? undefined : plan.region;

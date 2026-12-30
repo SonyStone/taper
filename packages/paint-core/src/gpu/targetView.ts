@@ -78,7 +78,7 @@ export function createTargetViews(
       for (const target of targets.values()) {
         if (target.pages()?.showsBetter(page)) {
           if (target.fallback?.active()) {
-            target.damage.invalidate();
+            target.damage.refresh();
           } else {
             const span = TILE_SIZE * 2 ** page.level;
             target.damage.markArea({ minX: page.x * span, minY: page.y * span, maxX: (page.x + 1) * span, maxY: (page.y + 1) * span });

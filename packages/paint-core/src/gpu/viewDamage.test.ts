@@ -100,7 +100,7 @@ it('redraws the place of a page that came in, with what else changed', () => {
   view.presented(plan(view));
   view.markArea({ minX: 0, minY: 0, maxX: 256, maxY: 256 });
   const page = plan(view);
-  expect([page.full, page.changed]).toEqual([false, { region: page.region, painted: false }]);
+  expect([page.full, page.changed, page.painted]).toEqual([false, { region: page.region }, false]);
   expect(page.region).toEqual({ x: 508, y: 508, width: 264, height: 264 });
 
   view.markArea({ minX: -256, minY: 0, maxX: 0, maxY: 256 });
@@ -108,5 +108,22 @@ it('redraws the place of a page that came in, with what else changed', () => {
   const next = plan(view);
   expect(next.region).toEqual({ x: 252, y: 508, width: 264, height: 264 });
   view.presented(next);
-  expect(plan(view).changed).toEqual({ region: undefined, painted: false });
+  expect(plan(view).changed).toEqual({ region: undefined });
+});
+
+it('tells pages that came in from a change of the drawing, which stays due until it shows', () => {
+  const view = createViewDamage();
+  view.presented(plan(view));
+  view.refresh();
+  view.markArea({ minX: 0, minY: 0, maxX: 256, maxY: 256 });
+  expect(plan(view)).toMatchObject({ full: true, painted: false });
+
+  view.mark('0,0');
+  view.refresh();
+  const painted = plan(view);
+  expect(painted).toMatchObject({ full: true, painted: true });
+  view.presented(painted);
+  expect(plan(view).painted).toBe(false);
+  view.recompose();
+  expect(plan(view).painted).toBe(true);
 });

@@ -999,18 +999,27 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
         case 'move-frame':
           throw new Error('Move a frame through the runtime, which reads its pixels.');
         case 'ungroup': {
-          const group = node(action.id);
-          if (group?.kind !== 'group') return;
+          const groups = ('ids' in action ? action.ids : [action.id]).map(node);
           const tree = editLayerTree(nodes);
-          const children = [...tree.children(group.id)];
-          // Bottom first, each child goes right below the folder, so they keep their order in its place.
-          for (const id of children)
-            tree.move(id, { parentId: group.parentId ?? null, anchorId: group.id, side: 'below' });
-          tree.remove(group.id);
+          for (const group of groups) {
+            if (group?.kind !== 'group') return;
+            const children = [...tree.children(group.id)];
+            // Bottom first, each child goes right below the folder, so they keep their order in its place.
+            for (const id of children)
+              tree.move(id, { parentId: group.parentId ?? null, anchorId: group.id, side: 'below' });
+            tree.remove(group.id);
+            // The folder's mask goes with it; its tiles stay in the step, so undo brings it back.
+            if (group.mask) removedTiles(group.mask.id, group.mask.tiles, tiles);
+            if (active === group.id) active = children.at(-1) ?? '';
+          }
           next = tree.result();
-          // The folder's mask goes with it; its tiles stay in the step, so undo brings it back.
-          if (group.mask) removedTiles(group.mask.id, group.mask.tiles, tiles);
-          if (active === group.id) active = children.at(-1) ?? '';
+          break;
+        }
+        case 'clip-frames': {
+          const ids = new Set(action.ids);
+          next = nodes.map((node) => (
+            node.kind === 'group' && node.frame && ids.has(node.id) ? { ...node, frame: { ...node.frame, clips: action.clips } } : node
+          ));
           break;
         }
         case 'delete': {
@@ -1193,26 +1202,32 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
       recordChange(before, activeBefore, maskBefore, tiles);
     },
     /**
-     * Moves frame `id` by `dx` and `dy` whole pixels as one undoable change. `moved` holds, by plane id (see
+     * Moves the frames `ids` by `dx` and `dy` whole pixels as one undoable change. `moved` holds, by plane id (see
      * `planes`), all tiles that the pixels and masks in the frame have in their new place (`shiftTiles`). Returns the
      * changed tiles. Throws for a node that is no frame and for a move the drawing's storage cannot hold.
      */
     moveFrame(
-      id: string,
+      ids: readonly string[],
       { dx, dy }: { dx: number; dy: number },
       moved: ReadonlyMap<string, ReadonlyMap<string, TileData>>
     ): readonly TileChange[] {
-      const target = node(id);
-      if (target?.kind !== 'group' || !target.frame) throw new Error('Only a frame can move with its layers.');
       const before = info();
-      const { frame } = target;
       const shifted = ({ left, top }: { left: number; top: number }) => ({ left: left + dx, top: top + dy });
-      const next = layerFrameSchema.parse({
-        ...frame,
-        ...shifted(frame),
-        ...(frame.psdCorner ? { psdCorner: shifted(frame.psdCorner) } : {})
-      });
-      const inside = new Set(subtreeIds(nodes, id));
+      const next = new Map<string, LayerFrame>();
+      /** The frame that each node that moves is in, or is. */
+      const inside = new Map<string, LayerFrame>();
+      for (const id of ids) {
+        const target = node(id);
+        if (target?.kind !== 'group' || !target.frame) throw new Error('Only a frame can move with its layers.');
+        const { frame } = target;
+        next.set(id, layerFrameSchema.parse({
+          ...frame,
+          ...shifted(frame),
+          ...(frame.psdCorner ? { psdCorner: shifted(frame.psdCorner) } : {})
+        }));
+        for (const own of subtreeIds(nodes, id)) inside.set(own, frame);
+      }
+
       const tiles: TileChange[] = [];
       const byPlane = planes(nodes);
       for (const [layerId, after] of moved) {
@@ -1236,11 +1251,12 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
       }
 
       nodes = nodes.map((node) => {
-        if (node.id === id) {
-          return { ...node, frame: next } as LayerGroup;
+        if (next.has(node.id)) {
+          return { ...node, frame: next.get(node.id) } as LayerGroup;
         }
 
-        if (!inside.has(node.id)) {
+        const frame = inside.get(node.id);
+        if (!frame) {
           return node;
         }
 

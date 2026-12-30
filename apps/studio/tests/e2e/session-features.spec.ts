@@ -70,6 +70,48 @@ test('a frame holds the layers worked on, clips them, moves with them and is exp
   await expect.poll(() => across()).toEqual([false, true]);
 });
 
+test('several frames are ticked, moved, clipped and exported together', async ({ paint }) => {
+  const { page } = paint;
+  await paint.goto();
+  const add = async (name: string, left: number) => {
+    await page.evaluate((action) => window.__paintDebug!.dispatch('layer.action', action), { type: 'add-frame', name, frame: { left, top: -100, width: 120, height: 160, clips: true } });
+    await paint.waitSettled();
+  };
+  for (const [index, name] of ['One', 'Two', 'Three'].entries()) {
+    await add(name, -300 + index * 200);
+    // Paint across the left edge of each.
+    const edge = await screen(paint, { x: -300 + index * 200, y: 0 });
+    await stroke(paint, { x: edge.x - 30, y: edge.y }, { x: edge.x + 40, y: edge.y });
+  }
+
+  const places = async () => (await state(paint)).layers.flatMap(({ name, frame }) => (frame ? [[name, frame.left, frame.clips] as const] : []));
+  const painted = async (x: number) => (await page.evaluate((at) => window.__paintDebug!.inspectPixel(at), { x, y: 0 })).finalRgba[3]! > 0;
+  await openPart(paint, 'action:frames');
+  const popup = page.getByRole('region', { name: 'Frames' });
+  await popup.getByRole('button', { name: 'Several' }).click();
+  await popup.getByRole('checkbox', { name: 'One' }).check();
+  await popup.getByRole('checkbox', { name: 'Three' }).check();
+  await popup.getByRole('button', { name: 'Clip to the frames' }).click();
+  await expect.poll(places).toEqual([['One', -300, false], ['Two', -100, true], ['Three', 100, false]]);
+  expect([await painted(-310), await painted(-110), await painted(90)]).toEqual([true, false, true]);
+
+  const files: string[] = [];
+  page.on('download', (download) => files.push(download.suggestedFilename()));
+  await popup.getByRole('button', { name: 'Export the frames as PNG' }).click();
+  await expect.poll(() => files.toSorted()).toEqual(['One.png', 'Three.png']);
+
+  await popup.getByRole('button', { name: 'Move the frames', exact: true }).click();
+  await paint.waitSettled();
+  await expect(page.getByLabel('Resize frame')).toHaveCount(0);
+  const { zoom } = (await state(paint)).camera;
+  const body = await screen(paint, { x: -250, y: 30 });
+  await stroke(paint, body, { x: body.x + 20 * zoom, y: body.y + 100 * zoom });
+  // Those that were not ticked stay.
+  await expect.poll(async () => (await places()).map(([name, left]) => [name, Math.round(left / 10) * 10])).toEqual([['One', -280], ['Two', -100], ['Three', 120]]);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(places).toEqual([['One', -300, false], ['Two', -100, true], ['Three', 100, false]]);
+});
+
 test('an opened Photoshop file is a frame with its layers, which is exported with its canvas', async ({ paint }) => {
   const { page } = paint;
   await paint.goto();

@@ -62,10 +62,10 @@ export function createLegoServices(
     placePart?: (kind: string, span?: Span) => void;
     /** Puts a part of `kind` on the board, or takes it off again. */
     togglePart?: (kind: string) => void;
-    /** The frame whose handles lie over the drawing, by id; reactive. */
-    adjustingFrame?: () => string | undefined;
-    /** Shows handles over the drawing for changing a frame's rectangle, or puts them away. */
-    adjustFrame?: (id: string | undefined) => void;
+    /** The frames whose handles lie over the drawing, by id; reactive. */
+    adjustingFrames?: () => readonly string[];
+    /** Shows handles over the drawing for changing a frame's rectangle or moving several, or puts them away. */
+    adjustFrames?: (ids: readonly string[]) => void;
     /** Whether the handles of the perspective guide's points lie over the drawing; reactive. */
     adjustingPerspective?: () => boolean;
     /** Shows those handles, or puts them away. */
@@ -219,6 +219,8 @@ export function createLegoServices(
       frames: {
         all: session.document.frames.frames,
         active: session.document.frames.activeFrame,
+        /** Those chosen to be changed together. */
+        chosen: session.document.frames.chosen,
         linkTo: session.document.frames.linkTo
       }
     },
@@ -261,8 +263,8 @@ export function createLegoServices(
       onBoard: options.onBoard,
       placePart: options.placePart,
       togglePart: options.togglePart,
-      adjustingFrame: options.adjustingFrame ?? (() => undefined),
-      adjustFrame: options.adjustFrame ?? (() => {}),
+      adjustingFrames: options.adjustingFrames ?? (() => []),
+      adjustFrames: options.adjustFrames ?? (() => {}),
       adjustingPerspective: options.adjustingPerspective ?? (() => false),
       adjustPerspective: options.adjustPerspective ?? (() => {})
     }
@@ -284,6 +286,7 @@ export type LegoSession = {
     perspective: { perspective: () => Perspective };
     frames: {
       frames: () => readonly Frame[];
+      chosen: () => readonly Frame[];
       activeFrame: () => Frame | undefined;
       linkTo: (id: string) => string;
     };

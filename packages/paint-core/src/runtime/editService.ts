@@ -296,6 +296,13 @@ function checkLayerAction(runtime: Pick<RuntimeState, 'document'>, action: Comma
     return { status: 'noop', reason: 'The frame is there already.' };
   }
 
+  if (action.type === 'clip-frames' && action.ids.every((id) => {
+    const node = document.node(id);
+    return node?.kind === 'group' && node.frame?.clips === action.clips;
+  })) {
+    return { status: 'noop', reason: 'The frames do that already.' };
+  }
+
   if (action.type === 'update' || action.type === 'update-mask') {
     const node = document.nodes.find(({ id }) => id === action.id);
     const target = action.type === 'update' ? node : node?.mask;
@@ -894,15 +901,11 @@ async function applyMask(runtime: Pick<RuntimeState, 'document' | 'edit' | 'save
 /** Moves a frame with the pixels and masks in it. Returns the changed tiles for `renderer.restore`. */
 async function moveFrame(
   runtime: Pick<RuntimeState, 'document' | 'edit' | 'save'>,
-  { id, dx, dy }: { id: string; dx: number; dy: number }
+  { dx, dy, ...action }: Extract<Command<'layer'>['action'], { type: 'move-frame' }>
 ) {
   const { document } = runtime;
-  const frame = document.node(id);
-  if (!frame) {
-    throw new Error('There is no such frame.');
-  }
-
-  const contents = [...frameContents(document.nodes, id), frame];
+  const ids = [...new Set('ids' in action ? action.ids : [action.id])];
+  const contents = ids.flatMap((id) => [...frameContents(document.nodes, id), document.node(id)!]);
   const outsides = new Map(contents.flatMap(({ mask }) => (mask ? [[mask.id, mask.outside] as const] : [])));
   const moved = new Map<string, Map<string, TileData>>();
   for (const [plane, tiles] of planes(contents)) {
@@ -913,7 +916,7 @@ async function moveFrame(
     );
   }
 
-  return [...document.moveFrame(id, { dx, dy }, moved)];
+  return [...document.moveFrame(ids, { dx, dy }, moved)];
 }
 
 function stageLayerTile(runtime: Pick<RuntimeState, 'edit' | 'save'>, pixels: Uint8Array) {

@@ -94,6 +94,29 @@ it('moves a frame by what its corner moves', async () => {
   expect(sent.at(-1)).toEqual({ type: 'move-frame', id, dx: 10, dy: -3 });
 });
 
+it('chooses several frames and changes them together, as long as they are there', async () => {
+  const { frames, sent, camera, document, publish } = setup();
+  await frames.add({ name: 'A', left: 0, top: 0, width: 100, height: 100, clips: true });
+  await frames.add({ name: 'B', left: 300, top: 100, width: 100, height: 100, clips: false });
+  const [a, b] = frames.frames().map(({ id }) => id);
+  frames.choose([b!, a!, 'gone']);
+  flush();
+  expect(frames.chosen().map(({ name }) => name)).toEqual(['A', 'B']);
+  await frames.moveAll([a!, b!], { x: 10.4, y: -3.6 });
+  expect(sent.at(-1)).toEqual({ type: 'move-frame', ids: [a, b], dx: 10, dy: -4 });
+  await frames.clipAll([a!, b!], true);
+  expect(frames.frames().map(({ clips }) => clips)).toEqual([true, true]);
+  frames.goTo(a!, b!);
+  flush();
+  // Both, 400 by 200 pixels, in a view of 800 by 600.
+  expect(camera()).toMatchObject({ x: 200, y: 100, zoom: 1.8 });
+  document.changeLayer({ type: 'delete', id: a! });
+  publish();
+  expect(frames.chosen().map(({ name }) => name)).toEqual(['B']);
+  await frames.removeAll([b!]);
+  expect([frames.frames(), frames.chosen()]).toEqual([[], []]);
+});
+
 it('opens a linked frame once the document has it', async () => {
   history.replaceState(null, '', '/#frame=b%2F1');
   const { frames, document, camera, publish } = setup();

@@ -6,24 +6,26 @@ import { flat, handles as handleMarks, heldOutline, type DrawMarks } from '../ca
 import { placeBeside } from '../../shared/ui/placeBeside';
 import { SketchIcon } from '../../shared/ui/SketchIcon';
 import styles from './Frames.module.css';
-import type { Frame } from './createFrames';
+import { around, type Frame } from './createFrames';
 
 /**
  * Handles for changing a frame on the canvas: drag a corner or an edge to resize its rectangle over its layers, or
  * inside to move it together with them. The outline follows the drag and the frame changes once, on release, so a drag is one change of the document.
+ * Several frames move together, and have no handles for their size.
  * Pen, mouse and touch all drag, and a drag follows the pointer over the whole window. Done, next to the frame, ends
  * adjusting. The canvas shows the handles; what is here can be pressed.
  */
 export function FrameEditor(props: {
-  frame: Frame;
+  /** The frame to change, or several to move. */
+  frames: readonly Frame[];
   /** Document point to CSS pixels of the canvas. */
   toScreen: (point: Point) => Point;
   /** CSS pixels of the canvas to a document point. */
   toDocument: (point: Point) => Point;
   /** Receives the frame's new rectangle when a drag of a handle ends. */
   onChange: (rect: DocumentRect) => void;
-  /** Receives where a drag moved the frame. */
-  onMove: (rect: DocumentRect) => void;
+  /** Receives how far a drag moved the frames. */
+  onMove: (by: Point) => void;
   /** Canvas size in CSS pixels, for placing Done. */
   size: ViewSize;
   onDone: () => void;
@@ -31,20 +33,25 @@ export function FrameEditor(props: {
 }) {
   let svg!: SVGSVGElement;
   const [draft, setDraft] = createSignal<DocumentRect>();
-  const rect = () => draft() ?? props.frame;
+  const box = () => around(props.frames);
+  const rect = () => draft() ?? box();
+  const shown = () => (props.frames.length > 1 ? [] : handles);
   /** Removes the window listeners of the drag in progress. */
   let release: (() => void) | undefined;
   onCleanup(() => release?.());
 
-  const placed = (handle: RectHandle) => {
-    const { left, top, width, height } = rect();
+  const placed = (handle: RectHandle, { left, top, width, height } = rect()) => {
     return { x: left + ((handle.x + 1) / 2) * width, y: top + ((handle.y + 1) / 2) * height };
   };
   const at = (handle: RectHandle) => props.toScreen(placed(handle));
   props.draw('frame-handles', () => [
-    { kind: 'area', points: flat(corners.map(placed)), color: '#419bcf14' },
-    ...heldOutline(corners.map(placed)),
-    handleMarks(handles.map(placed), { shape: 'circle', size: 17 })
+    { kind: 'area', points: flat(corners.map((corner) => placed(corner))), color: '#419bcf14' },
+    ...heldOutline(corners.map((corner) => placed(corner))),
+    ...(props.frames.length > 1 ? props.frames.flatMap((frame) => {
+      const [dx, dy] = [rect().left - box().left, rect().top - box().top];
+      return heldOutline(corners.map((corner) => placed(corner, { ...frame, left: frame.left + dx, top: frame.top + dy })));
+    }) : []),
+    ...(shown().length ? [handleMarks(shown().map((handle) => placed(handle)), { shape: 'circle', size: 17 })] : [])
   ]);
   const local = (event: PointerEvent) => {
     const box = svg.getBoundingClientRect();
@@ -74,7 +81,11 @@ export function FrameEditor(props: {
       const changed = draft();
       release?.();
       if (changed && ended.type === 'pointerup') {
-        (handle === 'move' ? props.onMove : props.onChange)(changed);
+        if (handle === 'move') {
+          props.onMove({ x: changed.left - from.left, y: changed.top - from.top });
+        } else {
+          props.onChange(changed);
+        }
       }
 
       setDraft(undefined);
@@ -98,7 +109,7 @@ export function FrameEditor(props: {
           points={corners.map((corner) => `${at(corner).x},${at(corner).y}`).join(' ')}
           onPointerDown={begin('move')}
         />
-        <For each={handles}>
+        <For each={shown()}>
           {(handle) => (
             <circle
               class={styles.editorHandle}

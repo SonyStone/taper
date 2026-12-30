@@ -290,7 +290,7 @@ export function LegoStudio(
       boardControls()?.place(kind, span);
     }
   };
-  const [adjustingFrame, setAdjustingFrame] = createSignal<string>();
+  const [adjustingFrames, setAdjustingFrames] = createSignal<readonly string[]>([]);
   /** The handles of the perspective guide lie over the drawing, until another one opens. */
   const [adjustingPerspective, setAdjustingPerspective] = createSignal(() => {
     void session.document.engine.session();
@@ -321,16 +321,19 @@ export function LegoStudio(
       onBoard,
       placePart: (kind, span) => boardControls()?.place(kind, span ?? partDefaultSpan(kind)),
       togglePart: (kind) => togglePart(kind, partDefaultSpan(kind)),
-      adjustingFrame,
-      adjustFrame: setAdjustingFrame,
+      adjustingFrames,
+      adjustFrames: (ids) => setAdjustingFrames(() => ids),
       adjustingPerspective,
       adjustPerspective: setAdjustingPerspective
     }
   );
-  /** The frame whose handles lie over the drawing; they go with the frame, or as another becomes active. */
+  /** The frames whose handles lie over the drawing; they go with the frames, or as another becomes active or others are chosen. */
   const adjusted = createMemo(() => {
-    const frame = session.document.frames.activeFrame();
-    return frame?.id === adjustingFrame() ? frame : undefined;
+    const ids = adjustingFrames();
+    const { frames } = session.document;
+    const active = frames.activeFrame();
+    const shown = ids.length > 1 ? frames.chosen() : active ? [active] : [];
+    return shown.length && shown.length === ids.length && shown.every(({ id }) => ids.includes(id)) ? shown : undefined;
   });
   /** The layer pieces were copied from, for the selection bar, while deleting it leaves something. */
   const cutoutSource = createMemo(() => {
@@ -592,19 +595,19 @@ export function LegoStudio(
             <PaintStage session={session} input={{ tapCloses }} class={styles.workspace}>
               <StageGuides session={session} />
               <Show when={!editing() && adjusted()}>
-                {(frame) => (
+                {(frames) => (
                   <FrameEditor
-                    frame={frame()}
+                    frames={frames()}
                     toScreen={(point) => worldToScreen(point, session.canvas.camera.camera(), session.host.size())}
                     toDocument={(point) => screenToWorld(point, session.canvas.camera.current(), session.host.size())}
                     onChange={(rect) =>
-                      services.operators.dispatch('frame.edit', { action: 'resize', id: frame().id, rect }, { source: 'session' })
+                      services.operators.dispatch('frame.edit', { action: 'resize', id: frames()[0]!.id, rect }, { source: 'session' })
                     }
-                    onMove={({ left, top }) =>
-                      services.operators.dispatch('frame.edit', { action: 'move', id: frame().id, left, top }, { source: 'session' })
+                    onMove={({ x, y }) =>
+                      services.operators.dispatch('frame.edit', { action: 'moveAll', ids: frames().map(({ id }) => id), dx: x, dy: y }, { source: 'session' })
                     }
                     size={session.host.size()}
-                    onDone={() => setAdjustingFrame(undefined)}
+                    onDone={() => setAdjustingFrames([])}
                     draw={session.canvas.marks}
                   />
                 )}

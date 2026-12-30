@@ -236,13 +236,52 @@ describe('moving a frame', () => {
     for (const [id, tiles] of planes([doc.node(inner)!, doc.node(frame)!])) {
       moved.set(id, await shiftTiles(tiles, { dx: 30, dy: 200 }, read, async (pixels) => pixels));
     }
-    doc.moveFrame(frame, { dx: 30, dy: 200 }, moved);
+    doc.moveFrame([frame], { dx: 30, dy: 200 }, moved);
     expect(frameOf(doc, frame)).toEqual({ ...rect, left: 40, top: 220, clips: true });
     expect(await Promise.all([[40, 220], [139, 269], [39, 220], [10, 20]].map(([x, y]) => shown(doc, x!, y!)))).toEqual([red, red, blue, blue]);
     doc.undo();
     expect(frameOf(doc, frame)).toEqual({ ...rect, clips: true });
     expect(await shown(doc, 10, 20)).toEqual(red);
     expect([...(doc.node(inner) as Layer).tiles.keys()].sort()).toEqual(['-1,0', '0,0']);
+  });
+});
+
+describe('several frames at once', () => {
+  it('move with what is in them, hide or show what is outside, and come apart, each as one undo step', async () => {
+    const { doc, frame, inner } = framed();
+    const other = { left: 300, top: 0, width: 50, height: 40, clips: false };
+    doc.changeLayer({ type: 'add-frame', frame: other, name: 'Other' });
+    const second = doc.nodes.find(({ name }) => name === 'Other')!.id;
+    const within = doc.activeId;
+    fill(doc, within, blue);
+    const frames = () => [frame, second].map((id) => frameOf(doc, id));
+    const before = frames();
+    const moved = new Map<string, Map<string, TileData>>();
+    for (const [id, tiles] of planes([doc.node(inner)!, doc.node(within)!])) {
+      moved.set(id, await shiftTiles(tiles, { dx: 256, dy: 0 }, read, async (pixels) => pixels));
+    }
+
+    const tilesOf = (id: string) => [...(doc.node(id) as Layer).tiles.keys()].sort();
+    const [inside, beside] = [tilesOf(inner), tilesOf(within)];
+    doc.moveFrame([frame, second], { dx: 256, dy: 0 }, moved);
+    expect(frames()).toEqual(before.map((rect) => ({ ...rect!, left: rect!.left + 256 })));
+    const right = (keys: string[]) => keys.map((key) => key.replace(/^-?\d+/, (column) => `${Number(column) + 1}`)).sort();
+    expect([tilesOf(inner), tilesOf(within)]).toEqual([right(inside), right(beside)]);
+    doc.undo();
+    expect([frames(), tilesOf(inner), tilesOf(within)]).toEqual([before, inside, beside]);
+
+    doc.changeLayer({ type: 'clip-frames', ids: [frame, second], clips: true });
+    expect(frames().map((rect) => rect!.clips)).toEqual([true, true]);
+    doc.undo();
+    expect(frames()).toEqual(before);
+
+    doc.changeLayer({ type: 'ungroup', ids: [frame, second] });
+    expect(doc.nodes.some((node) => node.kind === 'group')).toBe(false);
+    expect([inner, within].map((id) => doc.node(id)?.parentId)).toEqual([undefined, undefined]);
+    doc.undo();
+    expect(frames()).toEqual(before);
+    expect(() => doc.moveFrame([frame, inner], { dx: 1, dy: 0 }, new Map())).toThrow('Only a frame');
+    expect(frames()).toEqual(before);
   });
 });
 

@@ -115,7 +115,7 @@ export function documentControls(engine: PaintEngine, features: ReturnType<typeo
     perspective: sessionView(perspective, 'perspective'),
     viewOptions: sessionView(viewOptions, 'settings'),
     drawingFolder: sessionView(drawingFolder, 'status', 'supported'),
-    frames: sessionView(frames, 'frames', 'activeFrame', 'linkTo'),
+    frames: sessionView(frames, 'frames', 'activeFrame', 'chosen', 'linkTo'),
     layerFilter,
     live
   };

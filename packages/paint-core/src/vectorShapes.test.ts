@@ -275,7 +275,7 @@ describe('vector layers', () => {
     document.commit([change('vector', 1)], layer('vector', [rect({})]));
     document.changeLayer({ type: 'add-frame', frame: { left: 0, top: 0, width: 100, height: 100, clips: false }, ids: ['vector'] });
     const frame = document.nodes.find(({ kind }) => kind === 'group')!;
-    document.moveFrame(frame.id, { dx: 256, dy: 0 }, new Map([['vector', new Map([['1,0', pixels(1)]])]]));
+    document.moveFrame([frame.id], { dx: 256, dy: 0 }, new Map([['vector', new Map([['1,0', pixels(1)]])]]));
     expect(document.node('vector')).toMatchObject({ shapes: [{ matrix: [1, 0, 0, 1, 256, 0] }] });
   });
 });

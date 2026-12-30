@@ -126,7 +126,7 @@ export function createCatalogueFixture() {
     }),
     frames: { canUpdate: ready,
       add: unchanged, activate: unchanged, rename: unchanged, resize: unchanged, move: unchanged, clip: unchanged,
-      remove: unchanged, goTo: () => {}, activeFrame: () => undefined
+      remove: unchanged, moveAll: unchanged, clipAll: unchanged, removeAll: unchanged, choose: () => {}, goTo: () => {}, activeFrame: () => undefined
     },
     drawingFolder: { supported: false, save: async () => {}, open: async () => {}, unlink: () => {}, allow: async () => {} },
     canUpdateSymmetry: () => true,
@@ -222,7 +222,7 @@ export function createCatalogueFixture() {
       canUpdateSymmetry: context.canUpdateSymmetry,
       symmetry: context.symmetry,
       perspective: context.perspective,
-      frames: { frames: () => [], activeFrame: () => undefined, linkTo: (id: string) => id },
+      frames: { frames: () => [], activeFrame: () => undefined, chosen: () => [], linkTo: (id: string) => id },
       engine: { state: engineState, maskView: createMemo(() => ({ overlay: false, paint: 'reveal' as const })), refining: createMemo(() => undefined) }
     },
     tools: {

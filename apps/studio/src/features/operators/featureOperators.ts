@@ -13,7 +13,7 @@ import { defineDocumentOperator, defineLocalOperator, type OperationHost, type A
 export type FeatureOperatorContext = OperationHost & Pick<PaintPropertyOwners, 'camera' | 'symmetry' | 'canUpdateSymmetry'> & {
   symmetry: Pick<ReturnType<typeof createSymmetry>, 'toggle' | 'update'>;
   perspective: Pick<ReturnType<typeof createPerspective>, 'toggle' | 'setCount' | 'update'>;
-  frames: Pick<ReturnType<typeof createFrames>, 'canUpdate' | 'add' | 'activate' | 'rename' | 'resize' | 'move' | 'clip' | 'remove' | 'goTo'>;
+  frames: Pick<ReturnType<typeof createFrames>, 'canUpdate' | 'add' | 'activate' | 'rename' | 'resize' | 'move' | 'clip' | 'remove' | 'goTo' | 'choose' | 'moveAll' | 'clipAll' | 'removeAll'>;
 };
 
 /** Defines the feature commands in registry order. */
@@ -101,7 +101,10 @@ export function createFeatureOperators(): readonly AnyOperator<FeatureOperatorCo
         }),
         z.object({ action: z.literal('move'), id: z.string(), left: z.number(), top: z.number() }),
         z.object({ action: z.literal('clip'), id: z.string(), clips: z.boolean() }),
-        z.object({ action: z.literal('remove'), id: z.string() })
+        z.object({ action: z.literal('remove'), id: z.string() }),
+        z.object({ action: z.literal('moveAll'), ids: frameIds, dx: z.number(), dy: z.number() }),
+        z.object({ action: z.literal('clipAll'), ids: frameIds, clips: z.boolean() }),
+        z.object({ action: z.literal('removeAll'), ids: frameIds })
       ]),
       when: (s) => s.frames.canUpdate(),
       run(s, params, requestId) {
@@ -113,6 +116,9 @@ export function createFeatureOperators(): readonly AnyOperator<FeatureOperatorCo
           case 'move': return s.frames.move(params.id, params, requestId);
           case 'clip': return s.frames.clip(params.id, params.clips, requestId);
           case 'remove': return s.frames.remove(params.id, requestId);
+          case 'moveAll': return s.frames.moveAll(params.ids, { x: params.dx, y: params.dy }, requestId);
+          case 'clipAll': return s.frames.clipAll(params.ids, params.clips, requestId);
+          case 'removeAll': return s.frames.removeAll(params.ids, requestId);
         }
       }
     }),
@@ -120,11 +126,21 @@ export function createFeatureOperators(): readonly AnyOperator<FeatureOperatorCo
       id: 'frame.goTo',
       label: 'Fit frame in view',
       scope: 'view',
-      params: z.object({ id: z.string() }),
-      run: (s, { id }) => s.frames.goTo(id)
+      description: 'Shows the whole of a frame, or of all of several.',
+      params: z.union([z.object({ id: z.string() }), z.object({ ids: frameIds })]),
+      run: (s, params) => s.frames.goTo(...('ids' in params ? params.ids : [params.id]))
+    }),
+    localOperator({
+      id: 'frame.choose',
+      label: 'Choose several frames',
+      description: 'Chooses the frames that are moved, clipped, exported or taken apart together, in place of those chosen before.',
+      params: z.object({ ids: z.array(z.string()) }),
+      run: (s, { ids }) => { s.frames.choose(ids); }
     })
   ];
 }
+
+const frameIds = z.array(z.string()).min(1);
 
 function runFeature(
   session: FeatureOperatorContext, requestId: string,

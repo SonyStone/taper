@@ -4,13 +4,13 @@ import { enclosingFrame, frameContents } from '@taperpaint/core/frame';
 import type { DocumentRect } from '@taperpaint/core/layersInView';
 import type { OperationSettlement } from '@taperpaint/core/operations/document';
 import type { LayerAction } from '@taperpaint/core/operations/layers';
-import { createEffect, createMemo, latest, untrack, type Accessor } from 'solid-js';
+import { createEffect, createMemo, createSignal, latest, untrack, type Accessor } from 'solid-js';
 import type { PaintEngine } from '../engine';
 
 /**
  * Frames, the folders of the layer tree with a rectangle (`LayerFrame`), like artboards. The frame worked in is the one
- * the active layer is in, so choosing a frame chooses a layer of it. Every change is a layer action and an undo step. A
- * page opened with `#frame=<id>` works in that frame and shows it once the document has it. Must be created within a
+ * the active layer is in, so choosing a frame chooses a layer of it. Several can be chosen beside that, to be moved, set,
+ * exported or taken apart together. Every change is a layer action and an undo step. A page opened with `#frame=<id>` works in that frame and shows it once the document has it. Must be created within a
  * Solid owner.
  */
 export function createFrames(options: {
@@ -27,6 +27,7 @@ export function createFrames(options: {
 }) {
   const frames = createMemo(() => options.state().nodes.flatMap(toFrame), { equals: sameFrames });
   const activeFrame = createMemo(() => activeFrameOf(options.state()), { equals: (a, b) => sameFrames([a], [b]) });
+  const [picked, setPicked] = createSignal<readonly string[]>([]);
   /** The frame a link named, until it is shown. */
   let linked = linkedFrame();
   createEffect(
@@ -48,6 +49,15 @@ export function createFrames(options: {
     /** The drawing's frames, bottom first. */
     frames,
     activeFrame,
+    /** The frames chosen to be changed together, bottom first. */
+    chosen: createMemo(() => {
+      const ids = new Set(picked());
+      return frames().filter(({ id }) => ids.has(id));
+    }, { equals: sameFrames }),
+    /** Chooses frames `ids` in place of those that were. */
+    choose(ids: readonly string[]) {
+      setPicked([...ids]);
+    },
     /** Ids of the layers in the active frame; none outside of frames. */
     activeLayers: createMemo(() => {
       const frame = activeFrame();
@@ -92,14 +102,23 @@ export function createFrames(options: {
         ? options.change({ type: 'move-frame', id, dx: Math.round(left) - frame.left, dy: Math.round(top) - frame.top }, requestId)
         : missing;
     },
+    /** Moves frames `ids` with their layers, as one step. */
+    moveAll: (ids: readonly string[], by: Point, requestId: string = crypto.randomUUID()) =>
+      options.change({ type: 'move-frame', ids, dx: Math.round(by.x), dy: Math.round(by.y) }, requestId),
+    /** Sets whether frames `ids` hide what their layers have outside of them, as one step. */
+    clipAll: (ids: readonly string[], clips: boolean, requestId: string = crypto.randomUUID()) =>
+      options.change({ type: 'clip-frames', ids, clips }, requestId),
+    /** Takes frames `ids` apart, as one step; their layers stay in their place. */
+    removeAll: (ids: readonly string[], requestId: string = crypto.randomUUID()) => options.change({ type: 'ungroup', ids }, requestId),
     /** Sets whether frame `id` hides what its layers have outside of it. */
     clip: (id: string, clips: boolean, requestId?: string) => patch(id, { clips }, requestId),
     /** Takes frame `id` apart; its layers stay in its place. */
     remove: (id: string, requestId: string = crypto.randomUUID()) => options.change({ type: 'ungroup', id }, requestId),
-    goTo(id: string) {
-      const frame = find(id);
-      if (frame) {
-        show(frame);
+    /** Shows the whole of frame `id`, or of all of several. */
+    goTo(...ids: string[]) {
+      const found = latest(options.state).nodes.flatMap(toFrame).filter(({ id }) => ids.includes(id));
+      if (found.length) {
+        show(around(found));
       }
     },
     show,
@@ -168,6 +187,14 @@ export function createFrames(options: {
       angle: 0
     });
   }
+}
+
+/** The rectangle around some frames. */
+export function around(rects: readonly DocumentRect[]): DocumentRect {
+  const [left, top] = [Math.min(...rects.map(({ left }) => left)), Math.min(...rects.map(({ top }) => top))];
+  return {
+    left, top, width: Math.max(...rects.map(({ left, width }) => left + width)) - left, height: Math.max(...rects.map(({ top, height }) => top + height)) - top
+  };
 }
 
 /** The frames module's state and commands. */

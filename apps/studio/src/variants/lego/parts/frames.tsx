@@ -50,8 +50,19 @@ export const framesPart = definePart({
           return !s.document.canUpdateFeatures();
         },
         get adjusting() {
-          return s.workspace.adjustingFrame() !== undefined;
+          return s.workspace.adjustingFrames().length > 0;
         },
+        get chosen() {
+          return s.document.frames.chosen();
+        },
+        onChoose: (ids: readonly string[]) => void s.operators.dispatch('frame.choose', { ids: [...ids] }, { source: 'part' }),
+        onClipAll: (ids: readonly string[], clips: boolean) => edit({ action: 'clipAll', ids, clips }),
+        onRemoveAll: (ids: readonly string[]) => edit({ action: 'removeAll', ids }),
+        onAdjustAll: f.command((ids: readonly string[]) => {
+          s.workspace.adjustFrames(ids);
+          f.onDone();
+          return s.operators.dispatch('frame.goTo', { ids: [...ids] }, { source: 'part' });
+        }),
         onActivate: (id: string | undefined) => edit({ action: 'activate', id }),
         onAdd: () => edit({ action: 'add' }),
         onRename: (id: string, name: string) => edit({ action: 'rename', id, name }),
@@ -59,12 +70,12 @@ export const framesPart = definePart({
         onClip: (id: string, clips: boolean) => edit({ action: 'clip', id, clips }),
         onAdjust: f.command((adjusting: boolean) => {
           const id = adjusting ? s.document.frames.active()?.id : undefined;
-          s.workspace.adjustFrame(id);
+          s.workspace.adjustFrames(id === undefined ? [] : [id]);
           f.onDone();
           // A new frame covers the view, which leaves its handles at the very edge.
           return id && s.operators.dispatch('frame.goTo', { id }, { source: 'part' });
         }),
-        onGoTo: f.command((id: string) => s.operators.dispatch('frame.goTo', { id }, { source: 'part' })),
+        onGoTo: f.command((...ids: string[]) => s.operators.dispatch('frame.goTo', { ids }, { source: 'part' })),
         onExport: f.command(
           ({ id, name }: Parameters<Parameters<typeof FramesSection>[0]['onExport']>[0], format: 'png' | 'psd') =>
             s.operators.dispatch(

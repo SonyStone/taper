@@ -238,7 +238,7 @@ describe('Photoshop documents as drawings', () => {
     // What the transform tool commits: the pixels where they went, and the text with them.
     doc.commit([{ layerId: layer.id, key, before, after: new Uint8Array(TILE_BYTES).fill(255) }], undefined, { layerId: layer.id, text: moved });
     const frame = doc.nodes.find((node) => node.kind === 'group' && node.frame)!;
-    doc.moveFrame(frame.id, { dx: 500, dy: 0 }, new Map());
+    doc.moveFrame([frame.id], { dx: 500, dy: 0 }, new Map());
     expect(doc.node(layer.id)!.psd).toMatchObject({ content: 'text', placed: true, text: { transform: [1, 0, 0, 1, 616, 52] } });
 
     const { left, top, width, height } = (doc.node(frame.id) as { frame: LayerFrame }).frame;

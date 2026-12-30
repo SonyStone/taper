@@ -1,5 +1,6 @@
 import type { Route } from '@playwright/test';
 import { fontFile, stretchFont } from '../../src/shared/testing/testFonts';
+import { dropFiles } from './support/dropFiles';
 import { expect, test, type PaintPage } from './support/fixtures';
 
 /** Text in fonts that do not come with the editor. The free catalogue is a stand-in here, with two families. */
@@ -48,7 +49,7 @@ test('a font file dropped on the canvas is written in at any of its weights, and
   const { page } = paint;
   await serveCatalogue(paint);
   await paint.goto();
-  await drop(paint, 'stretch.ttf', stretchFont);
+  await dropFiles(paint, [{ name: 'stretch.ttf', bytes: stretchFont }]);
   await expect(fontButton(paint, 'Stretch')).toHaveAttribute('aria-busy', 'false');
   await page.mouse.click(420, 200);
   await page.keyboard.type('AA');
@@ -114,18 +115,6 @@ async function write({ page }: PaintPage, text: string) {
 
 function fontButton({ page }: PaintPage, name: string) {
   return page.getByRole('button', { name: `Font: ${name}`, exact: true });
-}
-
-/** Drops a file on the canvas, as from a folder of the computer. */
-async function drop({ page }: PaintPage, name: string, bytes: Uint8Array) {
-  await page.evaluate(({ name, bytes }) => {
-    const data = new DataTransfer();
-    data.items.add(new File([new Uint8Array(bytes)], name));
-    const canvas = document.elementFromPoint(600, 300)!;
-    for (const type of ['dragenter', 'dragover', 'drop']) {
-      canvas.dispatchEvent(new DragEvent(type, { dataTransfer: data, bubbles: true, cancelable: true, clientX: 600, clientY: 300 }));
-    }
-  }, { name, bytes: [...bytes] });
 }
 
 /** Answers for the free catalogue. `asked` lists what was asked of it; after `off` nothing answers any more. */

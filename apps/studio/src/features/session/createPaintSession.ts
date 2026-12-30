@@ -14,15 +14,16 @@ import { createRecentColors } from '../color';
 import { createCoolorusSettings } from '../coolorus-wheel';
 import { capturePaintErrors, createPaintTrace, installPaintDebug, paintFrameBreadcrumbsEnabled } from '../debug';
 import { createDeveloperSettings } from '../developer';
+import { createDroppedFiles } from '../dropped-files';
 import { createPaintEngine } from '../engine';
 import { activeFrameOf, workArea } from '../frames';
 import { arrivalStorageWaitMs } from '../fresh-tab';
 import { createGallery, type OpenedGallery } from '../gallery';
-import { createImagePlacement } from '../layers';
 import { createLayerThumbnails } from '../layer-thumbnails';
 import { saveFile } from '../native-shell';
 import { vectorEdit } from '../shapes';
 import { createSvgFiles } from '../svg';
+import { createTextFiles } from '../text';
 import { createPerformanceMonitor } from '../performance';
 import { createPictures } from '../pictures';
 import { createPenPressureProbe, createPressureCalibration } from '../pressure-calibration';
@@ -31,7 +32,7 @@ import { createStrokeRedraw } from '../stroke-redraw';
 import { createAutoRestore } from './createAutoRestore';
 import { createCanvasInput, createTouchHistory } from './createCanvasInput';
 import { createDeviceGuards } from './createDeviceGuards';
-import { boundsCorners, createDocumentFeatures, visibleAreaOf } from './createDocumentFeatures';
+import { boundsCorners, createDocumentFeatures, roomInView, visibleAreaOf } from './createDocumentFeatures';
 import { createEditGate, type EditGate } from './createEditGate';
 import { createReloadGuard } from './createReloadGuard';
 import { createSessionCommands } from './createSessionCommands';
@@ -187,6 +188,11 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
     save: saveFile,
     onIncomplete: (message) => setError(engineError('failed', message))
   });
+  const textFiles = createTextFiles({
+    text: toolset.text,
+    view: () => roomInView(camera.current(), size()),
+    run: (command, requestId) => editGate.runEdit(vectorEdit.command(command), requestId)
+  });
   const { index } = options.gallery ?? {};
   const gallery = options.gallery && index && createGallery({
     opened: { ...options.gallery, index }, engine, settle: toolset.text.settle, onError: setError
@@ -195,7 +201,7 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
     context: {
       ...editGate, ...toolset, ...documentFeatures, engine, ready: engine.ready, tool: tools.tool, tools, camera,
       brushSettings, brushCheckpoints, fullscreen: guards.fullscreen, selection, transform, localUndo, recentColors, windows,
-      pictures, svg, gallery,
+      pictures, svg, textFiles, gallery,
       drawingConnection: {
         canSwitchWorker: () => !toolset.uploads.isBusy() && !engine.isCommandBusy(),
         setWorkerEnabled,
@@ -241,29 +247,41 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
     });
   }
 
-  const images = createImagePlacement({
-    canPlace: canStartEdit,
-    // On an empty view a picture is brought to be drawn over; over a drawing it becomes a part of it.
-    place: async (file) => {
-      const id = (await pictures.viewIsEmpty()) ? 'file.openPicture' : 'file.placeImage';
-      void operators.dispatch(id, { file }, { source: 'session' });
-    },
-    open: (file) => void operators.dispatch('file.import', { file }, { source: 'session' }),
-    // A font is brought to be written with.
-    addFonts: async (files) => {
-      try {
-        const [font] = await toolset.fonts.add(files);
-        if (font) {
-          if (!placesShapes(tools.tool())) {
-            await operators.dispatch('tool.choose', { tool: 'text' }, { source: 'session' });
-          }
-
-          await operators.dispatch('text.configure', { font }, { source: 'session' });
-        }
-      } catch (cause) {
-        setError(engineError('failed', errorMessage(cause), cause));
+  /** Hands each of `files` to command `id`, one after another, and says what became of one that it did not take. */
+  const takeWith = (id: string) => async (files: File[]) => {
+    for (const file of files) {
+      const outcome = await operators.dispatch(id, { file }, { source: 'session' });
+      if (outcome.status === 'refused' || outcome.status === 'rolled-back') {
+        setError(engineError('failed', outcome.reason));
       }
     }
+  };
+  const dropped = createDroppedFiles({
+    canTake: canStartEdit,
+    take: {
+      brushes: takeWith('brush.importFile'),
+      // On an empty view a picture is brought to be drawn over; over a drawing it becomes a part of it.
+      pictures: async (files) => takeWith((await pictures.viewIsEmpty()) ? 'file.openPicture' : 'file.placeImage')(files),
+      texts: takeWith('file.placeText'),
+      drawings: takeWith('file.import'),
+      // A font is brought to be written with.
+      fonts: async (files) => {
+        try {
+          const [font] = await toolset.fonts.add(files);
+          if (font) {
+            if (!placesShapes(tools.tool())) {
+              await operators.dispatch('tool.choose', { tool: 'text' }, { source: 'session' });
+            }
+
+            await operators.dispatch('text.configure', { font }, { source: 'session' });
+          }
+        } catch (cause) {
+          setError(engineError('failed', errorMessage(cause), cause));
+        }
+      }
+    },
+    onUnknown: (files) => setError(engineError('failed',
+      `Taper cannot use ${files.map(({ name }) => name).join(', ')}. It takes pictures, SVG, Paint and Photoshop files, brushes, fonts, plain text and Markdown.`))
   });
   return {
     /** DOM bindings, device settings, floating windows and renderer recovery. */
@@ -328,7 +346,7 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
       ...documentControls(engine, documentFeatures, operators),
       /** Supplies layer pixel previews while a layer panel subscribes. */
       layerThumbnails,
-      images,
+      dropped,
       /** The framed picture in view that is being drawn over; see `createPictures`. */
       pictures: { opened: pictures.opened },
       hiddenLayer: toolset.hiddenLayer,

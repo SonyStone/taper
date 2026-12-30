@@ -11,6 +11,8 @@ import { createLineWidths, lineBand, linePart, type LinePart, type LineWidths, t
 const finite = z.number().finite();
 const point = z.object({ x: finite, y: finite });
 const length = finite.min(0).max(1_000_000);
+/** How many characters one text holds. */
+export const maxTextLength = 20_000;
 
 /**
  * A point of a path. `in` and `out` are where its curves are pulled to, before and after it; the path is straight
@@ -49,7 +51,7 @@ const spanSchema = z.object({
 const textSchema = z.object({
   kind: z.literal('text'),
   /** What was typed; lines end with `\n`. */
-  text: z.string().max(20_000),
+  text: z.string().max(maxTextLength),
   /** The family of its letters: `sans`, `serif` or `mono` for one that comes with the text tool, or else its name. */
   font: z.string().min(1).max(200),
   /** Size of the letters, their em. The lines are `lineHeight` times that apart, or more where a line has larger letters. */

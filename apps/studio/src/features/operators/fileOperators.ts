@@ -5,6 +5,7 @@ import type { Frame } from '../frames';
 import type { Gallery } from '../gallery';
 import type { Pictures } from '../pictures';
 import { isSvgFile, type SvgFiles } from '../svg';
+import type { TextFiles } from '../text';
 import { defineDocumentOperator, defineLocalOperator, type OperationHost, type AnyOperator } from './defineOperator';
 
 /** Dependencies of the file commands, shared by editor and catalogue hosts. */
@@ -14,6 +15,7 @@ export type FileOperatorContext = OperationHost & {
   /** The frame in front, which the picture commands take in place of the view, and opening a picture. */
   pictures: Pick<Pictures, 'open' | 'close' | 'opened' | 'exported' | 'copy' | 'share' | 'canShare'>;
   svg: Pick<SvgFiles, 'place' | 'canExport' | 'export'>;
+  textFiles: Pick<TextFiles, 'place'>;
   frames: { activeFrame: () => Frame | undefined };
   /** Where a drawing from outside goes, and the open drawing's name; without one it replaces the open drawing. */
   gallery?: Pick<Gallery, 'arrive' | 'name'>;
@@ -133,6 +135,17 @@ export function createFileOperators(): readonly AnyOperator<FileOperatorContext>
       description: 'Places an image file as a new layer centered in the current view; an SVG becomes a layer of shapes.',
       params: z.object({ file: z.instanceof(File) }),
       run: (s, { file }, requestId) => (isSvgFile(file) ? s.svg.place(file, requestId) : s.placeImage(file, requestId))
+    }),
+    documentOperator({
+      id: 'file.placeText',
+      hostOnly: true,
+      scope: 'document',
+      modal: 'edit',
+      label: 'Place text',
+      category: 'file',
+      description: 'Writes a plain text or Markdown file on a layer of its own, centered in the current view.',
+      params: z.object({ file: z.instanceof(File) }),
+      run: (s, { file }, requestId) => s.textFiles.place(file, requestId)
     }),
 
     documentOperator({

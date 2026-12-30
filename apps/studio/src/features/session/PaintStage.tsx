@@ -59,7 +59,7 @@ export function PaintEditor(props: {
 
 /**
  * The drawing workspace: the canvas filling it, with the session's input, and the overlays passed as children over
- * it. Its size is the view size. Dropped image files are placed on the drawing; Paint and Photoshop files open.
+ * it. Its size is the view size. Files dropped on it are placed on the drawing or opened; see `createDroppedFiles`.
  */
 export function PaintStage(props: {
   session: PaintSession;
@@ -70,16 +70,16 @@ export function PaintStage(props: {
 }) {
   const session = untrack(() => props.session);
   const input = session.canvas.input(untrack(() => props.input));
-  const { engine, images } = session.document;
+  const { engine, dropped } = session.document;
   const { mixer, colorPicker, layerPicker, tool } = session.tools;
 
   return (
     <main
-      ref={[session.host.setStage, images.ref]}
+      ref={[session.host.setStage, dropped.ref]}
       class={`${styles.stage} ${props.class ?? ''}`}
       aria-label="Drawing workspace"
       data-picking={mixer.picking() || colorPicker.armed() || layerPicker.armed()}
-      data-dropping={images.isOver()}
+      data-dropping={dropped.isOver()}
     >
       <Show when={engine.session()} keyed>
         {(running) => (

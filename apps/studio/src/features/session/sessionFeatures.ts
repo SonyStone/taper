@@ -16,7 +16,7 @@ export function describePaintFeatures() {
       provides: [
         'engine', 'connectCanvas', 'takeOverDrawing', 'retryDrawing', 'ready', 'setWorkerEnabled',
         'layerThumbnails', 'symmetry', 'canUpdateSymmetry', 'perspective', 'viewOptions', 'drawingFolder', 'frames',
-        'layerFilter', 'live', 'images', 'pictures', 'hiddenLayer', 'gallery'
+        'layerFilter', 'live', 'dropped', 'pictures', 'hiddenLayer', 'gallery'
       ]
     },
     {

@@ -118,14 +118,16 @@ export function createDocumentFeatures(options: {
   /** Places an image as a named layer centered in the view, with a margin around large images. */
   function placeImage(file: File, requestId: string) {
     const name = file.name.replace(/\.[^.]+$/, '') || 'Image';
-    const view = size();
-    const current = camera.current();
-    return options.runEdit(placeImageEdit.command({
-      file, name,
-      center: screenToWorld({ x: view.width / 2, y: view.height / 2 }, current, view),
-      fit: { width: (view.width * 0.9) / current.zoom, height: (view.height * 0.9) / current.zoom }
-    }), requestId);
+    return options.runEdit(placeImageEdit.command({ file, name, ...roomInView(camera.current(), size()) }), requestId);
   }
+}
+
+/** Where something new goes: the middle of the view, and how much of it that may take, in document pixels. */
+export function roomInView(current: Parameters<typeof screenToWorld>[1], view: Parameters<typeof screenToWorld>[2]) {
+  return {
+    center: screenToWorld({ x: view.width / 2, y: view.height / 2 }, current, view),
+    fit: { width: (view.width * 0.9) / current.zoom, height: (view.height * 0.9) / current.zoom }
+  };
 }
 
 /** The view's axis-aligned bounding box in document pixels, for tools that cover the viewport (fill, gradient, selection). */

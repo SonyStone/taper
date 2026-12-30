@@ -15,3 +15,8 @@ export function loadPaintbrushFile() {
 export function loadBrushFileImport() {
   return import('./importBrushFile');
 }
+
+/** Whether `file` holds brushes: a `.paintbrush` archive or an `.abr` of Photoshop, which have no type of their own. */
+export function isBrushFile({ name }: File) {
+  return /\.(?:paintbrush|abr)$/i.test(name);
+}

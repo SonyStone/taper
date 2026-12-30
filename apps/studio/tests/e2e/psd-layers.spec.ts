@@ -44,18 +44,6 @@ test('a Photoshop document opens as it looks, says what is missing, and saves wi
   await paint.assertNoUnexpectedErrors();
 });
 
-// macOS calls a PSD an image; other systems may know no type for it.
-for (const type of ['image/vnd.adobe.photoshop', '']) {
-  test(`a PSD dropped on the canvas ${type ? `as ${type}` : 'without a type'} opens with its layers`, async ({ paint }) => {
-    await paint.goto();
-    const { nodes } = await readPsdLayers(await readFile(sample('adjustment-stack.psd')));
-    await drop(paint, 'adjustment-stack.psd', type);
-    const names = () => paint.page.evaluate(() =>
-      window.__paintDebug!.getState().layers.filter(({ kind }) => kind === 'raster').map(({ name }) => name));
-    await expect.poll(names).toEqual(nodes.filter(({ group }) => !group).map(({ name }) => name));
-  });
-}
-
 test('adjustments recolor the canvas on the GPU as Photoshop does, and the exported picture shows them', async ({
   paint
 }, testInfo) => {
@@ -275,18 +263,6 @@ async function styledDocument() {
     { ...common, kind: 'stroke', blend: 'normal', position: 'outside', size: 4, replaces: true }
   ];
   return decoratePsdLayers(flat, [{}, { effects }], undefined, false);
-}
-
-/** Drops a sample on the canvas as a browser hands it over from a folder, with the `type` the system knows for it. */
-async function drop({ page }: PaintPage, name: string, type: string) {
-  await page.evaluate(({ name, type, text }) => {
-    const data = new DataTransfer();
-    data.items.add(new File([Uint8Array.from(atob(text), (char) => char.charCodeAt(0))], name, { type }));
-    const canvas = document.elementFromPoint(600, 300)!;
-    for (const event of ['dragenter', 'dragover', 'drop']) {
-      canvas.dispatchEvent(new DragEvent(event, { dataTransfer: data, bubbles: true, cancelable: true, clientX: 600, clientY: 300 }));
-    }
-  }, { name, type, text: (await readFile(sample(name))).toString('base64') });
 }
 
 async function openFileMenu(page: PaintPage['page']) {

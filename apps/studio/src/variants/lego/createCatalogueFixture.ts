@@ -157,6 +157,7 @@ export function createCatalogueFixture() {
     },
     text: { style: () => {} },
     runEdit: unchanged,
+    textFiles: { place: unchanged },
     svg: { place: unchanged, canExport: off, export: async () => {} },
     pictures: {
       open: unchanged,

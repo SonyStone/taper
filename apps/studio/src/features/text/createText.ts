@@ -2,14 +2,14 @@ import type { Point } from '@taperpaint/core/camera';
 import type { PsdOrigin } from '@taperpaint/core/document';
 import { operationFailed, type OperationSettlement } from '@taperpaint/core/operations/document';
 import type { Paint } from '@taperpaint/core/vectorPaint';
-import { applyMatrix, invertMatrix, shapeAt, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { applyMatrix, invertMatrix, maxTextLength, shapeAt, type TextSpan, type VectorShape } from '@taperpaint/core/vectorShapes';
 import { errorMessage } from '@taperpaint/solid-gpu/errors';
 import { createEventListener } from '@solid-primitives/event-listener';
 import { createEffect, createSignal, untrack } from 'solid-js';
 import { createStoredSettings } from '../../shared/createStoredSettings';
 import { engineError, type PaintError } from '../../shared/errors';
 import { jsonSetting, settingsKeys } from '../../shared/settings/settingsStore';
-import { fontLabel, type FontChoice, type Fonts } from '../fonts';
+import { fontLabel, weightOf, type FontChoice, type Fonts } from '../fonts';
 import { styledShape, type PlacedShape, type ShapeHandle, type Shapes, type ShapeStyle } from '../shapes';
 import { createTextEditor, type TextSelection } from './createTextEditor';
 import { originalAt, shapeOf } from './photoshopText';
@@ -133,6 +133,12 @@ export function createText(options: {
     frame,
     /** Whether text is being written, also between an event and Solid's next flush. */
     isWriting: () => writing !== undefined,
+    /**
+     * Sets `content` in the look of the next text, in a column from (0, 0) down that is at most `most` wide. Text longer
+     * than a shape holds goes on in the next one, under it. Brings the fonts and letters for it first; resolves to
+     * undefined when a font is not here, which the user was told.
+     */
+    column,
     /** Handlers and the binding of the textarea that takes the keys; see `createTextEditor`. */
     editor,
     /** How the text being written looks, or the selected one, or else the next one. */
@@ -574,6 +580,34 @@ export function createText(options: {
     editor.begin();
   }
 
+  async function column(content: TextContent, most: number): Promise<{ shapes: TextShape[]; width: number; height: number } | undefined> {
+    const look = currentSettings();
+    const width = Math.max(look.size, Math.min(most, columnEms * look.size));
+    const fill = options.color();
+    const whole = { ...look, weight: weightOf(look), fill };
+    const sources = pieces(content).map(({ text, spans = [] }): TextSource => ({
+      ...look, text, width, wraps: true,
+      spans: spans.map(({ start, end, scale, ...style }) => ({
+        start, end, ...differences({ ...style, ...(scale && { size: look.size * scale }) }, whole)
+      }))
+    }));
+    if (!(await bring(sources.flatMap(fontsOf)))) {
+      return undefined;
+    }
+
+    const asked = new Set<string>();
+    const placed: TextShape[] = [];
+    let height = 0;
+    for (const source of sources) {
+      let layout = layoutText(source, fonts.typeface);
+      await complete(layout, asked, () => { layout = layoutText(source, fonts.typeface); });
+      placed.push({ id: crypto.randomUUID(), geometry: layout.geometry, matrix: [1, 0, 0, 1, 0, height], fill });
+      height += layout.geometry.height;
+    }
+
+    return { shapes: placed, width, height };
+  }
+
   /** Changes what `change` makes of the text being written, or else of the selected one. */
   function change(change: (shape: TextShape) => TextShape, keep: boolean) {
     if (writing) {
@@ -741,6 +775,8 @@ export type TextView = {
 
 /** The look of the next text, which the tool remembers. */
 export type TextSettings = TextStyle;
+/** Text from elsewhere, with what stretches of it look like; `scale` is how many times larger than the rest one is. */
+export type TextContent = { text: string; spans?: (Omit<TextSpan, 'size'> & { scale?: number })[] };
 
 type Writing = {
   shape: TextShape;
@@ -792,6 +828,33 @@ export const textSizes = { min: 1, max: 5000 };
 export const lineHeights = { min: 0.5, max: 4 };
 /** What the bar offers, as shares of the size. */
 export const trackings = { min: -0.5, max: 2 };
+
+/** How wide a column of text is at most, in ems: lines longer than that are hard to follow. */
+const columnEms = 32;
+
+/** `content` in parts that a shape holds, cut between lines where there are any, or else between words. */
+function pieces({ text, spans = [] }: TextContent): TextContent[] {
+  const parts: TextContent[] = [];
+  for (let start = 0; start < text.length;) {
+    const rest = text.length - start <= maxTextLength;
+    const breakAt = (mark: string) => {
+      const at = text.lastIndexOf(mark, start + maxTextLength);
+      return at > start ? at : undefined;
+    };
+    const gap = rest ? undefined : (breakAt('\n') ?? breakAt(' '));
+    const end = rest ? text.length : (gap ?? start + maxTextLength);
+    const from = start;
+    parts.push({
+      text: text.slice(from, end),
+      spans: spans.filter((span) => span.end > from && span.start < end).map((span) => (
+        { ...span, start: Math.max(span.start, from) - from, end: Math.min(span.end, end) - from }
+      ))
+    });
+    start = gap === undefined ? end : gap + 1;
+  }
+
+  return parts;
+}
 
 const defaultSettings: TextSettings = {
   font: 'sans', size: 48, lineHeight: 1.2, align: 'left', bold: false, italic: false, underline: false, strike: false, tracking: 0

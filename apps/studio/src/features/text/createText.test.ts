@@ -449,6 +449,31 @@ it('says which fonts a text of a Photoshop document needs, and leaves it alone w
   expect(commands).toEqual([]);
 });
 
+it('sets text from elsewhere in the look of the next one, in as many shapes as it takes', async () => {
+  const { text, fonts, commands } = await mount();
+  await fonts.add([fileOf('stretch.ttf', stretchFont)]);
+  text.style({ size: 10 });
+  const line = `${'word '.repeat(99)}word\n`;
+  const long = line.repeat(50);
+  const { shapes, width, height } = (await text.column({
+    text: long, spans: [{ start: 0, end: 4, scale: 2, font: 'Stretch' }, { start: 19_000, end: long.length, weight: 700 }]
+  }, 200))!;
+  expect(shapes.map(({ geometry }) => geometry.text).join('\n')).toBe(long);
+  expect(shapes).toHaveLength(2);
+  expect(shapes[0]).toMatchObject({
+    fill: '#112233', matrix: [1, 0, 0, 1, 0, 0],
+    geometry: { size: 10, wraps: true, width: 200, spans: [{ start: 0, end: 4, size: 20, font: 'Stretch' }, { start: 19_000, weight: 700 }] }
+  });
+  // The next one starts where the one before ends, and what goes over the cut goes on in it.
+  expect(shapes[1]!.matrix[5]).toBe(shapes[0]!.geometry.height);
+  expect(shapes[1]!.geometry.spans).toMatchObject([{ start: 0, end: shapes[1]!.geometry.text.length, weight: 700 }]);
+  expect(height).toBeCloseTo(shapes[0]!.geometry.height + shapes[1]!.geometry.height);
+  expect(width).toBe(200);
+  // A wide view leaves lines that can be followed.
+  expect((await text.column({ text: 'word' }, 5000))!.width).toBe(320);
+  expect(commands).toEqual([]);
+});
+
 /** Both tools over a drawing that keeps every change at once, and the textarea they write with. */
 async function mount(answer?: Parameters<typeof serveFonts>[0], originals: PhotoshopText[] = []) {
   const [layers, setLayers] = createSignal<readonly VectorLayerView[]>([]);

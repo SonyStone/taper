@@ -45,6 +45,7 @@
     "@solid-primitives/virtual": "catalog:",
     "@solidjs/web": "catalog:",
     "harfbuzzjs": "catalog:",
+    "marked": "catalog:",
     "neverthrow": "catalog:",
     "solid-js": "catalog:",
     "typegpu": "^0.11.4",

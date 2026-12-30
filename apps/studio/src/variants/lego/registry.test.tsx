@@ -435,7 +435,7 @@ it('gives FileMenu only the five file commands, Edit layout and Interface, and c
       .sort()
   ).toEqual([
     'file.closePicture', 'file.copyPicture', 'file.download', 'file.exportPng', 'file.exportPsd', 'file.exportSvg', 'file.folder',
-    'file.import', 'file.openPicture', 'file.placeImage', 'file.sharePicture'
+    'file.import', 'file.openPicture', 'file.placeImage', 'file.placeText', 'file.sharePicture'
   ]);
   for (const [label, command] of [
     ['Save drawing', spies.fileDownload],

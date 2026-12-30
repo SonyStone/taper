@@ -142,6 +142,7 @@ export function createCatalogueFixture() {
     strokeBrushes: { use: async () => {} },
     lineArt: { canMake: () => false, make: async () => { throw new Error('There are no shapes here.'); }, find: () => undefined, use: () => {}, remove: async () => {} },
     trace: { view: () => undefined, canStart: off, start: async () => {}, update: async () => {}, finish: async () => undefined, release: () => {} },
+    twoLines: { view: () => undefined, start: () => {}, setKeepsSize: () => {}, back: () => {}, release: () => {} },
     bend: { view: () => undefined, start: async () => {}, setGrid: () => {}, finish: async () => undefined, release: () => {} },
     parallel: { view: () => undefined, start: async () => {}, update: () => {}, finish: () => undefined, release: () => {} },
     pencil: { setCuts: () => {} },

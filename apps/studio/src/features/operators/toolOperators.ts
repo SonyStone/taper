@@ -14,6 +14,7 @@ import { cornerKinds } from '@taperpaint/core/vectorCorners';
 import { maxShare, type LineWidth } from '../line-width';
 import type { ShapeGradient } from '../shape-gradient';
 import type { Bend } from '../bend';
+import type { TwoLines } from '../two-lines';
 import type { Parallel } from '../parallel';
 import { maxWarpCells } from '../transform';
 import type { Pen } from '../pen';
@@ -36,6 +37,7 @@ export type ToolOperatorContext = {
   fill: Pick<ReturnType<typeof createFill>, 'update'>;
   gradient: Pick<ReturnType<typeof createGradient>, 'fillSelection' | 'update'>;
   shapes: Pick<Shapes, 'active' | 'pick' | 'update' | 'chosen' | 'remove' | 'duplicate' | 'deselect' | 'combine' | 'canOrder' | 'order' | 'align' | 'canTurnBox' | 'turnBox' | 'setSeveral' | 'canOutline' | 'outline'>;
+  twoLines: Pick<TwoLines, 'start' | 'setKeepsSize' | 'back' | 'release'> & { view: () => ReturnType<TwoLines['view']> };
   bend: Pick<Bend, 'start' | 'setGrid' | 'finish' | 'release'> & { view: () => ReturnType<Bend['view']> };
   parallel: Pick<Parallel, 'start' | 'update' | 'finish' | 'release'> & { view: () => ReturnType<Parallel['view']> };
   trace: Pick<Trace, 'update' | 'finish' | 'release'> & {
@@ -467,6 +469,36 @@ export function createToolOperators(): readonly AnyOperator<ToolOperatorContext>
       label: 'Drop the parallel outline',
       when: (s) => s.parallel.view() !== undefined,
       run: (s) => s.parallel.release()
+    }),
+    localOperator({
+      id: 'twoLines.start',
+      label: 'Place by two lines',
+      description: 'Has the next line drawn on the selected shapes come to where the one after it is drawn: they move, turn and grow with it.',
+      when: (s) => s.shapes.chosen().length > 0,
+      run: (s) => {
+        s.shapes.update({ kind: 'select' });
+        s.chooseTool('shape');
+        s.twoLines.start();
+      }
+    }),
+    localOperator({
+      id: 'twoLines.configure',
+      label: 'Configure placing by two lines',
+      description: 'Chooses whether shapes placed by two lines keep their size and are only moved and turned.',
+      params: z.object({ keepsSize: z.boolean() }),
+      run: (s, { keepsSize }) => s.twoLines.setKeepsSize(keepsSize)
+    }),
+    localOperator({
+      id: 'twoLines.back',
+      label: 'Take back the first line',
+      when: (s) => s.twoLines.view() !== undefined,
+      run: (s) => s.twoLines.back()
+    }),
+    localOperator({
+      id: 'twoLines.release',
+      label: 'Leave the shapes where they are',
+      when: (s) => s.twoLines.view() !== undefined,
+      run: (s) => s.twoLines.release()
     }),
     localOperator({
       id: 'bend.start',

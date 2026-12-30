@@ -15,6 +15,7 @@ import { combineShapes, type Combination } from './combineShapes';
 import { commonAxes, fittingAxes, hasFreeAxes, withAxes } from './shapeAxes';
 import { canOutline, outlined, type Outlined } from './outlineShapes';
 import { boxAround, dragShape, drawnShape, freeHandle, isLine, touchesBox, turnOf, type ShapeHandle, type ShapeKind } from './shapeDrag';
+import { nearOutline } from './nearOutline';
 import { boxPlaces, snapLines, snapped, type SnapGuide } from './snapShapes';
 import type { VectorCommand } from './vectorEdit';
 
@@ -336,6 +337,24 @@ export function createShapes(options: {
 
       return settled;
     },
+    /** Shows the selected shapes as `matrix` moves, turns and scales them together, without keeping that. */
+    showPlaced(matrix: ShapeMatrix) {
+      const at = heldAll();
+      if (at) {
+        showAll(placedBy(at, matrix));
+      }
+    },
+    /** Keeps them so, as one undo step. */
+    putPlaced(matrix: ShapeMatrix): Promise<OperationSettlement> | undefined {
+      const at = heldAll();
+      return at && options.canEdit() ? putAll(placedBy(at, matrix)) : undefined;
+    },
+    /** Where on the outlines of the selected shapes, or of all `other` ones that show, a point near them snaps to, unless nothing is to snap. */
+    nearOutline(point: Point, own: boolean): Point | undefined {
+      const ids = new Set(heldAll()?.shapes.map(({ id }) => id));
+      const shapes = options.layers().flatMap(({ shapes }) => shapes.filter(({ id }) => ids.has(id) === own));
+      return currentSettings().snaps ? nearOutline(shapes, point, outlineReach / options.scale()) : undefined;
+    },
     /** A drag of a handle of the selected shape, or of the box around several, in document points; `done` keeps or drops the change. */
     dragHandle(handle: ShapeHandle, start: Point) {
       const at = heldAll();
@@ -356,8 +375,7 @@ export function createShapes(options: {
           if (around) {
             const box = dragShape(around, handle, start, point, even);
             const matrix = turnOf(around, box);
-            // As for a single shape, lines and rounded corners stay as wide as they are, but for those that a brush painted.
-            change = { ...at, box, by: matrix, shapes: at.shapes.map((shape) => (shape.stroke?.brush ? transformShape(shape, matrix) : placeShape(shape, multiplyMatrix(matrix, shape.matrix)))) };
+            change = { ...placedBy(at, matrix), box };
           } else {
             change = { ...at, shapes: [options.reflow?.(first!, handle, start, point) ?? dragShape(first!, handle, start, point, even, currentSettings().snaps ? snapReach / options.scale() : 0)] };
           }
@@ -484,6 +502,11 @@ export function createShapes(options: {
   /** The selected shapes that a change starts from, whatever is shown of them. */
   function heldAll(): PlacedShapes | undefined {
     return kept ?? stored();
+  }
+
+  /** `at` as `matrix` puts all of its shapes elsewhere. Lines and rounded corners stay as wide as they are, but for those that a brush painted. */
+  function placedBy(at: PlacedShapes, matrix: ShapeMatrix): PlacedShapes {
+    return { ...at, by: matrix, shapes: at.shapes.map((shape) => (shape.stroke?.brush ? transformShape(shape, matrix) : placeShape(shape, multiplyMatrix(matrix, shape.matrix)))) };
   }
 
   /** The same for one selected shape. */
@@ -909,6 +932,8 @@ function hollow({ fill: _, ...shape }: VectorShape): VectorShape {
 
 /** How far beside a shape a press still takes it, in CSS pixels. */
 const pressReach = 6;
+/** How far from an outline a point snaps to it, in CSS pixels. */
+const outlineReach = 10;
 /** How long a pen has to stay where it is to rest, in milliseconds: longer than between two moves of a slow one. */
 const restMs = 120;
 /** From how far something snaps, in CSS pixels. */

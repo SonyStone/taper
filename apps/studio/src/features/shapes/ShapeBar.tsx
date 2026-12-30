@@ -59,6 +59,8 @@ export function ShapeBar(props: {
   turned: boolean;
   canTurn: () => boolean;
   onTurn: () => void;
+  /** Puts the selected shapes in place by two lines. */
+  onTwoLines: () => void;
   /** Whether shapes snap to others. */
   snaps: boolean;
   onSnaps: (on: boolean) => void;
@@ -314,6 +316,14 @@ export function ShapeBar(props: {
                   )}
                 </For>
               </Show>
+              <FlyoutItem
+                icon="twoLines"
+                label="Place by two lines"
+                onClick={() => {
+                  props.onTwoLines();
+                  close();
+                }}
+              />
               <FlyoutItem icon="boxTurned" label="Box along the shape" switches checked={props.turned} disabled={!props.canTurn()} onClick={() => props.onTurn()} />
               <FlyoutItem icon="snap" label="Snap to others" switches checked={props.snaps} onClick={() => props.onSnaps(!props.snaps)} />
             </>

@@ -30,6 +30,7 @@ import { createAreas, createDivider } from '../areas';
 import { createLineWidth } from '../line-width';
 import { createShapeGradient } from '../shape-gradient';
 import { createBend } from '../bend';
+import { createTwoLines } from '../two-lines';
 import { createParallel } from '../parallel';
 import { createPen } from '../pen';
 import { createPencil } from '../pencil';
@@ -227,6 +228,13 @@ export function createSessionTools(options: {
     send: (command) => void engine.send(command)
   });
 
+  const twoLines = createTwoLines({
+    active: () => tool() === 'shape' && shapes.settings().kind === 'select' && !transform.active(),
+    shapes,
+    scale: () => camera.current().zoom,
+    canEdit: options.canStartEdit
+  });
+
   const bend = createBend({
     active: () => tool() === 'shape' && shapes.settings().kind === 'select' && !transform.active(),
     shapes,
@@ -362,6 +370,7 @@ export function createSessionTools(options: {
         await trace.start();
       }
     },
+    twoLines,
     bend,
     parallel,
     pen,

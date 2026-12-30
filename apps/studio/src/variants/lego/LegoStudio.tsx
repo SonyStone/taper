@@ -21,6 +21,7 @@ import { RecordingControls } from '../../features/recording';
 import { SelectionActions } from '../../features/selection';
 import { LineWidthControls } from '../../features/line-width';
 import { BendBar } from '../../features/bend';
+import { TwoLinesBar } from '../../features/two-lines';
 import { ParallelBar } from '../../features/parallel';
 import { TraceBar } from '../../features/trace';
 import { LineArtPicker } from '../../features/line-art';
@@ -666,6 +667,16 @@ export function LegoStudio(
                   />
                 )}
               </Show>
+              <Show when={!editing() && !session.tools.trace.view() && session.tools.twoLines.view()}>
+                {(view) => (
+                  <TwoLinesBar
+                    view={view()}
+                    area={actionArea()}
+                    onKeepsSize={(keepsSize) => void services.operators.dispatch('twoLines.configure', { keepsSize }, { source: 'session' })}
+                    onDrop={() => void services.operators.dispatch('twoLines.release', undefined, { source: 'session' })}
+                  />
+                )}
+              </Show>
               <Show when={!editing() && !session.tools.trace.view() && session.tools.bend.view()}>
                 {(view) => (
                   <BendBar
@@ -690,7 +701,7 @@ export function LegoStudio(
                   />
                 )}
               </Show>
-              <Show when={placesShapes(session.tools.tool()) && !session.canvas.transform.active() && !editing() && !session.tools.parallel.view() && !session.tools.bend.view() && !session.tools.trace.view()}>
+              <Show when={placesShapes(session.tools.tool()) && !session.canvas.transform.active() && !editing() && !session.tools.parallel.view() && !session.tools.bend.view() && !session.tools.twoLines.view() && !session.tools.trace.view()}>
                 <ShapeBar
                   ref={setShapeBar}
                   label={session.tools.tool() === 'text' ? 'Text' : 'Shapes'}
@@ -710,6 +721,7 @@ export function LegoStudio(
                   onOrder={(step) => void services.operators.dispatch('shape.order', { step }, { source: 'session' })}
                   turned={session.tools.shapes.hasTurnedBox()}
                   canTurn={session.tools.shapes.canTurnBox}
+                  onTwoLines={() => void services.operators.dispatch('twoLines.start', undefined, { source: 'session' })}
                   onTurn={() => void services.operators.dispatch('shape.turnBox', undefined, { source: 'session' })}
                   snaps={session.tools.shapes.settings().snaps}
                   onSnaps={(snaps) => void services.operators.dispatch('shape.configure', { snaps }, { source: 'session' })}

@@ -18,6 +18,7 @@ import { LineWidthOverlay } from '../line-width';
 import { CleanBar, PenBar, PenOverlay } from '../pen';
 import { PencilOverlay } from '../pencil';
 import { BendOverlay } from '../bend';
+import { TwoLinesOverlay } from '../two-lines';
 import { AreasOverlay } from '../areas';
 import { ReshapeOverlay } from '../reshape';
 import { ShapeGradientOverlay } from '../shape-gradient';
@@ -150,7 +151,7 @@ export function StageOverlays(props: {
   const session = untrack(() => props.session);
   const { camera, transform, selection, localUndo, marks } = session.canvas;
   const { size } = session.host;
-  const { areas, bend, current: brush, colorPicker, gradient, lineWidth, mixer, pen, pencil, quickShape, reshape, shapeGradient, shapes, text } = session.tools;
+  const { areas, bend, current: brush, colorPicker, gradient, lineWidth, mixer, pen, pencil, quickShape, reshape, shapeGradient, shapes, text, twoLines } = session.tools;
   const toScreen = (point: { x: number; y: number }) => worldToScreen(point, camera.camera(), size());
   const toDocument = (point: { x: number; y: number }) => screenToWorld(point, camera.current(), size());
   /** What the bar of the text tool leaves free. */
@@ -245,7 +246,7 @@ export function StageOverlays(props: {
       <Show when={placesShapes(session.tools.tool()) && !transform.active()}>
         <ShapeOverlay
           // With the text tool a shape is there to be written on, and its handles would be in the way.
-          shape={text.view() || text.lineOffer() === 'write' || bend.view() || pen.works() || pencil.view() || lineWidth.works() || reshape.view() || shapeGradient.works() || areas.view() ? undefined : shapes.framed()}
+          shape={text.view() || text.lineOffer() === 'write' || bend.view() || twoLines.view() || pen.works() || pencil.view() || lineWidth.works() || reshape.view() || shapeGradient.works() || areas.view() ? undefined : shapes.framed()}
           members={shapes.chosen()}
           box={shapes.box()}
           guides={shapes.guides()}
@@ -256,6 +257,7 @@ export function StageOverlays(props: {
           onDrag={shapes.dragHandle}
           draw={marks}
         />
+        <TwoLinesOverlay view={twoLines.view()} draw={marks} />
         <BendOverlay view={bend.view()} draw={marks} />
         <ReshapeOverlay view={reshape.view()} draw={marks} />
         <AreasOverlay view={areas.view()} draw={marks} />

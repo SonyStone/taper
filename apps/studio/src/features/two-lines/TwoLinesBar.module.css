@@ -1,0 +1,6 @@
+/* As wide for either text, so that nothing moves away from under the pen. */
+.note {
+  min-width: 200px;
+  padding: 0 8px;
+  white-space: nowrap;
+}

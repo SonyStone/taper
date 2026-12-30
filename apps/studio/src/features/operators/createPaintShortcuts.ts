@@ -209,6 +209,7 @@ export const paintKeymap: readonly ShortcutBinding[] = [
   // As Clip Studio's transparent color.
   { match: ({ plain, event, key }) => plain && !event.repeat && key === 'c', operator: 'color.setClear', lends: true },
   { match: ({ event }) => event.key === 'Escape', operator: 'trace.release', requireEnabled: true },
+  { match: ({ event }) => event.key === 'Escape', operator: 'twoLines.back', requireEnabled: true },
   { match: ({ event }) => event.key === 'Escape', operator: 'bend.release', requireEnabled: true },
   { match: ({ event }) => event.key === 'Escape', operator: 'parallel.release', requireEnabled: true },
   { match: ({ event }) => event.key === 'Escape', operator: 'shapeGradient.release', requireEnabled: true },

@@ -1,0 +1,181 @@
+import type { Camera } from '@taperpaint/core/camera';
+import { createDocument, TILE_BYTES } from '@taperpaint/core/document';
+import { createPaintRenderer } from '@taperpaint/core/gpu/renderer';
+
+/**
+ * Moves the view over a drawing of blended, clipped and masked layers and a folder that spans many tiles: a frame of a
+ * moving view takes over what the one before it drew, so it must have the pixels of the same view drawn afresh and
+ * blend only what came into view. What changes between two frames must show in the next one.
+ */
+export async function verifyPanReuse(report: (message: string) => void) {
+  const failures: string[] = [];
+  for (const base of [
+    { zoom: 1, angle: 0, mirrored: false },
+    { zoom: 1.7, angle: 0, mirrored: false },
+    { zoom: 0.4, angle: Math.PI / 6, mirrored: true }
+  ]) {
+    const { doc, ids } = drawing();
+    const moving = await open();
+    const fresh = await open();
+    /** The camera that shows the drawing `x` and `y` pixels further than the one before. */
+    const by = (camera: Camera, x: number, y: number): Camera => {
+      const [cos, sin] = [Math.cos(camera.angle), Math.sin(camera.angle)];
+      return {
+        ...camera,
+        x: camera.x - ((x * cos + y * sin) / camera.zoom) * (camera.mirrored ? -1 : 1),
+        y: camera.y - (-x * sin + y * cos) / camera.zoom
+      };
+    };
+    try {
+      let camera: Camera = { x: 300, y: 260, ...base };
+      await moving.settle(doc.layers, camera);
+      const label = `zoom ${base.zoom}${base.mirrored ? ', turned' : ''}`;
+      const compare = async (what: string) => {
+        const shown = await moving.pixels();
+        await fresh.settle(doc.layers, camera);
+        const difference = largest(shown, await fresh.pixels());
+        report(`${label}, ${what}: ${difference} from the same view drawn afresh`);
+        // The place of a pixel on the drawing is not the same number to the last bit in both.
+        if (difference > 1) {
+          failures.push(`${label}, ${what}: ${difference} levels`);
+        }
+      };
+
+      await moving.render(doc.layers, { ...camera, zoom: camera.zoom * 1.01 });
+      await moving.settle(doc.layers, camera);
+      const whole = moving.blended();
+      let blended = 0;
+      const steps = [[7, 0], [0, -9], [-12, 5], [3, 11], [-6, -8]] as const;
+      for (const [x, y] of steps) {
+        camera = by(camera, x, y);
+        await moving.render(doc.layers, camera);
+        blended += moving.blended();
+      }
+
+      const share = blended / steps.length / whole;
+      report(`${label}: a step blends ${(share * 100).toFixed(1)}% of the pixels of a whole view`);
+      if (!(share < 0.15)) {
+        failures.push(`${label}: a step blends ${(share * 100).toFixed(1)}% of the pixels of a whole view`);
+      }
+
+      await compare('after five steps');
+
+      doc.changeLayer({ type: 'update', id: ids.Wash!, patch: { opacity: 0.4 } });
+      camera = by(camera, 4, 4);
+      await moving.render(doc.layers, camera);
+      await compare('a layer faded with a step');
+
+      const changes = paint(doc, ids.Paper!, [40, 200, 90], (x, y) => 200 - Math.floor((x + y) / 4), ['0,0', '1,1']);
+      for (const view of [moving, fresh]) {
+        view.restore(changes, doc.layers);
+      }
+
+      camera = by(camera, -5, 2);
+      await moving.settle(doc.layers, camera);
+      await compare('paint under the layers with a step');
+
+      camera = by(camera, 200, 150);
+      await moving.settle(doc.layers, camera);
+      await compare('a long step');
+    } finally {
+      moving.destroy();
+      fresh.destroy();
+    }
+  }
+
+  if (failures.length) {
+    throw new Error(failures.join('\n'));
+  }
+}
+
+const side = 256;
+const span = [-1, 0, 1, 2, 3];
+const everywhere = span.flatMap((x) => span.map((y) => `${x},${y}`));
+
+/** Paper, a wash, Ink (Multiply) with Shade clipped to it, a Screen folder of two layers, and Top. */
+function drawing() {
+  const doc = createDocument();
+  const ids: Record<string, string> = { Paper: doc.activeId };
+  const add = (name: string, color: [number, number, number], alpha: (x: number, y: number) => number, parentId: string | null = null) => {
+    doc.changeLayer({ type: 'add', place: { parentId, side: 'above' } });
+    ids[name] = doc.activeId;
+    paint(doc, doc.activeId, color, alpha, everywhere);
+  };
+
+  paint(doc, doc.activeId, [250, 240, 220], (x) => 255 - Math.floor(x / 2), everywhere);
+  add('Wash', [30, 120, 200], (x, y) => (x * 3 + y) % 256);
+  add('Ink', [20, 60, 160], (x, y) => (x + y) % 256);
+  doc.changeLayer({ type: 'update', id: ids.Ink!, patch: { blend: 'multiply' } });
+  add('Shade', [200, 200, 40], (_x, y) => y);
+  doc.changeLayer({ type: 'update', id: ids.Shade!, patch: { clipping: true } });
+  doc.changeLayer({ type: 'add-group' });
+  const folder = doc.activeId;
+  doc.changeLayer({ type: 'update', id: folder, patch: { blend: 'screen' } });
+  add('Inside', [90, 90, 30], (x) => x, folder);
+  add('Inside above', [10, 160, 30], (_x, y) => 255 - y, folder);
+  add('Top', [255, 255, 255], (x, y) => (x * y) % 200);
+  return { doc, ids };
+}
+
+/** Fills the tiles `keys` of layer `layerId` with `color` at the alpha `alpha(x, y)`. Returns the changes. */
+function paint(
+  doc: ReturnType<typeof createDocument>, layerId: string, color: [number, number, number],
+  alpha: (x: number, y: number) => number, keys: readonly string[]
+) {
+  const pixels = new Uint8Array(TILE_BYTES);
+  for (let y = 0; y < 256; y++) {
+    for (let x = 0; x < 256; x++) {
+      const a = alpha(x, y);
+      pixels.set([...color.map((channel) => Math.round((channel * a) / 255)), a], (y * 256 + x) * 4);
+    }
+  }
+
+  const { tiles } = doc.layers.find((layer) => layer.id === layerId)!;
+  const changes = keys.map((key) => ({ layerId, key, before: tiles.get(key), after: pixels.slice() }));
+  doc.commit(changes);
+  return changes;
+}
+
+async function open() {
+  const errors: string[] = [];
+  const canvas = new OffscreenCanvas(side, side);
+  let refined = 0;
+  const renderer = await createPaintRenderer(canvas, (message) => errors.push(message), { virtualTexture: true, onRefine: () => refined++ });
+  type Layers = Parameters<typeof renderer.render>[0];
+  const render = async (layers: Layers, camera: Camera) => {
+    await renderer.render(layers, camera, { width: side, height: side }, 1);
+    await renderer.submitted();
+    if (errors.length) {
+      throw new Error(errors.join('\n'));
+    }
+  };
+
+  return {
+    render,
+    destroy: () => renderer.destroy(),
+    restore: renderer.restore,
+    blended: () => renderer.stats().blendedPixels,
+    /** Draws until every page is on the screen. */
+    async settle(layers: Layers, camera: Camera) {
+      let seen: number;
+      do {
+        seen = refined;
+        await render(layers, camera);
+        await renderer.whenOverviewIdle?.();
+      } while (seen !== refined);
+    },
+    async pixels() {
+      return (await renderer.readComposed()).data.slice();
+    }
+  };
+}
+
+/** The largest difference between two images in any channel. */
+function largest(a: ArrayLike<number>, b: ArrayLike<number>) {
+  let most = 0;
+  for (let index = 0; index < a.length; index++) {
+    most = Math.max(most, Math.abs(a[index]! - b[index]!));
+  }
+
+  return most;
+}

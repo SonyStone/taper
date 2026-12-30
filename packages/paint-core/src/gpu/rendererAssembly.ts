@@ -222,9 +222,10 @@ async function assemblePaintRenderer(
         createVirtualTexture(
           root,
           async (pixels) => (pixels instanceof Uint8Array ? pixels : options.readTile!(pixels)),
-          () => {
-            targets.invalidate();
-            options.onRefine?.();
+          (page) => {
+            if (targets.refine(page)) {
+              options.onRefine?.();
+            }
           },
           (error) => options.onError?.(error),
           options.overviewStorage,

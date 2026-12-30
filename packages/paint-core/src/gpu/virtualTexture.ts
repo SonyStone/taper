@@ -21,7 +21,8 @@ import { createCameraMotion } from './cameraMotion';
 export function createVirtualTexture(
   root: TgpuRoot,
   read: (data: TileData) => Promise<Uint8Array>,
-  changed: () => void,
+  /** Called when `page` came into the atlas, or will not come as it was asked for. */
+  changed: (page: VirtualPage) => void,
   failure: (error: unknown) => void,
   storage?: OverviewStorage,
   /** Whether magnified pixels blend smoothly rather than show as flat squares; see `fragment`. */
@@ -127,7 +128,7 @@ export function createVirtualTexture(
     entry.token = token;
     entries.set(key, entry);
     uploaded += pixels.byteLength;
-    changed();
+    changed(page);
     return true;
   };
   const pump = () => {
@@ -153,7 +154,8 @@ export function createVirtualTexture(
         .then((pixels) => work.run(() => queueRefinement(page, token, pixels, valid), valid, pixels.byteLength))
         .catch((error: unknown) => {
           if (error instanceof ObsoletePageError) {
-            if (!disposed) changed();
+            // A view that still misses the page asks for it again as it is drawn.
+            if (!disposed) changed(page);
             return;
           }
           failure(error);
@@ -315,6 +317,7 @@ export function createVirtualTexture(
     /** What this frame would show at the resolution of the screen, and how much of it each layer may. */
     let selections = new Map<string, VirtualPage[]>();
     let budget = 0;
+    let limited = false;
     /** Where a pan or zoom in progress heads, and what this frame planned, for loading ahead in `end`. */
     const motion = createCameraMotion();
     let planned: { layers: Layer[]; camera: Camera; size: ViewSize; scale: number } | undefined;
@@ -358,6 +361,10 @@ export function createVirtualTexture(
       get fallback() {
         return fallback;
       },
+      /** Whether some layer of the latest frame shows coarser than the screen could, for want of room. */
+      get limited() {
+        return limited;
+      },
       /** Pages that show every layer of the latest frame at the resolution of the screen. */
       get needed() {
         let pages = 0;
@@ -373,6 +380,8 @@ export function createVirtualTexture(
         selections = streams(layers) ? visiblePages(layers, camera, size, scale) : new Map();
         resizeAtlas(layers);
         budget = layerBudget(selections);
+        const lod = viewLod(camera.zoom, scale);
+        limited = !streams(layers) || [...selections.values()].some((pages) => pages.length > budget || (pages[0]?.level ?? lod) > lod);
         frame++;
         pageDemand.begin(pinned);
         draws = 0;
@@ -496,6 +505,12 @@ export function createVirtualTexture(
         loadAhead();
         pump();
       },
+      /** Whether `page` shows in the latest frame, or would in place of a coarser one or of nothing. */
+      showsBetter(page: VirtualPage) {
+        return selected.some((shown) =>
+          shown.layerId === page.layerId && (shown.level === page.level ? shown.x === page.x && shown.y === page.y : (!shown.resident || shown.fallback) && overlap(shown, page))
+        );
+      },
       /** Pages selected by this target's latest frame, with residency and fallback flags. */
       debug: () => selected,
       /** Detaches this target; its pending requests no longer keep loads valid. */
@@ -613,6 +628,13 @@ export function createVirtualTexture(
       instances.destroy();
     }
   };
+}
+
+/** Whether two pages of a layer have a part of the drawing in common: one is the other or lies in it. */
+function overlap(a: VirtualPage, b: VirtualPage) {
+  const [fine, coarse] = a.level < b.level ? [a, b] : [b, a];
+  const factor = 2 ** (coarse.level - fine.level);
+  return Math.floor(fine.x / factor) === coarse.x && Math.floor(fine.y / factor) === coarse.y;
 }
 
 /**

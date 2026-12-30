@@ -17,6 +17,7 @@ import type { createSelectionOverlay } from './selectionOverlay';
 import * as shader from './shaders';
 import { createViewDamage } from './viewDamage';
 import { createViewFallback } from './viewFallback';
+import type { VirtualPage } from '../virtualPages';
 import type { createVirtualTexture } from './virtualTexture';
 
 /**
@@ -65,6 +66,22 @@ export function createTargetViews(
       for (const target of targets.values()) {
         target.damage.invalidate();
       }
+    },
+
+    /**
+     * Forces a full rebuild of the targets that show `page` of the atlas or miss it. Returns whether there are any:
+     * many pages load for places that no view shows yet.
+     */
+    refine(page: VirtualPage) {
+      let any = false;
+      for (const target of targets.values()) {
+        if (target.pages()?.showsBetter(page)) {
+          target.damage.invalidate();
+          any = true;
+        }
+      }
+
+      return any;
     },
 
     /** Forces a full rebuild of every target after a change of how layers composite, which leaves their pixels. */
@@ -134,6 +151,11 @@ function createTargetView(
     fallback: deps.virtual ? createViewFallback(root) : undefined,
     /** Camera and size of the last presented frame whose pages were all resident. */
     complete: undefined as { camera: Camera; size: ViewSize } | undefined,
+    /**
+     * How `view.composed` was drawn, while it is all that a frame drawn afresh there would show: `appearance` is what
+     * its signature has besides the camera.
+     */
+    shown: undefined as { appearance: string; camera: Camera; size: ViewSize; pixels: ViewSize } | undefined,
     /** Signature of the last presented camera and backing size. */
     presented: '',
     /** Presented signature whose brush preview stays on screen until its refreshed overview is resident. */
@@ -163,6 +185,7 @@ function createTargetView(
       }
 
       this.complete = undefined;
+      this.shown = undefined;
       this.view?.destroy();
       canvas.width = width;
       canvas.height = height;

@@ -320,6 +320,7 @@ function testTarget() {
       resolveOf: () => ({}),
       present: {},
       dropBelow: () => {},
+      refinesShapes: () => false,
       keepShapes: () => {}
     },
     damage,

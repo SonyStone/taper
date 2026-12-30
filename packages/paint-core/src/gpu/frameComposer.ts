@@ -21,6 +21,7 @@ import * as shader from './shaders';
 import type { TargetView, ViewTexture, ViewTextures } from './targetView';
 import { clearAttachment } from './tileTextures';
 import type { DamagePlan } from './viewDamage';
+import { shiftedView, uncovered } from './viewShift';
 import type { createVirtualTexture } from './virtualTexture';
 
 type LayerDrawDependencies = Parameters<typeof createFrameLayerDraw>[1];
@@ -65,6 +66,8 @@ type FrameState = {
   refinementUploads: number;
   refining: boolean;
   held: boolean;
+  /** The image of an earlier frame shows here at another place, and only what it left open is composited. */
+  shifted: boolean;
   /** Whether fallback reprojection should follow a partial resolve. Snapshotted alongside `held`. */
   reproject: boolean;
 };
@@ -168,7 +171,7 @@ export function createFrameComposer(
         stack.clear(frame, composition.image, clip, plan.full);
       }
     },
-    'compose-layers': compose,
+    'compose-layers': (state, clip) => compose(state, clip),
     'resolve-viewport': resolve,
     'present-viewport': present,
     'schedule-present-callback'(state) {
@@ -186,23 +189,7 @@ export function createFrameComposer(
     {
       stackTextures: {
         lifetime: 'transient',
-        acquire(state) {
-          const [layer] = state.layers;
-          if (state.layers.length === 1 && layer?.visible && layer.opacity === 1 && (layer.fill ?? 1) === 1 && layer.blend === 'normal' &&
-              isFlatStack(state.layers) && !shownMask(layer)) {
-            state.composition = { layer, image: state.view.entries.layer };
-            return () => {
-              state.composition = undefined;
-            };
-          }
-
-          const pool = state.view.compositionPool.open();
-          state.composition = { pool, image: pool.take() };
-          return () => {
-            pool.close();
-            state.composition = undefined;
-          };
-        }
+        acquire: openComposition
       },
       blendedStack: { lifetime: 'transient' },
       composed: { lifetime: 'persistent', valid: ({ plan }) => !plan.region },
@@ -267,11 +254,19 @@ export function createFrameComposer(
         : target.resize(width, height);
     // An exact frame reads whole tiles: it leaves the pages of what the view shows alone.
     const pages = exact ? undefined : target.pages();
+    const pixels = { width, height };
+    // Frames of a moving view lie whole pixels apart, so that one can take over what the one before it drew.
+    const shift = exact || !target.shown ? undefined : shiftedView(target.shown, camera, { size, pixels });
+    camera = shift?.camera ?? camera;
     const cameraSignature = viewSignature(camera, size, width, height);
     // An exact render, for an export or a capture, never shows the overlay, nor does a mask on the move.
     const overlay = exact || deps.floating.masked() ? undefined : deps.overlay();
-    const signature = `${exact}|${deps.virtual?.uploadedBytes() ?? ''}|${cameraSignature}|${compositionSignature(layers)}${overlay ? `|overlay${maskSignature(overlay.mask)}` : ''}`;
-    const plan = target.damage.plan(signature, camera, size, { width, height });
+    const appearance = `${exact}|${compositionSignature(layers)}${overlay ? `|overlay${maskSignature(overlay.mask)}` : ''}`;
+    const signature = `${cameraSignature}|${appearance}`;
+    const damage = target.damage.plan(signature, camera, size, pixels);
+    const inHand = !!stroke.current || deps.floating.layerId() !== undefined;
+    const open = shift && damage.full && damage.untouched && !inHand && target.shown?.appearance === appearance ? uncovered(shift.x, shift.y, pixels) : [];
+    const plan = open.length ? { ...damage, full: false, region: open.at(-1) } : damage;
     const { region } = plan;
     stats.previewTileDraws = 0;
     stats.sourceTileDraws = 0;
@@ -279,7 +274,7 @@ export function createFrameComposer(
     stats.scratchTextures = 0;
     stats.blendedPixels = 0;
     stats.reusedLayers = 0;
-    stats.viewportUpdate = { full: plan.full, pixels: region ? region.width * region.height : 0 };
+    stats.viewportUpdate = { full: plan.full, pixels: (open.length ? open : region ? [region] : []).reduce((sum, part) => sum + part.width * part.height, 0) };
 
     // Resource recycling and helpers that submit their own work can flush this shared batch early.
     const frame = commandBatch(device);
@@ -309,11 +304,26 @@ export function createFrameComposer(
       refinementUploads: 0,
       refining: false,
       held: false,
-      reproject: false
+      reproject: false,
+      shifted: open.length > 0
     };
+    target.shown = undefined;
 
     const endFrame = deps.virtual?.beginFrame();
     try {
+      if (shift && open.length) {
+        moveComposed(state, shift.x, shift.y);
+        for (const part of open.slice(0, -1)) {
+          const close = openComposition(state);
+          runPass['clear-composition'](state, part);
+          await compose(state, part, false);
+          resolve(state, part);
+          // The next part writes the same settings and instances.
+          frame.flush();
+          close();
+        }
+      }
+
       await execution.run(state, { x: 0, y: 0, width, height }, region, {
         profiler: profile,
         onPass: passes && (({ name, inputs, outputs }) => { passes.push({ name, inputs, outputs }); })
@@ -329,6 +339,10 @@ export function createFrameComposer(
           endFrame?.(refinementAllowance(state));
         }
       }
+    }
+
+    if (!exact && !overlay && !inHand && !state.refining && !state.held && !pages?.limited && !view.refinesShapes()) {
+      target.shown = { appearance, camera: { ...camera }, size: { ...size }, pixels };
     }
 
     if (state.swapchain) {
@@ -357,7 +371,38 @@ export function createFrameComposer(
     }
   }
 
-  async function compose(state: FrameState, region: RenderClip) {
+  /** Lends `state` the images its layers blend into. Returns what gives them back. */
+  function openComposition(state: FrameState) {
+    const [layer] = state.layers;
+    if (state.layers.length === 1 && layer?.visible && layer.opacity === 1 && (layer.fill ?? 1) === 1 && layer.blend === 'normal' &&
+        isFlatStack(state.layers) && !shownMask(layer)) {
+      state.composition = { layer, image: state.view.entries.layer };
+      return () => {
+        state.composition = undefined;
+      };
+    }
+
+    const pool = state.view.compositionPool.open();
+    state.composition = { pool, image: pool.take() };
+    return () => {
+      pool.close();
+      state.composition = undefined;
+    };
+  }
+
+  /** Moves what the view shows by `x` and `y` backing pixels, by way of the scratch image of a layer. */
+  function moveComposed({ frame, view }: FrameState, x: number, y: number) {
+    const size = [view.width - Math.abs(x), view.height - Math.abs(y)];
+    const composed = root.unwrap(view.composed);
+    const scratch = root.unwrap(view.entries.layer.texture);
+    const from = [Math.max(0, -x), Math.max(0, -y)];
+    const encoder = frame.encoder();
+    encoder.copyTextureToTexture({ texture: composed, origin: from }, { texture: scratch, origin: from }, size);
+    encoder.copyTextureToTexture({ texture: scratch, origin: from }, { texture: composed, origin: [Math.max(0, x), Math.max(0, y)] }, size);
+  }
+
+  /** Composites the layers in `region`. Pages that did not come in are asked for with the `last` region of a frame. */
+  async function compose(state: FrameState, region: RenderClip, last = true) {
     const { target, frame, view, layers, pages, camera, size, scale, exact, overlay, cameraSignature } = state;
     const stream = !!deps.virtual?.streams(layers);
     const composition = state.composition!;
@@ -391,9 +436,13 @@ export function createFrameComposer(
       stack.copyRegion(frame, await sources.drawMask(overlay.mask), view.overlay().image, region);
     }
 
-    pages?.end();
-    state.refining = !exact && !!pages?.debug().some((page) => !page.resident || page.fallback);
-    state.reproject = state.refining && !deps.stroke.current;
+    if (last) {
+      pages?.end();
+    }
+
+    state.refining ||= !exact && !!pages?.debug().some((page) => !page.resident || page.fallback);
+    // The rest of a shifted view is drawn already, and what it left open an earlier image does not show either.
+    state.reproject = state.refining && !deps.stroke.current && !state.shifted;
     state.held = state.reproject && target.hold === cameraSignature;
   }
 
@@ -406,8 +455,7 @@ export function createFrameComposer(
       return undefined;
     }
 
-    // Besides pixels changing, a page may come in.
-    const context = `${plan.content}|${deps.virtual?.uploadedBytes() ?? ''}|${linear}|${cameraSignature}`;
+    const context = `${plan.content}|${linear}|${cameraSignature}`;
     const memory = target.memory.plan(context, layers.map(layerSignature), layers);
     stats.reusedLayers = memory.from;
     if (!target.memory.active) {
@@ -437,6 +485,10 @@ export function createFrameComposer(
       // Reprojection submits its own pass, which must draw over the resolved region.
       frame.flush();
       target.fallback?.draw(root.unwrap(view.composed), camera, size);
+    }
+
+    if (state.shifted) {
+      target.complete = undefined;
     }
 
     if (!refining) {

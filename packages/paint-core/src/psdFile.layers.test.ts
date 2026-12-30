@@ -1,7 +1,8 @@
+import * as codec from '@taperpaint/psd';
 import { readPsdLayers } from '@taperpaint/psd';
 import { openPsd } from '@taperpaint/psd/viewer';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { defaultCamera } from './camera';
 import { createDocument, type DocumentNode, type Layer } from './document';
 import { frameContents, type LayerFrame } from './frame';
@@ -26,6 +27,8 @@ const samples = Object.fromEntries(
     return files.map((name) => [name, new Uint8Array(readFileSync(new URL(name, url)))] as const);
   })
 );
+vi.mock('@taperpaint/psd', async (original) => ({ ...(await original<typeof codec>()) }));
+
 const read = async (data: TileData) => data as Uint8Array;
 const view = { width: 100, height: 100 };
 const open = (name: string) => readPsdFile(new Blob([samples[name] as Uint8Array<ArrayBuffer>]), view);
@@ -33,6 +36,33 @@ const bytesOf = async (blob: Blob) => new Uint8Array(await blob.arrayBuffer());
 type Drawing = Awaited<ReturnType<typeof readPsdFile>>;
 
 describe('Photoshop documents as drawings', () => {
+  it('stores each layer before the next is read, for their pixels together may be more than there is memory for', async () => {
+    const steps: string[] = [];
+    const { openPsdLayers } = codec;
+    const opened = vi.spyOn(codec, 'openPsdLayers').mockImplementation(async (bytes) => {
+      const reading = await openPsdLayers(bytes);
+      return { ...reading, contents: (index) => (steps.push(`read ${reading.outline.nodes[index]!.name}`), reading.contents(index)) };
+    });
+    const file = new Blob([samples['adjustment-stack.psd'] as Uint8Array<ArrayBuffer>]);
+    const { layers } = await readPsdFile(file, view, async (pixels) => (steps.push('store'), pixels));
+    opened.mockRestore();
+
+    const course = steps.filter((step, index) => step !== 'store' || steps[index - 1] !== 'store');
+    expect(course.slice(0, -1)).toEqual(layers.flatMap(({ name, tiles }) => [`read ${name}`, ...(tiles.size ? ['store'] : [])]));
+  });
+
+  it('says that a document is too large, and opens the next one', async () => {
+    const bytes = samples['adjustment-stack.psd']!.slice();
+    const numbers = new DataView(bytes.buffer);
+    // The bounds of the first layer record, after the color mode data, the resources and the count of layers.
+    const resources = 30 + numbers.getUint32(26);
+    const record = resources + 4 + numbers.getUint32(resources) + 4 + 4 + 2;
+    numbers.setInt32(record + 8, 60_000);
+    numbers.setInt32(record + 12, 60_000);
+    await expect(readPsdFile(new Blob([bytes]), view)).rejects.toThrow('This Photoshop document is too large to open here.');
+    expect((await open('adjustment-stack.psd')).layers).toHaveLength(5);
+  });
+
   it('opens a smart object with its picture, and saves it as one wherever it went', async () => {
     const drawing = await open('smart-object.psd');
     const layer = drawing.layers.find(({ smartObject }) => smartObject)!;

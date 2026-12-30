@@ -3,6 +3,7 @@
 export const memory: WebAssembly.Memory;
 export const __wbg_psdallocationcontext_free: (a: number, b: number) => void;
 export const __wbg_psdeditorsession_free: (a: number, b: number) => void;
+export const __wbg_psdlayershandle_free: (a: number, b: number) => void;
 export const __wbg_psdpreparedsave_free: (a: number, b: number) => void;
 export const __wbg_psdsourcehandle_free: (a: number, b: number) => void;
 export const checkPhotoshop26Save: (a: number, b: number, c: number, d: number) => [number, number, number];
@@ -22,7 +23,7 @@ export const psdEffectReach: (a: any) => [number, number, number];
 export const psdLinkedFile: (a: number, b: number, c: number, d: number) => [number, number, number];
 export const psdPicture: (a: number, b: number) => [number, number, number];
 export const psdResourcesWithBlending: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
-export const psdSavedPicture: (a: number, b: number) => [number, number, number];
+export const psdSavedPicture: (a: any) => [number, number, number];
 export const psdSettingsTable: (a: any) => [number, number, number];
 export const psdallocationcontext_new: (a: any) => [number, number, number];
 export const psdallocationcontext_retainedBytes: (a: number) => bigint;
@@ -66,6 +67,10 @@ export const psdeditorsession_selectedComp: (a: number) => [number, number, numb
 export const psdeditorsession_setCmykPhotoFilter: (a: number, b: any, c: any, d: any) => [number, number, number];
 export const psdeditorsession_setText: (a: number, b: number, c: number, d: number, e: any) => [number, number, number];
 export const psdeditorsession_sourceSnapshot: (a: number) => [number, number, number];
+export const psdlayershandle_contents: (a: number, b: number) => [number, number, number];
+export const psdlayershandle_open: (a: any) => [number, number, number];
+export const psdlayershandle_outline: (a: number) => [number, number, number];
+export const psdlayershandle_source: (a: number) => [number, number, number];
 export const psdpreparedsave_dispose: (a: number) => void;
 export const psdpreparedsave_nextChunk: (a: number, b: number) => [number, number, number, number];
 export const psdpreparedsave_revision: (a: number) => bigint;
@@ -78,7 +83,6 @@ export const psdsourcehandle_savedRegion: (a: number, b: any, c: number, d: numb
 export const psdsourcehandle_writeUnchanged: (a: number, b: any, c: any) => [number, number];
 export const rasterizeCff2Strong: (a: number, b: number, c: any, d: any, e: number, f: number, g: number) => [number, number, number];
 export const readPsd: (a: number, b: number) => [number, number, number];
-export const readPsdLayers: (a: number, b: number) => [number, number, number];
 export const readPsdMetadataQueries: (a: number, b: number) => [number, number, number];
 export const readPsdSource: (a: number, b: number) => [number, number, number];
 export const readTypeFontMetrics26: (a: number, b: number, c: number) => [number, number, number];

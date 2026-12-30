@@ -11,6 +11,8 @@ export type {
   PsdLayeredDocument,
   PsdLayerEffect,
   PsdLayerNode,
+  PsdLayersOutline,
+  PsdNodeContents,
   PsdNodeMask,
   PsdSmartObject,
   PsdText,
@@ -23,8 +25,32 @@ export type {
  * Loads the codec on first use. Throws a readable error for damaged files.
  */
 export async function readPsdLayers(bytes: ArrayBuffer | Uint8Array): Promise<PsdLayeredDocument> {
+  const reading = await openPsdLayers(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes));
+  try {
+    const { nodes, ...document } = reading.outline;
+    const read = nodes.map((node, index) => ({ ...node, ...reading.contents(index) }));
+    const source = reading.source();
+    return { ...document, nodes: read, ...(source && { source }) };
+  } finally {
+    reading.close();
+  }
+}
+
+/**
+ * Opens a document as {@link readPsdLayers} does, to read its nodes one by one: the pixels of all layers together can be
+ * many times the file and more than the codec has memory for. `contents` gives those of a node once, and `source`, after
+ * the contents of every node, ends the reading. Throws a `PsdAllocationError`, as `contents` does, when the codec has no
+ * memory for the file; it can go on with others then. Call `close` in the end, also after an error.
+ */
+export async function openPsdLayers(bytes: Uint8Array) {
   const codec = await loadPsd();
-  return codec.readPsdLayers(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes));
+  const handle = codec.PsdLayersHandle.open(bytes);
+  return {
+    outline: handle.outline(),
+    contents: (index: number) => handle.contents(index),
+    source: () => handle.source(),
+    close: () => handle.free()
+  };
 }
 
 /**

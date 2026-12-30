@@ -3,6 +3,7 @@
 export const memory: WebAssembly.Memory;
 export const __wbg_psddocumenthandle_free: (a: number, b: number) => void;
 export const __wbg_psdfontlibrary_free: (a: number, b: number) => void;
+export const __wbg_psdlayershandle_free: (a: number, b: number) => void;
 export const __wbg_psdsourcehandle_free: (a: number, b: number) => void;
 export const __wbg_renderedimage_free: (a: number, b: number) => void;
 export const computeTypeGlyphInk26: (a: any, b: any, c: number, d: number) => [number, number, number, number];
@@ -20,7 +21,7 @@ export const psdEffectReach: (a: any) => [number, number, number];
 export const psdLinkedFile: (a: number, b: number, c: number, d: number) => [number, number, number];
 export const psdPicture: (a: number, b: number) => [number, number, number];
 export const psdResourcesWithBlending: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
-export const psdSavedPicture: (a: number, b: number) => [number, number, number];
+export const psdSavedPicture: (a: any) => [number, number, number];
 export const psdSettingsTable: (a: any) => [number, number, number];
 export const psddocumenthandle_difference: (a: number, b: number) => [number, number, number];
 export const psddocumenthandle_documentFonts: (a: number, b: number) => any;
@@ -54,6 +55,10 @@ export const psdfontlibrary_addActiveFace: (a: number, b: number, c: number, d: 
 export const psdfontlibrary_fonts: (a: number) => any;
 export const psdfontlibrary_new: () => number;
 export const psdfontlibrary_setHyphenationDictionary: (a: number, b: number, c: number) => [number, number];
+export const psdlayershandle_contents: (a: number, b: number) => [number, number, number];
+export const psdlayershandle_open: (a: any) => [number, number, number];
+export const psdlayershandle_outline: (a: number) => [number, number, number];
+export const psdlayershandle_source: (a: number) => [number, number, number];
 export const psdsourcehandle_info: (a: number) => [number, number, number];
 export const psdsourcehandle_layerInfo: (a: number, b: any) => [number, number, number];
 export const psdsourcehandle_layerRegion: (a: number, b: number, c: any, d: number, e: number, f: any) => [number, number, number];
@@ -63,7 +68,6 @@ export const psdsourcehandle_savedRegion: (a: number, b: any, c: number, d: numb
 export const psdsourcehandle_writeUnchanged: (a: number, b: any, c: any) => [number, number];
 export const rasterizeCff2Strong: (a: number, b: number, c: any, d: any, e: number, f: number, g: number) => [number, number, number];
 export const readPsd: (a: number, b: number) => [number, number, number];
-export const readPsdLayers: (a: number, b: number) => [number, number, number];
 export const readPsdMetadataQueries: (a: number, b: number) => [number, number, number];
 export const readPsdSource: (a: number, b: number) => [number, number, number];
 export const readTypeFontMetrics26: (a: number, b: number, c: number) => [number, number, number];

@@ -2,14 +2,15 @@ import {
   decoratePsdLayers,
   markPsdBlending,
   psdAdjustmentTable,
+  openPsdLayers,
   psdSavedPicture,
-  readPsdLayers,
   writePsd,
   type PsdDocument,
   type PsdEmbeddedFile,
   type PsdLayer,
   type PsdLayerDecoration,
   type PsdLayerNode,
+  type PsdLayersOutline,
   type PsdNewDocumentContext,
   type PsdNodeMask,
   type PsdText
@@ -512,8 +513,8 @@ export async function isPsdFile(file: Blob) {
  * Photoshop last drew them. What the canvas does not show is named in each node's `psd`, and `psdSource` keeps it for
  * `writePsdFile`. `capture` stores each tile, as for `readPaintFile`, and `onLayer` gets every layer that has some, with
  * these unpacked, before the next is cut. `onPicture` gets the flattened image that the document was
- * saved with before any layer is read, if there is a real one. Throws `readPsdLayers`' errors for documents it cannot
- * open, and for more layers or folders than a drawing holds.
+ * saved with before any layer is read, if there is a real one. Throws `openPsdLayers`' errors for documents it cannot
+ * open, and for one too large for the codec's memory, and for more layers or folders than a drawing holds.
  */
 export async function readPsdFile(
   file: Blob,
@@ -541,7 +542,36 @@ export async function readPsdFile(
     await onPicture(picture);
   }
 
-  const psd = await readPsdLayers(bytes);
+  const reading = await openPsdLayers(bytes).catch(tooLarge);
+  try {
+    return await readDrawing(reading, file, view, capture, allocateId, onLayer);
+  } catch (error) {
+    return tooLarge(error);
+  } finally {
+    reading.close();
+  }
+}
+
+/** Says of a file that the codec has no memory for what a person can do about it; other errors go on as they are. */
+function tooLarge(error: unknown): never {
+  if (isTooLarge(error)) {
+    throw new Error('This Photoshop document is too large to open here. It may open after it is saved with fewer or smaller layers.', { cause: error });
+  }
+
+  throw error;
+}
+
+/** Whether the codec had no memory for what it was asked, after which it goes on with other files. */
+function isTooLarge(error: unknown) {
+  return error instanceof Error && error.name === 'PsdAllocationError';
+}
+
+/** The drawing of `readPsdFile`, whose layers are read, cut and stored one after another. */
+async function readDrawing(
+  reading: Awaited<ReturnType<typeof openPsdLayers>>, file: Blob, view: ViewSize, capture: (pixels: Uint8Array) => Promise<TileData>,
+  allocateId: () => string, onLayer: Parameters<typeof readPsdFile>[4]
+): ReturnType<typeof readPsdFile> {
+  const psd = reading.outline;
   const count = psd.nodes.filter(({ group }) => !group).length;
   if (count > MAX_LAYERS || psd.nodes.length - count > MAX_FOLDERS) {
     throw new Error(
@@ -550,7 +580,7 @@ export async function readPsdFile(
   }
 
   const ids = psd.nodes.map(allocateId);
-  const { width, height, depth, mode, source } = psd;
+  const { width, height, depth, mode } = psd;
   const psdCorner = { left: 0, top: 0 };
   const frame: LayerGroup | undefined = psd.nodes.some(({ artboard }) => artboard) ? undefined : {
     kind: 'group',
@@ -562,14 +592,35 @@ export async function readPsdFile(
     frame: { left: 0, top: 0, width, height, clips: true, psdCorner }
   };
   const artboardFrame = ({ left, top, width, height }: NonNullable<PsdLayerNode['artboard']>): LayerFrame => ({ left, top, width, height, clips: true, psdCorner, artboard: true });
+  const contents: { mask?: LayerMask; tiles: Map<string, TileData> }[] = [];
+  for (const [index, { group }] of psd.nodes.entries()) {
+    const { left, top, width, height, pixels, mask: coverage } = reading.contents(index);
+    const mask = coverage && (await readMask(coverage, allocateId(), capture));
+    const tiles = new Map<string, TileData>();
+    contents.push({ tiles, ...(mask && { mask }) });
+    if (group) {
+      continue;
+    }
+
+    const cut = imageTiles(new Uint8ClampedArray(pixels.buffer, pixels.byteOffset, pixels.length), width, height, left, top);
+    for (const [key, tile] of cut) {
+      tiles.set(key, await capture(packTile(tile)));
+    }
+
+    if (cut.size) {
+      await onLayer?.({ id: ids[index]!, tiles }, cut);
+    }
+  }
+
+  const psdSource = reading.source();
   const nodes: DocumentNode[] = [];
   for (const [index, source] of psd.nodes.entries()) {
     const parentId = source.parent === undefined ? frame?.id : ids[source.parent]!;
-    const mask = source.mask && (await readMask(source.mask, allocateId(), capture));
+    const { mask, tiles } = contents[index]!;
     // Without the source an adjustment has no settings to show or save: it opens as an empty layer.
     const adjustment =
-      source.content === 'adjustment' && psd.source && source.record !== undefined
-        ? await readTable(psd.source, source.record)
+      source.content === 'adjustment' && psdSource && source.record !== undefined
+        ? await readTable(psdSource, source.record)
         : undefined;
     const origin = psdOrigin(source, adjustment === noChange);
     const common = {
@@ -595,25 +646,12 @@ export async function readPsdFile(
       continue;
     }
 
-    const tiles = new Map<string, TileData>();
-    const pixels = new Uint8ClampedArray(source.pixels.buffer, source.pixels.byteOffset, source.pixels.length);
-    const cut = imageTiles(pixels, source.width, source.height, source.left, source.top);
-    for (const [key, tile] of cut) {
-      tiles.set(key, await capture(packTile(tile)));
-    }
-
-    if (cut.size) {
-      await onLayer?.({ id: common.id, tiles }, cut);
-    }
-
-    // Let the codec's copy go before the next layer is cut.
-    source.pixels = new Uint8Array();
     nodes.push({
       ...common,
       blend: paintBlend(source.blend),
       ...(source.transparencyLocked ? { alphaLock: true } : {}),
       ...(source.clipping ? { clipping: true } : {}),
-      ...(source.smartObject && psd.source ? { smartObject: linkedObject(source.smartObject) } : {}),
+      ...(source.smartObject && psdSource ? { smartObject: linkedObject(source.smartObject) } : {}),
       ...(adjustment ? { adjustment, ...(source.settings ? { adjustmentSettings: source.settings } : {}) } : {}),
       tiles
     });
@@ -637,9 +675,9 @@ export async function readPsdFile(
       ...(depth > 8 ? { depth } : {}),
       ...(mode === 3 ? {} : { mode: colorModes[mode] ?? 'another color mode' }),
       notShown: nodes.filter(({ psd }) => psd?.effects || psd?.hidden).length,
-      flattened: source ? 0 : psd.nodes.filter(({ content, undrawnEffects }) => content !== 'pixels' || undrawnEffects.length).length
+      flattened: psdSource ? 0 : psd.nodes.filter(({ content, undrawnEffects }) => content !== 'pixels' || undrawnEffects.length).length
     },
-    ...(source ? { psdSource: { width, height, length: source.length, pieces: await Promise.all(cutBytes(source).map(capture)) } } : {})
+    ...(psdSource ? { psdSource: { width, height, length: psdSource.length, pieces: await Promise.all(cutBytes(psdSource).map(capture)) } } : {})
   };
 }
 
@@ -647,7 +685,14 @@ export async function readPsdFile(
 export type SavedPicture = { nodes: DocumentNode[]; camera: Camera };
 
 async function savedPicture(bytes: Uint8Array, view: ViewSize, allocateId: () => string): Promise<SavedPicture | undefined> {
-  const picture = await psdSavedPicture(bytes);
+  const picture = await psdSavedPicture(bytes).catch((error: unknown) => {
+    if (isTooLarge(error)) {
+      // Its reading tells whether there is memory for the document itself.
+      return undefined;
+    }
+
+    throw error;
+  });
   if (!picture) {
     return undefined;
   }
@@ -743,7 +788,7 @@ const noChange: ColorTable = {
 };
 
 /** What a node of the file is beyond a painted layer; nothing for a file without a source to put it back from. */
-function psdOrigin(node: PsdLayerNode, unknownAdjustment: boolean): PsdOrigin | undefined {
+function psdOrigin(node: PsdLayersOutline['nodes'][number], unknownAdjustment: boolean): PsdOrigin | undefined {
   if (node.record === undefined) {
     return undefined;
   }

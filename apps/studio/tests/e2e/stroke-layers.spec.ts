@@ -47,10 +47,7 @@ test('what is painted on a layer of strokes stays strokes, painted as on a layer
 test('a stroke takes its brush of images along with the drawing, whatever becomes of the brush', async ({ paint }) => {
   const { page } = paint;
   await paint.goto();
-  const { bytes } = await sampledBrushArchive('diamond', 'Diamond');
-  await page.evaluate((bytes) => window.__paintDebug!.dispatch('brush.importFile', {
-    file: new File([new Uint8Array(bytes)], 'diamond.paintbrush', { type: 'application/zip' })
-  }), [...bytes]);
+  await importBrush(paint, 'diamond');
   await dispatch(paint, 'color.set', { color: '#ff0000' });
   await dispatch(paint, 'layer.addStrokes');
   await paint.waitSettled();
@@ -147,19 +144,7 @@ test('a stroke stays in view in every frame as the pen lifts, while it is dragge
   await mouse.down();
   await mouse.move(600, 300, { steps: 10 });
   await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-  await page.evaluate(() => {
-    const canvas = document.querySelector('main canvas') as HTMLCanvasElement;
-    const probe = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true })!;
-    const seen: number[] = [];
-    Object.assign(window, { seen });
-    const scale = canvas.width / canvas.clientWidth;
-    const look = () => {
-      probe.drawImage(canvas, 340 * scale, 304 * scale, 1, 1, 0, 0, 1, 1);
-      seen.push(probe.getImageData(0, 0, 1, 1).data[0]!);
-      requestAnimationFrame(look);
-    };
-    requestAnimationFrame(look);
-  });
+  await watchPixel(paint, 340, 304);
   await mouse.move(800, 300, { steps: 10 });
   await mouse.up();
   await paint.waitSettled();
@@ -191,6 +176,57 @@ test('a stroke stays in view in every frame as the pen lifts, while it is dragge
   // The dark paint, never the pale paper under it.
   expect(seen.filter((red) => red > 120)).toEqual([]);
 });
+
+test('a stroke of very many marks stays in view while it is painted as the one to keep', async ({ paint }) => {
+  const { page } = paint;
+  const { mouse } = page;
+  await paint.goto();
+  // Marks far closer than the brush is wide, as those of a pencil, take longer than a frame to paint.
+  await importBrush(paint, 'dense', 0.01);
+  await dispatch(paint, 'brush.setSize', { size: 24 });
+  await dispatch(paint, 'layer.addStrokes');
+  await paint.waitSettled();
+  await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  await mouse.move(300, 300);
+  await mouse.down();
+  for (const y of [320, 300, 320, 300, 320]) {
+    await mouse.move(800, y, { steps: 6 });
+    await mouse.move(300, y, { steps: 6 });
+  }
+
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await watchPixel(paint, 550, 310);
+  await mouse.up();
+  await paint.waitSettled();
+  const seen = await page.evaluate(() => (window as unknown as { seen: number[] }).seen);
+  expect(seen.length).toBeGreaterThan(3);
+  expect(seen.filter((red) => red > 120)).toEqual([]);
+});
+
+/** Takes up a brush whose tip is an image; see `sampledBrushArchive`. */
+async function importBrush({ page }: PaintPage, id: string, spacing?: number) {
+  const { bytes } = await sampledBrushArchive(id, id, spacing);
+  await page.evaluate(([bytes, id]) => window.__paintDebug!.dispatch('brush.importFile', {
+    file: new File([new Uint8Array(bytes)], `${id}.paintbrush`, { type: 'application/zip' })
+  }), [[...bytes], id] as const);
+}
+
+/** Notes in `window.seen` how much red a point of the page has in every frame from now on. */
+async function watchPixel({ page }: PaintPage, x: number, y: number) {
+  await page.evaluate(([x, y]) => {
+    const canvas = document.querySelector('main canvas') as HTMLCanvasElement;
+    const probe = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true })!;
+    const seen: number[] = [];
+    Object.assign(window, { seen });
+    const scale = canvas.width / canvas.clientWidth;
+    const look = () => {
+      probe.drawImage(canvas, x! * scale, y! * scale, 1, 1, 0, 0, 1, 1);
+      seen.push(probe.getImageData(0, 0, 1, 1).data[0]!);
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  }, [x, y]);
+}
 
 /** A stroke, an eraser through it, and one over both. */
 async function scribble(paint: PaintPage) {

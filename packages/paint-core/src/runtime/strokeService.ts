@@ -391,6 +391,8 @@ async function keepStroke(runtime: FinishRuntime) {
     stroke.strokeSession!.cancel();
   }
 
+  // What the pen painted is gone from the layer now, but stays on the screen: no frame shows how the line comes along.
+  stroke.strokeSession = undefined;
   if (!drawn) {
     return { changes: [], content: undefined, painted };
   }

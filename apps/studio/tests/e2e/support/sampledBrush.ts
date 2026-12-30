@@ -1,8 +1,8 @@
 import { writeArchive } from '@taperpaint/core/paintbrush/archive';
 import { assetId, encodePng } from '@taperpaint/core/paintbrush/asset';
 
-/** A `.paintbrush` archive with a brush whose tip is an image, a soft diamond, and the name of that image. */
-export async function sampledBrushArchive(id: string, name: string): Promise<{ readonly bytes: Uint8Array; readonly tipSha256: string }> {
+/** A `.paintbrush` archive with a brush whose tip is an image, a soft diamond, and the name of that image. Its marks are `spacing` of its size apart. */
+export async function sampledBrushArchive(id: string, name: string, spacing = 0.14): Promise<{ readonly bytes: Uint8Array; readonly tipSha256: string }> {
   const width = 8;
   const height = 8;
   const pixels = new Uint8Array(width * height);
@@ -33,7 +33,7 @@ export async function sampledBrushArchive(id: string, name: string): Promise<{ r
       size: 24,
       tips: { tip: { kind: 'sampled', resource: 'tip', angleDeg: 0 } },
       sequence: { order: 'cycle', tips: ['tip'] },
-      placement: { law: 'paint-distance-v1', spacing: 0.14 },
+      placement: { law: 'paint-distance-v1', spacing },
       transfer: { flow: 0.85, opacity: 1 },
       dynamics: []
     }

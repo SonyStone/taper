@@ -128,6 +128,57 @@ test('a word gets a look and a color of its own, and looks the same after a relo
   expect(await texts(paint)).toMatchObject([{ spans: [{ start: 4, end: 7 }] }]);
 });
 
+test('text goes along the line of a shape, with its caret, follows the pen that changes its line, and shows the same after a reload', async ({ paint }) => {
+  await start(paint);
+  const { page } = paint;
+  await dispatch(paint, 'text.configure', { align: 'center' });
+  await dispatch(paint, 'tool.choose', { tool: 'shape' });
+  await dispatch(paint, 'shape.configure', { kind: 'ellipse', filled: false, stroked: true, width: 4 });
+  await drag(paint, { x: 480, y: 220 }, { x: 780, y: 520 });
+  await paint.waitSettled();
+  await page.keyboard.press('t');
+  // The top of the circle, which is still selected.
+  const bar = page.getByRole('toolbar', { name: 'Text' });
+  await expect(bar.getByRole('button', { name: 'Write on the line' })).toBeVisible();
+  await page.mouse.click(630, 220);
+  await page.keyboard.type('along a round line');
+  await expect(page.locator('[data-caret]')).toHaveCount(1);
+  await page.mouse.dblclick(630, 200);
+  await page.screenshot({ path: test.info().outputPath('writing.png') });
+  await page.keyboard.press('Escape');
+  await paint.waitSettled();
+  const [round] = await texts(paint);
+  expect(round).toMatchObject({ text: 'along a round line', align: 'center', line: { closed: true, lift: 2 } });
+  await page.screenshot({ path: test.info().outputPath('selected.png') });
+
+  await bar.getByRole('button', { name: 'Other side of the line' }).click();
+  await paint.waitSettled();
+  expect(await texts(paint)).toMatchObject([{ line: { flipped: true } }]);
+  await dispatch(paint, 'history.undo');
+  const handle = (await page.getByLabel('Move the text along its line').boundingBox())!;
+  await drag(paint, { x: handle.x + 12, y: handle.y + 12 }, { x: 760, y: 370 });
+  await paint.waitSettled();
+  const [slid] = await texts(paint);
+  expect(slid!.line!.at - round!.line!.at).toBeCloseTo(0.25, 1);
+
+  // The pen has the points of the line that the selected text stands on.
+  await dispatch(paint, 'tool.choose', { tool: 'shape' });
+  await dispatch(paint, 'shape.configure', { kind: 'pen' });
+  await drag(paint, { x: 780, y: 370 }, { x: 880, y: 370 });
+  await paint.waitSettled();
+  const [pulled] = await texts(paint);
+  const widest = (nodes: readonly { x: number }[]) => Math.max(...nodes.map(({ x }) => x)) - Math.min(...nodes.map(({ x }) => x));
+  expect(widest(pulled!.line!.nodes) - widest(slid!.line!.nodes)).toBeCloseTo(100, 0);
+  expect(pulled!.letters).toEqual(slid!.letters);
+  await page.screenshot({ path: test.info().outputPath('pulled.png') });
+
+  const before = await picture(paint);
+  await page.reload();
+  await paint.waitSettled();
+  expect((await picture(paint)).equals(before)).toBe(true);
+  expect(await texts(paint)).toEqual([pulled]);
+});
+
 async function start(paint: PaintPage) {
   await paint.goto();
   await paint.page.keyboard.press('t');

@@ -155,7 +155,7 @@ export function createCatalogueFixture() {
       view: () => undefined, picked: () => undefined, drawing: off, cleaning: () => undefined,
       setKind: () => {}, setSlides: () => {}, corner: () => {}, remove: () => {}, clean: async () => {}, setCleanBrush: () => {}, finish: () => {}, release: () => {}
     },
-    text: { style: () => {} },
+    text: { style: () => {}, line: () => undefined, setLine: () => {}, leaveLine: () => {}, lineOffer: () => undefined, takeLine: async () => {} },
     runEdit: unchanged,
     textFiles: { place: unchanged },
     svg: { place: unchanged, canExport: off, export: async () => {} },

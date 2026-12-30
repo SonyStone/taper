@@ -311,7 +311,7 @@ export function createShapes(options: {
             // As for a single shape, lines and rounded corners stay as wide as they are, but for those that a brush painted.
             change = { ...at, box, by: matrix, shapes: at.shapes.map((shape) => (shape.stroke?.brush ? transformShape(shape, matrix) : placeShape(shape, multiplyMatrix(matrix, shape.matrix)))) };
           } else {
-            change = { ...at, shapes: [options.reflow?.(first!, handle, start, point) ?? dragShape(first!, handle, start, point, even)] };
+            change = { ...at, shapes: [options.reflow?.(first!, handle, start, point) ?? dragShape(first!, handle, start, point, even, currentSettings().snaps ? snapReach / options.scale() : 0)] };
           }
 
           showAll(change);

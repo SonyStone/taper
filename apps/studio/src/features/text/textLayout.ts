@@ -1,4 +1,5 @@
 import type { TextGeometry } from '@taperpaint/core/vectorShapes';
+import { alignShares } from '@taperpaint/core/vectorTextLine';
 import {
   graphemes, inEms, setText, weightOf, widthOfSpace, type FontChoice, type LetterOutline, type ShapedCluster, type Typeface
 } from '../fonts';
@@ -38,11 +39,13 @@ export function fontsOf(source: TextSource): FontChoice[] {
 
 /**
  * Sets `source` in lines and letters, with a typeface for every one of its fonts. The width of text that does not wrap
- * comes from its longest line. A line is as high as its largest letters need.
+ * comes from its longest line. A line is as high as its largest letters need. Text that stands on a line does not wrap,
+ * and is laid out straight; see `textCourse`.
  */
 export function layoutText(source: TextSource, typefaceOf: (choice: FontChoice) => Typeface | undefined): TextLayout {
-  const { weight, tracking, spans, ...rest } = source;
-  const { text, size, align, wraps } = rest;
+  const { weight, tracking, spans, wraps: asked, ...rest } = source;
+  const { text, size, align, line: course } = rest;
+  const wraps = asked && !course;
   const looks = new Map<string, Look>();
   const resized: ResizedOutlines = new Map();
   const lookOf = (style: SpanStyle): Look => {
@@ -97,7 +100,7 @@ export function layoutText(source: TextSource, typefaceOf: (choice: FontChoice) 
   const lines = rows.map(({ clusters, inked, above: _above, below: _below, step: _step, rise: _rise, ...row }, at): TextLine => {
     const line = {
       ...row,
-      x: (width - (wraps ? inked : row.width) * size) * { left: 0, center: 0.5, right: 1 }[align],
+      x: (width - (wraps ? inked : row.width) * size) * alignShares[align],
       y: tops[at]! * size, width: row.width * size, height: ((tops[at + 1] ?? total) - tops[at]!) * size,
       stops: row.stops.map(({ offset, x }) => ({ offset, x: x * size }))
     };
@@ -115,7 +118,9 @@ export function layoutText(source: TextSource, typefaceOf: (choice: FontChoice) 
             places.set(letter.outline, place);
           }
 
-          letters.push([place, inEms(line.x / size + x + letter.x), inEms(y + letter.y)]);
+          // Accents turn with the letter they are on.
+          const [left, top] = [inEms(line.x / size + x + letter.x), inEms(y + letter.y)];
+          letters.push(course ? [place, left, top, inEms(line.x / size + x + advance / 2)] : [place, left, top]);
         }
 
         x += advance;
@@ -124,7 +129,7 @@ export function layoutText(source: TextSource, typefaceOf: (choice: FontChoice) 
       // Spaces at the end of a line have no line under them.
       const ruled = Math.min(x, inked) - left;
       for (const [from, to] of ruled > 0 ? look.rules : []) {
-        const place = outlines.push([rule(ruled, from, to)]) - 1;
+        const place = outlines.push([rule(ruled, from, to, course ? Math.ceil(ruled * ruleSteps) : 1)]) - 1;
         letters.push([place, inEms(line.x / size + left), inEms(y)]);
       }
 
@@ -143,7 +148,7 @@ export function layoutText(source: TextSource, typefaceOf: (choice: FontChoice) 
 
   return {
     geometry: {
-      ...rest, ...(weight === undefined ? {} : { weight }), ...(tracking ? { tracking } : {}), ...(spans?.length ? { spans } : {}),
+      ...rest, ...(wraps && { wraps }), ...(weight === undefined ? {} : { weight }), ...(tracking ? { tracking } : {}), ...(spans?.length ? { spans } : {}),
       kind: 'text', width, height: total * size, outlines, letters, ...(tints.length ? { tints } : {}),
       typeset: { baseline: inEms(baselines[0]!), rise: inEms(rows[0]!.rise), faces: facesOf(source, lookOf) }
     },
@@ -322,9 +327,13 @@ const ideograph = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
 /** Any but those that hold two words together. */
 const breakingSpace = /^[^\S  ]/u;
 
-/** A bar from the origin to `width`, wound as letters are, so that it adds to those it crosses. */
-function rule(width: number, top: number, bottom: number): number[] {
-  const corners = [[0, bottom], [0, top], [width, top], [width, bottom], [0, bottom]] as const;
+/** Pieces of an em that the line under text on a line bends in. */
+const ruleSteps = 4;
+
+/** A bar from the origin to `width`, its long sides in `steps` pieces, wound as letters are, so that it adds to those it crosses. */
+function rule(width: number, top: number, bottom: number, steps: number): number[] {
+  const across = Array.from({ length: steps + 1 }, (_, step) => (width * step) / steps);
+  const corners = [[0, bottom] as const, ...across.map((x) => [x, top] as const), ...across.toReversed().map((x) => [x, bottom] as const)];
   return corners.flatMap(([x, y], index) => {
     const from = corners[index - 1];
     return from ? [(from[0] + x) / 2, (from[1] + y) / 2, x, y] : [x, y];

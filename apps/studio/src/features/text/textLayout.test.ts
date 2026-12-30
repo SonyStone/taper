@@ -1,4 +1,5 @@
-import { shapeBounds, vectorShapeSchema, type TextSpan, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { outline, shapeBounds, vectorShapeSchema, type TextSpan, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { textCourse } from '@taperpaint/core/vectorTextLine';
 import { createRoot } from 'solid-js';
 import { describe, expect, it } from 'vitest';
 import { serveFonts } from '../../shared/testing/testFonts';
@@ -55,6 +56,28 @@ describe('layout', () => {
     expect(ruled.bottom).toBeGreaterThan(upright.bottom + 5);
     expect(lay('АББА  ', { underline: true }).geometry.letters).toHaveLength(5);
   });
+});
+
+it('lays text for a line out as without one, never wraps it, and bends the lines under and through it', () => {
+  const line = { closed: false, nodes: [{ x: 0, y: 0, out: { x: 0, y: -80 } }, { x: 200, y: 0, in: { x: 200, y: -80 } }], at: 0.5 };
+  const patch = { align: 'center' as const, underline: true };
+  const [flat, bent] = [lay('Да нет\nнаверное', patch), lay('Да нет\nнаверное', { ...patch, line, wraps: true, width: 30 })];
+  expect(bent.lines).toEqual(flat.lines);
+  expect(bent.geometry).toMatchObject({ width: flat.geometry.width, height: flat.geometry.height, line });
+  expect(bent.geometry).not.toHaveProperty('wraps');
+  expect(bent.geometry.letters.map(([, x, y]) => [x, y])).toEqual(flat.geometry.letters.map(([, x, y]) => [x, y]));
+  expect(vectorShapeSchema.safeParse(shape(bent.geometry)).success).toBe(true);
+
+  // What has no turning place is the line under each row: every point of it is as far from the curve as that is thick.
+  const rules = bent.geometry.letters.filter((letter) => letter.length === 3);
+  expect(rules).toHaveLength(2);
+  const { straighten } = textCourse(bent.geometry);
+  const [under] = outline({ ...bent.geometry, letters: [rules[0]!] });
+  const depths = [under!.start, ...under!.curves.map(([, , end]) => end)].map((point) => straighten(point).y);
+  const baseline = bent.geometry.typeset!.baseline * bent.geometry.size;
+  expect(new Set(depths.map((depth) => (depth - baseline).toFixed(1))).size).toBe(2);
+  expect(Math.min(...depths)).toBeGreaterThan(baseline);
+  expect(depths.length).toBeGreaterThan(12);
 });
 
 describe('stretches', () => {

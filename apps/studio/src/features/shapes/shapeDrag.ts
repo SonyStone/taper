@@ -5,12 +5,13 @@ import {
   applyMatrix, geometryBox, invertMatrix, movedShape, multiplyMatrix, placedOutline, placeShape, shapeAt,
   type ShapeMatrix, type VectorShape
 } from '@taperpaint/core/vectorShapes';
+import { lineRuler, withinLine } from '@taperpaint/core/vectorTextLine';
 
 /** The shapes the tool draws. */
 export type ShapeKind = 'rect' | 'ellipse' | 'line';
 
-/** What a drag of a selected shape changes: a side or corner of its box, how it is turned, or an end of a line. */
-export type ShapeHandle = { x: -1 | 0 | 1; y: -1 | 0 | 1 } | 'turn' | { end: 0 | 1 };
+/** What a drag of a selected shape changes: a side or corner of its box, how it is turned, an end of a line, or where on its line text is. */
+export type ShapeHandle = { x: -1 | 0 | 1; y: -1 | 0 | 1 } | 'turn' | 'slide' | { end: 0 | 1 };
 
 /**
  * The geometry and placement of a shape drawn from `start` to `end`. `even` makes it as wide as it is high, and puts a
@@ -62,7 +63,7 @@ export function boxPoint({ geometry, matrix }: VectorShape, { x, y }: Point): Po
  * for the one that turns, in a box that is not upright, and for the corners of text, which keep its proportions.
  */
 export function freeHandle(shape: VectorShape, handle: ShapeHandle): { point: Point; axes: { x: boolean; y: boolean } } | undefined {
-  if (handle === 'turn') {
+  if (typeof handle !== 'object') {
     return undefined;
   }
 
@@ -77,9 +78,14 @@ export function freeHandle(shape: VectorShape, handle: ShapeHandle): { point: Po
 
 /**
  * `shape` after a drag of `handle` from `start` to `end`, points of the drawing. `even` keeps the proportions of the
- * box, as text always does, turns by steps of 15° and puts a line on the nearest of the eight directions.
+ * box, as text always does, turns by steps of 15° and puts a line on the nearest of the eight directions. Text that
+ * slides stops at the middle of an open line within `reach` of it, pixels of the drawing.
  */
-export function dragShape(shape: VectorShape, handle: ShapeHandle, start: Point, end: Point, even = false): VectorShape {
+export function dragShape(shape: VectorShape, handle: ShapeHandle, start: Point, end: Point, even = false, reach = 0): VectorShape {
+  if (handle === 'slide') {
+    return slid(shape, start, end, reach);
+  }
+
   if (handle === 'turn') {
     const center = boxPoint(shape, { x: 0, y: 0 });
     const turned = Math.atan2(end.y - center.y, end.x - center.x) - Math.atan2(start.y - center.y, start.x - center.x);
@@ -107,6 +113,21 @@ export function dragShape(shape: VectorShape, handle: ShapeHandle, start: Point,
   }
 
   return resized(shape, handle, start, end, even || shape.geometry.kind === 'text');
+}
+
+/** Where text on a line is held, on the drawing, and the unit vector from there away from its letters; undefined for other shapes. */
+export function textHold({ geometry, matrix }: VectorShape): { point: Point; away: Point } | undefined {
+  const line = geometry.kind === 'text' ? geometry.line : undefined;
+  if (!line) {
+    return undefined;
+  }
+
+  const ruler = lineRuler(line);
+  const { point, along } = ruler.at(ruler.whole * line.at);
+  const way = line.flipped ? -1 : 1;
+  const [from, to] = [point, { x: point.x - along.y * way, y: point.y + along.x * way }].map((place) => applyMatrix(matrix, place)) as [Point, Point];
+  const length = Math.hypot(to.x - from.x, to.y - from.y) || 1;
+  return { point: from, away: { x: (to.x - from.x) / length, y: (to.y - from.y) / length } };
 }
 
 /** The upright box around the outlines of `shapes`, as a rectangle to drag. */
@@ -172,6 +193,26 @@ export function touchesBox(shape: VectorShape, box: readonly Point[], toScreen: 
 
     return enters <= leaves;
   }
+}
+
+/** Text on a line as far along it as the drag from `start` to `end` goes. */
+function slid(shape: VectorShape, start: Point, end: Point, reach: number): VectorShape {
+  const { geometry, matrix } = shape;
+  const back = invertMatrix(matrix);
+  if (geometry.kind !== 'text' || !geometry.line || !back) {
+    return shape;
+  }
+
+  const { line } = geometry;
+  const ruler = lineRuler(line);
+  if (!ruler.whole) {
+    return shape;
+  }
+
+  const [from, to] = [start, end].map((point) => ruler.nearest(applyMatrix(back, point)).length) as [number, number];
+  const at = withinLine(line, line.at + (to - from) / ruler.whole);
+  const near = !line.closed && Math.abs(at - 0.5) * ruler.whole * Math.hypot(matrix[0], matrix[1]) <= reach;
+  return { ...shape, geometry: { ...geometry, line: { ...line, at: near ? 0.5 : at } } };
 }
 
 function resized(

@@ -1,10 +1,10 @@
 import type { Point } from '@taperpaint/core/camera';
-import { filledParts, placedOutline, strokeBand, type Curves, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { applyMatrix, filledParts, placedOutline, strokeBand, textLine, type Curves, type VectorShape } from '@taperpaint/core/vectorShapes';
 import { isGradient, type Paint } from '@taperpaint/core/vectorPaint';
 import { bandData } from '@taperpaint/core/vectorTiles';
 import type { CanvasMark } from '@taperpaint/core/canvasMarks';
 import { createMemo, createSignal, createUniqueId, For, onCleanup, Show } from 'solid-js';
-import { boxPoint, isLine, lineEnds, type ShapeHandle } from './shapeDrag';
+import { boxPoint, isLine, lineEnds, textHold, type ShapeHandle } from './shapeDrag';
 import { boxMarks, flat, handles as handleMarks, heldOutline, markAccent, markEdge, markSnap, outward, type DrawMarks } from '../canvas-marks';
 import type { Shapes } from './createShapes';
 import { PaintDefinition, paintName } from './PaintDefinition';
@@ -14,7 +14,7 @@ import styles from './Shapes.module.css';
 /**
  * The selected shape's handles over the canvas, and the shape being drawn. A box is dragged by its corners and sides,
  * from what is opposite of them, and turned by the round handle above it; Shift keeps its proportions and turns by steps.
- * A line is dragged by its ends. Pen, mouse and touch all drag, over the whole window until they are released. The
+ * A line is dragged by its ends, and text along the line it stands on by the round handle there. Pen, mouse and touch all drag, over the whole window until they are released. The
  * canvas shows the handles; what is here can be pressed.
  */
 export function ShapeOverlay(props: {
@@ -133,6 +133,7 @@ function shapeMarks(shape: VectorShape, scale: number): CanvasMark[] {
   }
 
   const at = (point: Point) => boxPoint(shape, point);
+  const hold = textHold(shape);
   const top = at({ x: 0, y: -1 });
   const turn = outward(at({ x: 0, y: 0 }), top, turnDistance);
   return [
@@ -140,8 +141,18 @@ function shapeMarks(shape: VectorShape, scale: number): CanvasMark[] {
     { kind: 'stem', at: [top.x, top.y], offset: turn, color: markEdge, width: 3.5 },
     { kind: 'stem', at: [top.x, top.y], offset: turn, color: markAccent, width: 1.5 },
     handleMarks([top], { shape: 'circle', size: 17, offset: turn }),
-    handleMarks(boxHandles(shape, scale).map(at), { size: 15 })
+    handleMarks(boxHandles(shape, scale).map(at), { size: 15 }),
+    ...textLineMarks(shape),
+    ...(hold ? [handleMarks([hold.point], { shape: 'diamond', size: 17, offset: [hold.away.x * holdDistance, hold.away.y * holdDistance] })] : [])
   ];
+}
+
+/** The line that `shape`, a text, stands on, which paints nothing by itself. */
+export function textLineMarks({ geometry, matrix }: VectorShape): CanvasMark[] {
+  const line = geometry.kind === 'text' ? textLine(geometry) : undefined;
+  return line?.curves.length
+    ? [{ kind: 'curve', points: flat([line.start, ...line.curves.flat()].map((point) => applyMatrix(matrix, point))), color: markAccent, width: 1.25 }]
+    : [];
 }
 
 /** The outline of one of several selected shapes. */
@@ -207,8 +218,27 @@ function BoxHandles(props: HandleProps) {
     };
   };
 
+  const hold = () => {
+    const held = textHold(props.shape);
+    const [from, to] = held ? [held.point, { x: held.point.x + held.away.x, y: held.point.y + held.away.y }].map(props.toScreen) : [];
+    const length = from && to ? Math.hypot(to.x - from.x, to.y - from.y) || 1 : 1;
+    return from && to && { x: from.x + ((to.x - from.x) / length) * holdDistance, y: from.y + ((to.y - from.y) / length) * holdDistance };
+  };
+
   return (
     <>
+      <Show when={hold()}>
+        {(place) => (
+          <circle
+            class={[styles.handle, styles.turn]}
+            cx={place().x}
+            cy={place().y}
+            r={12}
+            aria-label="Move the text along its line"
+            onPointerDown={props.begin('slide')}
+          />
+        )}
+      </Show>
       <circle
         class={[styles.handle, styles.turn]}
         cx={turn().x}
@@ -275,3 +305,5 @@ const handles = [
 const roomySide = 36;
 /** How far over the box the handle that turns it is, in CSS pixels. */
 const turnDistance = 32;
+/** How far from the line, away from the letters, the handle is that moves text along it. */
+const holdDistance = 16;

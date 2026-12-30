@@ -381,10 +381,14 @@ function withStop(gradient: Gradient, index: number | undefined, { color, alpha 
   };
 }
 
-/** The outline of `shape`, or the box around text, whose letters show by themselves. */
+/** The outline of `shape`, or the box around text or its line, whose letters show by themselves. */
 function outlineOf(shape: VectorShape): Point[][] {
   const { geometry, matrix } = shape;
-  const drawn = geometry.kind === 'text' ? { matrix, geometry: { kind: 'rect' as const, width: geometry.width, height: geometry.height } } : shape;
+  const drawn = geometry.kind !== 'text' ? shape : {
+    matrix, geometry: geometry.line
+      ? { kind: 'path' as const, subpaths: [geometry.line] }
+      : { kind: 'rect' as const, width: geometry.width, height: geometry.height }
+  };
   return placedOutline(drawn).filter(({ curves }) => curves.length).map(({ start, curves }) => [start, ...curves.flat()]);
 }
 

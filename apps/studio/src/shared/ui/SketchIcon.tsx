@@ -103,6 +103,10 @@ const paths = {
   cornerInverted: 'M4 20v-6A10 10 0 0 0 14 4h6',
   cornerCut: 'M4 20v-6L14 4h6',
   text: 'M5 8V5h14v3M12 5v14M9 19h6',
+  /* A T over an arc, over a line with an arrow up to it, and on a straight line with the arc gone. */
+  textOnLine: 'M7 7V4h10v3M12 4v9M10 13h4M2 21c5-6 15-6 20 0',
+  textLift: 'M4 20h16M12 16V4M8 8l4-4 4 4',
+  textStraight: 'M7 7V4h10v3M12 4v11M9.5 15h5M3 20h18',
   alignLeft: 'M4 6h16M4 10h10M4 14h16M4 18h10',
   alignCenter: 'M4 6h16M7 10h10M4 14h16M7 18h10',
   alignRight: 'M4 6h16M10 10h10M4 14h16M10 18h10',

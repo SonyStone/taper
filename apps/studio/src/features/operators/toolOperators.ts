@@ -44,7 +44,7 @@ export type ToolOperatorContext = {
   reshape: Pick<Reshape, 'setKind'>;
   shapeGradient: Pick<ShapeGradient, 'works' | 'kind' | 'picked' | 'canRemove' | 'setPart' | 'setKind' | 'reverse' | 'setStop' | 'remove' | 'release'>;
   lineWidth: Pick<LineWidth, 'works' | 'picked' | 'setOneSided' | 'setWidth' | 'remove' | 'release' | 'shape'>;
-  text: Pick<Text, 'style'>;
+  text: Pick<Text, 'style' | 'line' | 'setLine' | 'leaveLine' | 'lineOffer' | 'takeLine'>;
   runEdit: (command: Extract<PaintCommand, { type: 'edit' }>, requestId: string) => Promise<OperationSettlement>;
   chooseTool: (next: PaintTool) => void;
   toggleTool: (next: ToggleTool) => void;
@@ -538,6 +538,28 @@ export function createToolOperators(): readonly AnyOperator<ToolOperatorContext>
         bold: z.boolean(), italic: z.boolean(), underline: z.boolean(), strike: z.boolean()
       }).partial(),
       run: (s, patch) => s.text.style(patch)
+    }),
+    localOperator({
+      id: 'text.takeLine',
+      label: 'Text on the line',
+      description: 'Starts text along the line of the selected shape, or puts the selected text on the line of the shape selected with it. The text gets a line of its own, and the shape stays.',
+      when: (s) => s.text.lineOffer() !== undefined,
+      run: (s) => s.text.takeLine()
+    }),
+    localOperator({
+      id: 'text.setLine',
+      label: 'Place text on its line',
+      description: 'Turns text on a line over to the other side of it, or changes how many pixels over the line it stands.',
+      params: z.object({ flipped: z.boolean(), lift: z.number().min(-1_000_000).max(1_000_000) }).partial(),
+      when: (s) => s.text.line() !== undefined,
+      run: (s, patch) => s.text.setLine(patch)
+    }),
+    localOperator({
+      id: 'text.leaveLine',
+      label: 'Take text off its line',
+      description: 'Makes text on a line straight, where it was held on the line.',
+      when: (s) => s.text.line() !== undefined,
+      run: (s) => s.text.leaveLine()
     }),
     documentOperator({
       id: 'selection.copy',

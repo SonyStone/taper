@@ -9,8 +9,9 @@ import { shownLayers } from './layerTree';
 import { readPaintFile, writePaintFile } from './paintFile';
 import { readPsdFile, writePsdFile } from './psdFile';
 import { cornersOf, pictureFile, smartObjectFiles } from './smartObject';
-import { snapshotDocument } from './storage';
+import { restoreDocument, snapshotDocument } from './storage';
 import { TILE_BYTES, type TileData } from './tilePixels';
+import type { VectorShape } from './vectorShapes';
 
 /** The licensed corpus always runs. Include additional local PSD fixtures when present. */
 const samples = Object.fromEntries(
@@ -61,6 +62,33 @@ describe('Photoshop documents as drawings', () => {
     const plain = (await readPsdFile(await saved(doc.nodes), view)).layers.find(({ name }) => name === 'motif')!;
     expect(plain).not.toHaveProperty('smartObject');
     expect(plain.psd).not.toHaveProperty('content');
+  });
+
+  it('keeps smart objects of both kinds and text on a line in one drawing', async () => {
+    const drawing = await open('smart-object.psd');
+    const linked = drawing.layers.find(({ smartObject }) => smartObject)!;
+    const bytes = Uint8Array.from({ length: 5000 }, (_, index) => index % 251);
+    const [file, picture] = await pictureFile(new Blob([bytes], { type: 'image/png' }), 'Photo');
+    const own = { id: 'own', name: 'own', visible: true, opacity: 1, blend: 'normal', tiles: new Map() } as const;
+    const placed: Layer = { ...own, smartObject: { file, width: 40, height: 20, matrix: [2, 0, 300, 0, 2, 200, 0, 0, 1] } };
+    const text: VectorShape = {
+      id: 'text', matrix: [1, 0, 0, 1, 0, 0], fill: '#ff0000',
+      geometry: {
+        kind: 'text', text: 'A', font: 'sans', size: 10, lineHeight: 1.2, align: 'left', width: 10, height: 12,
+        outlines: [[[0, 0, 0.5, -1, 1, 0]]], letters: [[0, 0, 1, 0.5]], typeset: { baseline: 1, rise: 0.7, faces: [{ end: 1, postScript: 'Test' }] },
+        line: { closed: false, nodes: [{ x: 0, y: 0 }, { x: 40, y: 30 }], at: 0.5 }
+      }
+    };
+    const nodes = [...drawing.nodes, placed, { ...own, id: 'text', shapes: [text] }];
+    const saved = snapshotDocument(nodes, 'text', defaultCamera(), {}, false, undefined, false, drawing.psdSource, undefined, new Map([[file, picture]]));
+    expect(saved.version).toBe(22);
+    for (const kept of [restoreDocument(saved), await readPaintFile(await writePaintFile(saved, read), async (tile) => tile)]) {
+      const node = (id: string) => kept.nodes.find((one) => one.id === id);
+      expect([node(linked.id), node('own'), node('text')]).toMatchObject([{ smartObject: linked.smartObject }, { smartObject: placed.smartObject }, { shapes: [text] }]);
+      const files = smartObjectFiles({ pictures: kept.pictures!, psdSource: kept.psdSource }, read);
+      expect((await files.bytes(placed.smartObject!)).bytes).toEqual(bytes);
+      expect(String.fromCharCode(...(await files.bytes(linked.smartObject!)).bytes.subarray(0, 4))).toBe('8BPS');
+    }
   });
 
   it('saves a placed picture as a smart object with its file, relative to the canvas', async () => {

@@ -28,7 +28,7 @@ import { ReshapeControls } from '../../features/reshape';
 import { ShapeGradientControls } from '../../features/shape-gradient';
 import { ShapeBar } from '../../features/shapes';
 import { RefiningNotice } from '../../features/stroke-layers';
-import { createKeyboardInset, isText, TextControls } from '../../features/text';
+import { createKeyboardInset, isText, TextControls, TextLineControls } from '../../features/text';
 import {
   createPaintSession,
   PaintEditor,
@@ -780,6 +780,16 @@ export function LegoStudio(
                     >
                       <SketchIcon name="check" size={20} />
                     </button>
+                  </Show>
+                  <Show when={writing() || session.tools.tool() === 'text' || session.tools.text.line() || session.tools.text.lineOffer() === 'put'}>
+                    <TextLineControls
+                      line={session.tools.text.line()}
+                      offer={session.tools.text.lineOffer()}
+                      onTake={() => void services.operators.dispatch('text.takeLine', undefined, { source: 'session' })}
+                      onLine={(patch) => void services.operators.dispatch('text.setLine', patch, { source: 'session' })}
+                      onPreview={(patch) => session.tools.text.setLine(patch, false)}
+                      onLeave={() => void services.operators.dispatch('text.leaveLine', undefined, { source: 'session' })}
+                    />
                   </Show>
                   <Show when={writing() || isText(session.tools.shapes.selected()) || nextIsText()}>
                     <TextControls

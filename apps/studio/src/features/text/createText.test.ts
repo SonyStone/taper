@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import type { Point } from '@taperpaint/core/camera';
 import 'fake-indexeddb/auto';
-import { applyMatrix, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { applyMatrix, shapeBounds, vectorShapeSchema, type TextGeometry, type VectorShape } from '@taperpaint/core/vectorShapes';
 import { createRoot, createSignal, flush } from 'solid-js';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createFonts, type Fonts } from '../fonts';
 import { circleFont, serveFonts, stretchFont } from '../../shared/testing/testFonts';
 import { createShapes, type VectorCommand, type VectorLayerView } from '../shapes';
@@ -63,6 +63,135 @@ it('breaks lines to fit a dragged box, and moves the text it wrote', async () =>
   expect(layers()[0]!.shapes[0]!.matrix).toEqual([1, 0, 0, 1, 110, 125]);
   expect(shapes.selected()?.id).toBe(placed!.id);
   expect(text.view()).toBeUndefined();
+});
+
+describe('on a line', () => {
+  const line: VectorShape = {
+    id: 'line', matrix: [1, 0, 0, 1, 100, 200], stroke: { color: '#ff0000', width: 6 },
+    geometry: { kind: 'path', subpaths: [{ closed: false, nodes: [{ x: 0, y: 0 }, { x: 0, y: 400 }] }] }
+  };
+  const circle: VectorShape = { id: 'circle', matrix: [1, 0, 0, 1, 300, 300], geometry: { kind: 'ellipse', width: 200, height: 200 }, fill: '#00ff00' };
+
+  it('starts where a tap on the line of a shape was, reads and is pressed along it, and leaves the shape alone', async () => {
+    const { text, shapes, tap, type, layers, commands } = await mount();
+    await shapes.add(line);
+    // The line that was just drawn is still selected.
+    expect(shapes.selected()?.id).toBe('line');
+    tap(102, 300);
+    expect(text.view()?.shape.geometry.line).toMatchObject({ closed: false, at: 0.25, lift: 3 });
+    type('Вниз');
+    const { shape } = text.view()!;
+    // Down the line its letters stand to the right, on the edge of its paint.
+    const { left, right, top } = shapeBounds(shape);
+    expect(left).toBeGreaterThan(100);
+    expect(right).toBeGreaterThan(130);
+    expect(top).toBeGreaterThan(299);
+
+    const width = shape.geometry.width;
+    tap(120, 300 + width - 2);
+    expect(text.view()?.selection.focus).toBe(4);
+    tap(120, 301);
+    expect(text.view()?.selection.focus).toBe(0);
+    await text.finish();
+    flush();
+    expect(layers()[0]!.shapes).toMatchObject([line, { geometry: { text: 'Вниз' } }]);
+    expect(commands.map(({ action }) => action)).toEqual(['add', 'add']);
+    expect(vectorShapeSchema.safeParse(layers()[0]!.shapes[1]).success).toBe(true);
+
+    // On the text a tap writes on, and elsewhere on the line starts another one.
+    tap(120, 310);
+    expect(text.view()?.shape.id).toBe(shape.id);
+    await text.finish();
+    tap(98, 560);
+    expect(text.view()?.shape.geometry).toMatchObject({ text: '', line: { at: expect.closeTo(0.9, 6) as number } });
+  });
+
+  it('stands outside of a closed shape and reads from left to right along an open one, however they were drawn', async () => {
+    const { text, shapes, tap, commands } = await mount();
+    await shapes.add(circle);
+    await shapes.add({ ...line, id: 'back', geometry: { kind: 'path', subpaths: [{ closed: false, nodes: [{ x: 400, y: 0 }, { x: 0, y: 0 }] }] } });
+    shapes.deselect();
+    flush();
+    tap(400, 300);
+    expect(text.view()?.shape.geometry.line).toMatchObject({ closed: true, at: expect.closeTo(0.75, 3) as number });
+    expect(text.line()).toEqual({ flipped: false, lift: 0 });
+    await text.finish();
+    tap(200, 200);
+    expect(text.line()).toEqual({ flipped: true, lift: 3 });
+    expect(text.view()?.shape.geometry.line?.at).toBeCloseTo(0.75);
+    await text.finish();
+    // Nothing was typed, so nothing came of it. Inside of the circle it is selected, as before.
+    tap(400, 400);
+    await settled();
+    expect(text.view()).toBeUndefined();
+    expect(shapes.selected()?.id).toBe('circle');
+    expect(commands.map(({ action }) => action)).toEqual(['add', 'add']);
+  });
+
+  it('starts from the bar on the line of the selected shape, held where the shape has that side', async () => {
+    const { text, shapes, type } = await mount();
+    expect(text.lineOffer()).toBeUndefined();
+    await shapes.add(circle);
+    flush();
+    expect(text.lineOffer()).toBe('write');
+    text.style({ align: 'center' });
+    await text.takeLine();
+    type('Над кругом');
+    const { left, right, bottom } = shapeBounds(text.view()!.shape);
+    expect((left + right) / 2).toBeCloseTo(400, -1);
+    expect(bottom).toBeLessThan(400);
+  });
+
+  it('goes to the other side, off the line and along it, is taken off it and put on another, each in one step', async () => {
+    const { text, shapes, tap, type, layers, commands } = await mount();
+    await shapes.add(line);
+    tap(100, 400);
+    type('Текст');
+    await text.finish();
+    flush();
+    const latest = () => layers()[0]!.shapes.find((shape): shape is VectorShape & { geometry: TextGeometry } => shape.geometry.kind === 'text')!;
+    const before = shapeBounds(latest());
+    text.setLine({ flipped: true });
+    flush();
+    const over = shapeBounds(latest());
+    expect(over.right).toBeLessThan(100);
+    expect((over.top + over.bottom) / 2).toBeCloseTo((before.top + before.bottom) / 2, -1);
+    text.setLine({ lift: 23 }, false);
+    text.setLine(undefined);
+    text.setLine({ lift: 13 });
+    flush();
+    expect(shapeBounds(latest()).right).toBeCloseTo(over.right - 10);
+
+    // The handle takes it along, and stops at the middle.
+    const { at } = latest().geometry.line!;
+    const drag = shapes.dragHandle('slide', { x: 90, y: 500 })!;
+    drag.move({ x: 60, y: 540 }, false);
+    drag.done(false);
+    flush();
+    expect(latest().geometry.line!.at).toBeCloseTo(at + 0.1);
+    const back = shapes.dragHandle('slide', { x: 0, y: 200 + latest().geometry.line!.at * 400 })!;
+    back.move({ x: 0, y: 403 }, false);
+    back.done(false);
+    flush();
+    expect(latest().geometry.line!.at).toBe(0.5);
+
+    text.leaveLine();
+    flush();
+    expect(text.line()).toBeUndefined();
+    expect(latest().geometry.letters.every((letter) => letter.length === 3)).toBe(true);
+    const { matrix, geometry } = latest();
+    const start = applyMatrix(matrix, { x: 0, y: geometry.typeset!.baseline * geometry.size });
+    expect([start.x, start.y].map(Math.round)).toEqual([87, 400]);
+
+    await shapes.choose('vector', ['line', latest().id]);
+    flush();
+    expect(text.lineOffer()).toBe('put');
+    await text.takeLine();
+    flush();
+    expect(latest().geometry).toMatchObject({ text: 'Текст', line: { at: 0, lift: 3 } });
+    expect(shapes.selected()?.id).toBe(latest().id);
+    expect(commands.map(({ action }) => action)).toEqual(['add', 'add', 'put', 'put', 'put', 'put', 'put', 'put']);
+  });
 });
 
 it('goes back word by word through the typing, and then hands undo to the drawing', async () => {
@@ -516,7 +645,7 @@ async function mount(answer?: Parameters<typeof serveFonts>[0], originals: Photo
     text = createText({
       ...common, active: () => tool() === 'text', tool, shapes, color: () => '#112233',
       originals: () => originals.filter(({ layerId }) => !layers().some(({ id }) => id === layerId)),
-      fonts, onError: ({ message }) => errors.push(message)
+      hovered: () => undefined, fonts, onError: ({ message }) => errors.push(message)
     });
     return shapes;
   });

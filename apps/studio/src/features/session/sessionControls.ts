@@ -69,7 +69,7 @@ export function toolControls(
     /** The fonts of this device, of the computer and of the free catalogue. */
     fonts: toolset.fonts,
     /** The text tool; see `createText`. */
-    text: sessionView(text, 'settings', 'ready', 'awaited', 'view', 'frame', 'look', 'editor', 'style', 'paint'),
+    text: sessionView(text, 'settings', 'ready', 'awaited', 'view', 'frame', 'look', 'editor', 'style', 'paint', 'target', 'line', 'setLine', 'lineOffer'),
     quickShape: sessionView(quickShape, 'settings', 'hint'),
     /** Captures a reversible tool preview for the command palette. */
     rememberTools: toolset.rememberTools,

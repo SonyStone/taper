@@ -6,6 +6,7 @@ import { lineBrushSchema, type LineBrush } from './vectorBrush';
 import { cornerKinds, lineCurves, lineParts, partCurves } from './vectorCorners';
 import { dashesOf, dashSchema, type Dash } from './vectorDashes';
 import { colorSchema as color, isGradient, movedPaint, paintSchema, type Paint } from './vectorPaint';
+import { textCourse } from './vectorTextLine';
 import { createLineWidths, lineBand, linePart, type LinePart, type LineWidths, type WidthStop } from './vectorWidths';
 
 const finite = z.number().finite();
@@ -73,12 +74,27 @@ const textSchema = z.object({
   width: length,
   height: length,
   /**
+   * The line it stands on, in the same space; see `textCourse`. Everything else is as without one, so that the line can
+   * change by itself. The place `at`, a share of its length, is where text that goes left starts, or its middle or end.
+   */
+  line: z.object({
+    closed: z.boolean(), nodes: z.array(nodeSchema).min(1).max(20_000), at: finite.min(0).max(1),
+    /** It goes against the line, on the other side of it. */
+    flipped: z.boolean().optional(),
+    /** How far over the line it stands. */
+    lift: finite.min(-1_000_000).max(1_000_000).optional()
+  }).optional(),
+  /**
    * The letters used, each once: its contours as `[x, y, cx, cy, x, y, …]`, a start and then quadratic curves of a
    * control point and an end, in ems with y down from the baseline.
    */
   outlines: z.array(z.array(z.array(finite).min(6).refine((values) => values.length % 4 === 2)).max(5_000)).max(60_000),
-  /** The letters of the text, each as its place in `outlines` and where its origin lies, in ems from (0, 0). */
-  letters: z.array(z.tuple([z.number().int().nonnegative(), finite, finite])).max(60_000),
+  /**
+   * The letters of the text, each as its place in `outlines` and where its origin lies, in ems from (0, 0). On a line a
+   * letter keeps its form and turns where a fourth number says, across from there; what has none, such as the line under
+   * the text, bends.
+   */
+  letters: z.array(z.tuple([z.number().int().nonnegative(), finite, finite, finite.optional()])).max(60_000),
   /** The letters `from` up to `to` that have a color of their own, or with null none, in place of the shape's fill. */
   tints: z.array(z.object({
     from: z.number().int().nonnegative(), to: z.number().int().positive(), fill: color.nullable()
@@ -122,7 +138,9 @@ export const vectorShapeSchema = z.object({
     }).refine(({ text, spans = [], letters, tints = [] }) => (
       ordered(spans.map(({ start, end }) => [start, end]), text.length) &&
       ordered(tints.map(({ from, to }) => [from, to]), letters.length)
-    ), { message: 'The parts of a text overlap.' })
+    ), { message: 'The parts of a text overlap.' }).refine(({ line, typeset }) => !line || typeset, {
+      message: 'Text on a line has no baseline.'
+    })
   ]),
   /** `[a, b, c, d, e, f]`: the outline's (x, y) lies at (a x + c y + e, b x + d y + f) of the drawing. */
   matrix: z.tuple([finite, finite, finite, finite, finite, finite]),
@@ -181,6 +199,11 @@ export function isMixedText({ geometry }: VectorShape): boolean {
   return geometry.kind === 'text' && !!geometry.spans?.length;
 }
 
+/** Whether `shape` is text that stands on a line. */
+export function isTextOnLine({ geometry }: VectorShape): boolean {
+  return geometry.kind === 'text' && geometry.line !== undefined;
+}
+
 /** Whether `shape` is painted with a gradient. */
 export function hasGradient({ fill, stroke }: VectorShape): boolean {
   return isGradient(fill) || isGradient(stroke?.color);
@@ -226,10 +249,20 @@ export function outline(geometry: VectorGeometry): Curves[] {
 
         return curves;
       });
-    case 'text':
-      return geometry.letters.flatMap(([index, x, y]) =>
-        geometry.outlines[index]!.map((contour) => letterCurves(contour, x, y, geometry.size)));
+    case 'text': {
+      const { letters, outlines, size, line } = geometry;
+      const { place } = textCourse(geometry);
+      return letters.flatMap(([index, x, y, turnsAt]) => outlines[index]!.map((contour) => {
+        const curves = letterCurves(contour, x, y, size);
+        return line ? movedCurves(curves, (point) => place(point, turnsAt === undefined ? undefined : turnsAt * size)) : curves;
+      }));
+    }
   }
+}
+
+/** The line that `text` stands on, in its own space; undefined without one. */
+export function textLine({ line }: TextGeometry): Curves | undefined {
+  return line && lineCurves(line);
 }
 
 /** Lines never change, and where circles touch curves takes a while to find. */
@@ -237,10 +270,11 @@ const outlined = new WeakMap<object, Curves>();
 
 /** The outline of `shape` where it lies on the drawing. */
 export function placedOutline(shape: Pick<VectorShape, 'geometry' | 'matrix'>): Curves[] {
-  const place = (point: Point) => applyMatrix(shape.matrix, point);
-  return outline(shape.geometry).map(({ start, curves, closed }) => ({
-    start: place(start), curves: curves.map(([a, b, c]) => [place(a), place(b), place(c)]), closed
-  }));
+  return outline(shape.geometry).map((curves) => movedCurves(curves, (point) => applyMatrix(shape.matrix, point)));
+}
+
+function movedCurves({ start, curves, closed }: Curves, move: (point: Point) => Point): Curves {
+  return { start: move(start), curves: curves.map(([a, b, c]) => [move(a), move(b), move(c)]), closed };
 }
 
 /**
@@ -347,11 +381,36 @@ export function filledParts(shape: VectorShape): { fill: Paint; part: Pick<Vecto
   return [...parts].flatMap(([fill, letters]) => (fill !== null && letters.length ? [{ fill, part: { matrix, geometry: { ...geometry, letters } } }] : []));
 }
 
-/** The box `geometry` fills in its own space, its line left out. A path's is that of its curves. */
+/** The box `geometry` fills in its own space, its line left out. A path's is that of its curves; that of text on a line holds both. */
 export function geometryBox(geometry: VectorGeometry): ShapeBounds {
-  return geometry.kind === 'path'
-    ? curveBounds(outline(geometry))
-    : { left: 0, top: 0, right: geometry.width, bottom: geometry.height };
+  if (geometry.kind === 'path') {
+    return curveBounds(outline(geometry));
+  }
+
+  const line = geometry.kind === 'text' ? textLine(geometry) : undefined;
+  if (!line) {
+    return { left: 0, top: 0, right: geometry.width, bottom: geometry.height };
+  }
+
+  let box = boxes.get(geometry);
+  if (!box) {
+    box = curveBounds([line, ...outline(geometry)]);
+    boxes.set(geometry, box);
+  }
+
+  return box;
+}
+
+/** Texts never change, and have many letters. */
+const boxes = new WeakMap<VectorGeometry, ShapeBounds>();
+
+/**
+ * What the lines of `text` take up in its own space, letters or not: the box they fill, or on a line the pieces of the
+ * band along it, side by side, each with four corners.
+ */
+export function textArea(text: TextGeometry): Point[][] {
+  const { top, bottom } = textCourse(text).sides({ x: 0, y: 0, width: text.width, height: text.height });
+  return top.slice(1).map((corner, index) => [top[index]!, corner, bottom[index + 1]!, bottom[index]!]);
 }
 
 /**
@@ -398,13 +457,14 @@ export const miterLimit = 4;
 /** Shapes never change, and every tile of a layer asks for the bounds of all of its shapes. */
 const measured = new WeakMap<VectorShape, ShapeBounds>();
 
-/** The topmost of `shapes` under `point`, within `reach` of its line, gaps included, or its edge. Text is as large as its box. */
+/** The topmost of `shapes` under `point`, within `reach` of its line, gaps included, or its edge. Text is as large as its lines. */
 export function shapeAt(shapes: readonly VectorShape[], point: Point, reach: number): VectorShape | undefined {
   return shapes.findLast((shape) => {
     if (shape.geometry.kind === 'text') {
-      const { width, height } = shape.geometry;
-      const box = placedOutline({ geometry: { kind: 'rect', width, height }, matrix: shape.matrix }).map(flatten);
-      return winding(box, point) !== 0 || distance(box[0]!, point) <= reach;
+      return textArea(shape.geometry).some((corners) => {
+        const piece = { points: corners.map((corner) => applyMatrix(shape.matrix, corner)), closed: true };
+        return winding([piece], point) !== 0 || distance(piece, point) <= reach;
+      });
     }
 
     const bounds = shapeBounds(shape);
@@ -457,10 +517,8 @@ export function transformShape(shape: VectorShape, matrix: ShapeMatrix): VectorS
   };
 }
 
-type Subpath = Extract<VectorGeometry, { kind: 'path' }>['subpaths'][number];
-
 /** `line` with the radius of its corners `growth` times as large. */
-function withCorners(line: Subpath, growth: number): Subpath {
+function withCorners<Line extends { nodes: VectorNode[] }>(line: Line, growth: number): Line {
   return line.nodes.some(({ corner }) => corner)
     ? { ...line, nodes: line.nodes.map((node) => (node.corner ? { ...node, corner: { ...node.corner, radius: node.corner.radius * growth } } : node)) }
     : line;
@@ -526,21 +584,23 @@ function scaled(geometry: VectorGeometry, wide: number, high: number): VectorGeo
         ...geometry, size: geometry.size * high, width: geometry.width * high, height: geometry.height * high,
         ...(geometry.spans && {
           spans: geometry.spans.map((span) => (span.size === undefined ? span : { ...span, size: span.size * high }))
+        }),
+        // Letters stay where they are on their line, so all of it grows with them.
+        ...(geometry.line && {
+          line: {
+            ...withCorners({ ...geometry.line, nodes: scaledNodes(geometry.line.nodes, high, high) }, high),
+            ...(geometry.line.lift !== undefined && { lift: geometry.line.lift * high })
+          }
         })
       };
-    case 'path': {
-      const scale = ({ x, y }: Point) => ({ x: x * wide, y: y * high });
-      return {
-        kind: 'path',
-        subpaths: geometry.subpaths.map(({ nodes, ...line }) => ({
-          ...line,
-          nodes: nodes.map((node) => ({
-            ...node, ...scale(node), ...(node.in && { in: scale(node.in) }), ...(node.out && { out: scale(node.out) })
-          }))
-        }))
-      };
-    }
+    case 'path':
+      return { kind: 'path', subpaths: geometry.subpaths.map((line) => ({ ...line, nodes: scaledNodes(line.nodes, wide, high) })) };
   }
+}
+
+function scaledNodes(nodes: readonly VectorNode[], wide: number, high: number): VectorNode[] {
+  const scale = ({ x, y }: Point) => ({ x: x * wide, y: y * high });
+  return nodes.map((node) => ({ ...node, ...scale(node), ...(node.in && { in: scale(node.in) }), ...(node.out && { out: scale(node.out) }) }));
 }
 
 function edge(from: Point, to: Point): [Point, Point, Point] {

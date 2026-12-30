@@ -59,6 +59,29 @@ export function openPath(shape: VectorShape): { lines: readonly PathLine[]; clos
   };
 }
 
+/**
+ * The same for the pen, which changes the line that text stands on too. That stays one line: the longest of those it is
+ * cut into, by its points.
+ */
+export function openLine(shape: VectorShape): ReturnType<typeof openPath> {
+  const { geometry } = shape;
+  if (geometry.kind !== 'text' || !geometry.line) {
+    return openPath(shape);
+  }
+
+  const { closed, nodes, ...held } = geometry.line;
+  const path = openPath({ ...shape, geometry: { kind: 'path', subpaths: [{ closed, nodes }] } });
+  return path && {
+    lines: path.lines,
+    close(lines) {
+      const changed = path.close(lines).geometry;
+      const [first, ...others] = changed.kind === 'path' ? changed.subpaths : [];
+      const longest = others.reduce((best, line) => (best && best.nodes.length >= line.nodes.length ? best : line), first);
+      return longest ? { ...shape, geometry: { ...geometry, line: { ...held, closed: longest.closed, nodes: longest.nodes } } } : shape;
+    }
+  };
+}
+
 /** `line` the other way round. */
 export function reversed(line: PathLine): PathLine {
   const { closed, nodes, widths } = line;

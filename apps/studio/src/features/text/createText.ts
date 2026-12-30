@@ -3,15 +3,17 @@ import type { PsdOrigin } from '@taperpaint/core/document';
 import { operationFailed, type OperationSettlement } from '@taperpaint/core/operations/document';
 import type { Paint } from '@taperpaint/core/vectorPaint';
 import { applyMatrix, invertMatrix, maxTextLength, shapeAt, type TextSpan, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { textCourse } from '@taperpaint/core/vectorTextLine';
 import { errorMessage } from '@taperpaint/solid-gpu/errors';
 import { createEventListener } from '@solid-primitives/event-listener';
-import { createEffect, createSignal, untrack } from 'solid-js';
+import { createEffect, createMemo, createSignal, untrack } from 'solid-js';
 import { createStoredSettings } from '../../shared/createStoredSettings';
 import { engineError, type PaintError } from '../../shared/errors';
 import { jsonSetting, settingsKeys } from '../../shared/settings/settingsStore';
 import { fontLabel, weightOf, type FontChoice, type Fonts } from '../fonts';
 import { styledShape, type PlacedShape, type ShapeHandle, type Shapes, type ShapeStyle } from '../shapes';
 import { createTextEditor, type TextSelection } from './createTextEditor';
+import { lineOf, withLine, withoutLine, type LinePatch } from './lineText';
 import { originalAt, shapeOf } from './photoshopText';
 import { fontsOf, layoutText, sourceOf, type TextLayout, type TextSource } from './textLayout';
 import { differences, editRange, editSpans, styleAt, type SpanStyle, type TextEdit, type TextRange } from './textSpans';
@@ -23,7 +25,8 @@ import {
 /**
  * The text tool. Text is a shape of a vector layer: it is selected, moved, turned and painted as the others are, by
  * `shapes`, and this adds the writing. With the tool a tap starts text there, a drag a box whose lines break to fit it,
- * and a tap on text puts the caret into it; with the shape tool a tap on the selected text does. While text is written,
+ * a tap on the line of a shape text that stands on a copy of that, and a tap on text puts the caret into it; with the
+ * shape tool a tap on the selected text does. While text is written,
  * presses in it move the caret and select, and one beside it is done. All of it is one undo step, kept as soon as
  * something else happens: another tool, a change of the drawing, or the page going out of sight. Text that ends up
  * empty is removed, and text the drawing does not take stays open. Touch keeps navigating.
@@ -44,12 +47,14 @@ export function createText(options: {
   tool: () => string;
   shapes: Pick<
     Shapes,
-    'selected' | 'held' | 'find' | 'under' | 'select' | 'deselect' | 'canvasAction' | 'show' | 'put' | 'revert' | 'draw' | 'add' | 'remove'
+    'selected' | 'chosen' | 'held' | 'find' | 'under' | 'outlined' | 'select' | 'deselect' | 'canvasAction' | 'show' | 'put' | 'revert' | 'draw' | 'add' | 'remove'
   >;
   /** The layers that show, bottom to top, with the text of those that Photoshop made; see `PsdOrigin`. */
   originals: () => readonly PhotoshopText[];
   /** The current color, `#rrggbb`, which new text gets. */
   color: () => string;
+  /** Where a pen or a mouse is over the drawing without pressing, if one is. */
+  hovered: () => Point | undefined;
   /** CSS pixels a document pixel takes on the screen. */
   scale: () => number;
   /** Whether the drawing can be changed now. */
@@ -112,6 +117,16 @@ export function createText(options: {
       void finish();
     }
   });
+  /** The shape whose line a tap writes on: the one under the pointer, or else the only selected one. */
+  const target = createMemo(() => {
+    if (!options.active() || view() || frame()) {
+      return undefined;
+    }
+
+    const point = options.hovered();
+    const selected = offered(shapes.chosen());
+    return (point && lineUnder(point)?.shape) ?? (selected?.text ? undefined : selected?.shape);
+  }, { equals: (a, b) => a?.id === b?.id && a?.matrix === b?.matrix && a?.geometry === b?.geometry });
   createEventListener(document, 'visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
       void finish();
@@ -131,6 +146,7 @@ export function createText(options: {
     /** The text being written, laid out, with its caret and selection. */
     view,
     frame,
+    target,
     /** Whether text is being written, also between an event and Solid's next flush. */
     isWriting: () => writing !== undefined,
     /**
@@ -165,6 +181,52 @@ export function createText(options: {
         return whole.fill === undefined ? painted : inOneColor(painted);
       }, keep);
     },
+    /** How the text being written or selected stands on its line; undefined for text without one. */
+    line: (): { flipped: boolean; lift: number } | undefined => {
+      const shape = view()?.shape ?? shapes.selected();
+      const line = isText(shape) ? shape.geometry.line : undefined;
+      return line && { flipped: !!line.flipped, lift: line.lift ?? 0 };
+    },
+    /** Changes that, `keep` as for `style`. */
+    setLine(patch: LinePatch | undefined, keep = true) {
+      if (patch) {
+        change((shape) => withLine(shape, patch), keep);
+      } else {
+        revert();
+      }
+    },
+    /** Takes the text being written or selected off its line, straight from the place where that held it. */
+    leaveLine: () => change(withoutLine, true),
+    /** What the selected shapes allow: with the text tool writing on the line of the only one, or putting the one that is text on that of the other. */
+    lineOffer: (): 'write' | 'put' | undefined => {
+      const offer = view() ? undefined : offered(shapes.chosen());
+      return offer?.text ? 'put' : offer && options.active() ? 'write' : undefined;
+    },
+    /** Does what `lineOffer` says. */
+    async takeLine() {
+      const offer = writing ? undefined : offered(shapes.chosen().flatMap(({ id }) => shapes.find(id)?.shape ?? []));
+      if (!offer || !options.canEdit()) {
+        return;
+      }
+
+      const { text, shape } = offer;
+      if (!text) {
+        writeOn(shape, currentSettings().align);
+        return;
+      }
+
+      const own = ++changes;
+      if (!(await bring(fontsOf(sourceOf(text.geometry)))) || own !== changes || !options.canEdit()) {
+        return;
+      }
+
+      const [placed, place] = [shapes.find(text.id), lineOf(shape, text.geometry.align)];
+      if (placed && isText(placed.shape) && place) {
+        const { wraps: _, ...geometry } = placed.shape.geometry;
+        await shapes.put({ ...placed, shape: { ...rewrite({ ...placed.shape, geometry }, { line: place.line }, fonts.typeface).shape, matrix: place.matrix } });
+        void shapes.select(placed);
+      }
+    },
     /** A tap at `point` on text that was selected already, which puts the caret there. False for another shape. */
     press(held: PlacedShape, point: Point): boolean {
       if (!begin(held)) {
@@ -176,7 +238,7 @@ export function createText(options: {
     },
     /** `shape` after a drag of a side of it, which breaks its lines anew; undefined for other shapes and handles. */
     reflow(shape: VectorShape, handle: ShapeHandle, start: Point, end: Point): VectorShape | undefined {
-      if (!isText(shape) || typeof handle !== 'object' || !('x' in handle) || !handle.x || handle.y) {
+      if (!isText(shape) || shape.geometry.line || typeof handle !== 'object' || !('x' in handle) || !handle.x || handle.y) {
         return undefined;
       }
 
@@ -221,7 +283,7 @@ export function createText(options: {
         countPress(point);
         const own = shapes.held();
         if (own && shapeAt([own.shape], point, pressReach / options.scale())) {
-          contact = { kind: 'shape' };
+          contact = { kind: 'shape', start: point, moved: false };
           shapes.canvasAction.run(point);
         } else {
           shapes.deselect();
@@ -237,11 +299,12 @@ export function createText(options: {
 
             break;
           case 'shape':
+            contact.moved ||= beyondTap(contact.start, point);
             shapes.canvasAction.move(point, { shiftKey });
             break;
           case 'new': {
             const { start } = contact;
-            if (contact.end || Math.hypot(point.x - start.x, point.y - start.y) * options.scale() > tapSlop) {
+            if (contact.end || beyondTap(start, point)) {
               contact.end = point;
               setFrame({ start, end: point });
             }
@@ -253,10 +316,17 @@ export function createText(options: {
         contact = undefined;
         setFrame(undefined);
         if (ended?.kind === 'shape') {
-          shapes.canvasAction.end(cancelled);
+          const on = cancelled || ended.moved ? undefined : lineUnder(ended.start);
+          shapes.canvasAction.end(cancelled || !!on);
+          if (on) {
+            writeOn(on.shape, ended.start);
+          }
         } else if (ended?.kind === 'new' && !cancelled) {
           const under = ended.end ? undefined : shapes.under(ended.start);
-          if (under && begin(under)) {
+          const on = ended.end ? undefined : lineUnder(ended.start);
+          if (on) {
+            writeOn(on.shape, ended.start);
+          } else if (under && begin(under)) {
             editor.press(inBox(writing!.shape, ended.start), false);
           } else if (under) {
             void shapes.select(under);
@@ -557,6 +627,32 @@ export function createText(options: {
     editor.press(inBox(writing!.shape, point), false);
   }
 
+  /** The shape whose line is under `point`, with no text over it. */
+  function lineUnder(point: Point): PlacedShape | undefined {
+    return isText(shapes.under(point)?.shape) ? undefined : shapes.outlined(point);
+  }
+
+  function beyondTap(start: Point, point: Point) {
+    return Math.hypot(point.x - start.x, point.y - start.y) * options.scale() > tapSlop;
+  }
+
+  /** Starts new text on the line of `shape`, at the place of it that `lineOf` finds. */
+  function writeOn(shape: VectorShape, at: Parameters<typeof lineOf>[1]) {
+    const place = lineOf(shape, at);
+    if (!place) {
+      return;
+    }
+
+    if (!here([currentSettings()])) {
+      void bring([currentSettings()]);
+      return;
+    }
+
+    shapes.deselect();
+    const layout = layoutText({ ...currentSettings(), text: '', width: 0, line: place.line }, fonts.typeface);
+    startNew({ id: crypto.randomUUID(), geometry: layout.geometry, matrix: place.matrix, fill: options.color() }, layout);
+  }
+
   /** Starts new text at `start`, or in the box from there to `end`. */
   function create(start: Point, end: Point | undefined) {
     const { size, lineHeight, align, ...style } = currentSettings();
@@ -567,7 +663,7 @@ export function createText(options: {
 
     const width = end ? Math.max(size, Math.abs(end.x - start.x)) : 0;
     const layout = layoutText({ ...style, size, lineHeight, align, text: '', width, ...(end && { wraps: true }) }, fonts.typeface);
-    const shape: TextShape = {
+    startNew({
       id: crypto.randomUUID(),
       geometry: layout.geometry,
       // A tap is where the middle of the first line begins, or ends for text aligned to the right.
@@ -575,7 +671,10 @@ export function createText(options: {
         ? [1, 0, 0, 1, Math.min(start.x, end.x), Math.min(start.y, end.y)]
         : [1, 0, 0, 1, start.x, start.y - (size * lineHeight) / 2],
       fill: options.color()
-    };
+    }, layout);
+  }
+
+  function startNew(shape: TextShape, layout: TextLayout) {
     writing = { shape, layout, selection: { anchor: 0, focus: 0 }, asked: new Set() };
     editor.begin();
   }
@@ -806,12 +905,19 @@ function allOf({ geometry: { text } }: TextShape): TextRange {
 }
 
 /** A pen or mouse contact: in the text being written, on the selected shape, or where new text goes. */
-type Contact = { kind: 'caret' } | { kind: 'shape' } | { kind: 'new'; start: Point; end?: Point };
+type Contact = { kind: 'caret' } | { kind: 'shape'; start: Point; moved: boolean } | { kind: 'new'; start: Point; end?: Point };
 
-/** A point of the drawing in the space of the text's box. */
-function inBox({ matrix }: TextShape, point: Point): Point {
+/** A point of the drawing in the space of the text's box, as if its lines were straight. */
+function inBox({ geometry, matrix }: TextShape, point: Point): Point {
   const back = invertMatrix(matrix);
-  return back ? applyMatrix(back, point) : { x: 0, y: 0 };
+  return back ? textCourse(geometry).straighten(applyMatrix(back, point)) : { x: 0, y: 0 };
+}
+
+/** The one of `chosen` whose line text can take, with the text among them; undefined for any other choice of shapes. */
+function offered(chosen: readonly VectorShape[]): { shape: VectorShape; text?: TextShape } | undefined {
+  const texts = chosen.filter(isText);
+  const [shape, ...others] = chosen.filter((one) => !isText(one));
+  return shape && !others.length && texts.length < 2 ? { shape, ...(texts[0] && { text: texts[0] }) } : undefined;
 }
 
 /** How far beside text a press still is in it, in CSS pixels. */

@@ -174,7 +174,8 @@ describe('vector layers', () => {
     ['a changing width', { kind: 'path', subpaths: [{ closed: false, nodes: [{ x: 0, y: 0 }, { x: 9, y: 0 }], widths: [{ at: 0.5, left: 0, right: 2 }] }] }, 15],
     ['a round corner', { kind: 'path', subpaths: [{ closed: true, nodes: [{ x: 0, y: 0, corner: { radius: 3, kind: 'cut' } }, { x: 9, y: 0 }, { x: 9, y: 9 }] }] }, 14],
     ['a gradient', { ...written, fill: { kind: 'linear', matrix: [9, 0, 0, 9, 0, 0], stops: [{ at: 0, color: '#ff0000' }, { at: 1, color: '#0000ff', alpha: 0.5 }] } }, 17],
-    ['a dashed line', { ...written, stroke: { color: '#ff0000', width: 2, dash: { pattern: [3, 2], offset: 1, fits: true } } }, 19]
+    ['a dashed line', { ...written, stroke: { color: '#ff0000', width: 2, dash: { pattern: [3, 2], offset: 1, fits: true } } }, 19],
+    ['text on a line', { ...written, typeset: { baseline: 1, rise: 0.7, faces: [{ end: 2, postScript: 'Test' }] }, line: { closed: false, nodes: [{ x: 0, y: 0 }, { x: 9, y: 0 }], at: 0.5, flipped: true, lift: 2 } }, 22]
   ])('are saved in a format of their own once there is %s, which builds without it refuse', async (_what, geometry, version) => {
     const document = createDocument();
     document.commit([change('vector', 1)], layer('vector', [rect({}), { ...text({}), ...splitPaint(geometry) }]));

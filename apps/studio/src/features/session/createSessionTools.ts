@@ -292,6 +292,7 @@ export function createSessionTools(options: {
     originals: () => photoshopTexts(latest(engine.state).nodes),
     shapes,
     color: () => brush().color,
+    hovered,
     scale: () => camera.current().zoom,
     canEdit: options.canStartEdit,
     onError: options.onError

@@ -1,21 +1,25 @@
 import type { Point } from '@taperpaint/core/camera';
 import type { CanvasMark } from '@taperpaint/core/canvasMarks';
-import { applyMatrix } from '@taperpaint/core/vectorShapes';
+import { applyMatrix, placedOutline, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { textCourse } from '@taperpaint/core/vectorTextLine';
 import { createEventListener } from '@solid-primitives/event-listener';
 import { makeTimer } from '@solid-primitives/timer';
 import { createEffect, createMemo, createSignal, flush } from 'solid-js';
 import { flat, markAccent, type DrawMarks } from '../canvas-marks';
+import { textLineMarks } from '../shapes';
 import type { Text, TextView } from './createText';
 import { caretPlace, selectionBoxes } from './textCursor';
 import styles from './Text.module.css';
 
 /**
- * Draws the caret and the selection of the text being written over the canvas that shows its letters, and the box a drag
- * spans for new text, and holds the unseen textarea that takes the keys. Must be there while text can be written.
+ * Draws the caret and the selection of the text being written over the canvas that shows its letters, the line it stands
+ * on or would be put on, and the box a drag spans for new text, and holds the unseen textarea that takes the keys. Must be there while text can be written.
  */
 export function TextOverlay(props: {
   /** The text being written; see `view` of `createText`. */
   view: TextView | undefined;
+  /** The shape whose line a tap writes on, which shows. */
+  target: VectorShape | undefined;
   frame: { start: Point; end: Point } | undefined;
   editor: Text['editor'];
   /** Document point to CSS pixels of the canvas. */
@@ -34,7 +38,8 @@ export function TextOverlay(props: {
 
     const { shape, layout, selection } = props.view;
     const { x, y, height } = caretPlace(layout, selection);
-    return [applyMatrix(shape.matrix, { x, y }), applyMatrix(shape.matrix, { x, y: y + height })];
+    const { place } = textCourse(shape.geometry);
+    return [applyMatrix(shape.matrix, place({ x, y })), applyMatrix(shape.matrix, place({ x, y: y + height }))];
   });
   const [lit, setLit] = createSignal(true);
   // A caret that was just moved shows at once, whatever its blinking had come to.
@@ -71,19 +76,26 @@ export function TextOverlay(props: {
     }
 
     const { shape, layout, selection: { anchor, focus, composing } } = props.view;
-    const place = ({ x, y, width, height }: { x: number; y: number; width: number; height: number }) =>
-      [{ x, y }, { x: x + width, y }, { x: x + width, y: y + height }, { x, y: y + height }]
-        .map((corner) => applyMatrix(shape.matrix, corner));
+    const { sides } = textCourse(shape.geometry);
+    const placed = (points: readonly Point[]) => flat(points.map((point) => applyMatrix(shape.matrix, point)));
     return [
-      ...selectionBoxes(layout, anchor, focus).map((box): CanvasMark => ({ kind: 'area', points: flat(place(box)), color: '#3b82f647' })),
+      ...selectionBoxes(layout, anchor, focus).flatMap((box) => {
+        const { top, bottom } = sides(box);
+        // Along a line the box bends, and only its pieces are convex.
+        return top.slice(1).map((corner, index): CanvasMark =>
+          ({ kind: 'area', points: placed([top[index]!, corner, bottom[index + 1]!, bottom[index]!]), color: '#3b82f647' }));
+      }),
       ...(composing ? selectionBoxes(layout, composing.start, composing.end) : []).map((box): CanvasMark =>
-        ({ kind: 'line', points: flat(place(box).slice(2)), color: '#2563eb', width: 1.5 }))
+        ({ kind: 'line', points: placed(sides(box).bottom), color: '#2563eb', width: 1.5 }))
     ];
   });
   props.draw('text', () => {
     const ends = lit() && caret();
     return [
       ...(props.frame ? [spanned(props.frame)] : []),
+      ...(props.target ? placedOutline(props.target).filter(({ curves }) => curves.length).map(({ start, curves }): CanvasMark =>
+        ({ kind: 'curve', points: flat([start, ...curves.flat()]), color: markAccent, width: 2 })) : []),
+      ...(props.view ? textLineMarks(props.view.shape) : []),
       ...selected(),
       ...(ends ? [{ kind: 'line', points: flat(ends), color: '#1d6fa5', width: 1.5 } as const] : [])
     ];

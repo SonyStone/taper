@@ -1,6 +1,7 @@
 import type { Point } from '@taperpaint/core/camera';
 import type { Paint } from '@taperpaint/core/vectorPaint';
 import { applyMatrix, invertMatrix, multiplyMatrix, type TextGeometry, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { alignShares } from '@taperpaint/core/vectorTextLine';
 import { weightOf, type Fonts } from '../fonts';
 import { layoutText, sourceOf, type TextLayout, type TextSource } from './textLayout';
 import { clearSpans, stretches, styleSpans, type SpanStyle, type TextRange, type WholeStyle } from './textSpans';
@@ -34,12 +35,12 @@ export type TextStyle = {
 /** A change of the look; `fill` is a color, or null for hollow letters. Lines and alignment are those of the whole text. */
 export type TextPatch = Partial<TextStyle> & { fill?: string | null | undefined };
 
-/** `shape` with what `patch` changes, set anew. The side its lines are aligned to, or their middle, stays in place. */
+/** `shape` with what `patch` changes, set anew. The side its lines are aligned to, or their middle, stays in place, as it does on a line by itself. */
 export function rewrite(shape: TextShape, patch: Partial<TextSource>, typefaceOf: Fonts['typeface']): { shape: TextShape; layout: TextLayout } {
   const { geometry } = shape;
   const layout = layoutText({ ...sourceOf(geometry), ...patch }, typefaceOf);
-  const share = { left: 0, center: 0.5, right: 1 }[geometry.align];
-  return { shape: { ...shape, geometry: layout.geometry, matrix: shifted(shape, (geometry.width - layout.geometry.width) * share) }, layout };
+  const by = geometry.line ? 0 : (geometry.width - layout.geometry.width) * alignShares[geometry.align];
+  return { shape: { ...shape, geometry: layout.geometry, matrix: shifted(shape, by) }, layout };
 }
 
 /** What {@link rewrite} needs to give `shape` a new look, in `range` or all over, where it takes the place of what stretches had. */

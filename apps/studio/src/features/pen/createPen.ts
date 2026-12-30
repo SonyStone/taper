@@ -8,14 +8,14 @@ import { cleanLine, pointsAlong, pointsBetween, toleranceOf } from './cleanPath'
 import { evenedHandle, withReach } from './curvature';
 import { evenCurveOut, fillCurve, fullnessOf, percentOf } from './fullness';
 import {
-  bendCurve, canRound, canSlide, cornerGrip, curveCount, distanceBetween, insertNode, kindOf, moveNodes, openPath, opposite, pullHandle, removeNodes, reversed, setCorner, setKind,
+  bendCurve, canRound, canSlide, cornerGrip, curveCount, distanceBetween, insertNode, kindOf, moveNodes, openLine, opposite, pullHandle, removeNodes, reversed, setCorner, setKind,
   slideNode, throughPoint, type NodeKind, type PathLine, type Side
 } from './pathEdit';
 import { cornerGrips, endAt, fullnessGrips, gripDistance, hitAt, shownHandles, tailNode, type CurveRef, type Hit, type NodeRef, type Handhold, type PickedPath, type Tail } from './pathHit';
 
 /**
  * The pen of the shape tool: draws paths point by point and changes the points of the selected shape, whichever tool
- * drew it. Built on `createShapes`, which keeps the shape.
+ * drew it, or those of the line that selected text stands on. Built on `createShapes`, which keeps the shape.
  *
  * With nothing selected a press places the first point, and further presses go on from it; a drag pulls the point's
  * handles out. A press on the first point closes the line, one on the last point ends it, and one on the end of an
@@ -96,7 +96,7 @@ export function createPen(options: {
     }
 
     const shape = arriving() ?? shapes.selected();
-    const opened = shape && openPath(shape);
+    const opened = shape && openLine(shape);
     return opened ? { lines: opened.lines, ...workOn(work(), shape, opened.lines) } : work().start && { lines: [{ closed: false, nodes: [work().start!] }], picks: [], tail: startTail };
   });
 
@@ -404,7 +404,7 @@ export function createPen(options: {
   /** The path that a change starts from, whatever is shown of it. */
   function current(): Current | undefined {
     const shape = coming ?? shapes.held()?.shape;
-    const opened = shape && openPath(shape);
+    const opened = shape && openLine(shape);
     if (opened) {
       return { shape, close: opened.close, lines: opened.lines, ...workOn(now, shape, opened.lines) };
     }
@@ -418,7 +418,7 @@ export function createPen(options: {
       id: crypto.randomUUID(), geometry: { kind: 'path', subpaths: [{ closed: false, nodes: [{ x: 0, y: 0 }] }] },
       matrix: [1, 0, 0, 1, start.x, start.y], ...shapes.nextPaint()
     };
-    return { shape, close: openPath(shape)!.close, lines: [{ closed: false, nodes: [start] }], picks: [], tail: startTail, fresh: true };
+    return { shape, close: openLine(shape)!.close, lines: [{ closed: false, nodes: [start] }], picks: [], tail: startTail, fresh: true };
   }
 
   function tap({ at, hit, from, node, adds }: Contact) {

@@ -275,7 +275,7 @@ export function createTestServices() {
       view: () => undefined, picked: () => undefined, drawing: () => false, cleaning: () => undefined,
       setKind: vi.fn(), setSlides: vi.fn(), corner: vi.fn(), remove: vi.fn(), clean: vi.fn(), setCleanBrush: vi.fn(), finish: vi.fn(), release: vi.fn()
     },
-    text: { style: vi.fn() },
+    text: { style: vi.fn(), line: () => undefined, setLine: vi.fn(), leaveLine: vi.fn(), lineOffer: () => undefined, takeLine: vi.fn() },
     runEdit: vi.fn(async () => ({ status: 'committed' as const })),
     textFiles: { place: vi.fn() },
     svg: { place: vi.fn(), canExport: () => false, export: vi.fn() },

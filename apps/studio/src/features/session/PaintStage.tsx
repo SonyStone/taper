@@ -243,7 +243,8 @@ export function StageOverlays(props: {
       </Show>
       <Show when={placesShapes(session.tools.tool()) && !transform.active()}>
         <ShapeOverlay
-          shape={text.view() || pen.works() || pencil.view() || lineWidth.works() || reshape.view() || shapeGradient.works() || areas.view() ? undefined : shapes.framed()}
+          // With the text tool a shape is there to be written on, and its handles would be in the way.
+          shape={text.view() || text.lineOffer() === 'write' || pen.works() || pencil.view() || lineWidth.works() || reshape.view() || shapeGradient.works() || areas.view() ? undefined : shapes.framed()}
           members={shapes.chosen()}
           box={shapes.box()}
           guides={shapes.guides()}
@@ -300,6 +301,7 @@ export function StageOverlays(props: {
         </Show>
         <TextOverlay
           view={text.view()}
+          target={text.target()}
           frame={text.frame()}
           editor={text.editor}
           toScreen={toScreen}

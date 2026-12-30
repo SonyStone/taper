@@ -3,7 +3,7 @@ import type { Point } from '@taperpaint/core/camera';
 import { placedOutline, type Curves, type VectorShape } from '@taperpaint/core/vectorShapes';
 import { expect, it } from 'vitest';
 import {
-  bendCurve, canRound, canSlide, cornerGrip, curveCount, curveOf, distanceBetween, evenCurve, insertNode, kindOf, moveNodes, openPath, pullHandle, removeNodes,
+  bendCurve, canRound, canSlide, cornerGrip, curveCount, curveOf, distanceBetween, evenCurve, insertNode, kindOf, moveNodes, openLine, openPath, pullHandle, removeNodes,
   reversed, setCorner, setKind, slideNode, throughPoint, type PathLine
 } from './pathEdit';
 
@@ -40,6 +40,23 @@ it('opens the outlines of boxes as points, and gives back the ones that were not
     expect(nodes(moved)[2]).toBe(nodes(closed)[2]);
     expect(nodes(moved)[0]).not.toEqual(nodes(closed)[0]);
   }
+});
+
+it('opens the line that text stands on for the pen only, which leaves it one line and the text as it is', () => {
+  const line = { closed: false, nodes: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 20, y: 0 }], at: 0.5, flipped: true, lift: 2 };
+  const text: VectorShape = {
+    id: 'text', matrix: [2, 0, 0, 2, 100, 0], fill: '#ff0000',
+    geometry: {
+      kind: 'text', text: 'A', font: 'sans', size: 10, lineHeight: 1.2, align: 'left', width: 8, height: 12, outlines: [], letters: [], line,
+      typeset: { baseline: 0.9, rise: 0.7, faces: [{ end: 1, postScript: 'Test' }] }
+    }
+  };
+  expect(openPath(text)).toBeUndefined();
+  const path = openLine(text)!;
+  expect(path.lines).toEqual([{ closed: false, nodes: [{ x: 100, y: 0 }, { x: 120, y: 0 }, { x: 140, y: 0 }] }]);
+  const { geometry } = path.close([{ closed: false, nodes: [{ x: 100, y: 0 }] }, moveNodes(path.lines[0]!, new Set([1]), 0, 8)]);
+  expect(geometry).toEqual({ ...text.geometry, line: { ...line, nodes: [{ x: 0, y: 0 }, { x: 10, y: 4 }, { x: 20, y: 0 }] } });
+  expect(openLine({ ...text, geometry: { ...text.geometry, line: undefined } as VectorShape['geometry'] })).toBeUndefined();
 });
 
 it('moves points with their handles, and keeps a curve that goes on from a straight line on it', () => {

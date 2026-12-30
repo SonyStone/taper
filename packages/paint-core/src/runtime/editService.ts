@@ -21,7 +21,7 @@ import { dirtyDocumentLayers } from './receiptDocument';
 import type { EditTransaction } from './transactions';
 import { currentEffectPreview, finishOwnEffects, type CoverageRuntime } from './effectService';
 import { loadTile, stage } from './storageService';
-import { keepBrushImages, paintStrokes } from './strokeLayerService';
+import { forgetStrokes, keepBrushImages, paintStrokes } from './strokeLayerService';
 import { sketchStrokes } from './strokeSketch';
 import { publishCommit } from './drawingState';
 import { changeSelection } from './selectionService';
@@ -34,8 +34,9 @@ export function attach(runtime: Pick<RuntimeState, 'edit'>, renderer: PaintRende
 }
 
 /** Discards interaction state from the previous drawing after a successful replacement. */
-export function reset(runtime: Pick<RuntimeState, 'edit' | 'frame'>) {
+export function reset(runtime: Pick<RuntimeState, 'edit' | 'frame' | 'strokeLayers'>) {
   const edits = runtime.edit;
+  forgetStrokes(runtime);
   edits.editStates.clear();
   edits.lastEdit = undefined;
   edits.floating = undefined;

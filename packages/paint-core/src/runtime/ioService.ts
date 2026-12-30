@@ -212,7 +212,7 @@ function regionComposer(renderer: PaintRenderer, layers: Layer[]) {
 
 type ReplaceRuntime = Pick<
   RuntimeState,
-  | 'document' | 'edit' | 'emit' | 'frame' | 'modules' | 'post' | 'selection' | 'transactions'
+  | 'document' | 'edit' | 'emit' | 'frame' | 'modules' | 'post' | 'selection' | 'strokeLayers' | 'transactions'
   | 'view'
 >;
 

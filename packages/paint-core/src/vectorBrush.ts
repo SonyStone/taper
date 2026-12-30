@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { Brush } from './brush';
 import { record } from './protocol/predicates';
 import { validBrush } from './protocol/validBrush';
+import type { PrintLook } from './strokePrint';
 
 const finite = z.number().finite();
 const channel = z.number().min(0).max(1);
@@ -77,6 +78,21 @@ export function paintingAs(settings: LineBrushSettings): LineBrushSettings {
 /** Whether `brush` takes away what the strokes under it painted. */
 export function brushErases(brush: Pick<Brush, 'engine' | 'tool'>): boolean {
   return (toolOf(brush)?.type ?? (brush.tool === 'eraser' ? 'ErTl' : undefined)) === 'ErTl';
+}
+
+/**
+ * How what `brush` paints goes over what is under it, for one that paints the same whatever that is; undefined for one
+ * that smears or blurs it, or takes its color from it.
+ */
+export function printLook({ settings, keepsAlpha }: Pick<LineBrush, 'settings' | 'keepsAlpha'>): PrintLook | undefined {
+  const tool = toolOf(settings);
+  if (brushReads(settings) || (tool?.type === 'PcTl' && tool.autoErase)) {
+    return undefined;
+  }
+
+  const own = settings.engine && record(settings.engine.settings) ? settings.engine.settings.blendMode : undefined;
+  const mode = tool && typeof own === 'string' ? own : 'Nrml';
+  return { mode, linear: settings.mixing === 'linear', erases: brushErases(settings) || mode === 'Cler', keepsAlpha: !!keepsAlpha };
 }
 
 /** Whether `brush` is a Mixer Brush, which goes on with the paint that strokes before left on it. */

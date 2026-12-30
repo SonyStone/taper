@@ -4,6 +4,7 @@ import type { BrushEngine } from '../composition/contracts';
 import type { BrushStroke } from '../lineStrokes';
 import type { TileData } from '../tilePixels';
 import type { VectorShape } from '../vectorShapes';
+import type { PrintJob } from '../gpu/strokePrints';
 import { createStrokeLayerState, paintStrokes } from './strokeLayerService';
 import { prepareStrokes, setStrokesAtHand, sketchStrokes } from './strokeSketch';
 
@@ -30,8 +31,8 @@ function mount(limit = 64, colors = false) {
   let clip: ReadonlySet<string> | undefined;
   let touched = new Set<string>();
   const painted: string[] = [];
-  const bytesOf = colors ? tileOf : fourBytes;
-  const valueOf = (key: string) => residents.get(key) ?? numberOf(layer!.tiles.get(key) as Uint8Array | undefined);
+  const idOf = (key: string, id = layer!.id) => `${id}/${key}`;
+  const valueOf = (key: string) => residents.get(idOf(key)) ?? numberOf(layer!.tiles.get(key) as Uint8Array | undefined);
   const renderer = {
     supportsPaintRound: true,
     clipStroke(mask?: { tiles: ReadonlyMap<string, unknown> }) {
@@ -46,7 +47,7 @@ function mount(limit = 64, colors = false) {
         const reads = [...dab.abr as unknown as ReadonlySet<string> ?? []].map(valueOf);
         for (const key of dabTiles(dab).filter((key) => !clip || clip.has(key))) {
           const { type } = dab.abr as unknown as { type: string };
-          residents.set(key, colors ? blended(valueOf(key), type, dab.flow, reads) : mixed([valueOf(key), dab.flow, dab.x, dab.y, ...reads]));
+          residents.set(idOf(key), colors ? blended(valueOf(key), type, dab.flow, reads) : mixed([valueOf(key), dab.flow, dab.x, dab.y, ...reads]));
           touched.add(key);
         }
       }
@@ -55,15 +56,28 @@ function mount(limit = 64, colors = false) {
     cancel() {},
     async finish() {
       return [...touched].map((key) => {
-        const after = bytesOf(residents.get(key)!);
-        residents.delete(key);
+        const after = tileOf(residents.get(idOf(key))!);
+        residents.delete(idOf(key));
         return { layerId: layer!.id, key, before: undefined, after };
       });
     },
     keepStroke: async () => [...touched],
     keepLimit: () => limit,
-    readKept: async (_id: string, keys: readonly string[]) => new Map(keys.map((key) => [key, bytesOf(residents.get(key)!)])),
-    releaseLayer: () => residents.clear()
+    readKept: async (id: string, keys: readonly string[]) => new Map(keys.map((key) => [key, tileOf(residents.get(idOf(key, id))!)])),
+    releaseLayer: (id: string) => [...residents.keys()].filter((own) => own.startsWith(`${id}/`)).forEach((own) => residents.delete(own)),
+    releaseTiles: (id: string, keys: readonly string[]) => keys.forEach((key) => residents.delete(idOf(key, id))),
+    layPrints: async (jobs: readonly PrintJob[]) => jobs.map(({ base, prints, after }) => {
+      const states = [numberOf(base)];
+      for (const { print: { color, pixels }, look } of prints) {
+        const own = color ? [0, 0, 0, pixels[0]!] : [...pixels.subarray(0, 4)];
+        const under = channels(states.at(-1)!);
+        states.push(colors
+          ? under.reduce((value, channel, index) => value * 256 + Math.round(channel * (1 - own[3]! / 255) + (look.erases ? 0 : own[index]!)), 0)
+          : mixed([states.at(-1)!, ...own]));
+      }
+
+      return after.map((count) => tileOf(states[count]!));
+    })
   };
   /** Marks a dab every quarter of a tile, with the tiles each reads. */
   const engine: BrushEngine = ({ brush, layer, renderer, seed, processor }) => {
@@ -92,9 +106,9 @@ function mount(limit = 64, colors = false) {
   const queued: string[] = [];
   const document = { revision: 1, brushImages: new Map(), layers: [] as unknown[] };
   const runtime = {
-    edit: {}, stroke: {}, enqueue: ({ kind }: { kind: string }) => queued.push(kind), document, frame: { renderer, lost: false }, modules: { engines: { abr: engine }, selectEngine: () => 'abr' },
+    edit: {}, stroke: {}, view: { camera: { zoom: 1 }, dpr: 1 }, enqueue: ({ kind }: { kind: string }) => queued.push(kind), document, frame: { renderer, lost: false }, modules: { engines: { abr: engine }, selectEngine: () => 'abr' },
     resources: { has: () => false }, save: {}, strokeLayers: createStrokeLayerState()
-  } as unknown as Parameters<typeof prepareStrokes>[0];
+  } as unknown as Parameters<typeof prepareStrokes>[0] & Parameters<typeof sketchStrokes>[0];
   return {
     painted,
     /** Has the strokes `ids` of `layer` made ready, and tells in how many goes. */
@@ -126,7 +140,7 @@ function changed({ tiles }: Painted, change: Awaited<ReturnType<typeof paintStro
 const numbers = ({ tiles }: Painted) => Object.fromEntries([...tiles].map(([key, pixels]) => [key, numberOf(pixels as Uint8Array)] as const).sort());
 
 describe('a layer of strokes', () => {
-  it('paints what goes over a stroke that changed, only where that reaches, and nothing under it twice', async () => {
+  it('paints a stroke that changed where it reaches, and no other one twice', async () => {
     const { paint, painted } = mount();
     const [a, b, c, far] = [stroke('a', 'PbTl', [0, 1], 0, 1), stroke('b', 'PbTl', [1, 2], 0, 2), stroke('c', 'ErTl', [1, 1], 0, 3), stroke('far', 'PbTl', [8, 9], 0, 4)];
     const first = changed(blank, await paint(blank, [a, b, c, far]));
@@ -141,8 +155,8 @@ describe('a layer of strokes', () => {
     await drag(more, 20);
     painted.length = 0;
     await drag(more, 21);
-    // Marks are found once and painted once; what is under it, and far from it, is not.
-    expect(new Set(painted)).toEqual(new Set(['21', '3', '5']));
+    // Its brush goes along it alone: what others paint is known from before.
+    expect(new Set(painted)).toEqual(new Set(['21']));
   });
 
   it('hands a change on through strokes that smear, as far as they carry it', async () => {
@@ -182,6 +196,21 @@ describe('a layer of strokes', () => {
     }
   });
 
+  it('shows a stroke that is only moved without its brush going along it, and paints it once it is put down', async () => {
+    const { paint, sketch, painted } = mount(64, true);
+    const layer = changed(blank, await paint(blank, [stroke('base', 'PbTl', [0, 5], 0, 6), stroke('a', 'PbTl', [0, 1], 0, 1), stroke('over', 'PbTl', [0, 5], 0, 2)]));
+    const moved = layer.shapes.map((shape) => (shape.id === 'a' ? structuredClone({ ...shape, matrix: [1, 0, 0, 1, 2 * TILE_SIZE, 0] as const }) as unknown as VectorShape : shape));
+    painted.length = 0;
+    const shown = changed(layer, await sketch(layer, moved));
+    expect(painted).toEqual([]);
+    const exact = changed(layer, await paint(layer, moved));
+    expect(new Set(painted)).toEqual(new Set(['1']));
+    for (const key of ['0,0', '2,0', '3,0']) {
+      const [rough, right] = [shown, exact].map(({ tiles }) => channels(numberOf(tiles.get(key) as Uint8Array)));
+      right!.forEach((channel, index) => expect(Math.abs(channel - rough![index]!), key).toBeLessThanOrEqual(3));
+    }
+  });
+
   it('has a dragged stroke that blurs read what lies beside it, under others too', async () => {
     const { paint, sketch, painted } = mount(64, true);
     const layer = changed(blank, await paint(blank, [
@@ -209,11 +238,11 @@ describe('a layer of strokes', () => {
     await sketch(layer, drag([0, 2], 10));
     expect(new Set(painted)).toEqual(new Set(['10']));
 
-    // Kept, it is ready for the next drag without painting what goes over it.
+    // Kept, it is ready for the next drag without painting anything.
     layer = changed(layer, await paint(layer, drag([0, 1], 11)));
     painted.length = 0;
     await atHand(layer, 'a');
-    expect(new Set(painted)).toEqual(new Set(['11']));
+    expect(painted).toEqual([]);
     painted.length = 0;
     await sketch(layer, drag([0, 1], 12));
     expect(new Set(painted)).toEqual(new Set(['12']));
@@ -294,7 +323,8 @@ function fourBytes(value: number) {
 }
 
 function mixed(values: readonly number[]) {
-  return values.reduce((sum, value) => Math.imul(sum ^ Math.round(value * 16), 2654435761) >>> 0, 17);
+  // The last byte is the alpha, and a tile without any holds nothing.
+  return (values.reduce((sum, value) => Math.imul(sum ^ Math.round(value * 16), 2654435761) >>> 0, 17) | 1) >>> 0;
 }
 
 /** A tile with `value` in every pixel. */

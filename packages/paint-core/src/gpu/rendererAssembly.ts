@@ -27,6 +27,7 @@ import { createMarksOverlay } from './marksOverlay';
 import { createSelectionOverlay } from './selectionOverlay';
 import { capturePaintBounds, clipPaintBounds } from './paintBounds';
 import { paperColor } from './shaders';
+import { createPrintLayer } from './strokePrints';
 import { createStrokeRaster } from './strokeRaster';
 import { createStrokeData, createStrokeState } from './strokeState';
 import { createTargetViews } from './targetView';
@@ -406,6 +407,7 @@ async function assemblePaintRenderer(
       }
     },
     resampleTiles: createTileResampler(root),
+    layPrints: createPrintLayer(root),
     /** Outlines the selection `mask` over the view, outside committed artwork and exports. */
     setSelection(mask: SelectionMask, animate = true) {
       selection.set(mask);
@@ -677,6 +679,12 @@ async function assemblePaintRenderer(
       const owned = (id: string) => id.slice(0, id.lastIndexOf('/')) === layerId;
       residency.releaseWhere(owned);
       displayCache.removeWhere(owned);
+    },
+    /** Lets go of what the GPU holds of the tiles `keys` of a layer, which were changed elsewhere. Call only between strokes. */
+    releaseTiles(layerId: string, keys: readonly string[]) {
+      const ids = new Set(keys.map((key) => tileId(layerId, key)));
+      residency.releaseWhere((id) => ids.has(id));
+      displayCache.removeWhere((id) => ids.has(id));
     },
     /** Captures the target LOD used for drawing this layer, including viewport and sparse-page budgets. */
     brushLod(layers: Layer[], layer: Layer, camera: Camera, size: ViewSize, dpr: number) {

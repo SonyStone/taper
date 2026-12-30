@@ -95,6 +95,7 @@
     "./testing/pixelProvenance": "./src/pixelProvenance.ts",
     "./testing/smoothStroke": "./tests/smoothStroke.ts",
     "./testing/stabilizerStroke": "./src/stabilizerStroke.ts",
+    "./testing/strokePrint": "./src/strokePrint.ts",
     "./testing/strokePrediction": "./src/strokePrediction.ts",
     "./testing/tileHash": "./src/tileHash.ts",
     "./testing/virtualPages": "./src/virtualPages.ts",

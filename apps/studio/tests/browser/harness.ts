@@ -24,6 +24,7 @@ import { verifyColdNavigation } from '../gpu/navigationStreamingVerification';
 import { verifyOverviewQuality } from '../gpu/overviewQualityVerification';
 import { verifyPatternRegions } from '../gpu/patternRegionVerification';
 import { verifyPatternRetouch } from '../gpu/patternRetouchVerification';
+import { verifyStrokePrints } from '../gpu/strokePrintsVerification';
 import { verifyPersistentOverview } from '../gpu/persistentOverviewVerification';
 import { verifyPixelProvenance } from '../gpu/pixelProvenanceVerification';
 import { verifyPressureSpacing } from '../gpu/pressureVerification';
@@ -110,6 +111,7 @@ export const verifications = {
   'tip-uploads': verifyTipUploads,
   'pattern-regions': verifyPatternRegions,
   'pattern-retouch': verifyPatternRetouch,
+  'stroke-prints': verifyStrokePrints,
   'execution-modes': verifyMainThread,
   worker: verifyWorker
 } satisfies Record<string, (report: Report) => Promise<unknown>>;

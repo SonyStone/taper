@@ -1,6 +1,4 @@
 import type { Point } from '@taperpaint/core/camera';
-import { nodeShows, type DocumentNode } from '@taperpaint/core/document';
-import type { SmartObject } from '@taperpaint/core/smartObject';
 import type { OperationSettlement } from '@taperpaint/core/operations/document';
 import { maxShapes, moveShapeBy, multiplyMatrix, shapeBounds, strokeBand, type ShapeMatrix, type VectorGeometry, type VectorShape } from '@taperpaint/core/vectorShapes';
 import { bandArea } from '../shapes';
@@ -8,11 +6,9 @@ import type { ForeignText } from '../text';
 import type { PlacedLayer } from './placeLayersEdit';
 import { readSvg } from './readSvg';
 import { blends, contains, shapesIn, withLook, type SvgNode } from './svgLayers';
-import { writeSvg, type SvgLayer } from './writeSvg';
-
-type LayerNode = Pick<DocumentNode, 'id' | 'name' | 'visible' | 'opacity' | 'blend' | 'parentId'> & {
-  shapes?: readonly VectorShape[]; strokes?: true; smartObject?: SmartObject;
-};
+import type { ReadPictures } from './readPicturesEdit';
+import { writeSvg, type SvgItem } from './writeSvg';
+import { writtenLayers, type LayerNode } from './writtenLayers';
 
 /** SVG files as shapes: one brought in becomes a layer of shapes, and the layers of shapes are written as one. */
 export function createSvgFiles(options: {
@@ -24,8 +20,8 @@ export function createSvgFiles(options: {
   inside: () => unknown;
   /** The middle of the view, in the drawing. */
   center: () => Point;
-  /** The pictures of smart objects by the ids of their layers; see `readPicturesEdit`. */
-  readPictures: (ids: readonly string[]) => Promise<ReadonlyMap<string, Blob>>;
+  /** The pictures of smart objects by the ids of their layers, and those of masks by their own; see `readPicturesEdit`. */
+  readPictures: (ids: { pictures: string[]; masks: string[] }) => Promise<ReadPictures>;
   /** Sets the text of files. */
   text: ForeignText;
   runLayers: (layer: PlacedLayer, requestId: string) => Promise<OperationSettlement>;
@@ -40,7 +36,7 @@ export function createSvgFiles(options: {
      */
     async place(file: File, requestId: string): Promise<OperationSettlement> {
       const drawing = options.inside();
-      const { nodes, width, height, missing, pictured } = await readSvg(await file.text(), options.text);
+      const { nodes, width, height, missing, pictured, cutLines } = await readSvg(await file.text(), options.text);
       if (drawing !== options.inside()) {
         // It was brought to another drawing than the one that is open now.
         throw new Error('The contents of a smart object were opened or closed while the file was read. Bring it again.');
@@ -64,28 +60,34 @@ export function createSvgFiles(options: {
           ...(!inside && (options.frame() ? { mask: { ...page, coverage: new Uint8Array(page.width * page.height).fill(255) } } : { frame: page }))
         }, requestId
       );
-      if (settled.status === 'committed' && (missing.length || pictured.length)) {
+      if (settled.status === 'committed' && (missing.length || pictured.length || cutLines)) {
         options.onIncomplete([
           ...(missing.length ? [`Some of this SVG looks different, since Taper has no ${listed(missing, 'or')}.`] : []),
-          ...(pictured.length ? [`Pixels show what shapes cannot: ${listed(pictured, 'and')}.`] : [])
+          ...(pictured.length ? [`Pixels show what shapes cannot: ${listed(pictured, 'and')}.`] : []),
+          ...(cutLines ? ['Lines that were cut are filled shapes now.'] : [])
         ].join(' '));
       }
 
       return settled;
     },
     /** Whether there are shapes to write. */
-    canExport: () => written().some(({ shapes }) => shapes.length > 0),
-    /** Saves the shapes and the smart objects that show, those of the frame worked in or of the whole drawing, as an SVG file. */
+    canExport: () => written().hasShapes(),
+    /**
+     * Saves the shapes and the smart objects that show, those of the frame worked in or of the whole drawing, as an SVG
+     * file, with their folders, masks and frames. Tells what else shows and is not in it.
+     */
     async export(name?: string) {
       const frame = options.frame();
-      const found = written();
-      const files = await options.readPictures(found.flatMap(({ placed }) => (placed ? [placed.id] : [])));
-      const layers = await Promise.all(found.map(async ({ placed, ...layer }): Promise<SvgLayer> => {
-        const file = placed && files.get(placed.id);
-        return { ...layer, ...(file && { picture: { ...placed, href: await dataUrl(file) } }) };
-      }));
+      const { needs, lacks, items: itemsWith } = written();
+      const files = needs.pictures.length || needs.masks.length ? await options.readPictures(needs) : { pictures: new Map(), masks: new Map() };
+      const items = itemsWith({
+        pictures: new Map(await Promise.all([...files.pictures].map(async ([id, file]) => [id, await dataUrl(file)] as const))),
+        masks: new Map(await Promise.all([...files.masks].map(async ([id, { file, left, top, ...mask }]) => (
+          [id, { ...mask, href: await dataUrl(file), matrix: [1, 0, 0, 1, left, top] as ShapeMatrix }] as const
+        ))))
+      });
       const bands = new Map<VectorShape, VectorGeometry>();
-      for (const shape of layers.flatMap(({ shapes }) => shapes)) {
+      for (const shape of items.flatMap(shapesOf)) {
         const line = shape.stroke?.art ? undefined : strokeBand(shape);
         const area = line && (await bandArea(line.band));
         if (area) {
@@ -93,38 +95,26 @@ export function createSvgFiles(options: {
         }
       }
 
-      const text = writeSvg(layers, frame, bands);
-      return options.save(new Blob([text], { type: 'image/svg+xml' }), `${frame?.name ?? name ?? 'Shapes'}.svg`);
+      const text = writeSvg(items, frame, bands);
+      const saved = await options.save(new Blob([text], { type: 'image/svg+xml' }), `${frame?.name ?? name ?? 'Shapes'}.svg`);
+      if (lacks.size) {
+        options.onIncomplete(`This is not in the SVG file: ${listed([...lacks], 'and')}.`);
+      }
+
+      return saved;
     }
   };
 
-  function written(): (SvgLayer & { placed?: { id: string; width: number; height: number; matrix: ShapeMatrix } | undefined })[] {
-    const nodes = options.nodes();
-    const frame = options.frame();
-    const byId = new Map(nodes.map((node) => [node.id, node]));
-    /** The folders around a node, from the inside out. */
-    const around = (node: LayerNode): LayerNode[] => {
-      const parent = node.parentId ? byId.get(node.parentId) : undefined;
-      return parent ? [parent, ...around(parent)] : [];
-    };
-    return nodes.flatMap((node) => {
-      const folders = around(node);
-      // What brushes painted is no shape that an SVG could have.
-      const { shapes = [], smartObject } = node;
-      const placed = smartObject && placeOf(smartObject);
-      return ((shapes.length && !node.strokes) || placed) && nodeShows(nodes, node.id) && (!frame || folders.some(({ id }) => id === frame.id))
-        ? [{ name: node.name, blend: node.blend, shapes, placed: placed && { id: node.id, ...placed }, opacity: folders.reduce((opacity, folder) => opacity * folder.opacity, node.opacity) }]
-        : [];
-    });
+  function written() {
+    return writtenLayers(options.nodes(), options.frame()?.id);
   }
 }
 
-export type SvgFiles = ReturnType<typeof createSvgFiles>;
-
-/** Where a smart object lies, undefined for one seen in perspective, which SVG files do not have. */
-function placeOf({ width, height, matrix: [a, b, c, d, e, f, g, h, i] }: SmartObject): { width: number; height: number; matrix: ShapeMatrix } | undefined {
-  return g || h || !i ? undefined : { width, height, matrix: [a / i, d / i, b / i, e / i, c / i, f / i] };
+function shapesOf(item: SvgItem): readonly VectorShape[] {
+  return 'layers' in item ? item.layers.flatMap(shapesOf) : item.shapes;
 }
+
+export type SvgFiles = ReturnType<typeof createSvgFiles>;
 
 function dataUrl(file: Blob): Promise<string> {
   return new Promise((resolve, reject) => {

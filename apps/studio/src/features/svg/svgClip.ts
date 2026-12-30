@@ -45,9 +45,9 @@ export async function coveredArea(shapes: readonly VectorShape[]): Promise<ClipA
 
 /**
  * What of `shapes` lies in `area`. One that is wholly in it stays as it is, and of others the outline is cut: a line that
- * is cut becomes the area it covers.
+ * is cut becomes the area it covers, which `onCut` is told of.
  */
-export async function clipped(shapes: readonly VectorShape[], area: ClipArea): Promise<VectorShape[]> {
+export async function clipped(shapes: readonly VectorShape[], area: ClipArea, onCut?: () => void): Promise<VectorShape[]> {
   const { combine } = await loadGeometry();
   const left: VectorShape[] = [];
   for (const shape of shapes) {
@@ -62,6 +62,7 @@ export async function clipped(shapes: readonly VectorShape[], area: ClipArea): P
       continue;
     }
 
+    const count = left.length;
     for (const part of shape.stroke ? await outlined(shape, 'line') : [shape]) {
       for (const { fill, part: filled } of filledParts(part)) {
         const cut = areaShape(combine([placedOutline(filled).map(curved), contours], 'intersect'), { ...part, fill });
@@ -69,6 +70,10 @@ export async function clipped(shapes: readonly VectorShape[], area: ClipArea): P
           left.push(cut);
         }
       }
+    }
+
+    if (shape.stroke && left.length > count) {
+      onCut?.();
     }
   }
 

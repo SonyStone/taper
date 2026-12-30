@@ -12,13 +12,13 @@ function mount() {
   const onIncomplete = vi.fn();
   const files = createSvgFiles({
     nodes: () => [], frame: () => undefined, inside: () => inside, center: () => ({ x: 100, y: 50 }), runLayers, onIncomplete, save: vi.fn(),
-    readPictures: async () => new Map(), text: undefined as never
+    readPictures: async () => ({ pictures: new Map(), masks: new Map() }), text: undefined as never
   });
   return { files, runLayers, onIncomplete, open: (name: string) => { inside = name; } };
 }
 
 const file = new File([''], 'Drawing.svg');
-const read = (nodes: Awaited<ReturnType<typeof readSvg>>['nodes'], rest = {}) => ({ nodes, width: 40, height: 20, missing: [], pictured: [], ...rest });
+const read = (nodes: Awaited<ReturnType<typeof readSvg>>['nodes'], rest = {}) => ({ nodes, width: 40, height: 20, missing: [], pictured: [], cutLines: false, ...rest });
 
 it('places a file in the middle of the view: one layer as such, more than a layer holds as several', async () => {
   const { files, runLayers, onIncomplete } = mount();
@@ -26,6 +26,10 @@ it('places a file in the middle of the view: one layer as such, more than a laye
   await files.place(file, '1');
   expect(runLayers).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'shapes', name: 'Drawing', shapes: [expect.objectContaining({ matrix: [1, 0, 0, 1, 85, 40] })] }), '1');
   expect(onIncomplete).toHaveBeenLastCalledWith('Some of this SVG looks different, since Taper has no movement or font Arial. Pixels show what shapes cannot: shadows.');
+
+  vi.mocked(readSvg).mockResolvedValueOnce(read([{ kind: 'shapes', shapes: [shape(5)] }], { cutLines: true }));
+  await files.place(file, '1');
+  expect(onIncomplete).toHaveBeenLastCalledWith('Lines that were cut are filled shapes now.');
 
   // Over the edges of the file there is a frame.
   vi.mocked(readSvg).mockResolvedValueOnce(read([{ kind: 'shapes', shapes: [shape(35)] }]));

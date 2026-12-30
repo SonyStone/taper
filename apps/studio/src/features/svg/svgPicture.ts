@@ -1,4 +1,6 @@
+import { pngFile } from './pngFile';
 import type { SvgCoverage } from './svgLayers';
+import { hrefOf } from './svgPage';
 
 /** A part of a file as the browser paints it, cut to what is painted; (`left`, `top`) and `scale` are where that is. */
 export type PartPicture = { file: Blob; left: number; top: number; width: number; height: number; scale: number };
@@ -9,16 +11,25 @@ export type PartPicture = { file: Blob; left: number; top: number; width: number
  * clip is not there.
  */
 export function createPartPainter(root: SVGSVGElement, width: number, height: number) {
+  const view = root.ownerDocument.defaultView!;
+  const page: Box = { left: 0, top: 0, right: width, bottom: height };
+  /** What a part may name, which is copied along wherever it is, and all that this is in. */
+  let named: Set<Element> | undefined;
   return {
     /** `parts` together; `behind` leaves out what their filters put on top, which is the part itself. Undefined for nothing. */
     async paint(parts: readonly Element[], behind: boolean): Promise<PartPicture | undefined> {
       // A small file is painted larger, so that it stays clear when it is made so.
       const scale = Math.max(1, Math.min(32, Math.round(clearSize / Math.max(width, height))));
+      const reach = reachOf(parts, scale);
+      if (!reach) {
+        return undefined;
+      }
+
       const context = await drawn(copyWith(parts, (copy) => {
         if (behind) {
           leaveSourceOut(copy);
         }
-      }), scale);
+      }), scale, reach);
       const { canvas } = context;
       const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
       const box = paintedBox(data, canvas.width, canvas.height);
@@ -26,9 +37,8 @@ export function createPartPainter(root: SVGSVGElement, width: number, height: nu
         return undefined;
       }
 
-      const own = new OffscreenCanvas(box.width, box.height);
-      own.getContext('2d')!.drawImage(canvas, -box.left, -box.top);
-      return { file: await own.convertToBlob({ type: 'image/png' }), left: box.left / scale, top: box.top / scale, width: box.width, height: box.height, scale };
+      const file = await pngFile(context.getImageData(box.left, box.top, box.width, box.height).data, box.width, box.height);
+      return { file, left: reach.left + box.left / scale, top: reach.top + box.top / scale, width: box.width, height: box.height, scale };
     },
     /** How much of `part` its mask, or its clipping, leaves of each pixel. */
     async coverage(part: SVGGraphicsElement, by: 'mask' | 'clip-path'): Promise<SvgCoverage> {
@@ -45,7 +55,7 @@ export function createPartPainter(root: SVGSVGElement, width: number, height: nu
         filter.append(flood);
         copy.ownerSVGElement!.append(filter);
         force(copy, { filter: `url(#${whiteId})`, ...(by === 'mask' ? { 'clip-path': 'none' } : { mask: 'none' }) });
-      }, by === 'mask'), 1);
+      }, by === 'mask'), 1, page);
       const { width: columns, height: rows } = context.canvas;
       const { data } = context.getImageData(0, 0, columns, rows);
       return { left: 0, top: 0, width: columns, height: rows, coverage: Uint8Array.from({ length: columns * rows }, (_, index) => data[index * 4 + 3]!) };
@@ -58,22 +68,16 @@ export function createPartPainter(root: SVGSVGElement, width: number, height: nu
     parts.forEach((part, index) => {
       part.setAttribute(markName, String(index));
       // No page lays the copy out, to tell this from style sheets.
-      part.setAttribute(filterName, root.ownerDocument.defaultView!.getComputedStyle(part).filter);
+      part.setAttribute(filterName, view.getComputedStyle(part).filter);
       for (let at = part.parentElement; at && root.contains(at); at = at.parentElement) {
         around.add(at);
       }
     });
     around.forEach((element) => element.setAttribute(aroundName, ''));
-    const copy = root.cloneNode(true) as SVGSVGElement;
+    const copy = copyOf(root) as SVGSVGElement;
     [...around, ...parts].forEach((element) => [markName, aroundName, filterName].forEach((name) => element.removeAttribute(name)));
     for (const element of [...(around.has(root) ? [copy] : []), ...copy.querySelectorAll<SVGElement>(`[${aroundName}]`)]) {
       force(element, { opacity: '1', 'mix-blend-mode': 'normal', mask: 'none', filter: 'none', 'background-color': 'transparent' });
-      for (const child of element.children) {
-        // Elements of other programs show nothing, and have no style.
-        if (!child.hasAttribute(aroundName) && !child.hasAttribute(markName) && !definitions.has(child.localName) && 'style' in child) {
-          force(child as SVGElement, { display: 'none' });
-        }
-      }
     }
 
     for (const element of copy.querySelectorAll<SVGElement>(`[${markName}]`)) {
@@ -84,20 +88,96 @@ export function createPartPainter(root: SVGSVGElement, width: number, height: nu
     return new XMLSerializer().serializeToString(copy);
   }
 
-  async function drawn(text: string, scale: number) {
+  /**
+   * A copy of `element` with the parts that are marked in it. All others are there without what is in them, since style
+   * sheets may count them, unless something names that.
+   */
+  function copyOf(element: Element): Element {
+    if (element.hasAttribute(markName) || definitions.has(element.localName)) {
+      return element.cloneNode(true) as Element;
+    }
+
+    const around = element.hasAttribute(aroundName);
+    const copy = element.cloneNode(!around && allNamed().has(element)) as Element;
+    if (around) {
+      copy.append(...Array.from(element.children, copyOf));
+    } else if ('style' in copy) {
+      // Elements of other programs show nothing, and have no style.
+      force(copy as SVGElement, { display: 'none' });
+    }
+
+    return copy;
+  }
+
+  function allNamed(): Set<Element> {
+    if (!named) {
+      named = new Set();
+      const targets = Array.from(root.querySelectorAll('*'), (element) => hrefOf(element)).flatMap((href) => (href?.startsWith('#') ? [root.getElementById(href.slice(1))] : []));
+      for (const one of [...targets, ...root.querySelectorAll([...definitions].join(','))]) {
+        for (let at: Element | null = one; at && at !== root && !named.has(at); at = at.parentElement) {
+          named.add(at);
+        }
+      }
+    }
+
+    return named;
+  }
+
+  /** The box on the page that `parts` can paint in, in whole pixels of the picture; all of the page where that is not known. */
+  function reachOf(parts: readonly Element[], scale: number): Box | undefined {
+    const boxes = parts.map((part) => partBox(part as SVGGraphicsElement) ?? page);
+    const box = {
+      left: Math.max(0, Math.min(...boxes.map(({ left }) => left))), top: Math.max(0, Math.min(...boxes.map(({ top }) => top))),
+      right: Math.min(width, Math.max(...boxes.map(({ right }) => right))), bottom: Math.min(height, Math.max(...boxes.map(({ bottom }) => bottom)))
+    };
+    return box.right > box.left && box.bottom > box.top
+      ? { left: Math.floor(box.left * scale) / scale, top: Math.floor(box.top * scale) / scale, right: Math.ceil(box.right * scale) / scale, bottom: Math.ceil(box.bottom * scale) / scale }
+      : undefined;
+  }
+
+  /** Where `part` paints at most: in the region of its filter. */
+  function partBox(part: SVGGraphicsElement): Box | undefined {
+    const filter = filterOf(part, view.getComputedStyle(part).filter) as SVGFilterElement | undefined;
+    const matrix = part.getScreenCTM();
+    if (!filter || !matrix) {
+      return undefined;
+    }
+
+    const boxed = filter.filterUnits.baseVal !== SVGUnitTypes.SVG_UNIT_TYPE_USERSPACEONUSE;
+    const own = part.getBBox();
+    const measure = (name: 'x' | 'y' | 'width' | 'height', start: number, side: number) => {
+      const { baseVal } = filter[name];
+      return boxed ? start + side * (baseVal.unitType === SVGLength.SVG_LENGTHTYPE_PERCENTAGE ? baseVal.valueInSpecifiedUnits / 100 : baseVal.value) : baseVal.value;
+    };
+    const [x, y, w, h] = [measure('x', own.x, own.width), measure('y', own.y, own.height), measure('width', 0, own.width), measure('height', 0, own.height)];
+    const corners = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]].map(([x, y]) => new DOMPoint(x, y).matrixTransform(matrix));
+    const [xs, ys] = [corners.map(({ x }) => x), corners.map(({ y }) => y)];
+    // Browsers round the region outwards to pixels.
+    return { left: Math.min(...xs) - 1, top: Math.min(...ys) - 1, right: Math.max(...xs) + 1, bottom: Math.max(...ys) + 1 };
+  }
+
+  /** The part of a picture of the page that is in `box`. */
+  async function drawn(text: string, scale: number, box: Box) {
     const image = new Image();
+    // `decode` waits for a frame, which a page in the background hardly has.
+    const loaded = new Promise((resolve, reject) => {
+      image.onload = resolve;
+      image.onerror = () => reject(new Error('The browser cannot paint a part of this SVG.'));
+    });
     // Of a blob some browsers do not let the pixels be read.
     image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(text)}`;
-    await image.decode();
-    const context = new OffscreenCanvas(Math.max(1, Math.ceil(width * scale)), Math.max(1, Math.ceil(height * scale))).getContext('2d', { willReadFrequently: true });
+    await loaded;
+    const context = new OffscreenCanvas(Math.max(1, Math.ceil((box.right - box.left) * scale - 1e-6)), Math.max(1, Math.ceil((box.bottom - box.top) * scale - 1e-6))).getContext('2d', { willReadFrequently: true });
     if (!context) {
       throw new Error('This browser cannot draw a part of this SVG.');
     }
 
-    context.drawImage(image, 0, 0, width * scale, height * scale);
+    context.drawImage(image, -box.left * scale, -box.top * scale, width * scale, height * scale);
     return context;
   }
 }
+
+type Box = { left: number; top: number; right: number; bottom: number };
 
 export type PartPainter = ReturnType<typeof createPartPainter>;
 
@@ -196,21 +276,37 @@ function viewBox(element: SVGGraphicsElement, width: number, height: number): [n
   return [Math.min(...xs) - 1, Math.min(...ys) - 1, Math.max(...xs) + 1, Math.max(...ys) + 1];
 }
 
+/** The box around all pixels that are not clear, looked for from the edges inwards. */
 function paintedBox(data: Uint8ClampedArray, width: number, height: number) {
-  let [left, top, right, bottom] = [width, height, -1, -1];
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      if (data[(y * width + x) * 4 + 3]) {
-        [left, top, right, bottom] = [Math.min(left, x), Math.min(top, y), Math.max(right, x), Math.max(bottom, y)];
-      }
-    }
+  // Clear ones are 0 in all four bytes.
+  const pixels = new Uint32Array(data.buffer, data.byteOffset, width * height);
+  const first = pixels.findIndex((pixel) => pixel !== 0);
+  if (first < 0) {
+    return undefined;
   }
 
-  return right < 0 ? undefined : { left, top, width: right - left + 1, height: bottom - top + 1 };
+  const [top, bottom] = [Math.floor(first / width), Math.floor(pixels.findLastIndex((pixel) => pixel !== 0) / width)];
+  let [left, right] = [width, -1];
+  for (let row = top * width; row <= bottom * width; row += width) {
+    let x = 0;
+    while (x < left && !pixels[row + x]) {
+      x++;
+    }
+
+    left = x;
+    x = width - 1;
+    while (x > right && !pixels[row + x]) {
+      x--;
+    }
+
+    right = x;
+  }
+
+  return { left, top, width: right - left + 1, height: bottom - top + 1 };
 }
 
 /** How many pixels of the longer side of a file its painted parts have at least. */
-const clearSize = 1024;
+const clearSize = 512;
 const svgSpace = 'http://www.w3.org/2000/svg';
 const [markName, aroundName, filterName, whiteId] = ['data-taper-part', 'data-taper-around', 'data-taper-filter', 'taper-white'];
 /** What shows nothing by itself, and may be named by what does. */

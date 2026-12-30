@@ -22,7 +22,7 @@ import { createGallery, type OpenedGallery } from '../gallery';
 import { createLayerThumbnails } from '../layer-thumbnails';
 import { saveFile } from '../native-shell';
 import { vectorEdit } from '../shapes';
-import { createSvgFiles, placeLayersEdit, readPicturesEdit } from '../svg';
+import { createSvgFiles, placeLayersEdit, readPicturesEdit, type ReadPictures } from '../svg';
 import { createForeignText, createTextFiles } from '../text';
 import { createContentsPress } from '../smart-objects';
 import { createPerformanceMonitor } from '../performance';
@@ -190,16 +190,12 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
       return screenToWorld({ x: width / 2, y: height / 2 }, camera.current(), size());
     },
     readPictures: async (ids) => {
-      if (!ids.length) {
-        return new Map();
-      }
-
-      const read = await engine.runEdit(readPicturesEdit.command({ ids: [...ids] }));
+      const read = await engine.runEdit(readPicturesEdit.command(ids));
       if (read.isErr()) {
         throw read.error;
       }
 
-      return read.value as Map<string, Blob>;
+      return read.value as ReadPictures;
     },
     text: createForeignText(toolset.fonts),
     runLayers: (layer, requestId) => editGate.runEdit(placeLayersEdit.command(layer), requestId),

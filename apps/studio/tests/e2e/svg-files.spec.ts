@@ -138,6 +138,7 @@ test('dashes of an SVG show as a browser has them, are written again, and change
 const looks: Record<string, string> = {
   'cut shapes and lines': `<clipPath id="c"><circle cx="100" cy="100" r="70"/></clipPath>
     <g clip-path="url(#c)"><rect width="100" height="200" fill="teal"/><path d="M0 60h200" stroke="orange" stroke-width="20"/><rect x="90" y="90" width="20" height="20"/></g>`,
+  'over the edges': '<circle cx="200" cy="100" r="60" fill="teal" stroke="orange" stroke-width="20"/><rect x="-50" y="-50" width="90" height="90"/>',
   'views within the file': `<svg x="20" y="20" width="100" height="60" viewBox="0 0 10 10" preserveAspectRatio="xMidYMid slice"><circle cx="5" cy="5" r="6" fill="purple"/></svg>
     <symbol id="s" viewBox="0 0 10 10"><rect x="-5" width="10" height="10" fill="green"/></symbol><use href="#s" x="120" y="100" width="60" height="60"/>`,
   'groups that let through': '<g opacity="0.5"><circle cx="80" cy="100" r="50" fill="red"/><circle cx="120" cy="100" r="50" fill="blue"/></g>',
@@ -154,7 +155,7 @@ const looks: Record<string, string> = {
   'soft edges': `<filter id="b" x="-50%" y="-50%" width="200%" height="200%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="4"/></filter>
     <g transform="translate(20 20) rotate(20) scale(1.5)"><rect x="20" width="50" height="40" fill="tomato" stroke="navy" stroke-width="8" filter="url(#b)" opacity="0.8"/></g>
     <path d="M20 130h80v50h-80z" fill="seagreen" style="filter:blur(6px)"/><filter id="cut"><feGaussianBlur stdDeviation="9"/></filter><rect x="130" y="130" width="50" height="50" filter="url(#cut)"/>`,
-  patterns: `<pattern id="p" width="20" height="20" patternUnits="userSpaceOnUse"><rect width="10" height="10" fill="red"/></pattern><circle cx="100" cy="100" r="80" fill="url(#p)"/>`,
+  patterns: `<pattern id="p" width="20" height="20" patternUnits="userSpaceOnUse"><rect width="10" height="10" fill="red"/></pattern><circle cx="100" cy="100" r="80" fill="url(#p)"/><rect width="20" height="20" fill="navy"/>`,
   'gradients that go on': `<linearGradient id="l" gradientUnits="userSpaceOnUse" x1="60" x2="100" spreadMethod="reflect"><stop stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient>
     <radialGradient id="r" r="0.2" spreadMethod="repeat"><stop stop-color="white"/><stop offset="1" stop-color="black"/></radialGradient>
     <rect width="200" height="90" fill="url(#l)"/><rect y="100" width="200" height="100" fill="url(#r)"/>`,
@@ -166,8 +167,9 @@ const looks: Record<string, string> = {
   'unknown parts': '<rec width="200" height="200"/><foo:bar xmlns:foo="urn:foo"/><switch><rect systemLanguage="xx" width="200" height="200" fill="red"/><rect width="50" height="50" fill="green"/><rect width="99" height="99"/></switch><path d="M80 80h60v60h-60z"/>'
 };
 
-test('files look as the browser shows them', async ({ paint }) => {
+test('files look as the browser shows them, and so do those written again', async ({ paint }) => {
   const { page } = paint;
+  test.setTimeout(180_000);
   await paint.goto();
   // As the browser mixes colors.
   await dispatch(paint, 'layer.setLinearBlending', { linear: false });
@@ -175,18 +177,26 @@ test('files look as the browser shows them', async ({ paint }) => {
   for (const [name, content] of Object.entries(looks)) {
     const file = `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200">${content}</svg>`;
     await place(paint, `${name}.svg`, file);
-    const share = await page.evaluate(async (file) => {
+    const saving = page.waitForEvent('download');
+    await dispatch(paint, 'file.exportSvg');
+    const written = await readFile((await (await saving).path())!, 'utf8');
+    const [shown, again] = await page.evaluate(async ([file, written]) => {
       const { width, height } = document.querySelector('main canvas')!.getBoundingClientRect();
-      const image = new Image();
-      image.src = `data:image/svg+xml,${encodeURIComponent(file)}`;
-      await image.decode();
-      const context = new OffscreenCanvas(200, 200).getContext('2d')!;
-      context.drawImage(image, 0, 0);
-      const shown = context.getImageData(0, 0, 200, 200).data;
+      const { camera } = window.__paintDebug!.getState();
+      /** What a file shows where the first one lies, its colors times the alpha. */
+      const painted = async (text: string, left: number, top: number) => {
+        const image = new Image();
+        image.src = `data:image/svg+xml,${encodeURIComponent(text)}`;
+        await image.decode();
+        const context = new OffscreenCanvas(200, 200).getContext('2d')!;
+        context.drawImage(image, left, top);
+        const { data } = context.getImageData(0, 0, 200, 200);
+        return data.map((value, index) => (index % 4 === 3 ? value : Math.round((value * data[index | 3]!) / 255)));
+      };
+      const wanted = await painted(file!, 0, 0);
       const rect = { x: Math.round(width / 2) - 100, y: Math.round(height / 2) - 100, width: 200, height: 200 };
       const own = Uint8Array.from(atob((await window.__paintDebug!.readComposedPixels(rect)).data), (letter) => letter.charCodeAt(0));
-      // The browser has its colors apart from the alpha.
-      const mixed = shown.map((value, index) => (index % 4 === 3 ? value : Math.round((value * shown[index | 3]!) / 255)));
+      const [left, top] = /viewBox="(\S+) (\S+)/.exec(written!)!.slice(1).map(Number) as [number, number];
       const near = (a: ArrayLike<number>, b: ArrayLike<number>, x: number, y: number) => [0, 1, 2, 3].every((channel) => {
         let [least, most] = [255, 0];
         for (let dy = -1; dy <= 1; dy++) {
@@ -199,17 +209,23 @@ test('files look as the browser shows them', async ({ paint }) => {
         const value = a[(y * 200 + x) * 4 + channel]!;
         return value >= least - 40 && value <= most + 40;
       });
-      let off = 0;
-      for (let y = 0; y < 200; y++) {
-        for (let x = 0; x < 200; x++) {
-          off += Number(!near(own, mixed, x, y) || !near(mixed, own, x, y));
+      return [own, await painted(written!, left - Math.round(camera.x - 100), top - Math.round(camera.y - 100))].map((pixels) => {
+        let off = 0;
+        for (let y = 0; y < 200; y++) {
+          for (let x = 0; x < 200; x++) {
+            off += Number(!near(pixels, wanted, x, y) || !near(wanted, pixels, x, y));
+          }
         }
-      }
 
-      return off / 40_000;
-    }, file);
-    if (share > 0.001) {
-      wrong[name] = share;
+        return off / 40_000;
+      });
+    }, [file, written]) as [number, number];
+    if (shown > 0.001) {
+      wrong[name] = shown;
+    }
+
+    if (again > 0.001) {
+      wrong[`${name}, written`] = again;
     }
 
     // Whatever it became goes with one step.
@@ -222,6 +238,10 @@ test('files look as the browser shows them', async ({ paint }) => {
 
 test('what a file has becomes shapes, folders and pictures, and text stays text', async ({ paint }) => {
   const { page } = paint;
+  // On a page it waits for time in which nothing else is to be done, which a tablet took 13 seconds to have.
+  await page.addInitScript(() => {
+    OffscreenCanvas.prototype.convertToBlob = () => Promise.reject(new Error('The page is not to wait for this.'));
+  });
   await paint.goto();
   await place(paint, 'Card.svg', `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100" font-family="monospace" font-size="20">
     <filter id="b"><feGaussianBlur stdDeviation="3"/></filter>

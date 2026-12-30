@@ -18,6 +18,8 @@ export type SvgLayers = {
   missing: string[];
   /** What of it is there as pixels, since shapes cannot show it. */
   pictured: string[];
+  /** Lines were cut at an edge, and are the areas they covered now. */
+  cutLines: boolean;
 };
 
 /**
@@ -73,8 +75,8 @@ export async function readSvg(text: string, letters?: ForeignText): Promise<SvgL
     const missing = new Set<string>();
     const pictured = new Set<string>();
     putInUses(root, missing);
-    const nodes = await readPage(root, page.contentWindow!, { width, height, missing, pictured, letters });
-    return { nodes, width, height, missing: [...missing], pictured: [...pictured] };
+    const read = await readPage(root, page.contentWindow!, { width, height, missing, pictured, letters });
+    return { ...read, width, height, missing: [...missing], pictured: [...pictured] };
   } finally {
     page.remove();
   }
@@ -82,9 +84,11 @@ export async function readSvg(text: string, letters?: ForeignText): Promise<SvgL
 
 async function readPage(
   root: SVGSVGElement, view: Window, { width, height, missing, pictured, letters }: { width: number; height: number; missing: Set<string>; pictured: Set<string>; letters: ForeignText | undefined }
-): Promise<SvgNode[]> {
+): Promise<Pick<SvgLayers, 'nodes' | 'cutLines'>> {
   const paints = createPaintReader(root, view);
   const painter = createPartPainter(root, width, height);
+  let cutLines = false;
+  const cut = (shapes: readonly VectorShape[], area: ClipArea | undefined) => (area ? clipped(shapes, area, () => { cutLines = true; }) : shapes);
   /** The points of lines with marks so far. */
   let marked = 0;
   if (root.querySelector('animate, animateTransform, animateMotion, set')) {
@@ -99,9 +103,10 @@ async function readPage(
   const ground = paints.colorOf(backgroundColor, 1);
   const nodes = await read(root, { clip: undefined, context: undefined });
   const whole: VectorShape = { id: crypto.randomUUID(), geometry: { kind: 'rect', width, height }, matrix: [1, 0, 0, 1, 0, 0] };
-  return painted(joined([
+  const all = await painted(joined([
     ...(ground ? [{ kind: 'shapes' as const, shapes: [{ ...whole, fill: ground.color, ...(ground.alpha < 1 && { opacity: ground.alpha }) }] }] : []), ...nodes
   ]));
+  return { nodes: all, cutLines };
 
   /** `element` with all that is in it and done to it. */
   async function read(element: SVGGraphicsElement, around: Around): Promise<SvgNode[]> {
@@ -164,12 +169,20 @@ async function readPage(
       return [...partOf(element, around, 'shadows', true), ...await content(element, style, around)];
     }
 
+    const known = [...missing];
     // What is clipped before it is blurred has other edges.
     const nodes = around.clip || element.querySelector('image, foreignObject') ? [] : await content(element, style, around);
     const [first, ...others] = nodes;
     const [shape, ...more] = first?.kind === 'shapes' && !others.length ? first.shapes : [];
     const soft = shape && !more.length && softened(shape, element, style.filter);
-    return soft ? [{ ...first!, shapes: [soft] } as SvgNode] : partOf(element, around, 'filters');
+    if (soft) {
+      return [{ ...first!, shapes: [soft] } as SvgNode];
+    }
+
+    // The browser paints what its shapes would lack.
+    missing.clear();
+    known.forEach((name) => missing.add(name));
+    return partOf(element, around, 'filters');
   }
 
   async function content(element: SVGGraphicsElement, style: CSSStyleDeclaration, around: Around): Promise<SvgNode[]> {
@@ -230,7 +243,7 @@ async function readPage(
     try {
       const paint = paintsOf(element, style, around.context);
       const shapes = await shapesOf(element, style, paint, outline, dots, matrix);
-      const left = around.clip ? await clipped(shapes, around.clip) : shapes;
+      const left = await cut(shapes, around.clip);
       const marks = await marksOf(element, style, { ...paint, matrix }, around);
       const order = orderOf(style);
       if (!marks.length || order[2] === 'markers') {
@@ -242,7 +255,7 @@ async function readPage(
       const nodes: SvgNode[] = [];
       for (const name of order) {
         const own = name === 'markers' ? [] : await shapesOf(element, style, parts[name], outline, name === 'stroke' ? dots : [], matrix);
-        nodes.push(...(name === 'markers' ? marks : layerOf(around.clip ? await clipped(own, around.clip) : own)));
+        nodes.push(...(name === 'markers' ? marks : layerOf(await cut(own, around.clip))));
       }
 
       return nodes;
@@ -271,8 +284,8 @@ async function readPage(
     }
   }
 
-  function layerOf(shapes: VectorShape[]): SvgNode[] {
-    return shapes.length ? [{ kind: 'shapes', shapes }] : [];
+  function layerOf(shapes: readonly VectorShape[]): SvgNode[] {
+    return shapes.length ? [{ kind: 'shapes', shapes: [...shapes] }] : [];
   }
 
   function paintsOf(element: SVGGraphicsElement, style: CSSStyleDeclaration, context: PaintContext | undefined): Pick<PaintContext, 'fill' | 'stroke'> {
@@ -457,7 +470,7 @@ async function readPage(
         };
       }, (font) => lacking.add(`font ${font}`));
       lacking.forEach((font) => missing.add(font));
-      return layerOf(around.clip ? await clipped(shapes, around.clip) : shapes);
+      return layerOf(await cut(shapes, around.clip));
     } catch (cause) {
       if (!(cause instanceof NoSuchPaint)) {
         throw cause;
@@ -504,10 +517,10 @@ async function readPage(
     const [left, top] = [box.x + ((box.width - columns * x) * (place % 3)) / 2, box.y + ((box.height - rows * y) * Math.floor(place / 3)) / 2];
     const matrix = multiplyMatrix(matrixOf(element), [x, 0, 0, y, left, top]);
     const corners = [[0, 0], [columns, 0], [columns, rows], [0, rows]].map(([x, y]) => applyMatrix(matrix, { x: x!, y: y! }));
-    const cut = columns * x > box.width * 1.001 || rows * y > box.height * 1.001 ||
+    const cutOff = columns * x > box.width * 1.001 || rows * y > box.height * 1.001 ||
       (clip && !(clip.isBox && corners.every(({ x, y }) => x >= clip.box.left - 0.01 && x <= clip.box.right + 0.01 && y >= clip.box.top - 0.01 && y <= clip.box.bottom + 0.01)));
     // What is cut, or shown in hard pixels, is as the browser has it.
-    return cut || style.imageRendering !== 'auto'
+    return cutOff || style.imageRendering !== 'auto'
       ? partOf(element, around, 'cut pictures', false, false)
       : [{ kind: 'picture', file, width: columns, height: rows, matrix, name: element.id || undefined }];
   }
@@ -618,10 +631,10 @@ async function readPage(
       }
 
       const own = multiplyMatrix(matrix, localMatrixOf(element));
-      const cut = await clipAreaOf(element, style.clipPath, own, depth + 1);
+      const outer = await clipAreaOf(element, style.clipPath, own, depth + 1);
       const changed = counts && (Number(style.opacity) < 1 || style.filter !== 'none' || style.mixBlendMode !== 'normal' || (style.mask && !style.mask.startsWith('none')));
       let area: ClipArea | 'picture' | undefined;
-      if (cut === 'picture' || changed) {
+      if (outer === 'picture' || changed) {
         return 'picture';
       } else if (!counts && element.localName === 'g' && !element.hasAttribute(useName)) {
         // Only shapes may clip, and copies of them.
@@ -646,7 +659,7 @@ async function readPage(
         return area;
       }
 
-      const left = area && await sharedArea(area, cut);
+      const left = area && await sharedArea(area, outer);
       if (left) {
         areas.push(left);
       }
@@ -693,35 +706,57 @@ async function readPage(
     return { blend: known };
   }
 
-  /** `nodes` with their parts painted. */
+  /** `nodes` with their parts painted, a few at a time. */
   async function painted(nodes: readonly SvgNode[]): Promise<SvgNode[]> {
-    const all: SvgNode[] = [];
-    for (const node of nodes) {
-      if (node.kind === 'folder') {
-        const inside = await painted(node.nodes);
-        if (inside.length) {
-          all.push({ ...node, nodes: inside });
-        }
-      } else if (node.kind !== 'part') {
-        all.push(node);
-      } else {
-        const { parts, behind, what, kind: _, ...look } = node;
-        try {
-          const picture = await painter.paint(parts, behind);
-          if (picture) {
-            const { file, left, top, width, height, scale } = picture;
-            all.push({ ...look, kind: 'picture', file, width, height, matrix: [1 / scale, 0, 0, 1 / scale, left, top] });
-            what.forEach((name) => pictured.add(name));
-          }
-        } catch {
-          (what.length ? what : ['cut pictures']).forEach((name) => missing.add(name));
-        }
+    const parts = partsIn(nodes);
+    const pictures = new Map<SvgNode, SvgNode | undefined>();
+    let next = 0;
+    const work = async () => {
+      while (next < parts.length) {
+        const node = parts[next++]!;
+        pictures.set(node, await paintedPart(node));
       }
-    }
+    };
+    await Promise.all(Array.from({ length: paintersAtOnce }, work));
+    return withPictures(nodes);
 
-    return all;
+    function withPictures(nodes: readonly SvgNode[]): SvgNode[] {
+      return nodes.flatMap((node): SvgNode[] => {
+        if (node.kind === 'folder') {
+          const inside = withPictures(node.nodes);
+          return inside.length ? [{ ...node, nodes: inside }] : [];
+        }
+
+        return node.kind === 'part' ? [pictures.get(node)].filter((picture) => picture !== undefined) : [node];
+      });
+    }
+  }
+
+  async function paintedPart({ parts, behind, what, kind: _, ...look }: PartNode): Promise<SvgNode | undefined> {
+    try {
+      const picture = await painter.paint(parts, behind);
+      if (!picture) {
+        return undefined;
+      }
+
+      const { file, left, top, width, height, scale } = picture;
+      what.forEach((name) => pictured.add(name));
+      return { ...look, kind: 'picture', file, width, height, matrix: [1 / scale, 0, 0, 1 / scale, left, top] };
+    } catch {
+      (what.length ? what : ['cut pictures']).forEach((name) => missing.add(name));
+      return undefined;
+    }
   }
 }
+
+type PartNode = Extract<SvgNode, { kind: 'part' }>;
+
+function partsIn(nodes: readonly SvgNode[]): PartNode[] {
+  return nodes.flatMap((node) => (node.kind === 'part' ? [node] : node.kind === 'folder' ? partsIn(node.nodes) : []));
+}
+
+/** How many parts are painted at once: the pictures of a large file take many megabytes each. */
+const paintersAtOnce = 4;
 
 /** What an element gets from those it is in: the area they leave of it, and the paints its own may ask for. */
 type Around = {

@@ -126,7 +126,7 @@ export function createCatalogueFixture() {
     }),
     frames: { canUpdate: ready,
       add: unchanged, activate: unchanged, rename: unchanged, resize: unchanged, move: unchanged, clip: unchanged,
-      remove: unchanged, moveAll: unchanged, clipAll: unchanged, removeAll: unchanged, choose: () => {}, goTo: () => {}, activeFrame: () => undefined
+      remove: unchanged, moveAll: unchanged, clipAll: unchanged, removeAll: unchanged, arrange: unchanged, choose: () => {}, goTo: () => {}, activeFrame: () => undefined
     },
     drawingFolder: { supported: false, save: async () => {}, open: async () => {}, unlink: () => {}, allow: async () => {} },
     canUpdateSymmetry: () => true,

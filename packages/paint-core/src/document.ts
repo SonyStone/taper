@@ -1202,21 +1202,20 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
       recordChange(before, activeBefore, maskBefore, tiles);
     },
     /**
-     * Moves the frames `ids` by `dx` and `dy` whole pixels as one undoable change. `moved` holds, by plane id (see
+     * Moves frames, each by its `dx` and `dy` whole pixels, as one undoable change. `moved` holds, by plane id (see
      * `planes`), all tiles that the pixels and masks in the frame have in their new place (`shiftTiles`). Returns the
      * changed tiles. Throws for a node that is no frame and for a move the drawing's storage cannot hold.
      */
     moveFrame(
-      ids: readonly string[],
-      { dx, dy }: { dx: number; dy: number },
+      moves: readonly { id: string; dx: number; dy: number }[],
       moved: ReadonlyMap<string, ReadonlyMap<string, TileData>>
     ): readonly TileChange[] {
       const before = info();
-      const shifted = ({ left, top }: { left: number; top: number }) => ({ left: left + dx, top: top + dy });
       const next = new Map<string, LayerFrame>();
-      /** The frame that each node that moves is in, or is. */
-      const inside = new Map<string, LayerFrame>();
-      for (const id of ids) {
+      /** The frame that each node that moves is in, or is, and how far that goes. */
+      const inside = new Map<string, { frame: LayerFrame; dx: number; dy: number }>();
+      for (const { id, dx, dy } of moves) {
+        const shifted = ({ left, top }: { left: number; top: number }) => ({ left: left + dx, top: top + dy });
         const target = node(id);
         if (target?.kind !== 'group' || !target.frame) throw new Error('Only a frame can move with its layers.');
         const { frame } = target;
@@ -1225,7 +1224,7 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
           ...shifted(frame),
           ...(frame.psdCorner ? { psdCorner: shifted(frame.psdCorner) } : {})
         }));
-        for (const own of subtreeIds(nodes, id)) inside.set(own, frame);
+        for (const own of subtreeIds(nodes, id)) inside.set(own, { frame, dx, dy });
       }
 
       const tiles: TileChange[] = [];
@@ -1255,10 +1254,12 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
           return { ...node, frame: next.get(node.id) } as LayerGroup;
         }
 
-        const frame = inside.get(node.id);
-        if (!frame) {
+        const own = inside.get(node.id);
+        if (!own) {
           return node;
         }
+
+        const { frame, dx, dy } = own;
 
         // Text and the like keep their place in the Photoshop document only in the frame that has its canvas.
         const moved = frame.psdCorner ? node : withoutOriginal(node);

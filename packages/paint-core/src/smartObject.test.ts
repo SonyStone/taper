@@ -39,7 +39,7 @@ it('moves with its frame, and shares its picture with a copy', async () => {
   expect(smartObjects).toEqual([file, file]);
   document.changeLayer({ type: 'add-frame', frame: { left: 0, top: 0, width: 400, height: 300, clips: false }, ids: ['photo'] });
   const frame = document.nodes.find(({ kind }) => kind === 'group')!;
-  document.moveFrame([frame.id], { dx: 256, dy: 512 }, new Map([['photo', new Map([['1,2', pixels(1)]])]]));
+  document.moveFrame([{ id: frame.id, dx: 256, dy: 512 }], new Map([['photo', new Map([['1,2', pixels(1)]])]]));
   expect(smart(document)!.matrix).toEqual([0.5, 0, 266, 0, 0.5, 532, 0, 0, 1]);
 });
 

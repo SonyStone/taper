@@ -40,6 +40,15 @@
   }
 }
 
+.gap {
+  display: grid;
+  flex: 1 1 40%;
+  grid-template-columns: auto minmax(72px, 1fr);
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+}
+
 .several {
   display: grid;
   max-height: 180px;

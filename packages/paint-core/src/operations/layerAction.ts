@@ -63,6 +63,8 @@ export const layerActionSchema = z.union([
   /** Moves frames together with everything in them, in whole document pixels. */
   z.object({ type: z.literal('move-frame'), id: layerId, dx: z.int(), dy: z.int() }),
   z.object({ type: z.literal('move-frame'), ids: z.array(layerId).min(1).readonly(), dx: z.int(), dy: z.int() }),
+  /** The same with a way of its own for each frame. */
+  z.object({ type: z.literal('move-frame'), moves: z.array(z.object({ id: layerId, dx: z.int(), dy: z.int() })).min(1).readonly() }),
   /** Sets whether frames hide what is outside of them. */
   z.object({ type: z.literal('clip-frames'), ids: z.array(layerId).min(1).readonly(), clips: z.boolean() }),
   /** Takes folders or frames apart; what is in them stays in their place. */

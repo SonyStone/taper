@@ -13,7 +13,7 @@ import { defineDocumentOperator, defineLocalOperator, type OperationHost, type A
 export type FeatureOperatorContext = OperationHost & Pick<PaintPropertyOwners, 'camera' | 'symmetry' | 'canUpdateSymmetry'> & {
   symmetry: Pick<ReturnType<typeof createSymmetry>, 'toggle' | 'update'>;
   perspective: Pick<ReturnType<typeof createPerspective>, 'toggle' | 'setCount' | 'update'>;
-  frames: Pick<ReturnType<typeof createFrames>, 'canUpdate' | 'add' | 'activate' | 'rename' | 'resize' | 'move' | 'clip' | 'remove' | 'goTo' | 'choose' | 'moveAll' | 'clipAll' | 'removeAll'>;
+  frames: Pick<ReturnType<typeof createFrames>, 'canUpdate' | 'add' | 'activate' | 'rename' | 'resize' | 'move' | 'clip' | 'remove' | 'goTo' | 'choose' | 'moveAll' | 'clipAll' | 'removeAll' | 'arrange'>;
 };
 
 /** Defines the feature commands in registry order. */
@@ -103,6 +103,7 @@ export function createFeatureOperators(): readonly AnyOperator<FeatureOperatorCo
         z.object({ action: z.literal('clip'), id: z.string(), clips: z.boolean() }),
         z.object({ action: z.literal('remove'), id: z.string() }),
         z.object({ action: z.literal('moveAll'), ids: frameIds, dx: z.number(), dy: z.number() }),
+        z.object({ action: z.literal('arrange'), ids: frameIds, gap: z.number().int().min(0).max(10_000) }),
         z.object({ action: z.literal('clipAll'), ids: frameIds, clips: z.boolean() }),
         z.object({ action: z.literal('removeAll'), ids: frameIds })
       ]),
@@ -117,6 +118,7 @@ export function createFeatureOperators(): readonly AnyOperator<FeatureOperatorCo
           case 'clip': return s.frames.clip(params.id, params.clips, requestId);
           case 'remove': return s.frames.remove(params.id, requestId);
           case 'moveAll': return s.frames.moveAll(params.ids, { x: params.dx, y: params.dy }, requestId);
+          case 'arrange': return s.frames.arrange(params.ids, params.gap, requestId);
           case 'clipAll': return s.frames.clipAll(params.ids, params.clips, requestId);
           case 'removeAll': return s.frames.removeAll(params.ids, requestId);
         }

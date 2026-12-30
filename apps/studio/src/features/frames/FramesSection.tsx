@@ -1,5 +1,6 @@
 import { createEffect, createSignal, For, Show, untrack } from 'solid-js';
 import styles from './Frames.module.css';
+import { ScrubNumber } from '../../shared/ui/ScrubNumber';
 import type { Frame } from './createFrames';
 
 /**
@@ -29,6 +30,8 @@ export function FramesSection(props: {
   chosen: readonly Frame[];
   onChoose: (ids: readonly string[]) => void;
   onAdjustAll: (ids: readonly string[]) => void;
+  /** Puts them in rows, so many pixels apart. */
+  onArrange: (ids: readonly string[], gap: number) => void;
   onClipAll: (ids: readonly string[], clips: boolean) => void;
   onRemoveAll: (ids: readonly string[]) => void;
 }) {
@@ -162,8 +165,9 @@ export function FramesSection(props: {
 
 /** The frames to tick, topmost first, and what can be done with those that are. */
 function SeveralFrames(props: Pick<Parameters<typeof FramesSection>[0],
-  'frames' | 'chosen' | 'disabled' | 'onChoose' | 'onGoTo' | 'onAdjustAll' | 'onClipAll' | 'onExport' | 'onRemoveAll'
+  'frames' | 'chosen' | 'disabled' | 'onChoose' | 'onGoTo' | 'onAdjustAll' | 'onArrange' | 'onClipAll' | 'onExport' | 'onRemoveAll'
 >) {
+  const [gap, setGap] = createSignal(100);
   const ids = () => props.chosen.map(({ id }) => id);
   const clipped = () => props.chosen.length > 0 && props.chosen.every(({ clips }) => clips);
   return (
@@ -222,6 +226,22 @@ function SeveralFrames(props: Pick<Parameters<typeof FramesSection>[0],
             Remove
           </button>
         </div>
+        <Show when={props.chosen.length > 1}>
+          <div class={styles.row}>
+            <button
+              aria-label="Arrange the frames in rows"
+              title="Put these frames with their layers in rows, in the order they were made"
+              disabled={props.disabled}
+              onClick={() => props.onArrange(ids(), gap())}
+            >
+              In rows
+            </button>
+            <label class={styles.gap} title="Gap between the frames, in pixels of the drawing">
+              <span>Gap</span>
+              <ScrubNumber label="Gap between frames" min={0} max={2000} unit="px" value={gap()} onChange={setGap} />
+            </label>
+          </div>
+        </Show>
       </Show>
     </>
   );

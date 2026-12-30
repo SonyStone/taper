@@ -275,7 +275,7 @@ const runtimeActions = new Set<Command<'layer'>['action']['type']>([
 
 function checkLayerAction(runtime: Pick<RuntimeState, 'document'>, action: Command<'layer'>['action']): OperationSettlement | undefined {
   const { document } = runtime;
-  const targets = 'id' in action ? [action.id] : 'ids' in action ? (action.ids ?? []) : [];
+  const targets = 'id' in action ? [action.id] : 'ids' in action ? (action.ids ?? []) : 'moves' in action ? action.moves.map(({ id }) => id) : [];
   const place = action.type === 'relocate' ? action : 'place' in action ? action.place : undefined;
   const missing = [...targets, place?.parentId, place?.anchorId].find((id) =>
     id != null && !document.nodes.some((node) => node.id === id)
@@ -292,7 +292,7 @@ function checkLayerAction(runtime: Pick<RuntimeState, 'document'>, action: Comma
     }
   }
 
-  if (action.type === 'move-frame' && !action.dx && !action.dy) {
+  if (action.type === 'move-frame' && !movesOf(action).length) {
     return { status: 'noop', reason: 'The frame is there already.' };
   }
 
@@ -901,22 +901,32 @@ async function applyMask(runtime: Pick<RuntimeState, 'document' | 'edit' | 'save
 /** Moves a frame with the pixels and masks in it. Returns the changed tiles for `renderer.restore`. */
 async function moveFrame(
   runtime: Pick<RuntimeState, 'document' | 'edit' | 'save'>,
-  { dx, dy, ...action }: Extract<Command<'layer'>['action'], { type: 'move-frame' }>
+  action: MoveFrame
 ) {
   const { document } = runtime;
-  const ids = [...new Set('ids' in action ? action.ids : [action.id])];
-  const contents = ids.flatMap((id) => [...frameContents(document.nodes, id), document.node(id)!]);
-  const outsides = new Map(contents.flatMap(({ mask }) => (mask ? [[mask.id, mask.outside] as const] : [])));
+  const moves = movesOf(action);
   const moved = new Map<string, Map<string, TileData>>();
-  for (const [plane, tiles] of planes(contents)) {
-    const shift = { dx, dy, outside: outsides.get(plane) };
-    moved.set(
-      plane,
-      await shiftTiles(tiles, shift, (tile) => loadTile(runtime, tile), (pixels) => stageLayerTile(runtime, pixels))
-    );
+  for (const { id, dx, dy } of moves) {
+    const contents = [...frameContents(document.nodes, id), document.node(id)!];
+    const outsides = new Map(contents.flatMap(({ mask }) => (mask ? [[mask.id, mask.outside] as const] : [])));
+    for (const [plane, tiles] of planes(contents)) {
+      const shift = { dx, dy, outside: outsides.get(plane) };
+      moved.set(
+        plane,
+        await shiftTiles(tiles, shift, (tile) => loadTile(runtime, tile), (pixels) => stageLayerTile(runtime, pixels))
+      );
+    }
   }
 
-  return [...document.moveFrame(ids, { dx, dy }, moved)];
+  return [...document.moveFrame(moves, moved)];
+}
+
+type MoveFrame = Extract<Command<'layer'>['action'], { type: 'move-frame' }>;
+
+/** Each frame that `action` moves, once, without those that stay where they are. */
+function movesOf(action: MoveFrame) {
+  const all = 'moves' in action ? action.moves : ('ids' in action ? action.ids : [action.id]).map((id) => ({ id, dx: action.dx, dy: action.dy }));
+  return [...new Map(all.map((move) => [move.id, move])).values()].filter(({ dx, dy }) => dx || dy);
 }
 
 function stageLayerTile(runtime: Pick<RuntimeState, 'edit' | 'save'>, pixels: Uint8Array) {

@@ -105,6 +105,18 @@ export function createFrames(options: {
     /** Moves frames `ids` with their layers, as one step. */
     moveAll: (ids: readonly string[], by: Point, requestId: string = crypto.randomUUID()) =>
       options.change({ type: 'move-frame', ids, dx: Math.round(by.x), dy: Math.round(by.y) }, requestId),
+    /** Puts frames `ids` in rows with `gap` pixels between them, as one step, and shows them; see {@link inRows}. */
+    async arrange(ids: readonly string[], gap: number, requestId: string = crypto.randomUUID()): Promise<OperationSettlement> {
+      const found = latest(options.state).nodes.flatMap(toFrame).filter(({ id }) => ids.includes(id));
+      const places = inRows(found, gap);
+      const moves = found.map(({ id, left, top }, index) => ({ id, dx: places[index]!.left - left, dy: places[index]!.top - top }));
+      const settled = moves.length ? await options.change({ type: 'move-frame', moves }, requestId) : missing;
+      if (settled.status === 'committed') {
+        show(around(found.map((frame, index) => ({ ...frame, ...places[index]! }))));
+      }
+
+      return settled;
+    },
     /** Sets whether frames `ids` hide what their layers have outside of them, as one step. */
     clipAll: (ids: readonly string[], clips: boolean, requestId: string = crypto.randomUUID()) =>
       options.change({ type: 'clip-frames', ids, clips }, requestId),
@@ -188,6 +200,33 @@ export function createFrames(options: {
     });
   }
 }
+
+/**
+ * Where to put `rects`, in their order, for them to lie in rows from the upper left corner of all of them, `gap` pixels
+ * apart. The rows are as long as makes the whole a little wider than high, and each is as high as its highest one.
+ */
+export function inRows(rects: readonly DocumentRect[], gap: number): { left: number; top: number }[] {
+  if (!rects.length) {
+    return [];
+  }
+
+  const { left, top } = around(rects);
+  const area = rects.reduce((sum, { width, height }) => sum + (width + gap) * (height + gap), 0);
+  const most = Math.max(...rects.map(({ width }) => width), Math.sqrt(area * widerThanHigh));
+  let [x, y, high] = [0, 0, 0];
+  return rects.map(({ width, height }) => {
+    if (x && x + width > most) {
+      [x, y, high] = [0, y + high + gap, 0];
+    }
+
+    const place = { left: left + x, top: top + y };
+    x += width + gap;
+    high = Math.max(high, height);
+    return place;
+  });
+}
+
+const widerThanHigh = 1.6;
 
 /** The rectangle around some frames. */
 export function around(rects: readonly DocumentRect[]): DocumentRect {

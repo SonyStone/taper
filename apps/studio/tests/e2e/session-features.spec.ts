@@ -110,6 +110,19 @@ test('several frames are ticked, moved, clipped and exported together', async ({
   await expect.poll(async () => (await places()).map(([name, left]) => [name, Math.round(left / 10) * 10])).toEqual([['One', -280], ['Two', -100], ['Three', 120]]);
   await page.keyboard.press('ControlOrMeta+z');
   await expect.poll(places).toEqual([['One', -300, false], ['Two', -100, true], ['Three', 100, false]]);
+
+  // All of them in rows, each with its paint, as one step too.
+  await page.getByRole('button', { name: 'Done adjusting the frame' }).click();
+  await openPart(paint, 'action:frames');
+  await popup.getByRole('checkbox', { name: 'All frames' }).check();
+  await popup.getByRole('button', { name: 'Arrange the frames in rows' }).click();
+  const corners = async () => (await state(paint)).layers.flatMap(({ frame }) => (frame ? [[frame.left, frame.top]] : []));
+  await expect.poll(corners).toEqual([[-300, -100], [-80, -100], [-300, 160]]);
+  await paint.waitSettled();
+  const paintedAt = async (x: number, y: number) => (await page.evaluate((at) => window.__paintDebug!.inspectPixel(at), { x, y })).finalRgba[3]! > 0;
+  expect([await paintedAt(-70, 0), await paintedAt(-290, 260), await paintedAt(110, 0)]).toEqual([true, true, false]);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(corners).toEqual([[-300, -100], [-100, -100], [100, -100]]);
 });
 
 test('an opened Photoshop file is a frame with its layers, which is exported with its canvas', async ({ paint }) => {

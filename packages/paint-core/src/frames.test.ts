@@ -236,7 +236,7 @@ describe('moving a frame', () => {
     for (const [id, tiles] of planes([doc.node(inner)!, doc.node(frame)!])) {
       moved.set(id, await shiftTiles(tiles, { dx: 30, dy: 200 }, read, async (pixels) => pixels));
     }
-    doc.moveFrame([frame], { dx: 30, dy: 200 }, moved);
+    doc.moveFrame([{ id: frame, dx: 30, dy: 200 }], moved);
     expect(frameOf(doc, frame)).toEqual({ ...rect, left: 40, top: 220, clips: true });
     expect(await Promise.all([[40, 220], [139, 269], [39, 220], [10, 20]].map(([x, y]) => shown(doc, x!, y!)))).toEqual([red, red, blue, blue]);
     doc.undo();
@@ -263,7 +263,7 @@ describe('several frames at once', () => {
 
     const tilesOf = (id: string) => [...(doc.node(id) as Layer).tiles.keys()].sort();
     const [inside, beside] = [tilesOf(inner), tilesOf(within)];
-    doc.moveFrame([frame, second], { dx: 256, dy: 0 }, moved);
+    doc.moveFrame([{ id: frame, dx: 256, dy: 0 }, { id: second, dx: 256, dy: 0 }], moved);
     expect(frames()).toEqual(before.map((rect) => ({ ...rect!, left: rect!.left + 256 })));
     const right = (keys: string[]) => keys.map((key) => key.replace(/^-?\d+/, (column) => `${Number(column) + 1}`)).sort();
     expect([tilesOf(inner), tilesOf(within)]).toEqual([right(inside), right(beside)]);
@@ -280,8 +280,29 @@ describe('several frames at once', () => {
     expect([inner, within].map((id) => doc.node(id)?.parentId)).toEqual([undefined, undefined]);
     doc.undo();
     expect(frames()).toEqual(before);
-    expect(() => doc.moveFrame([frame, inner], { dx: 1, dy: 0 }, new Map())).toThrow('Only a frame');
+    expect(() => doc.moveFrame([{ id: frame, dx: 1, dy: 0 }, { id: inner, dx: 1, dy: 0 }], new Map())).toThrow('Only a frame');
     expect(frames()).toEqual(before);
+  });
+});
+
+describe('frames that go to places of their own', () => {
+  it('move each its own way as one undo step', async () => {
+    const { doc, frame, inner } = framed();
+    doc.changeLayer({ type: 'add-frame', frame: { left: 300, top: 0, width: 50, height: 40, clips: false }, name: 'Other' });
+    const second = doc.nodes.find(({ name }) => name === 'Other')!.id;
+    fill(doc, doc.activeId, blue);
+    const within = doc.activeId;
+    const before = [frame, second].map((id) => frameOf(doc, id)!);
+    const moved = new Map<string, Map<string, TileData>>();
+    for (const [id, dx] of [[inner, 256], [within, -512]] as const) {
+      moved.set(id, await shiftTiles((doc.node(id) as Layer).tiles, { dx, dy: 0 }, read, async (pixels) => pixels));
+    }
+
+    doc.moveFrame([{ id: frame, dx: 256, dy: 0 }, { id: second, dx: -512, dy: 0 }], moved);
+    expect([frame, second].map((id) => frameOf(doc, id)!.left)).toEqual([before[0]!.left + 256, before[1]!.left - 512]);
+    expect(await shown(doc, before[0]!.left + 256, before[0]!.top)).toEqual(red);
+    doc.undo();
+    expect([frame, second].map((id) => frameOf(doc, id))).toEqual(before);
   });
 });
 

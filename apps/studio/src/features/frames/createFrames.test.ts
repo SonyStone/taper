@@ -3,7 +3,7 @@ import { defaultCamera, type Camera } from '@taperpaint/core/camera';
 import { createDocument, type LayerAction } from '@taperpaint/core/document';
 import { createRoot, createSignal, flush } from 'solid-js';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { createFrames, workArea } from './createFrames';
+import { createFrames, inRows, workArea } from './createFrames';
 
 let dispose: (() => void) | undefined;
 
@@ -115,6 +115,24 @@ it('chooses several frames and changes them together, as long as they are there'
   expect(frames.chosen().map(({ name }) => name)).toEqual(['B']);
   await frames.removeAll([b!]);
   expect([frames.frames(), frames.chosen()]).toEqual([[], []]);
+});
+
+it('puts frames in rows, in their order, and shows them all', async () => {
+  const { frames, sent, camera } = setup();
+  const sizes = [[400, 300], [200, 200], [400, 100], [300, 300]];
+  for (const [index, [width, height]] of sizes.entries()) {
+    await frames.add({ name: `${index}`, left: 50 - index * 700, top: index * 400, width: width!, height: height!, clips: true });
+  }
+
+  const all = frames.frames();
+  const places = inRows(all, 20);
+  // From the upper left corner of all of them; a row is as high as its highest frame.
+  expect(places).toEqual([{ left: -2050, top: 0 }, { left: -1630, top: 0 }, { left: -2050, top: 320 }, { left: -1630, top: 320 }]);
+  await frames.arrange(all.map(({ id }) => id), 20);
+  flush();
+  expect(sent.at(-1)).toEqual({ type: 'move-frame', moves: all.map(({ id, left, top }, index) => ({ id, dx: places[index]!.left - left, dy: places[index]!.top - top })) });
+  expect(camera()).toMatchObject({ x: -1690, y: 310 });
+  expect(inRows([], 5)).toEqual([]);
 });
 
 it('opens a linked frame once the document has it', async () => {

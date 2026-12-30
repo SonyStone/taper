@@ -56,6 +56,7 @@ export const framesPart = definePart({
           return s.document.frames.chosen();
         },
         onChoose: (ids: readonly string[]) => void s.operators.dispatch('frame.choose', { ids: [...ids] }, { source: 'part' }),
+        onArrange: (ids: readonly string[], gap: number) => edit({ action: 'arrange', ids, gap }),
         onClipAll: (ids: readonly string[], clips: boolean) => edit({ action: 'clipAll', ids, clips }),
         onRemoveAll: (ids: readonly string[]) => edit({ action: 'removeAll', ids }),
         onAdjustAll: f.command((ids: readonly string[]) => {

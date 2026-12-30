@@ -24,6 +24,7 @@ import { loadTile, stage } from './storageService';
 import { smartObjectFiles } from '../smartObject';
 import { forgetStrokes, keepBrushImages } from './strokeLayerService';
 import { changeStrokes } from './strokeRefinement';
+import { placeStrokes, strokePicture } from './strokePicture';
 import { sketchStrokes } from './strokeSketch';
 import { publishCommit } from './drawingState';
 import { changeSelection } from './selectionService';
@@ -384,6 +385,8 @@ async function runEdit(runtime: EditRuntime, command: Command<'edit'>, op: EditT
         maskGoal: runtime.view.maskPaint === 'reveal' ? 255 : 0,
         paintStrokes: (before, next) => changeStrokes(runtime, before, next),
         sketchStrokes: (before, next) => sketchStrokes(runtime, before, next),
+        strokePicture: (layer, ids) => strokePicture(runtime, layer, ids),
+        placeStrokes: (layer, next, ids, matrix) => placeStrokes(runtime, layer, next, ids, matrix),
         readTile: async (pixels) =>
           unpackTile(pixels instanceof Uint8Array ? pixels : await requireStore(runtime).read(pixels)),
         openPicture: (smartObject) => smartObjectFiles(document, (tile) => loadTile(runtime, tile)).open(smartObject),

@@ -28,7 +28,7 @@ import {
   type ShownLayer
 } from './layerTree';
 import { orderEffects, type LayerEffect } from './layerEffects';
-import { packTile, type TileData } from './tilePixels';
+import { isRough, packTile, type TileData } from './tilePixels';
 import { movePsdText } from './psdText';
 import { moveShapeBy, type VectorShape } from './vectorShapes';
 import type { BrushImage } from './brushImages';
@@ -440,11 +440,15 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
     },
     /**
      * Puts the tiles `to` in place of `from`, which only showed about the same (see `isRough`), in the layer and in every
-     * step that brings them back; undefined where nothing is painted. The drawing stays as it is, so there is no step for it.
+     * step that brings them back; undefined where nothing is painted. `shapes` does so with the list of its strokes, which say
+     * where they paint now. The drawing stays as it is, so there is no step for it.
      */
-    settleTiles(layerId: string, settled: readonly { key: string; from: TileData; to: TileData | undefined }[]) {
+    settleTiles(
+      layerId: string, settled: readonly { key: string; from: TileData | undefined; to: TileData | undefined }[],
+      shapes?: { from: readonly VectorShape[]; to: readonly VectorShape[] }
+    ) {
       const byKey = new Map(settled.map((tile) => [tile.key, tile]));
-      const is = (tile: TileData | undefined, from: TileData) => tile === from || (!!tile && !(tile instanceof Uint8Array) && !(from instanceof Uint8Array) && tile.storageId === from.storageId);
+      const is = (tile: TileData | undefined, from: TileData | undefined) => tile === from || (!!tile && !!from && !(tile instanceof Uint8Array) && !(from instanceof Uint8Array) && tile.storageId === from.storageId);
       nodes = nodes.map((node) => {
         if (node.id !== layerId || node.kind === 'group') {
           return node;
@@ -461,11 +465,28 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
           }
         }
 
-        return { ...node, tiles };
+        return { ...node, tiles, ...(shapes && node.shapes === shapes.from && { shapes: shapes.to }) };
       });
+      const named = (infos: LayerInfo[]) => infos.map((info) => (
+        shapes && info.id === layerId && info.kind !== 'group' && info.shapes === shapes.from ? { ...info, shapes: shapes.to } : info
+      ));
+      // One that was not changed before is part of the latest step now, which takes it back too.
+      const latest = undo.at(-1);
+      for (const { key, from, to } of settled) {
+        if (latest && !(from && isRough(from))) {
+          const own = latest.tiles.find((change) => change.layerId === layerId && change.key === key);
+          if (own) {
+            own.after = to;
+          } else {
+            latest.tiles.push({ layerId, key, before: from, after: to });
+          }
+        }
+      }
+
       for (const entry of [...undo, ...redo]) {
         for (const change of entry.tiles) {
-          const own = change.layerId === layerId ? byKey.get(change.key) : undefined;
+          const settling = change.layerId === layerId ? byKey.get(change.key) : undefined;
+          const own = settling?.from && isRough(settling.from) ? settling : undefined;
           for (const side of ['before', 'after'] as const) {
             if (own && is(change[side], own.from)) {
               change[side] = own.to;
@@ -473,6 +494,8 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
           }
         }
 
+        entry.before = named(entry.before);
+        entry.after = named(entry.after);
         const bytes = tileBytes(entry.tiles);
         historyBytes += bytes - entry.bytes;
         entry.bytes = bytes;

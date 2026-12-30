@@ -379,6 +379,81 @@ test('a change of strokes under others is kept at once, taken back at once, and 
   expect(difference(await layerPixels(paint), exact)).toBe(0);
 });
 
+test('several strokes are moved, scaled and turned together as a picture, and painted in full where they are put', async ({ paint }) => {
+  const { page } = paint;
+  await paint.goto();
+  await dispatch(paint, 'layer.addStrokes');
+  await twoColors(paint, 'builtin:mixer');
+  const drawn = await layerPixels(paint);
+  const before = await strokes(paint);
+  const layerId = await page.evaluate(() => window.__paintDebug!.getState().activeId);
+  const shown = async () => Buffer.from(await page.evaluate(async () => (
+    await window.__paintDebug!.readComposedPixels({ x: 380, y: 100, width: 400, height: 260 })
+  ).data), 'base64');
+  const start = await shown();
+  const [cos, sin] = [Math.cos(0.1), Math.sin(0.1)];
+  const all = before.map(({ id }) => id);
+  await dispatch(paint, 'shape.configure', { kind: 'select' });
+  for (const [ids, matrix] of [
+    [all, [cos, sin, -sin, cos, 10, 0]], [all, [1.2, 0, 0, 1.2, 0, 0]], [all.slice(0, 2), [1, 0, 0, 1, 12, 20]], [all.slice(1), [cos, sin, -sin, cos, 0, 10]]
+  ] as const) {
+    // Selected strokes are made ready for a drag while nothing else is under way.
+    await page.keyboard.press('u');
+    await dispatch(paint, 'shape.select', undefined);
+    for (const id of ids) {
+      await dispatch(paint, 'shape.select', { layerId, id, adds: true });
+    }
+
+    await paint.waitSettled();
+    for (const share of [0.3, 0.7, 1]) {
+      const part = matrix.map((value, index) => (index === 0 || index === 3 ? 1 : 0) * (1 - share) + value * share);
+      await dispatch(paint, 'shape.edit', { action: 'show-placed', layerId, ids, matrix: part });
+    }
+
+    const dragged = await shown();
+    expect(difference(dragged, start)).toBeGreaterThan(2);
+    await dispatch(paint, 'shape.edit', { action: 'place', layerId, ids, matrix });
+    await paint.waitSettled();
+    const put = await shown();
+    const colors = await layerPixels(paint);
+    // Nearly there while it is dragged; where a mixer goes over what moved, its colors come after.
+    expect(difference(dragged, put)).toBeLessThan(difference(put, start) / 2);
+
+    // As painted from the start, which a drawing that is opened again does for all that is changed in it.
+    await page.waitForFunction(() => window.__paintDebug!.getState().saveState === 'saved');
+    await page.reload();
+    await paint.waitSettled();
+    expect(difference(await layerPixels(paint), colors)).toBe(0);
+    const [first] = await strokes(paint);
+    await dispatch(paint, 'shape.edit', { action: 'put', layerId, shapes: [{ ...first!, matrix: [...first!.matrix.slice(0, 5), first!.matrix[5] + 300] }] });
+    await dispatch(paint, 'shape.edit', { action: 'put', layerId, shapes: [first] });
+    await paint.waitSettled();
+    expect(difference(await layerPixels(paint), colors)).toBeLessThan(0.02);
+    await dispatch(paint, 'history.undo');
+    await dispatch(paint, 'history.undo');
+    await dispatch(paint, 'shape.edit', { action: 'replace', layerId, ids: all, shapes: before });
+    await paint.waitSettled();
+    expect(difference(await layerPixels(paint), drawn)).toBeLessThan(0.02);
+  }
+
+  // The same by hand, with all of them selected.
+  await dispatch(paint, 'shape.select', undefined);
+  for (const id of all) {
+    await dispatch(paint, 'shape.select', { layerId, id, adds: true });
+  }
+
+  await paint.waitSettled();
+  await drag(paint, [440, 200], [440, 260]);
+  await paint.waitSettled();
+  const from = before.map(({ matrix }) => matrix[5]!);
+  const moved = (await strokes(paint)).map(({ matrix }, index) => matrix[5]! - from[index]!);
+  expect(moved[0]).toBeGreaterThan(50);
+  expect(new Set(moved.map((by) => by.toFixed(3))).size).toBe(1);
+  await dispatch(paint, 'history.undo');
+  await paint.waitSettled();
+  expect(difference(await layerPixels(paint), drawn)).toBeLessThan(0.02);
+});
+
 test('a stroke of the Mixer Brush keeps the paint that was on the brush, picked up from the drawing', async ({ paint }) => {
   const { page } = paint;
   await paint.goto();

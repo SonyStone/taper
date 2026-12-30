@@ -1,4 +1,4 @@
-import type { VectorShape } from '../vectorShapes';
+import type { ShapeMatrix, VectorShape } from '../vectorShapes';
 import type { HistoryStep, Layer, LayerContent, LayerMask, RasterInfo, TileChange } from '../document';
 import type { FloatingPixels } from '../gpu/floatingPixels';
 import type { ResampleTiles } from '../gpu/resampleTiles';
@@ -113,6 +113,15 @@ export type DocumentEditContext = {
   paintStrokes?: PaintStrokes;
   /** Does so roughly and fast, for a preview: strokes over those that change are not painted anew. */
   sketchStrokes?: PaintStrokes;
+  /** The strokes `ids` of a layer as a picture, the same one until more is known of them. */
+  strokePicture?: (layer: Parameters<PaintStrokes>[0], ids: ReadonlySet<string>) => Promise<StrokePicture>;
+  /**
+   * Does what `paintStrokes` does where the strokes `ids` were all put elsewhere together, as `matrix` puts the points of
+   * the drawing, without a brush going along any of them.
+   */
+  placeStrokes?: (
+    layer: Parameters<PaintStrokes>[0], next: readonly VectorShape[], ids: ReadonlySet<string>, matrix: ShapeMatrix
+  ) => ReturnType<PaintStrokes>;
   /** Unpacked premultiplied sRGB RGBA8 pixels of a tile, reading paged-out tiles from storage. */
   readTile: (pixels: TileData) => Promise<Uint8Array>;
   /** Decodes the picture that a smart object shows; the caller closes it. */
@@ -200,6 +209,12 @@ export type DocumentEditContext = {
 export type PaintStrokes = (
   before: { shapes: readonly VectorShape[]; tiles: ReadonlyMap<string, TileData> }, next: readonly VectorShape[]
 ) => Promise<{ shapes: readonly VectorShape[]; tiles: Map<string, TileData | undefined> }>;
+
+/**
+ * Several strokes of a layer painted by themselves, in tiles, and the `rest` of the layer on the tiles they reach, without
+ * them; undefined while that is not known, as in a drawing that was just opened, where the picture may lack some of them.
+ */
+export type StrokePicture = { tiles: ReadonlyMap<string, Uint8Array>; rest: ReadonlyMap<string, TileData | undefined> | undefined };
 
 /** A tile shown by `DocumentEditContext.preview`: unpacked RGBA8 pixels, or `undefined` for a transparent tile. */
 export type PreviewTile = { layerId: string; key: string; pixels: Uint8Array | undefined };

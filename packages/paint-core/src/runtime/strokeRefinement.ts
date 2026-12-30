@@ -2,13 +2,14 @@ import { errorMessage } from '@taperpaint/solid-gpu/errors';
 import { attempt, unwrapResult } from '../asyncResult';
 import { TILE_SIZE } from '../brush';
 import type { PaintStrokes } from '../composition/documentEdit';
+import type { Layer } from '../document';
 import { viewBounds } from '../layersInView';
 import type { BrushStroke } from '../lineStrokes';
 import { isRough, tileCoordinates, type TileData } from '../tilePixels';
 import type { VectorShape } from '../vectorShapes';
 import type { RuntimeState } from './runtimeState';
 import { loadTile } from './storageService';
-import { brushStroke, changesOf, largeBrush, paintStrokes, paintTiles, reachOf, roughTile, type StrokeLayerRuntime } from './strokeLayerService';
+import { brushStroke, changesOf, largeBrush, measured, paintStrokes, paintTiles, reachOf, roughTile, type StrokeLayerRuntime } from './strokeLayerService';
 import { findOut, placedStrokes, sketchStrokes } from './strokeSketch';
 import { unknownStrokes } from './strokeSources';
 
@@ -22,6 +23,8 @@ export type Refinement = {
   left: number; most: number;
   /** The strokes of the layer that is worked on, those of them that a step was spent on, and whether one of them cannot be painted. */
   of?: readonly VectorShape[]; tried: WeakSet<VectorShape>; failed: boolean;
+  /** The strokes of it that were put elsewhere and followed since to know where they paint. */
+  followed: Map<VectorShape, BrushStroke>;
 };
 
 type RefinementRuntime = StrokeLayerRuntime & Pick<RuntimeState, 'edit' | 'emit' | 'enqueue' | 'failure' | 'stroke' | 'view'>;
@@ -55,7 +58,7 @@ export async function changeStrokes(
 
 /** Has what is rough painted in full, in between other work. Called whenever that may have been held up or become needed. */
 export function scheduleRefinement({ document, enqueue, strokeLayers }: Pick<RefinementRuntime, 'document' | 'enqueue' | 'strokeLayers'>) {
-  const own = strokeLayers.refinement ??= { revision: -1, rough: false, due: false, left: 0, most: 0, tried: new WeakSet(), failed: false };
+  const own = strokeLayers.refinement ??= { revision: -1, rough: false, due: false, left: 0, most: 0, tried: new WeakSet(), failed: false, followed: new Map() };
   if (own.revision !== document.layerRevision) {
     own.revision = document.layerRevision;
     own.rough = document.layers.some((layer) => layer.strokes && roughKeys(layer.tiles).length > 0);
@@ -123,10 +126,22 @@ async function step(runtime: RefinementRuntime, own: Refinement): Promise<number
   if (own.of !== shapes) {
     own.of = shapes;
     own.tried = new WeakSet();
+    own.followed = new Map();
   }
 
   const strokes = shapes as readonly BrushStroke[];
   const keys = roughKeys(layer.tiles);
+  const astray = strokes.filter((stroke) => stroke.stroke.brush.foreseen && !own.followed.has(stroke));
+  if (astray.length) {
+    own.followed.set(astray[0]!, await measured(runtime, astray[0]!));
+    return strokes.length + astray.length - 1 + Math.ceil(keys.length / tilesAtOnce);
+  }
+
+  if (own.followed.size) {
+    await settleFollowed(runtime, layer, own);
+    return strokes.length + Math.ceil(keys.length / tilesAtOnce);
+  }
+
   const { left, top, width, height } = viewBounds(view.camera, view.size);
   const seen = keys.filter((key) => {
     const [x, y] = tileCoordinates(key).map((at) => at * TILE_SIZE) as [number, number];
@@ -154,6 +169,27 @@ async function step(runtime: RefinementRuntime, own: Refinement): Promise<number
   await frame.renderer!.prepareOverview(document.layers);
   runtime.emit({ frameDirty: true });
   return leftNow - 1;
+}
+
+/** Has the drawing say where the strokes that were followed paint; where that was not foreseen, it is to be painted too. */
+async function settleFollowed(runtime: RefinementRuntime, layer: Layer, { followed }: Refinement) {
+  const shapes = layer.shapes!;
+  const missed = new Set<string>();
+  for (const stroke of followed.values()) {
+    for (const key of (await reachOf(runtime, stroke)).marks) {
+      const tile = layer.tiles.get(key);
+      if (!tile || !isRough(tile)) {
+        missed.add(key);
+      }
+    }
+  }
+
+  const tiles = await Promise.all([...missed].map(async (key) => {
+    const from = layer.tiles.get(key);
+    return { key, from, to: roughTile(from && (await loadTile(runtime, from))) };
+  }));
+  runtime.document.settleTiles(layer.id, tiles, { from: shapes, to: shapes.map((shape) => followed.get(shape) ?? shape) });
+  runtime.emit({ captureCommit: true, statusChanged: true, saveDue: true, observersChanged: true });
 }
 
 /** On how many tiles strokes are laid before other work has its turn. */

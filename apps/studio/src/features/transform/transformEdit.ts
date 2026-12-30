@@ -676,7 +676,9 @@ async function placedShapes(
   const before = stamped ? [] : shapes;
   const pause = workYield(check);
   const drawn = session.copyInfo.strokes
-    ? await context.paintStrokes!({ shapes: before, tiles: stamped ? new Map() : original }, placed)
+    ? stamped
+      ? await context.paintStrokes!({ shapes: before, tiles: new Map() }, placed)
+      : await context.placeStrokes!({ shapes, tiles: original }, placed, new Set(shapes.map(({ id }) => id)), placement)
     : { shapes: placed, tiles: redrawnTiles(before, placed, session.copyInfo.shapeLook?.hard) };
   for (const [key, draw] of drawn.tiles) {
     const after = typeof draw === 'function' ? draw() : draw;

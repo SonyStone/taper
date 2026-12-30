@@ -200,7 +200,10 @@ function resized(
   // What is opposite of the handle stays; the middle does for a side that the drag does not move by itself.
   const fixed = { x: left + ((1 - handle.x) / 2) * width, y: top + ((1 - handle.y) / 2) * height };
   const placed = multiplyMatrix(shape.matrix, [wide, 0, 0, high, fixed.x * (1 - wide), fixed.y * (1 - high)]);
-  return placeShape(shape, placed);
+  const resized = placeShape(shape, placed);
+  // A brush paints as thick as its line gets large, which other lines do not.
+  return shape.stroke?.brush && resized.stroke
+    ? { ...resized, stroke: { ...resized.stroke, width: shape.stroke.width * Math.sqrt(Math.abs(wide * high)) } } : resized;
 }
 
 /** `scale` of a side of `length`, which stays at least a hundredth of a pixel long. */

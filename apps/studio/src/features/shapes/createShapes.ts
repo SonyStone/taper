@@ -1,7 +1,7 @@
 import type { Point } from '@taperpaint/core/camera';
 import { nodeShows } from '@taperpaint/core/document';
 import type { OperationSettlement } from '@taperpaint/core/operations/document';
-import { moveShapeBy, multiplyMatrix, outlineBounds, placeShape, shapeAt, type ShapeBounds, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { moveShapeBy, multiplyMatrix, outlineBounds, placeShape, shapeAt, transformShape, type ShapeBounds, type ShapeMatrix, type VectorShape } from '@taperpaint/core/vectorShapes';
 import { dashSchema, type LineDash } from '@taperpaint/core/vectorDashes';
 import type { Paint } from '@taperpaint/core/vectorPaint';
 import { maxStabilizerLevel } from '@taperpaint/core/strokeSettings';
@@ -308,8 +308,8 @@ export function createShapes(options: {
           if (around) {
             const box = dragShape(around, handle, start, point, even);
             const matrix = turnOf(around, box);
-            // As for a single shape, lines and rounded corners stay as wide as they are.
-            change = { ...at, box, shapes: at.shapes.map((shape) => placeShape(shape, multiplyMatrix(matrix, shape.matrix))) };
+            // As for a single shape, lines and rounded corners stay as wide as they are, but for those that a brush painted.
+            change = { ...at, box, by: matrix, shapes: at.shapes.map((shape) => (shape.stroke?.brush ? transformShape(shape, matrix) : placeShape(shape, multiplyMatrix(matrix, shape.matrix)))) };
           } else {
             change = { ...at, shapes: [options.reflow?.(first!, handle, start, point) ?? dragShape(first!, handle, start, point, even)] };
           }
@@ -319,7 +319,7 @@ export function createShapes(options: {
         done(cancelled: boolean) {
           setGuides([]);
           if (change) {
-            void (cancelled ? revert() : putAll({ layerId: change.layerId, shapes: change.shapes }));
+            void (cancelled ? revert() : putAll({ layerId: change.layerId, shapes: change.shapes, ...(change.by && { by: change.by }) }));
           }
         }
       };
@@ -363,7 +363,7 @@ export function createShapes(options: {
           const { left, top, right, bottom } = contact.around;
           const [dx, dy] = [point.x - start.x, point.y - start.y];
           const by = contact.snap({ left: left + dx, top: top + dy, right: right + dx, bottom: bottom + dy });
-          contact.change = { ...at, shapes: at.shapes.map((shape) => moveShapeBy(shape, dx + by.x, dy + by.y)) };
+          contact.change = { ...at, by: [1, 0, 0, 1, dx + by.x, dy + by.y], shapes: at.shapes.map((shape) => moveShapeBy(shape, dx + by.x, dy + by.y)) };
           showAll(contact.change);
         } else if (kind === 'select') {
           contact.box = boxOf(start, point);
@@ -586,20 +586,27 @@ export function createShapes(options: {
     showing = true;
     try {
       while (next) {
-        const { layerId, shapes } = next;
+        const change = next;
         next = undefined;
-        await options.preview({ action: 'preview', layerId, shapes: [...shapes] });
+        await options.preview(placedTogether(change) ? { action: 'show-placed', ...placement(change) } : { action: 'preview', layerId: change.layerId, shapes: [...change.shapes] });
       }
     } finally {
       showing = false;
     }
   }
 
+  /** Whether `change` puts several strokes elsewhere, which the engine does with a picture of them instead of their brushes. */
+  function placedTogether(change: PlacedShapes): change is PlacedShapes & { by: ShapeMatrix } {
+    return !!change.by && change.shapes.length > 1 && !!options.layers().find(({ id }) => id === change.layerId)?.strokes;
+  }
+
   async function putAll(change: PlacedShapes) {
     next = undefined;
     kept = change;
     setDraft(change);
-    const settled = await options.commit({ action: 'put', layerId: change.layerId, shapes: [...change.shapes] });
+    const settled = await options.commit(
+      placedTogether(change) ? { action: 'place', ...placement(change) } : { action: 'put', layerId: change.layerId, shapes: [...change.shapes] }
+    );
     if (settled.status !== 'committed') {
       await options.preview({ action: 'cancel' });
     }
@@ -611,6 +618,10 @@ export function createShapes(options: {
     // Another change may show by now.
     setDraft((shown) => (shown === change ? undefined : shown));
     return settled;
+  }
+
+  function placement({ layerId, shapes, by }: PlacedShapes & { by: ShapeMatrix }) {
+    return { layerId, ids: shapes.map(({ id }) => id), matrix: by };
   }
 
   async function revert() {
@@ -715,7 +726,7 @@ const keepsSelection: ReadonlySet<ShapeSettings['kind']> = new Set(['select', 'p
 /** A shape and the layer it is on. */
 export type PlacedShape = { layerId: string; shape: VectorShape };
 /** Some shapes of a layer, bottom to top. */
-type PlacedShapes = { layerId: string; shapes: readonly VectorShape[] };
+type PlacedShapes = { layerId: string; shapes: readonly VectorShape[]; /** What put all of them elsewhere together, if that is all that changed. */ by?: ShapeMatrix };
 
 /**
  * A pen or mouse contact: on shapes it holds, which `again` says were selected before, or on the canvas where it draws

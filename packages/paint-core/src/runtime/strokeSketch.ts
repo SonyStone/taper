@@ -11,6 +11,7 @@ import { viewLod } from '../virtualPages';
 import type { Command } from './context';
 import type { RuntimeState } from './runtimeState';
 import { loadTile } from './storageService';
+import { strokePicture, unprinted } from './strokePicture';
 import { unknownStrokes } from './strokeSources';
 import { forgetPrints, movePrints, printsOf } from './strokePrints';
 import { brushStroke, changesOf, largeBrush, measuredAll, paintTiles, reachOf, rememberedTiles, type Fold, type StrokeLayerRuntime } from './strokeLayerService';
@@ -204,13 +205,18 @@ export async function prepareStrokes(runtime: StrokeLayerRuntime & PreparationRu
   atHand.due = false;
   const layer = document.layers.find(({ id }) => id === atHand.layerId);
   // What is under way shows first, and has them made ready again once it is kept.
-  if (!layer?.strokes || !layer.shapes || stroke.strokeSession || (edit.tilePreview && !strokeLayers.sketch?.blind) || !frame.renderer || frame.lost) {
+  if (!layer?.strokes || !layer.shapes || stroke.strokeSession || (edit.tilePreview && !strokeLayers.sketch?.blind && (!strokeLayers.picture || !!strokeLayers.picture.picture.rest)) || !frame.renderer || frame.lost) {
     return;
   }
 
   const { shapes } = layer;
   const places = shapes.flatMap(({ id }, index) => (atHand.ids.has(id) ? [index] : []));
   if (!places.length) {
+    return;
+  }
+
+  if (places.length > 1) {
+    await preparePicture(runtime, { shapes, tiles: layer.tiles }, atHand);
     return;
   }
 
@@ -245,6 +251,20 @@ export async function prepareStrokes(runtime: StrokeLayerRuntime & PreparationRu
     if (learned.ok && missing.length > preparedAtOnce) {
       schedulePreparation(runtime);
     }
+  }
+}
+
+/** Has the picture of several strokes ready, which shows wherever they are put together; one more of them with each call. */
+async function preparePicture(runtime: StrokeLayerRuntime & PreparationRuntime, layer: Parameters<PaintStrokes>[0], atHand: StrokesAtHand) {
+  const next = (await unprinted(runtime, layer.shapes, atHand.ids)).find((stroke) => !atHand.printed.has(stroke));
+  if (!next) {
+    await attempt(() => strokePicture(runtime, layer, atHand.ids));
+    return;
+  }
+
+  atHand.printed.add(next);
+  if ((await attempt(() => printsOf(runtime, next))).ok) {
+    schedulePreparation(runtime);
   }
 }
 
@@ -369,7 +389,7 @@ async function paintOnTop(runtime: StrokeLayerRuntime, strokes: readonly BrushSt
  * What stands for `stroke` where it lies over a change: one that smears hides what is under it as paint would, and one
  * that filters does nothing.
  */
-function onTop(runtime: StrokeLayerRuntime, stroke: BrushStroke): BrushStroke | undefined {
+export function onTop(runtime: StrokeLayerRuntime, stroke: BrushStroke): BrushStroke | undefined {
   const reads = brushReads(stroke.stroke.brush.settings);
   if (reads !== 'smear') {
     return reads ? undefined : stroke;

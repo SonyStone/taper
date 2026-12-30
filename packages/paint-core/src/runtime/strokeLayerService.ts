@@ -22,6 +22,7 @@ import type { RuntimeState } from './runtimeState';
 import { loadTile } from './storageService';
 import { createSources, sameStrokes, type Sources } from './strokeSources';
 import { createStrokePrints, keepLeft, leftBy, printsOf, whereDrawn, type StrokePrints } from './strokePrints';
+import type { KnownPicture } from './strokePicture';
 import type { Refinement } from './strokeRefinement';
 import type { Sketch, StrokesAtHand } from './strokeSketch';
 import { compileStrokeContact, snapshotStrokeBrush } from './strokeExecutionPlan';
@@ -44,6 +45,8 @@ export type StrokeLayerState = {
   sketch?: Sketch | undefined;
   /** The strokes that are likely to change next; see `setStrokesAtHand`. */
   atHand?: StrokesAtHand | undefined;
+  /** Several strokes as one picture; see `strokePicture`. */
+  picture?: KnownPicture | undefined;
   /** What is left to paint in full of strokes that were changed; see `refineStrokes`. */
   refinement?: Refinement | undefined;
 };
@@ -75,6 +78,7 @@ export function forgetStrokes({ strokeLayers }: Pick<StrokeLayerRuntime, 'stroke
   strokeLayers.sketch = undefined;
   strokeLayers.atHand = undefined;
   strokeLayers.refinement = undefined;
+  strokeLayers.picture = undefined;
 }
 
 /**
@@ -500,10 +504,10 @@ export async function reachOf(runtime: StrokeLayerRuntime, shape: VectorShape): 
 }
 
 /** `stroke` with the box around its marks. */
-async function measured(runtime: StrokeLayerRuntime, changed: BrushStroke): Promise<BrushStroke> {
+export async function measured(runtime: StrokeLayerRuntime, changed: BrushStroke): Promise<BrushStroke> {
   const stroke = withoutStaleTrace(changed);
   const { reach, bounds } = await marksOf(runtime, stroke);
-  const { painted: _, ...brush } = stroke.stroke.brush;
+  const { painted: _, foreseen: _foreseen, ...brush } = stroke.stroke.brush;
   const own = { ...stroke, stroke: { ...stroke.stroke, brush: { ...brush, ...(bounds && { painted: bounds }) } } };
   runtime.strokeLayers.reach.set(own, reach);
   return own;

@@ -51,7 +51,9 @@ export const lineBrushSchema = z.object({
    * The box around what its marks reach on the drawing, which the engine fills in as it paints the line. A line that was
    * changed since still has the one from before.
    */
-  painted: z.object({ left: finite, top: finite, right: finite, bottom: finite }).optional()
+  painted: z.object({ left: finite, top: finite, right: finite, bottom: finite }).optional(),
+  /** That box is only foreseen, and holds all of its marks but may be larger, until the brush was followed along the line. */
+  foreseen: z.literal(true).optional()
 });
 
 export type LineBrush = z.infer<typeof lineBrushSchema>;

@@ -127,3 +127,12 @@ function colored({ color, pixels }: Print) {
   pixels.forEach((alpha, index) => all.set([...color!.map((channel) => Math.round((channel * alpha) / 255)), alpha], index * 4));
   return all;
 }
+
+/** The box around `tiles` of a picture, in pixels, or undefined for none. */
+export function pictureBounds(tiles: ReadonlyMap<string, unknown>) {
+  const places = [...tiles.keys()].map(tileCoordinates);
+  const [xs, ys] = [places.map(([x]) => x), places.map(([, y]) => y)];
+  return places.length
+    ? { left: Math.min(...xs) * TILE_SIZE, top: Math.min(...ys) * TILE_SIZE, right: (Math.max(...xs) + 1) * TILE_SIZE, bottom: (Math.max(...ys) + 1) * TILE_SIZE }
+    : undefined;
+}

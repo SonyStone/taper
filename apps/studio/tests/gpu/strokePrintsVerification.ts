@@ -6,7 +6,7 @@ import { abrBrush } from '@taperpaint/core/composition/abrBrushEngine';
 import { createDocument, type Layer } from '@taperpaint/core/document';
 import { createPaintRenderer } from '@taperpaint/core/gpu/renderer';
 import { createRawProcessor } from '@taperpaint/core/strokeProcessors';
-import { printOf, type PrintLook } from '@taperpaint/core/testing/strokePrint';
+import { printOf, type PrintLook } from '@taperpaint/core/strokePrint';
 import { createResourceSession } from '@taperpaint/core/testing/composition/resourceSession';
 import { TILE_BYTES, unpackTile } from '@taperpaint/core/tilePixels';
 

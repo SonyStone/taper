@@ -48,6 +48,15 @@ describe('dragShape', () => {
     expect(after.geometry).toMatchObject({ kind: 'rect', radius: 4 });
   });
 
+  it('has a stroke of a brush get as thick as it gets large, but not as it is turned', () => {
+    const stroke = {
+      id: 's', geometry: { kind: 'path', subpaths: [{ closed: false, nodes: [{ x: 10, y: 10 }, { x: 50, y: 30 }] }] }, matrix: [1, 0, 0, 1, 0, 0],
+      stroke: { color: '#000000', width: 12, brush: { settings: {}, images: [], seed: 1 } }
+    } as unknown as VectorShape;
+    expect(dragShape(stroke, { x: 1, y: 1 }, { x: 50, y: 30 }, { x: 90, y: 50 }).stroke?.width).toBeCloseTo(24);
+    expect(dragShape(stroke, 'turn', { x: 50, y: 30 }, { x: 50, y: 60 }).stroke?.width).toBe(12);
+  });
+
   it('keeps the proportions of text, whose letters grow with the box', () => {
     const text: VectorShape = {
       id: 't', matrix: [1, 0, 0, 1, 0, 0], fill: '#000000',

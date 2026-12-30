@@ -2,7 +2,8 @@ import { defineDocumentEdit, type DocumentEditContext, type DocumentEditResult }
 import { drawsShapes, type Layer, type LayerContent, type TileChange } from '@taperpaint/core/document';
 import { isBrushStroke } from '@taperpaint/core/lineStrokes';
 import type { TileData } from '@taperpaint/core/tilePixels';
-import { maxShapes, vectorShapeSchema, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { pictureBounds } from '@taperpaint/core/strokePrint';
+import { maxShapes, transformShape, vectorShapeSchema, type VectorShape } from '@taperpaint/core/vectorShapes';
 import { redrawnTiles } from '@taperpaint/core/vectorTiles';
 import { z } from 'zod';
 
@@ -60,9 +61,45 @@ export const vectorEdit = defineDocumentEdit({
         }))));
         return { changes: [] };
       }
+      case 'show-placed': {
+        const layer = strokeLayer(context, command.layerId);
+        const { matrix: [a, b, c, d, e, f] } = command;
+        const picture = await context.strokePicture!(layer, new Set(command.ids));
+        const bounds = pictureBounds(picture.tiles);
+        const placement = [a, c, e, b, d, f, 0, 0, 1] as const;
+        if ((context.state.get() as { picture?: unknown } | undefined)?.picture === picture) {
+          context.floating.move(placement, 'smooth');
+          return { changes: [] };
+        }
+
+        context.state.set({ picture });
+        if (bounds) {
+          context.floating.show({ layerId: layer.id, bounds, tiles: new Map(picture.tiles), matrix: placement, interpolation: 'smooth', copy: true });
+        }
+
+        if (picture.rest) {
+          context.preview.show(await Promise.all([...picture.rest].map(async ([key, data]) => ({
+            layerId: layer.id, key, pixels: data && (await context.readTile(data))
+          }))));
+        }
+
+        return { changes: [] };
+      }
+      case 'place': {
+        const layer = strokeLayer(context, command.layerId);
+        const ids = new Set(command.ids);
+        const next = layer.shapes.map((shape) => (ids.has(shape.id) ? transformShape(shape, command.matrix) : shape));
+        const { shapes, tiles } = await context.placeStrokes!(layer, next, ids, command.matrix);
+        context.state.set(undefined);
+        context.preview.clear();
+        await context.floating.clear();
+        const changes = [...tiles].map(([key, after]): TileChange => ({ layerId: layer.id, key, before: layer.tiles.get(key), after }));
+        return { changes: changes.filter(({ before, after }) => before || after), content: { layerId: layer.id, shapes } };
+      }
       case 'cancel':
         context.state.set(undefined);
         context.preview.clear();
+        await context.floating.clear();
         return { changes: [] };
       case 'look': {
         const layer = context.layers.find(({ id }) => id === command.layerId);
@@ -128,11 +165,17 @@ export const vectorEdit = defineDocumentEdit({
 /** A command of the shape tool; see {@link vectorEdit}. */
 export type VectorCommand = z.infer<typeof vectorCommandSchema>;
 
+const finite = z.number().finite();
+const placement = z.tuple([finite, finite, finite, finite, finite, finite]);
+
 /** What {@link vectorEdit} takes. */
 export const vectorCommandSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('add'), shape: vectorShapeSchema, /** What a new layer is called. */ name: z.string().max(200) }),
   z.object({ action: z.literal('add-layer'), shapes: z.array(vectorShapeSchema).min(1).max(5_000), name: z.string().max(200) }),
   z.object({ action: z.literal('preview'), layerId: z.string(), shapes: z.array(vectorShapeSchema) }),
+  /** Shows the strokes `ids` of a layer of them as `matrix` puts them together, or `place` keeps that. They get as thick as they get large. */
+  z.object({ action: z.literal('show-placed'), layerId: z.string(), ids: z.array(z.string()).max(maxShapes), matrix: placement }),
+  z.object({ action: z.literal('place'), layerId: z.string(), ids: z.array(z.string()).max(maxShapes), matrix: placement }),
   z.object({ action: z.literal('cancel') }),
   z.object({ action: z.literal('put'), layerId: z.string(), shapes: z.array(vectorShapeSchema) }),
   z.object({ action: z.literal('replace'), layerId: z.string(), ids: z.array(z.string()), shapes: z.array(vectorShapeSchema) }),
@@ -160,6 +203,15 @@ function shapedLayer(context: DocumentEditContext, id: string): VectorLayer {
   }
 
   return editable(layer);
+}
+
+function strokeLayer(context: DocumentEditContext, id: string): VectorLayer {
+  const layer = shapedLayer(context, id);
+  if (!layer.strokes) {
+    throw new Error('This layer has no strokes.');
+  }
+
+  return layer;
 }
 
 function editable(layer: Layer): VectorLayer {

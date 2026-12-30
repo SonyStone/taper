@@ -756,7 +756,8 @@ async function assemblePaintRenderer(
       const view = targets.attach(target);
       const drawn = await composer.render(view, layers, camera, size, dpr, exact, { marks: withMarks, pace });
       if (view.view?.refinesShapes()) {
-        view.damage.invalidate();
+        // The same shapes, drawn better.
+        view.damage.refresh();
         options.onRefine?.();
       }
 

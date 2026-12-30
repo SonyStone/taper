@@ -31,9 +31,9 @@ export async function verifyPanReuse(report: (message: string) => void) {
       await moving.settle(doc.layers, camera);
       const label = `zoom ${base.zoom}${base.mirrored ? ', turned' : ''}`;
       const compare = async (what: string) => {
-        const shown = await moving.pixels();
+        const shown = moving.presented();
         await fresh.settle(doc.layers, camera);
-        const difference = largest(shown, await fresh.pixels());
+        const difference = largest(shown, fresh.presented());
         report(`${label}, ${what}: ${difference} from the same view drawn afresh`);
         // The place of a pixel on the drawing is not the same number to the last bit in both.
         if (difference > 1) {
@@ -100,11 +100,11 @@ export async function verifyPageLoading(report: (message: string) => void) {
       const camera: Camera = { x: 300, y: 260, zoom, angle: 0, mirrored: false };
       const updates: { full: boolean; pixels: number }[] = [];
       await view.watch(doc.layers, camera, () => updates.push(view.update()));
-      const shown = await view.pixels();
+      const shown = view.presented();
       // Look elsewhere and back: that draws all of the view.
       await view.render(doc.layers, { ...camera, zoom: zoom * 1.01 });
       await view.settle(doc.layers, camera);
-      const difference = largest(shown, await view.pixels());
+      const difference = largest(shown, view.presented());
       const partial = updates.filter(({ full, pixels }) => !full && pixels);
       const share = partial.reduce((sum, { pixels }) => sum + pixels, 0) / Math.max(1, partial.length) / side ** 2;
       const message = `zoom ${zoom}: ${updates.length} frames, ${updates.filter(({ full }) => full).length} of them whole, the others ${(share * 100).toFixed(1)}% of the view; ${difference} from the view drawn whole`;
@@ -203,7 +203,7 @@ export async function verifyStandIn(report: (message: string) => void) {
     await step({ zoom: 0.7 });
     await view.settle(doc.layers, camera);
     await fresh.settle(doc.layers, camera);
-    const difference = largest(await view.pixels(), await fresh.pixels());
+    const difference = largest(view.presented(), fresh.presented());
     report(`Once it rests, the view is ${difference} from one that never moved`);
     expect(difference <= 1, `Once it rests, the view is ${difference} from one that never moved.`);
   } finally {
@@ -253,7 +253,7 @@ async function crowd(report: (message: string) => void) {
 
     await view.settle(doc.layers, camera);
     await fresh.settle(doc.layers, camera);
-    const difference = largest(await view.pixels(), await fresh.pixels());
+    const difference = largest(view.presented(), fresh.presented());
     const message = `700 layers in little room: ${whole} of 12 steps drew the whole view, ${difference} from the view that never moved`;
     report(message);
     if (whole || difference > 1) {
@@ -287,9 +287,9 @@ async function showLayers(count: number, corner: 1 | -1, report: (message: strin
     await view.render(doc.layers, { ...camera, zoom: 1.01 });
     await view.settle(doc.layers, camera);
     const { sourceTileDraws, previewTileDraws } = view.stats();
-    const shown = await view.pixels();
+    const shown = view.presented();
     await view.render(doc.layers, camera, true);
-    const difference = largest(shown, await view.pixels());
+    const difference = largest(shown, view.presented());
     const message = `${count} layers${corner > 0 ? '' : ' around the origin'}: ${sourceTileDraws} tiles drawn of their own, a step to the side draws ${(step * 100).toFixed(1)}% of the view, ${difference} from an exact render`;
     report(message);
     if (sourceTileDraws || previewTileDraws || step > 0.1 || difference > 1) {
@@ -403,9 +403,6 @@ async function open() {
         await render(layers, camera);
         await renderer.whenOverviewIdle?.();
       } while (seen !== refined);
-    },
-    async pixels() {
-      return (await renderer.readComposed()).data.slice();
     },
     /** What the latest frame put on the canvas. Throws for one that left there what an earlier frame did. */
     presented() {

@@ -1,10 +1,12 @@
 import type { Point, ViewSize } from '../camera';
-import { imageTiles, placeImage } from '../imageTiles';
+import { bitmapTiles, placeImage } from '../imageTiles';
+import { pictureFile } from '../smartObject';
 import { defineDocumentEdit } from './documentEdit';
 
 /**
  * Places a decodable image as a new layer above the active one, centered on `center` in document pixels and scaled
- * down to fit `fit`, as one undoable change named `name`.
+ * down to fit `fit`, as one undoable change named `name`. The layer is a smart object: the drawing keeps the file, so
+ * that the layer can be made larger again.
  */
 export const placeImageEdit = defineDocumentEdit({
   id: 'place-image',
@@ -20,22 +22,24 @@ export const placeImageEdit = defineDocumentEdit({
     const bitmap = await createImageBitmap(command.file).catch(() => {
       throw new Error('This file is not an image Paint can read.');
     });
-    const place = placeImage(bitmap.width, bitmap.height, command.center, command.fit);
-    const context = new OffscreenCanvas(place.width, place.height).getContext('2d');
-    if (!context) throw new Error('Could not read the image.');
-    context.imageSmoothingQuality = 'high';
-    context.drawImage(bitmap, 0, 0, place.width, place.height);
+    const { width, height } = bitmap;
+    const place = placeImage(width, height, command.center, command.fit);
+    const tiles = await bitmapTiles(bitmap, place);
     bitmap.close();
-    const pixels = context.getImageData(0, 0, place.width, place.height).data;
+    if (!tiles.size) throw new Error('The image is fully transparent.');
+    const [file, picture] = await pictureFile(command.file, command.name);
     const id = allocateId();
-    const changes = [...imageTiles(pixels, place.width, place.height, place.left, place.top)].map(([key, after]) => ({
-      layerId: id,
-      key,
-      before: undefined,
-      after
-    }));
-    if (!changes.length) throw new Error('The image is fully transparent.');
-    return { changes, layer: { id, name: command.name, visible: true, opacity: 1, blend: 'normal' } };
+    return {
+      changes: Array.from(tiles, ([key, after]) => ({ layerId: id, key, before: undefined, after })),
+      pictures: new Map([[file, picture]]),
+      layer: {
+        id, name: command.name, visible: true, opacity: 1, blend: 'normal',
+        smartObject: {
+          file, width, height,
+          matrix: [place.width / width, 0, place.left, 0, place.height / height, place.top, 0, 0, 1]
+        }
+      }
+    };
   }
 });
 

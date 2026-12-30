@@ -47,19 +47,23 @@ export function createTransform(options: {
   const view = createTransactionalStore<{
     bounds: TransformBounds | undefined;
     shapes: boolean;
+    smartObject: boolean;
     box: BoxState;
     starting: boolean;
     settings: TransformSettings;
   }>({
     bounds: undefined,
     shapes: false,
+    smartObject: false,
     box: initialBox,
     starting: false,
     settings: { proportional: true, interpolation: 'smooth', perspective: true }
   }, { shallow: true });
   const bounds = () => read('bounds');
   const box = () => read('box');
-  const settings = () => read('settings');
+  // A distorted smart object is always in perspective, which its picture can be drawn in anew.
+  const usedSettings = (s: { settings: TransformSettings; smartObject: boolean }) => (s.smartObject ? { ...s.settings, perspective: true } : s.settings);
+  const settings = () => usedSettings({ settings: read('settings'), smartObject: read('smartObject') });
   const matrix = createMemo(() => transformMatrix(bounds(), box()));
   const scale = () => options.scale?.() ?? 1;
   /** Commands in sending order; each starts after the previous one's reply. */
@@ -98,6 +102,8 @@ export function createTransform(options: {
     box,
     /** What moves are the shapes of a vector layer, which cannot be distorted or warped. */
     shapes: () => read('shapes'),
+    /** What moves is a smart object, which cannot be warped. */
+    smartObject: () => read('smartObject'),
     /** How corner handles scale and how pixels are resampled. */
     settings,
     /** Changes the settings; a new interpolation or perspective redraws the pixels. */
@@ -176,8 +182,8 @@ export function createTransform(options: {
      * off, the box returns to its shape from before the warp. Replaces distorting.
      */
     warp(on: boolean) {
-      const { box: current, bounds, shapes, settings } = view.peek((s) => s);
-      if (!bounds || shapes || on === !!current.warp) {
+      const { box: current, bounds, shapes, smartObject, settings } = view.peek((s) => s);
+      if (!bounds || shapes || smartObject || on === !!current.warp) {
         return;
       }
 
@@ -295,9 +301,10 @@ export function createTransform(options: {
         s.starting = false;
         if (!current.finishing) {
           s.box = initialBox;
-          const { bounds, shapes } = begun.value as { bounds: TransformBounds; shapes?: true };
+          const { bounds, shapes, smartObject } = begun.value as { bounds: TransformBounds; shapes?: true; smartObject?: true };
           s.bounds = bounds;
           s.shapes = !!shapes;
+          s.smartObject = !!smartObject;
         }
       });
 
@@ -321,7 +328,7 @@ export function createTransform(options: {
       }
 
       s.box = next;
-      return { matrix: transformMatrix(s.bounds, next), warp: boxWarp(next, s.settings) };
+      return { matrix: transformMatrix(s.bounds, next), warp: boxWarp(next, usedSettings(s)) };
     });
     if (!placement) {
       return;

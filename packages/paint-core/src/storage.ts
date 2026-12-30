@@ -23,6 +23,7 @@ import { coverageTile, unpackMaskTile, type LayerMask } from './layerMask';
 import { blendsWithClipped, clipBases, MAX_FOLDERS, orderLayerTree } from './layerTree';
 import { packTile, unpackTile, type TileData, type TileReference } from './tilePixels';
 import type { BrushImage } from './brushImages';
+import { pieceCount, type PictureFile } from './smartObject';
 import { psdTextSchema } from './psdText';
 import { hasDashes, hasGradient, hasOwnFinish, hasOwnFont, hasOwnWidths, isMixedText, isSpacedText, vectorShapesSchema } from './vectorShapes';
 
@@ -82,6 +83,9 @@ import { hasDashes, hasGradient, hasOwnFinish, hasOwnFont, hasOwnWidths, isMixed
  * their brushes, whose pieces are saved as tiles are. Written only for a drawing with such a layer.
  *
  * Version 19 has the shape of version 18 with lines made of dashes, written only for a drawing with some.
+ *
+ * Version 20 has the shape of version 19 with smart objects, a raster's `smartObject`, and `pictures`, the files they
+ * show, whose pieces are saved as tiles are. Written only for a drawing with such a layer.
  */
 export type SavedDocument = ReturnType<typeof snapshotDocument>;
 
@@ -100,7 +104,8 @@ export function snapshotDocument(
   psdIdentity?: PsdDocumentIdentity,
   maskTarget = false,
   psdSource?: PsdSource,
-  brushImages: ReadonlyMap<string, BrushImage> = new Map()
+  brushImages: ReadonlyMap<string, BrushImage> = new Map(),
+  pictures: ReadonlyMap<string, PictureFile> = new Map()
 ) {
   const clipsToFolder = [...clipBases(nodes).values()].some((base) => base.kind === 'group');
   const masked = nodes.some((node) => node.mask);
@@ -129,9 +134,11 @@ export function snapshotDocument(
   const looked = nodes.some((node) => node.kind !== 'group' && node.shapeLook);
   const brushed = nodes.some((node) => node.kind !== 'group' && node.strokes);
   const images = [...brushImages].map(([id, image]) => ({ id, ...image }));
+  const smart = nodes.some((node) => node.kind !== 'group' && node.smartObject);
+  const files = [...pictures].map(([id, picture]) => ({ id, ...picture }));
   const shaded = nodes.some((node) => node.kind !== 'group' && node.shapes?.some(hasGradient));
   return {
-    version: (dashed ? 19 : brushed ? 18 : shaded ? 17 : looked ? 16 : tapered ? 15 : finished ? 14 : spaced ? 13 : mixed ? 12 : lettered ? 11 : written ? 10 : drawn ? 9 : framed ? 8 : blendsAnew ? 7 : masked ? 6 : clipsToFolder ? 5 : 4) as 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19,
+    version: (smart || files.length ? 20 : dashed ? 19 : brushed ? 18 : shaded ? 17 : looked ? 16 : tapered ? 15 : finished ? 14 : spaced ? 13 : mixed ? 12 : lettered ? 11 : written ? 10 : drawn ? 9 : framed ? 8 : blendsAnew ? 7 : masked ? 6 : clipsToFolder ? 5 : 4) as 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20,
     ...(psdIdentity ? { psdIdentity: structuredClone(psdIdentity) } : {}),
     tileSize: TILE_SIZE,
     activeId,
@@ -141,6 +148,7 @@ export function snapshotDocument(
     features: { ...features },
     ...(psdSource ? { psdSource } : {}),
     ...(images.length ? { brushImages: images } : {}),
+    ...(files.length ? { pictures: files } : {}),
     layers: nodes.map(savedNode)
   };
 }
@@ -195,11 +203,12 @@ export type SavedNode = SavedDocument['layers'][number];
  * the stored version `capture` names, so it holds no pixels.
  */
 export function checkpointDocument(snapshot: SavedDocument, capture: (pixels: TileData) => TileReference) {
-  const { psdSource, brushImages } = snapshot;
+  const { psdSource, brushImages, pictures } = snapshot;
   return {
     ...snapshot,
     ...(psdSource ? { psdSource: { ...psdSource, pieces: psdSource.pieces.map(capture) } } : {}),
     ...(brushImages ? { brushImages: brushImages.map((image) => ({ ...image, pieces: image.pieces.map(capture) })) } : {}),
+    ...(pictures ? { pictures: pictures.map((picture) => ({ ...picture, pieces: picture.pieces.map(capture) })) } : {}),
     layers: snapshot.layers.map(
       (node) =>
         mapSavedTiles(node, (tiles) =>
@@ -214,8 +223,10 @@ export function checkpointDocument(snapshot: SavedDocument, capture: (pixels: Ti
  * the pixels of its layers and the coverage of its masks.
  */
 export function* savedTiles(saved: unknown): Generator<unknown> {
-  const { layers, psdSource, brushImages } = (saved ?? {}) as { layers?: unknown; psdSource?: { pieces?: unknown }; brushImages?: unknown };
-  for (const cut of [psdSource, ...(Array.isArray(brushImages) ? (brushImages as { pieces?: unknown }[]) : [])]) {
+  const { layers, psdSource, brushImages, pictures } = (saved ?? {}) as {
+    layers?: unknown; psdSource?: { pieces?: unknown }; brushImages?: unknown; pictures?: unknown;
+  };
+  for (const cut of [psdSource, ...[brushImages, pictures].flatMap((list) => (Array.isArray(list) ? (list as { pieces?: unknown }[]) : []))]) {
     if (Array.isArray(cut?.pieces)) {
       yield* cut.pieces;
     }
@@ -257,6 +268,7 @@ export function restoreDocument(
   maskTarget?: boolean;
   psdSource?: PsdSource;
   brushImages?: ReadonlyMap<string, BrushImage>;
+  pictures?: ReadonlyMap<string, PictureFile>;
 } {
   const parsed = savedSchema.parse(value);
   if (
@@ -304,6 +316,7 @@ export function restoreDocument(
   const restorePieces = (cut: { pieces: SavedRaster['tiles'][number]['pixels'][] }) => [...restoreTiles(cut.pieces.map((pixels, index) => ({ key: `${index},0`, pixels }))).values()];
   const pieces = source && restorePieces(source);
   const images = 'brushImages' in parsed ? parsed.brushImages : undefined;
+  const files = 'pictures' in parsed ? parsed.pictures : undefined;
   const restoreMask = (mask: SavedMask | undefined): { mask?: LayerMask } =>
     mask ? { mask: { ...mask, tiles: restoreTiles(mask.tiles, mask.outside) } } : {};
   const nodes = entries.map((entry): DocumentNode => {
@@ -350,7 +363,8 @@ export function restoreDocument(
     linearBlending,
     maskTarget: 'activeMask' in parsed && !!parsed.activeMask,
     ...(source && pieces ? { psdSource: { ...source, pieces } } : {}),
-    ...(images ? { brushImages: new Map(images.map(({ id, ...image }) => [id, { ...image, pieces: restorePieces(image) }])) } : {})
+    ...(images ? { brushImages: new Map(images.map(({ id, ...image }) => [id, { ...image, pieces: restorePieces(image) }])) } : {}),
+    ...(files ? { pictures: new Map(files.map(({ id, ...file }) => [id, { ...file, pieces: restorePieces(file) }])) } : {})
   };
 }
 
@@ -589,6 +603,16 @@ const rasterFields = {
   shapeLook: z.object({ pixels: z.literal(true).optional(), hard: z.literal(true).optional() }).optional(),
   /** From version 18. */
   strokes: z.literal(true).optional(),
+  /** From version 20. */
+  smartObject: z.object({
+    file: z.string().min(1).max(128),
+    width: z.number().int().positive(),
+    height: z.number().int().positive(),
+    matrix: z.tuple([
+      z.number().finite(), z.number().finite(), z.number().finite(), z.number().finite(), z.number().finite(),
+      z.number().finite(), z.number().finite(), z.number().finite(), z.number().finite()
+    ])
+  }).optional(),
   psd: psdOriginSchema.optional(),
   alphaLock: z.boolean().optional(),
   clipping: z.boolean().optional(),
@@ -662,7 +686,7 @@ const savedSchema = z.union([
   }),
   z.object({
     ...savedFields,
-    version: z.union([z.literal(6), z.literal(7), z.literal(8), z.literal(9), z.literal(10), z.literal(11), z.literal(12), z.literal(13), z.literal(14), z.literal(15), z.literal(16), z.literal(17), z.literal(18), z.literal(19)]),
+    version: z.union([z.literal(6), z.literal(7), z.literal(8), z.literal(9), z.literal(10), z.literal(11), z.literal(12), z.literal(13), z.literal(14), z.literal(15), z.literal(16), z.literal(17), z.literal(18), z.literal(19), z.literal(20)]),
     activeMask: z.boolean().optional(),
     psdSource: z
       .object({
@@ -683,6 +707,17 @@ const savedSchema = z.union([
         pieces: z.array(tileData).min(1).max(MAX_DOCUMENT_TILES)
       }).refine(({ width, height, pieces }) => Math.ceil((width * height) / TILE_BYTES) === pieces.length, {
         message: 'An image of a brush in this drawing is incomplete.'
+      }))
+      .optional(),
+    pictures: z
+      .array(z.object({
+        id: z.string().min(1).max(128),
+        name: z.string().max(500),
+        type: z.string().max(200),
+        length: z.number().int().positive(),
+        pieces: z.array(tileData).min(1).max(MAX_DOCUMENT_TILES)
+      }).refine(({ length, pieces }) => pieceCount(length) === pieces.length, {
+        message: 'A picture of this drawing is incomplete.'
       }))
       .optional(),
     layers: z

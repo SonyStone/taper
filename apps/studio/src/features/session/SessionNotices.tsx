@@ -74,6 +74,7 @@ export function SessionNotices(props: {
               folder={notice().folder}
               adjustment={notice().adjustment}
               shapes={notice().shapes}
+              smartObject={notice().smartObject}
               strokes={notice().strokes}
               hiddenFolder={notice().hiddenFolder?.name}
               onShow={() => {

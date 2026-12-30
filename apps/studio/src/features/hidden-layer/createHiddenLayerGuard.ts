@@ -30,6 +30,7 @@ export function createHiddenLayerGuard(options: {
       ...(layer.folder ? { folder: true } : {}),
       ...(layer.adjustment ? { adjustment: true } : {}),
       ...(layer.shapes ? { shapes: true } : {}),
+      ...(layer.smartObject ? { smartObject: true } : {}),
       ...(layer.strokes ? { strokes: true } : {}),
       ...(layer.hiddenFolder ? { hiddenFolder: layer.hiddenFolder } : {})
     };
@@ -68,6 +69,8 @@ export type PaintTarget = {
   adjustment?: boolean;
   /** The active node shows and is a vector layer, whose pixels only its shapes change, and its mask, if any, is not the paint target. */
   shapes?: boolean;
+  /** The same for a smart object. */
+  smartObject?: boolean;
   /** The same for a layer of strokes, and a tool that paints no strokes. */
   strokes?: boolean;
   /** The nearest hidden folder the layer is in, which hides it whatever its own visibility. */
@@ -82,7 +85,7 @@ export type PaintTarget = {
 export function paintTarget(state: {
   nodes: readonly {
     id: string; name: string; visible: boolean; kind: 'raster' | 'group'; parentId?: string; isAdjustment?: true;
-    shapes?: readonly unknown[]; strokes?: true;
+    shapes?: readonly unknown[]; strokes?: true; smartObject?: unknown;
   }[];
   activeId: string;
   activeTarget?: { type: string };
@@ -106,7 +109,8 @@ export function paintTarget(state: {
 
   if (!tool.shapes && state.activeTarget?.type !== 'mask') {
     const refused = node.shapes && node.visible && !(node.strokes && tool.strokes);
-    return { ...target, ...(node.isAdjustment && { adjustment: true }), ...(refused && (node.strokes ? { strokes: true } : { shapes: true })) };
+    return { ...target, ...(node.isAdjustment && { adjustment: true }), ...(refused && (node.strokes ? { strokes: true } : { shapes: true })),
+      ...(node.smartObject && node.visible ? { smartObject: true } : {}) };
   }
 
   return target;
@@ -114,5 +118,5 @@ export function paintTarget(state: {
 
 /** Whether a stroke cannot paint `target`. */
 function refuses(target: PaintTarget | undefined) {
-  return !!target && (!target.visible || !!target.folder || !!target.adjustment || !!target.shapes || !!target.strokes || !!target.hiddenFolder);
+  return !!target && (!target.visible || !!target.folder || !!target.adjustment || !!target.shapes || !!target.smartObject || !!target.strokes || !!target.hiddenFolder);
 }

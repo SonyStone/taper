@@ -46,6 +46,7 @@
     "./layerThumbnails": "./src/layerThumbnails.ts",
     "./layerTree": "./src/layerTree.ts",
     "./imageTiles": "./src/imageTiles.ts",
+    "./smartObject": "./src/smartObject.ts",
     "./layersInView": "./src/layersInView.ts",
     "./liveDrawing": "./src/liveDrawing.ts",
     "./paintDebugEnabled": "./src/paintDebugEnabled.ts",

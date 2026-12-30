@@ -21,6 +21,8 @@ export function TransformActions(props: {
   onRotate: () => void;
   /** The box moves shapes: what bends or resamples pixels is left out. */
   shapes: boolean;
+  /** The box moves a smart object, which cannot be warped and is distorted in perspective. */
+  smartObject: boolean;
   /** Whether the box is distorted by its corners. */
   distorted: boolean;
   /** Whether a distortion foreshortens in perspective rather than stretching bilinearly; see `TransformSettings`. */
@@ -45,7 +47,7 @@ export function TransformActions(props: {
   const on = Object.fromEntries(
     Object.keys(actionHints).map((id) => [id, hints.on(id as keyof typeof actionHints)])
   ) as { [id in keyof typeof actionHints]: ReturnType<typeof hints.on> };
-  const hasOptions = () => props.distorted || props.warped;
+  const hasOptions = () => (props.distorted && !props.smartObject) || props.warped;
   const extraRows = () => Number(hasOptions()) + Number(props.numbers);
   /** The hint goes above the bars, or below them near the top of the view. */
   const hintStyle = (element: HTMLElement) => ({
@@ -77,14 +79,16 @@ export function TransformActions(props: {
           >
             <SketchIcon name="distort" size={20} />
           </button>
-          <button
-            aria-label="Warp"
-            aria-pressed={props.warped ? 'true' : 'false'}
-            onClick={() => props.onWarp(!props.warped)}
-            {...on.warp}
-          >
-            <SketchIcon name="warp" size={20} />
-          </button>
+          <Show when={!props.smartObject}>
+            <button
+              aria-label="Warp"
+              aria-pressed={props.warped ? 'true' : 'false'}
+              onClick={() => props.onWarp(!props.warped)}
+              {...on.warp}
+            >
+              <SketchIcon name="warp" size={20} />
+            </button>
+          </Show>
         </Show>
         <button
           aria-label="Exact values"
@@ -137,7 +141,7 @@ export function TransformActions(props: {
           placement={{ left: props.placement.left, top: props.placement.top + barHeight + optionsGap }}
           label="Transform options"
         >
-          <Show when={props.distorted}>
+          <Show when={props.distorted && !props.smartObject}>
             <span>Distort</span>
             <button
               class={styles.textOption}

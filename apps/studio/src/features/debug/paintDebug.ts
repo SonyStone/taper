@@ -16,6 +16,7 @@ import type { EditReceipt, StateEvent, TelemetryEvent } from '@taperpaint/core/p
 import type { PaintIntentTape } from '@taperpaint/core/intentLog';
 import type { PaintIntentReplay } from '@taperpaint/core/intentLog/replay';
 import { toBase64 } from '@taperpaint/core/storage';
+import type { SmartObject } from '@taperpaint/core/smartObject';
 import type { VectorShape } from '@taperpaint/core/vectorShapes';
 import type { MonitorReport } from '@taperpaint/solid-gpu/performance/makePerformanceReports';
 import type { Result } from 'neverthrow';
@@ -143,6 +144,8 @@ export type PaintDebugState = {
     /** How a vector layer shows its shapes, where it does not from their curves and with smooth edges. */
     shapeLook?: ShapeLook;
     strokes?: true;
+    /** Of a smart object. */
+    smartObject?: SmartObject;
     /** Of a node of an opened Photoshop document. */
     psd?: PsdOrigin;
   }[];
@@ -466,10 +469,10 @@ export function installPaintDebug(
         layers: document.nodes.map((node) => {
           const { id, name, kind, visible, opacity, blend, mask, psd } = node;
           const frame = node.kind === 'group' ? node.frame : undefined;
-          const { shapes, shapeLook, strokes } = node.kind === 'raster' ? node : {};
+          const { shapes, shapeLook, strokes, smartObject } = node.kind === 'raster' ? node : {};
           return {
             id, name, kind, visible, opacity, blend, hasMask: !!mask, maskId: mask?.id,
-            ...(frame ? { frame } : {}), ...(shapes ? { shapes: structuredClone(shapes) } : {}), ...(shapeLook ? { shapeLook: { ...shapeLook } } : {}), ...(strokes ? { strokes } : {}), ...(psd ? { psd: structuredClone(psd) } : {})
+            ...(frame ? { frame } : {}), ...(shapes ? { shapes: structuredClone(shapes) } : {}), ...(shapeLook ? { shapeLook: { ...shapeLook } } : {}), ...(strokes ? { strokes } : {}), ...(smartObject ? { smartObject: structuredClone(smartObject) } : {}), ...(psd ? { psd: structuredClone(psd) } : {})
           };
         }),
         activeId: document.activeId,

@@ -1,6 +1,6 @@
 import { TILE_SIZE } from './brush';
 import type { Point, ViewSize } from './camera';
-import { TILE_BYTES } from './tilePixels';
+import { packTile, TILE_BYTES } from './tilePixels';
 
 /**
  * Where a placed image goes: centered on `center`, at one image pixel per document pixel, scaled down to fit `fit` and
@@ -16,6 +16,43 @@ export function placeImage(width: number, height: number, center: Point, fit: Vi
     width: placedWidth,
     height: placedHeight
   };
+}
+
+/**
+ * The tiles of `bitmap` drawn `width` by `height` pixels large with its top-left corner at document pixel (`left`,
+ * `top`), as `imageTiles` cuts them, packed. A smaller size averages the pixels it leaves out. `pause` runs between
+ * rows of tiles, so that a large picture needs neither all its pixels at once nor one long stretch of work.
+ */
+export async function bitmapTiles(
+  bitmap: ImageBitmap, { left, top, width, height }: { left: number; top: number; width: number; height: number },
+  pause: () => Promise<void> = async () => {}
+): Promise<Map<string, Uint8Array>> {
+  const sized = width === bitmap.width && height === bitmap.height
+    ? bitmap
+    : await createImageBitmap(bitmap, { resizeWidth: width, resizeHeight: height, resizeQuality: 'high' });
+  const context = new OffscreenCanvas(width, Math.min(height, TILE_SIZE)).getContext('2d', { willReadFrequently: true });
+  if (!context) {
+    throw new Error('Could not read the image.');
+  }
+
+  const tiles = new Map<string, Uint8Array>();
+  for (let y = 0; y < height;) {
+    const rows = Math.min(height - y, (Math.floor((top + y) / TILE_SIZE) + 1) * TILE_SIZE - top - y);
+    context.clearRect(0, 0, width, rows);
+    context.drawImage(sized, 0, -y);
+    for (const [key, tile] of imageTiles(context.getImageData(0, 0, width, rows).data, width, rows, left, top + y)) {
+      tiles.set(key, packTile(tile));
+    }
+
+    y += rows;
+    await pause();
+  }
+
+  if (sized !== bitmap) {
+    sized.close();
+  }
+
+  return tiles;
 }
 
 /**

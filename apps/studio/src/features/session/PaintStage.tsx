@@ -178,6 +178,7 @@ export function StageOverlays(props: {
             bounds={bounds()}
             box={transform.box()}
             shapes={transform.shapes()}
+            smartObject={transform.smartObject()}
             settings={transform.settings()}
             size={props.actionArea ?? size()}
             toScreen={toScreen}

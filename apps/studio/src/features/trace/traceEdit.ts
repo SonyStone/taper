@@ -29,7 +29,7 @@ export const traceEdit = defineDocumentEdit({
     }
 
     if (command.action === 'read') {
-      const layer = editedLayer(context);
+      const layer = editedLayer(context, { reads: true });
       if (!layer.visible) {
         throw new Error('Show the layer before making shapes of it.');
       }
@@ -44,7 +44,7 @@ export const traceEdit = defineDocumentEdit({
       throw new Error('The drawing changed. Make shapes of the picture again.');
     }
 
-    const layer = editedLayer(context);
+    const layer = editedLayer(context, { reads: true });
     switch (command.action) {
       case 'show': {
         session.shapes = command.shapes;

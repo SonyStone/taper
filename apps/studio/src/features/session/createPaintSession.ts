@@ -261,7 +261,17 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
     take: {
       brushes: takeWith('brush.importFile'),
       // On an empty view a picture is brought to be drawn over; over a drawing it becomes a part of it.
-      pictures: async (files) => takeWith((await pictures.viewIsEmpty()) ? 'file.openPicture' : 'file.placeImage')(files),
+      pictures: async (files) => {
+        const opens = await pictures.viewIsEmpty();
+        const before = latest(engine.state).activeId;
+        await takeWith(opens ? 'file.openPicture' : 'file.placeImage')(files);
+        const state = latest(engine.state);
+        const added = state.nodes.find(({ id }) => id === state.activeId && id !== before);
+        // One that was put into the drawing is placed at once, as its size and place are only a guess.
+        if (!opens && files.length === 1 && added?.kind === 'raster' && added.smartObject) {
+          await operators.dispatch('transform.toggle', undefined, { source: 'session' });
+        }
+      },
       texts: takeWith('file.placeText'),
       drawings: takeWith('file.import'),
       // A font is brought to be written with.

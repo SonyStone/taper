@@ -116,7 +116,7 @@ async function editPixels(runtime: SelectionEditRuntime, command: Command<'selec
       return;
     }
     // A layer made from the selection takes its source's own properties, not those it shows with.
-    const { shapes: _shapes, ...properties } = document.nodes.find((node) => node.id === target.id) as Layer;
+    const { shapes: _shapes, smartObject: _smartObject, ...properties } = document.nodes.find((node) => node.id === target.id) as Layer;
     const added =
       command.action === 'new-layer' || command.action === 'copy-layer'
         ? { ...properties, id: allocateId(), name: `${properties.name} selection`, tiles: new Map() }

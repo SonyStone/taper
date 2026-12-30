@@ -38,6 +38,20 @@ export function multiplyProjective(outer: Projective, inner: Projective): Projec
   return result as unknown as Projective;
 }
 
+/**
+ * How many times longer a small step along each side of a picture `width` by `height` large, with its top-left corner at
+ * (0, 0), is where `matrix` puts it: the most of what it is at the corners.
+ */
+export function stretchOf(matrix: Projective, { width, height }: { width: number; height: number }): Point {
+  const [a, b, , d, e, , g, h, i] = matrix;
+  const steps = [{ x: 0, y: 0 }, { x: width, y: 0 }, { x: 0, y: height }, { x: width, y: height }].map((corner) => {
+    const w = g * corner.x + h * corner.y + i;
+    const { x, y } = applyProjective(matrix, corner);
+    return { x: Math.hypot(a - g * x, d - g * y) / Math.abs(w), y: Math.hypot(b - h * x, e - h * y) / Math.abs(w) };
+  });
+  return { x: Math.max(...steps.map(({ x }) => x)), y: Math.max(...steps.map(({ y }) => y)) };
+}
+
 /** The inverse transform, or `undefined` when `matrix` collapses the plane. */
 export function invertProjective(matrix: Projective): Projective | undefined {
   const [a, b, c, d, e, f, g, h, i] = matrix;

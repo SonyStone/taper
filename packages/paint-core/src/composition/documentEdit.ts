@@ -5,6 +5,7 @@ import type { ResampleTiles } from '../gpu/resampleTiles';
 import type { ShownLayer } from '../layerTree';
 import type { PreviewModal } from '../operations/modalPolicy';
 import type { SelectionMask } from '../selectionMask';
+import type { PictureFile } from '../smartObject';
 import type { TileData } from '../tilePixels';
 import type { PreparedOverview, prepareLayerOverview } from '../virtualPages';
 
@@ -57,9 +58,9 @@ export function defineDocumentEdit<const Id extends string, Command>(definition:
  * The active layer of `context`, for an edit that changes or reads its pixels. Throws, asking the user to select a
  * layer, while a folder is active: a folder has no pixels of its own; for a vector layer, whose shapes paint its pixels;
  * and while a mask is the paint target, which an edit that reads this changes nothing of (an edit that can change a mask
- * reads `context.mask` first).
+ * reads `context.mask` first). A smart object has pixels only for an edit that says it just `reads` them.
  */
-export function editedLayer(context: Pick<DocumentEditContext, 'active' | 'mask'>): Layer {
+export function editedLayer(context: Pick<DocumentEditContext, 'active' | 'mask'>, { reads = false } = {}): Layer {
   if (context.mask) {
     throw new Error('This tool cannot change a mask yet. Tap the layer’s pixels to use it.');
   }
@@ -68,12 +69,19 @@ export function editedLayer(context: Pick<DocumentEditContext, 'active' | 'mask'
     throw new Error('Select a layer with pixels: folders and adjustments have none of their own to edit.');
   }
 
+  if (context.active.smartObject && !reads) {
+    throw new Error(smartObjectRefusal);
+  }
+
   if (context.active.shapes) {
     throw new Error(`This layer holds ${context.active.strokes ? 'strokes' : 'shapes'}. Turn them into pixels to change those, or use another layer.`);
   }
 
   return context.active;
 }
+
+/** Why the pixels of a smart object are not changed by themselves. */
+export const smartObjectRefusal = 'This layer is a smart object. Turn it into pixels to change those, or use another layer.';
 
 /** What an edit reads: the document's layers and a reader for their tiles. */
 export type DocumentEditContext = {
@@ -107,6 +115,8 @@ export type DocumentEditContext = {
   sketchStrokes?: PaintStrokes;
   /** Unpacked premultiplied sRGB RGBA8 pixels of a tile, reading paged-out tiles from storage. */
   readTile: (pixels: TileData) => Promise<Uint8Array>;
+  /** The file that the smart objects of `id` show; see the document's `pictures`. */
+  readPicture?: (id: string) => Promise<Blob>;
   /** The stored coverage of `mask` at tile `key`, one byte per pixel, `outside` where it has no tile. */
   readCoverage: (mask: LayerMask, key: string) => Promise<Uint8Array>;
   /** Whether the document blends its layers in linear light; see `mergeTilePixels`. */
@@ -211,7 +221,9 @@ export type DocumentEditResult = {
   layer?: RasterInfo;
   /** The layer that `layer` stands in for, which no longer shows, in the same step. */
   hides?: string;
-  /** The next shapes of a vector layer, with `changes` of the pixels they paint; see `commit` of the document. */
+  /** Files for the smart objects this edit adds, by id; see the document's `pictures`. */
+  pictures?: ReadonlyMap<string, PictureFile>;
+  /** The next shapes of a vector layer or place of a smart object, with `changes` of the pixels they paint; see `commit` of the document. */
   content?: LayerContent;
   amend?: boolean;
   /** A successful no-op, such as confirming an unchanged preview. Ignored if the edit actually changed anything. */

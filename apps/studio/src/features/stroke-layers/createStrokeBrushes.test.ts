@@ -61,11 +61,13 @@ it('takes the brush in use as it is now, and another one as its preset has it, w
   expect(brushes.inUse()).toMatchObject({ name: 'Round', size: 33 });
 });
 
-it('says which tools do nothing on a layer of shapes and on one of strokes, and lets all of them work on a mask', () => {
-  const nodes = [{ id: 'pixels' }, { id: 'shapes', shapes: [] }, { id: 'strokes', shapes: [], strokes: true as const }];
+it('says which tools do nothing on a layer of shapes, on one of strokes and on a smart object, and lets all of them work on a mask', () => {
+  const nodes = [{ id: 'pixels' }, { id: 'shapes', shapes: [] }, { id: 'strokes', shapes: [], strokes: true as const }, { id: 'smart', smartObject: {} }];
   const refused = (activeId: string, type = 'pixels') => paintTools.filter((tool) => toolRefusal(tool, { nodes, activeId, activeTarget: { type } }));
   expect(refused('pixels')).toEqual([]);
   expect(refused('shapes')).toEqual(['brush', 'eraser', 'fill', 'gradient', 'local-undo']);
   expect(refused('strokes')).toEqual(['fill', 'gradient', 'local-undo']);
+  expect(refused('smart')).toEqual(['brush', 'eraser', 'fill', 'gradient', 'local-undo']);
   expect(refused('shapes', 'mask')).toEqual([]);
+  expect(refused('smart', 'mask')).toEqual([]);
 });

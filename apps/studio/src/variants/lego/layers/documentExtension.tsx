@@ -20,6 +20,7 @@ import { LegoSlider } from './LegoSlider';
  * - the drawing in each blend mode, over the mode's name;
  * - a badge and a page on a layer of shapes, which chooses how they show and can turn them into pixels, and on one of
  *   strokes;
+ * - the same badge on a smart object, whose page says what it shows and can turn it into pixels;
  * - a button on a layer of pixels, which makes shapes of them;
  * - one small badge on a layer that has effects or is more than pixels in the Photoshop document it came from, and one
  *   popover row that opens the details, in place of a control for every such setting.
@@ -28,7 +29,7 @@ export function createDocumentExtension(
   { state, blendPictures }: Pick<LegoServices['document'], 'state' | 'blendPictures'>,
   model: Pick<LayersModel, 'properties'>,
   shapeLayers: {
-    /** Turns the shapes of a vector layer into pixels. */
+    /** Turns the shapes of a vector layer, or a smart object, into pixels. */
     rasterize: (id: string) => void;
     /** Changes how a vector layer shows its shapes; see `ShapeLook`. */
     setLook: (id: string, look: { pixels: boolean; hard: boolean }) => void;
@@ -43,6 +44,10 @@ export function createDocumentExtension(
     const node = nodes().get(id);
     return node?.kind === 'raster' ? node.shapes : undefined;
   };
+  const smartObject = (id: string) => {
+    const node = nodes().get(id);
+    return node?.kind === 'raster' ? node.smartObject : undefined;
+  };
   /** Whether those are strokes of brushes. */
   const keepsStrokes = (id: string) => {
     const node = nodes().get(id);
@@ -56,7 +61,7 @@ export function createDocumentExtension(
 
   return {
     badges: (layer) => (
-      <Show when={shapesBadge(shapes(layer().id), keepsStrokes(layer().id)) ?? badge(nodes().get(layer().id))}>
+      <Show when={shapesBadge(shapes(layer().id), keepsStrokes(layer().id)) ?? (smartObject(layer().id) && kinds['smart-object']) ?? badge(nodes().get(layer().id))}>
         {(mark) => (
           <span class={styles.originBadge} title={mark().title}>
             {mark().text}
@@ -179,6 +184,23 @@ export function createDocumentExtension(
           <div class={styles.originPage}>
             <p>What you paint, erase or smudge here stays a stroke. The Shapes tool moves strokes, changes their course and width, and gives them another brush.</p>
             <p>Turned into pixels they are painted on as on any other layer.</p>
+          </div>
+        ),
+        headerAction: { label: 'Turn into pixels', icon: 'pixels', run: ({ id }) => shapeLayers.rasterize(id) }
+      },
+      {
+        id: 'smart-object',
+        title: 'Smart object',
+        icon: 'picture',
+        offered: (layer) => !!smartObject(layer.id),
+        summary: (layer) => {
+          const picture = smartObject(layer().id);
+          return picture && `${picture.width} × ${picture.height} px`;
+        },
+        body: () => (
+          <div class={styles.originPage}>
+            <p>The drawing keeps the picture as it came. However often it is scaled or turned, it is drawn from that and loses nothing.</p>
+            <p>Turned into pixels it can be painted on, at the size it has now.</p>
           </div>
         ),
         headerAction: { label: 'Turn into pixels', icon: 'pixels', run: ({ id }) => shapeLayers.rasterize(id) }

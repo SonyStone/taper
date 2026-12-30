@@ -21,6 +21,7 @@ import { dirtyDocumentLayers } from './receiptDocument';
 import type { EditTransaction } from './transactions';
 import { currentEffectPreview, finishOwnEffects, type CoverageRuntime } from './effectService';
 import { loadTile, stage } from './storageService';
+import { pictureBlob } from '../smartObject';
 import { forgetStrokes, keepBrushImages, paintStrokes } from './strokeLayerService';
 import { sketchStrokes } from './strokeSketch';
 import { publishCommit } from './drawingState';
@@ -384,6 +385,14 @@ async function runEdit(runtime: EditRuntime, command: Command<'edit'>, op: EditT
         sketchStrokes: (before, next) => sketchStrokes(runtime, before, next),
         readTile: async (pixels) =>
           unpackTile(pixels instanceof Uint8Array ? pixels : await requireStore(runtime).read(pixels)),
+        async readPicture(id) {
+          const picture = document.pictures.get(id);
+          if (!picture) {
+            throw new Error('The picture of this smart object is missing.');
+          }
+
+          return pictureBlob(picture, (tile) => loadTile(runtime, tile));
+        },
         readCoverage: coverageReader((tile) => loadTile(runtime, tile)),
         linearBlending: document.linearBlending(),
         selection: previousSelection,
@@ -464,6 +473,10 @@ async function runEdit(runtime: EditRuntime, command: Command<'edit'>, op: EditT
 
     if (result.content && 'shapes' in result.content) {
       keepBrushImages(runtime, result.content.shapes);
+    }
+
+    if (result.pictures) {
+      document.keepPictures(result.pictures);
     }
 
     if (result.amend) {

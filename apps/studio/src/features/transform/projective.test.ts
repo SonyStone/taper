@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { boxAffine } from './affine';
-import { applyProjective, fromAffine, invertProjective, isConvex, multiplyProjective, rectToQuad } from './projective';
+import { applyProjective, fromAffine, invertProjective, isConvex, multiplyProjective, rectToQuad, stretchOf } from './projective';
 
 const bounds = { left: 10, top: 20, right: 110, bottom: 70 };
 
@@ -75,4 +75,14 @@ it('accepts convex quads only', () => {
       { x: 0, y: 10 }
     ])
   ).toBe(false);
+});
+
+it('tells how much longer the sides of a picture become, the most of it where perspective brings them near', () => {
+  const picture = { width: 100, height: 50 };
+  const turned = fromAffine([0, 3, -0.5, 0, 7, 9]);
+  expect(stretchOf(turned, picture)).toEqual({ x: 3, y: 0.5 });
+  const near = rectToQuad({ left: 0, top: 0, right: 100, bottom: 50 }, [{ x: 0, y: 0 }, { x: 100, y: 20 }, { x: 100, y: 30 }, { x: 0, y: 50 }]);
+  const { y } = stretchOf(near, picture);
+  // At the left side a step down is as long as it was; over the whole picture it is shorter.
+  expect(y).toBeCloseTo(1);
 });

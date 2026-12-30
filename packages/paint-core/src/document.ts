@@ -32,6 +32,7 @@ import { packTile, type TileData } from './tilePixels';
 import { movePsdText } from './psdText';
 import { moveShapeBy, type VectorShape } from './vectorShapes';
 import type { BrushImage } from './brushImages';
+import type { PictureFile, SmartObject } from './smartObject';
 import { canonicalJson, snapshotFeatures } from './documentFeatures';
 export type { BlendMode } from '@taperpaint/gpu/blendModes';
 export type { LayerAction } from './operations/layerAction';
@@ -75,6 +76,11 @@ export type Layer = {
    * see `commit` of {@link createDocument}. Whatever else changes the pixels drops the shapes, and undo brings them back.
    */
   shapes?: readonly VectorShape[];
+  /**
+   * Makes the layer a smart object: its pixels are drawn from a picture the drawing keeps as it came. As with `shapes`,
+   * whatever else changes the pixels drops it, and undo brings it back.
+   */
+  smartObject?: SmartObject;
   /** How a vector layer shows its shapes; absent for sharp ones with smooth edges. It goes with the shapes. */
   shapeLook?: ShapeLook;
   /**
@@ -112,6 +118,11 @@ export type ShapeLook = { pixels?: true; hard?: true };
 /** Whether views draw `layer` from its shapes rather than from its pixels, which only brushes make for strokes. */
 export function drawsShapes(layer: Pick<Layer, 'shapes' | 'shapeLook' | 'strokes'>): layer is Layer & { shapes: readonly VectorShape[] } {
   return !!layer.shapes && !layer.shapeLook?.pixels && !layer.strokes;
+}
+
+/** Whether something else than painting makes the pixels of `layer`: its shapes, or the picture of a smart object. */
+export function drawnFromContent(layer: Pick<Layer, 'shapes' | 'strokes' | 'smartObject'>): boolean {
+  return !!layer.smartObject || (!!layer.shapes && !layer.strokes);
 }
 
 /**
@@ -229,11 +240,12 @@ export type TileChange = {
   after: TileData | undefined;
 };
 /**
- * What makes the pixels of layer `layerId` from now on: the shapes of a vector layer, or the text of a Photoshop
- * document that went where its pixels did. See `commit` of {@link createDocument}.
+ * What makes the pixels of layer `layerId` from now on: the shapes of a vector layer, the picture of a smart object, or
+ * the text of a Photoshop document that went where its pixels did. See `commit` of {@link createDocument}.
  */
 export type LayerContent = { layerId: string } & (
   | { shapes: readonly VectorShape[]; /** How they show from now on, if that changes. */ look?: ShapeLook }
+  | { smartObject: SmartObject }
   | { text: PsdText }
 );
 /** One undoable step as edits read it; see `undoSteps` of {@link createDocument}. */
@@ -284,6 +296,8 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
   let psdSource: PsdSource | undefined;
   /** See the document's `brushImages`. */
   let brushImages: ReadonlyMap<string, BrushImage> = new Map();
+  /** See the document's `pictures`. */
+  let pictures: ReadonlyMap<string, PictureFile> = new Map();
   /** Layers blend in linear light ("Smooth color") rather than in encoded sRGB, for every blend mode. */
   let linearBlending = true;
   let features = snapshotFeatures(initialFeatures ?? {});
@@ -359,7 +373,7 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
       return { type: 'mask', id: current.mask.id };
     }
 
-    return current?.kind === 'group' || current?.adjustment || (current?.shapes && !current.strokes) ? { type: 'none' } : { type: 'pixels' };
+    return current?.kind === 'group' || current?.adjustment || (current && drawnFromContent(current)) ? { type: 'none' } : { type: 'pixels' };
   };
   /** Where a new node goes that names no place: the top of the frame the active node is in, or else of the root. */
   const defaultPlace = (): LayerPlace => ({ parentId: enclosingFrame(nodes, active)?.id ?? null, side: 'above' });
@@ -422,6 +436,7 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
       }
 
       brushImages = new Map([...brushImages].map(([id, image]) => [id, { ...image, pieces: image.pieces.map(capture) }]));
+      pictures = new Map([...pictures].map(([id, picture]) => [id, { ...picture, pieces: picture.pieces.map(capture) }]));
     },
     /** Current, undoable and selected-source versions that must survive storage garbage collection. */
     *snapshots(): Generator<TileData> {
@@ -436,7 +451,7 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
         yield* psdSource.pieces;
       }
 
-      for (const { pieces } of brushImages.values()) {
+      for (const { pieces } of [...brushImages.values(), ...pictures.values()]) {
         yield* pieces;
       }
     },
@@ -583,7 +598,7 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
          * and every folder it is in visible, or the mask of a node that shows. Strokes on anything else are ignored,
          * and pixel edits refused.
          */
-        activePaintable: maskTarget ? nodeShows(nodes, active) : !!layer?.visible && (!layer.shapes || !!layer.strokes),
+        activePaintable: maskTarget ? nodeShows(nodes, active) : !!layer?.visible && !drawnFromContent(layer),
         /** Layers blend in linear light ("Smooth color") rather than in encoded sRGB; see `setLinearBlending`. */
         linearBlending,
         canUndo: undo.length > 0,
@@ -648,7 +663,9 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
               { ...withoutOriginal(next), shapes: content.shapes, ...((info as Layer).strokes && { strokes: true }) } as Layer,
               content.look ?? (info as Layer).shapeLook
             )
-          : { ...next, psd: { ...info.psd, content: 'text', text: content.text, placed: true } }) as LayerInfo;
+          : 'smartObject' in content
+            ? { ...withoutContent(next), smartObject: content.smartObject }
+            : { ...next, psd: { ...info.psd, content: 'text', text: content.text, placed: true } }) as LayerInfo;
       }).map((info) => (info.id === hides ? { ...info, visible: false } : info));
       if (addedLayer) {
         const anchor = node(active)!;
@@ -881,7 +898,7 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
         }
         case 'rasterize': {
           const current = node(action.id);
-          if (!current || current.kind === 'group' || !current.shapes) return;
+          if (!current || current.kind === 'group' || !(current.shapes || current.smartObject)) return;
           next = nodes.map((node) => (node.id === action.id ? withoutContent(node) : node));
           break;
         }
@@ -1081,6 +1098,11 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
           return { ...moved, psd: { ...moved.psd, text: movePsdText(moved.psd.text, [1, 0, 0, 1, dx, dy]) } };
         }
 
+        if (moved.kind !== 'group' && moved.smartObject) {
+          const [a, b, c, d, e, f, g, h, i] = moved.smartObject.matrix;
+          return { ...moved, smartObject: { ...moved.smartObject, matrix: [a + dx * g, b + dx * h, c + dx * i, d + dy * g, e + dy * h, f + dy * i, g, h, i] as const } };
+        }
+
         return moved.kind !== 'group' && moved.shapes
           ? { ...moved, shapes: moved.shapes.map((shape) => moveShapeBy(shape, dx, dy)) }
           : moved;
@@ -1199,6 +1221,23 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
     keepBrushImages(images: ReadonlyMap<string, BrushImage>) {
       brushImages = new Map([...brushImages, ...images]);
     },
+    /**
+     * The files of the pictures that smart objects show, by the ids those name them with. Those that none names any more
+     * stay until {@link neededPictures} leaves them out.
+     */
+    get pictures(): ReadonlyMap<string, PictureFile> {
+      return pictures;
+    },
+    /** Those that smart objects of the drawing name, or of a state that undo or redo brings back, for a checkpoint. */
+    neededPictures(): ReadonlyMap<string, PictureFile> {
+      const named = new Set([nodes, ...[...undo, ...redo].flatMap(({ before, after }) => [before, after])]
+        .flatMap((nodes) => nodes.flatMap((node) => (node.kind !== 'group' && node.smartObject ? [node.smartObject.file] : []))));
+      return new Map([...pictures].filter(([id]) => named.has(id)));
+    },
+    /** Adds `files` to those. It is no step of its own: the smart objects that need them are. */
+    keepPictures(files: ReadonlyMap<string, PictureFile>) {
+      pictures = new Map([...files, ...pictures]);
+    },
     /** Whether layers blend in linear light ("Smooth color") rather than in encoded sRGB, for every blend mode. */
     linearBlending: () => linearBlending,
     /**
@@ -1215,7 +1254,7 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
      * Replaces the drawing with `next`, a validated one whose node `selected` becomes active, painting its mask with
      * `paintMask` when it has one, and clears undo history. Missing identity starts new Paint creation facts. Live
      * updates carry only layers and omit `nextFeatures`. Imports supply the complete persisted feature values, and
-     * `source` and `images` for a drawing whose nodes refer to such. Throws,
+     * `source`, `images` and `files` for a drawing whose nodes refer to such. Throws,
      * changing nothing, for a tree `orderLayerTree` refuses, one without a raster layer, a `selected` it does not have,
      * or masks `checkMasks` or frames `checkFrames` refuse; puts the nodes in canonical order.
      */
@@ -1227,7 +1266,8 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
       paintMask = false,
       nextFeatures?: Readonly<Record<string, unknown>>,
       source?: PsdSource,
-      images: ReadonlyMap<string, BrushImage> = new Map()
+      images: ReadonlyMap<string, BrushImage> = new Map(),
+      files: ReadonlyMap<string, PictureFile> = new Map()
     ) {
       const ordered = orderLayerTree(next);
       if (!rasters(ordered).length || !ordered.some((node) => node.id === selected)) {
@@ -1243,6 +1283,7 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
       psdIdentity = restoredIdentity;
       psdSource = source;
       brushImages = images;
+      pictures = files;
       active = selected;
       maskTarget = paintMask && !!node(selected)?.mask;
       linearBlending = linear;
@@ -1483,11 +1524,11 @@ function removedTiles(layerId: string, tiles: ReadonlyMap<string, TileData>, cha
 
 /** `node` once its pixels are its own: no longer text, a smart object, a shape or a fill. */
 function withoutContent<T extends LayerInfo | DocumentNode>(node: T): T {
-  if (node.kind === 'group' || !node.shapes) {
+  if (node.kind === 'group' || !(node.shapes || node.smartObject)) {
     return withoutOriginal(node);
   }
 
-  const { shapes: _shapes, shapeLook: _look, strokes: _strokes, ...pixels } = node;
+  const { shapes: _shapes, shapeLook: _look, strokes: _strokes, smartObject: _smartObject, ...pixels } = node;
   return withoutOriginal(pixels as unknown as T);
 }
 

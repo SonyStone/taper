@@ -281,9 +281,9 @@ export function createLayerOperators(): readonly AnyOperator<LayerOperatorContex
       id: 'layer.rasterize',
       scope: 'document',
       modal: 'edit',
-      label: 'Turn shapes into pixels',
+      label: 'Turn into pixels',
       category: 'layer',
-      description: 'Makes the active or specified vector layer one of plain pixels, which brushes can paint on.',
+      description: 'Makes the active or specified vector layer or smart object one of plain pixels, which brushes can paint on.',
       params: z.object({ id: z.string().optional() }).optional(),
       when: (s) => s.ready(),
       run: (s, params, requestId) =>

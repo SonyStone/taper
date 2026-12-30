@@ -40,6 +40,8 @@ export function TransformOverlay(props: {
   box: BoxState;
   /** The box moves shapes, which cannot be distorted, warped or resampled. */
   shapes: boolean;
+  /** The box moves a smart object, which cannot be warped and is distorted in perspective. */
+  smartObject: boolean;
   settings: TransformSettings;
   /** Available area for the actions in canvas CSS pixels. */
   size: ViewSize & { left?: number };
@@ -303,6 +305,7 @@ export function TransformOverlay(props: {
           onFlip={props.onFlip}
           onRotate={props.onRotate}
           shapes={props.shapes}
+          smartObject={props.smartObject}
           distorted={props.box.corners !== undefined && !props.box.warp}
           perspective={props.settings.perspective}
           onDistort={props.onDistort}

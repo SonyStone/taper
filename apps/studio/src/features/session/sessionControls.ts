@@ -209,7 +209,7 @@ export function canvasControls(
     },
     selection: sessionView(selection, 'summary', 'selected', 'busy', 'isBusy', 'drawing', 'hasClipboard', 'source', 'tool', 'mode', 'wand'),
     selectionGuard: sessionView(selectionGuard, 'notice', 'dismiss'),
-    transform: sessionView(transform, 'active', 'bounds', 'box', 'shapes', 'settings'),
+    transform: sessionView(transform, 'active', 'bounds', 'box', 'shapes', 'smartObject', 'settings'),
     /** The local undo tool's settings and session; see `createLocalUndo`. */
     localUndo: sessionView(localUndo, 'settings', 'gesture', 'shown', 'open', 'depth'),
     chooseLocalUndo: () => operators.dispatch('localUndo.choose', undefined, { source: 'session' }),

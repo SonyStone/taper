@@ -31,7 +31,7 @@ export type ToolOperatorContext = {
   selectionAction: (action: SelectionAction, requestId: string) => Promise<OperationSettlement>;
   fill: Pick<ReturnType<typeof createFill>, 'update'>;
   gradient: Pick<ReturnType<typeof createGradient>, 'fillSelection' | 'update'>;
-  shapes: Pick<Shapes, 'active' | 'pick' | 'update' | 'chosen' | 'remove' | 'duplicate' | 'deselect' | 'combine' | 'canOrder' | 'order' | 'align' | 'setSeveral' | 'canOutline' | 'outline'>;
+  shapes: Pick<Shapes, 'active' | 'pick' | 'update' | 'chosen' | 'remove' | 'duplicate' | 'deselect' | 'combine' | 'canOrder' | 'order' | 'align' | 'canTurnBox' | 'turnBox' | 'setSeveral' | 'canOutline' | 'outline'>;
   parallel: Pick<Parallel, 'start' | 'update' | 'finish' | 'release'> & { view: () => ReturnType<Parallel['view']> };
   trace: Pick<Trace, 'update' | 'finish' | 'release'> & {
     start: (id?: string) => Promise<void>; view: () => ReturnType<Trace['view']>; canStart: (id?: string) => boolean;
@@ -378,6 +378,13 @@ export function createToolOperators(): readonly AnyOperator<ToolOperatorContext>
       params: z.object({ how: z.enum(alignments) }),
       when: (s, params) => s.shapes.chosen().length >= alignedAtLeast(params?.how ?? 'left'),
       run: (s, { how }) => { void s.shapes.align(how); }
+    }),
+    localOperator({
+      id: 'shape.turnBox',
+      label: 'Box along the shape',
+      description: 'Turns the box around the selected paths to where it fits them closest, or a turned one upright. The shapes stay as they are, and their handles stretch them along the box.',
+      when: (s) => s.shapes.canTurnBox(),
+      run: (s) => { void s.shapes.turnBox(); }
     }),
     localOperator({
       id: 'shape.makePaths',

@@ -287,6 +287,36 @@ it('resizes several by the box around them, their lines staying as wide', async 
   }));
 });
 
+it('turns the box around paths to where it fits, in one step, and back upright, and offers that for no other shapes', async () => {
+  const slanted: VectorShape = {
+    id: 'path', matrix: [1, 0, 0, 1, 100, 100], stroke: { color: '#000000', width: 2 },
+    geometry: { kind: 'path', subpaths: [{ closed: true, nodes: [{ x: 0, y: 0 }, { x: 80, y: 60 }, { x: 74, y: 68 }, { x: -6, y: 8 }] }] }
+  };
+  const { shapes, commands, layers } = mount([{ id: 'a', shapes: [square('one', 0, 0), slanted] }]);
+  shapes.update({ kind: 'select' });
+  await shapes.choose('a', ['one']);
+  flush();
+  expect([shapes.canTurnBox(), shapes.hasTurnedBox()]).toEqual([false, false]);
+  expect(shapes.turnBox()).toBeUndefined();
+  await shapes.choose('a', ['path']);
+  flush();
+  expect([shapes.canTurnBox(), shapes.hasTurnedBox()]).toEqual([true, false]);
+  await shapes.turnBox();
+  flush();
+  expect([shapes.canTurnBox(), shapes.hasTurnedBox()]).toEqual([true, true]);
+  expect(shapes.selected()!.matrix.slice(0, 4).map((value) => Number(value.toFixed(6)))).toEqual([0.8, 0.6, -0.6, 0.8]);
+
+  // Its side goes along the box now, and stretches it without a skew.
+  const handle = shapes.dragHandle({ x: 1, y: 0 }, { x: 177, y: 164 })!;
+  handle.move({ x: 257, y: 224 }, false);
+  handle.done(false);
+  await vi.waitFor(() => expect(layers()[0]!.shapes[1]!.geometry).toMatchObject({ subpaths: [{ nodes: [{}, { x: expect.closeTo(200) as number, y: expect.closeTo(0) as number }, {}, {}] }] }));
+  await shapes.turnBox();
+  flush();
+  expect(shapes.hasTurnedBox()).toBe(false);
+  expect(commands.map(({ action }) => action)).toEqual(['put', 'put', 'put']);
+});
+
 it('makes one shape of several, and says so where nothing would be left', async () => {
   const { shapes, commands, drag, layers } = mount([{ id: 'a', shapes: [square('one', 0, 0), square('two', 10, 0), square('far', 200, 0)] }]);
   shapes.update({ kind: 'select' });

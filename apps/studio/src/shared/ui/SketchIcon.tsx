@@ -61,6 +61,7 @@ const paths = {
   orderForward: 'M12 16V6M8 10l4-4 4 4M4 20h16',
   orderBackward: 'M12 8v10M8 14l4 4 4-4M4 4h16',
   orderBack: 'M12 10v10M8 16l4 4 4-4M4 3h16M4 6h16',
+  boxTurned: 'M9 2 22 11 15 22 2 13ZM8.5 12.5c1-4 5-5 7-1',
   shapesLeft: 'M3 3v18M7 5h13v5H7ZM7 14h7v5H7Z',
   shapesCenter: 'M12 2v3M12 10v4M12 19v3M5 5h14v5H5ZM8 14h8v5H8Z',
   shapesRight: 'M21 3v18M4 5h13v5H4ZM10 14h7v5h-7Z',

@@ -11,6 +11,7 @@ import { createStoredSettings } from '../../shared/createStoredSettings';
 import { jsonSetting, settingsKeys } from '../../shared/settings/settingsStore';
 import { aligned, orderSteps, reordered, type Alignment, type OrderStep } from './arrangeShapes';
 import { combineShapes, type Combination } from './combineShapes';
+import { commonAxes, fittingAxes, hasFreeAxes, withAxes } from './shapeAxes';
 import { canOutline, outlined, type Outlined } from './outlineShapes';
 import { boxAround, dragShape, drawnShape, freeHandle, isLine, touchesBox, turnOf, type ShapeHandle, type ShapeKind } from './shapeDrag';
 import { boxPlaces, snapLines, snapped, type SnapGuide } from './snapShapes';
@@ -256,6 +257,22 @@ export function createShapes(options: {
     order(step: OrderStep): Promise<OperationSettlement> | undefined {
       const change = orders().get(step);
       return change && options.canEdit() ? options.commit({ action: 'order', ...change }) : undefined;
+    },
+    /** Whether the box around what is selected is turned. */
+    hasTurnedBox: (): boolean => {
+      const shapes = chosen()?.shapes ?? [];
+      return Math.abs(Math.sin(2 * commonAxes(shapes))) > 1e-4;
+    },
+    /** Whether `turnBox` changes anything. It looks at all of their outlines, so ask for it where it shows only. */
+    canTurnBox: (): boolean => !onStrokes() && !!turnedAxes(chosen()?.shapes ?? []),
+    /**
+     * Turns the box around the selected shapes to where it is smallest, or a turned one upright, and leaves the shapes
+     * as they are: only their handles go along other axes from then on.
+     */
+    turnBox(): Promise<OperationSettlement> | undefined {
+      const at = heldAll();
+      const shapes = at && options.canEdit() && !onStrokes() ? turnedAxes(at.shapes) : undefined;
+      return shapes && putAll({ layerId: at!.layerId, shapes });
     },
     /** Lines the selected shapes up; see {@link aligned}. */
     align(how: Alignment): Promise<OperationSettlement> | undefined {
@@ -864,6 +881,17 @@ const duplicateOffset = 16;
 const defaultSettings: ShapeSettings = {
   kind: 'rect', snaps: true, filled: true, stroked: false, penFilled: false, penStroked: true, width: 8, dash: null, cap: null, radius: 0, smoothing: 10, pressure: true, reach: 90, areas: 'fill', gap: 8, comb: false
 };
+
+/** `shapes` with their box turned as `turnBox` does; undefined where most of them have the axes they have, or it is upright already. */
+function turnedAxes(shapes: readonly VectorShape[]): VectorShape[] | undefined {
+  if (shapes.filter((shape) => hasFreeAxes(shape) && !isLine(shape)).length <= shapes.length / 2) {
+    return undefined;
+  }
+
+  const upright = Math.abs(Math.sin(2 * commonAxes(shapes))) <= 1e-4;
+  const angle = upright ? fittingAxes(shapes) : 0;
+  return upright && !angle ? undefined : shapes.map((shape) => withAxes(shape, angle));
+}
 
 /** Stored settings, with defaults for missing or invalid values. */
 function readSettings(parsed: unknown): ShapeSettings {

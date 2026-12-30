@@ -49,6 +49,10 @@ export function ShapeBar(props: {
   canOrder: (step: OrderStep) => boolean;
   onOrder: (step: OrderStep) => void;
   onAlign: (how: Alignment) => void;
+  /** Whether the box around the selected shapes is turned, and whether it can be turned otherwise. */
+  turned: boolean;
+  canTurn: () => boolean;
+  onTurn: () => void;
   /** Whether shapes snap to others. */
   snaps: boolean;
   onSnaps: (on: boolean) => void;
@@ -278,6 +282,7 @@ export function ShapeBar(props: {
                   )}
                 </For>
               </Show>
+              <FlyoutItem icon="boxTurned" label="Box along the shape" switches checked={props.turned} disabled={!props.canTurn()} onClick={() => props.onTurn()} />
               <FlyoutItem icon="snap" label="Snap to others" switches checked={props.snaps} onClick={() => props.onSnaps(!props.snaps)} />
             </>
           )}

@@ -6,6 +6,7 @@ import {
   type ShapeMatrix, type VectorShape
 } from '@taperpaint/core/vectorShapes';
 import { lineRuler, withinLine } from '@taperpaint/core/vectorTextLine';
+import { commonAxes } from './shapeAxes';
 
 /** The shapes the tool draws. */
 export type ShapeKind = 'rect' | 'ellipse' | 'line';
@@ -130,17 +131,20 @@ export function textHold({ geometry, matrix }: VectorShape): { point: Point; awa
   return { point: from, away: { x: (to.x - from.x) / length, y: (to.y - from.y) / length } };
 }
 
-/** The upright box around the outlines of `shapes`, as a rectangle to drag. */
+/** The box around the outlines of `shapes`, along their {@link commonAxes}, as a rectangle to drag. */
 export function boxAround(shapes: readonly VectorShape[]): VectorShape {
+  const angle = commonAxes(shapes);
+  const [cos, sin] = angle ? [Math.cos(angle), Math.sin(angle)] : [1, 0];
   const boxes = shapes.map(({ geometry, matrix }) => {
     const { left, top, right, bottom } = geometryBox(geometry);
     const corners = [{ x: left, y: top }, { x: right, y: top }, { x: right, y: bottom }, { x: left, y: bottom }];
-    return corners.map((corner) => applyMatrix(matrix, corner));
+    return corners.map((corner) => applyMatrix(matrix, corner)).map(({ x, y }) => ({ x: x * cos + y * sin, y: y * cos - x * sin }));
   }).flat();
   const [xs, ys] = [boxes.map(({ x }) => x), boxes.map(({ y }) => y)];
   const [left, top] = [Math.min(...xs), Math.min(...ys)];
   return {
-    id: 'box', matrix: [1, 0, 0, 1, left, top], geometry: { kind: 'rect', width: Math.max(...xs) - left, height: Math.max(...ys) - top }
+    id: 'box', matrix: [cos, sin, angle ? -sin : 0, cos, left * cos - top * sin, left * sin + top * cos],
+    geometry: { kind: 'rect', width: Math.max(...xs) - left, height: Math.max(...ys) - top }
   };
 }
 

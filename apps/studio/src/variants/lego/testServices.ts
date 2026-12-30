@@ -257,7 +257,7 @@ export function createTestServices() {
     gradient: { fillSelection: vi.fn(), update: vi.fn() },
     shapes: {
       active: off, pick: vi.fn(), update: vi.fn(), chosen: () => [], remove: vi.fn(), duplicate: vi.fn(), deselect: vi.fn(), combine: vi.fn(),
-      canOrder: () => false, order: vi.fn(), align: vi.fn(), setSeveral: vi.fn(), canOutline: () => false, outline: vi.fn()
+      canOrder: () => false, order: vi.fn(), align: vi.fn(), canTurnBox: () => false, turnBox: vi.fn(), setSeveral: vi.fn(), canOutline: () => false, outline: vi.fn()
     },
     strokeBrushes: { use: vi.fn() },
     trace: { view: () => undefined, canStart: () => false, start: vi.fn(), update: vi.fn(), finish: vi.fn(), release: vi.fn() },

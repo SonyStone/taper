@@ -80,6 +80,50 @@ test('a dragged shape snaps to another one until that is switched off in the men
   expect(await tops()).toEqual([first, first! + 3]);
 });
 
+test('the box goes along a path drawn at an angle, whose side then stretches that way, and stays along shapes turned together', async ({ paint }) => {
+  const { page } = paint;
+  await paint.goto();
+  await dispatch(paint, 'shape.configure', { kind: 'pen', penFilled: true, penStroked: false });
+  await page.keyboard.press('u');
+  for (const [x, y] of [[420, 200], [580, 320], [556, 352], [396, 232], [420, 200]] as const) {
+    await page.mouse.click(x, y);
+  }
+
+  await paint.waitSettled();
+  const bar = page.getByRole('toolbar', { name: 'Shapes' });
+  await bar.getByRole('button', { name: 'Select shapes' }).click();
+  await bar.getByRole('button', { name: 'Arrange shapes' }).click();
+  const along = page.getByRole('menuitemcheckbox', { name: 'Box along the shape' });
+  await along.click();
+  await expect(along).toBeChecked();
+  await page.keyboard.press('Escape');
+  await paint.waitSettled();
+  expect((await matrices(paint))[0]!.slice(0, 2)).toEqual([expect.closeTo(0.8, 2), expect.closeTo(0.6, 2)]);
+  const inks = async (points: [number, number][]) => Promise.all(points.map(async ([x, y]) => (await colorAt(paint, x, y))[3]! > 0));
+  const places: [number, number][] = [[488, 276], [638, 386], [620, 330], [500, 330]];
+  expect(await inks(places)).toEqual([true, false, false, false]);
+  await pull(paint, '1,0', [80, 60]);
+  expect(await inks(places)).toEqual([true, true, false, false]);
+
+  // A second one, and both turned: their box keeps the turn.
+  await dispatch(paint, 'shape.duplicate');
+  await dispatch(paint, 'shape.setSeveral', { on: true });
+  await page.mouse.click(425, 215);
+  await expect.poll(async () => (await order(paint)).length).toBe(2);
+  const turn = (await page.getByLabel('Turn the shape').boundingBox())!;
+  const at = [turn.x + turn.width / 2, turn.y + turn.height / 2] as const;
+  await drag(paint, [...at], [at[0] + 60, at[1] + 60]);
+  const [a, b] = (await matrices(paint))[0]!;
+  const corners = await Promise.all(['-1,-1', '1,-1'].map(async (name) => (await page.locator(`[data-handle="${name}"]`).boundingBox())!));
+  expect(Math.atan2(corners[1]!.y - corners[0]!.y, corners[1]!.x - corners[0]!.x)).toBeCloseTo(Math.atan2(b, a), 2);
+});
+
+/** Drags a handle of the selected shape by CSS pixels. */
+async function pull(paint: PaintPage, handle: string, [dx, dy]: [number, number]) {
+  const { x, y, width, height } = (await paint.page.locator(`[data-handle="${handle}"]`).boundingBox())!;
+  await drag(paint, [x + width / 2, y + height / 2], [x + width / 2 + dx, y + height / 2 + dy]);
+}
+
 async function matrices({ page }: PaintPage) {
   return page.evaluate(() => {
     const { layers, activeId } = window.__paintDebug!.getState();

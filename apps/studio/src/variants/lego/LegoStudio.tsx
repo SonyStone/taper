@@ -692,6 +692,9 @@ export function LegoStudio(
                   onCombine={(how) => void services.operators.dispatch('shape.combine', { how }, { source: 'session' })}
                   canOrder={session.tools.shapes.canOrder}
                   onOrder={(step) => void services.operators.dispatch('shape.order', { step }, { source: 'session' })}
+                  turned={session.tools.shapes.hasTurnedBox()}
+                  canTurn={session.tools.shapes.canTurnBox}
+                  onTurn={() => void services.operators.dispatch('shape.turnBox', undefined, { source: 'session' })}
                   snaps={session.tools.shapes.settings().snaps}
                   onSnaps={(snaps) => void services.operators.dispatch('shape.configure', { snaps }, { source: 'session' })}
                   onAlign={(how) => void services.operators.dispatch('shape.align', { how }, { source: 'session' })}

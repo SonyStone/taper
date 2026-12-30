@@ -454,6 +454,48 @@ test('several strokes are moved, scaled and turned together as a picture, and pa
   expect(difference(await layerPixels(paint), drawn)).toBeLessThan(0.02);
 });
 
+test('strokes that are painted in full while the canvas moves show as they are in the end', async ({ paint }) => {
+  const { page } = paint;
+  await paint.goto();
+  await dispatch(paint, 'layer.addStrokes');
+  await twoColors(paint, 'builtin:mixer');
+  await page.waitForFunction(() => window.__paintDebug!.getState().saveState === 'saved');
+  // A drawing that was just opened knows no paint of its strokes, which have to be painted one by one.
+  await page.reload();
+  await paint.waitSettled();
+  const layerId = await page.evaluate(() => window.__paintDebug!.getState().activeId);
+  const ids = (await strokes(paint)).map(({ id }) => id);
+  const matrix = [Math.cos(0.1), Math.sin(0.1), -Math.sin(0.1), Math.cos(0.1), 10, 0];
+  const during = await page.evaluate(async (place) => {
+    const debug = window.__paintDebug!;
+    const { camera } = debug.getState();
+    void debug.dispatch('shape.edit', place);
+    let [steps, during] = [0, 0];
+    while (debug.getState().refining || steps < 60) {
+      steps++;
+      during += Number(!!debug.getState().refining);
+      await debug.dispatch('camera.navigate', { ...camera, x: camera.x + (steps % 5) * 9, y: camera.y - (steps % 3) * 7 });
+      await new Promise(requestAnimationFrame);
+    }
+
+    await debug.dispatch('camera.navigate', { ...camera, x: camera.x + 9, y: camera.y });
+    return during;
+  }, { action: 'place', layerId, ids, matrix });
+  expect(during).toBeGreaterThan(0);
+  await paint.waitSettled();
+  const shown = async () => Buffer.from(await page.evaluate(async () => (
+    await window.__paintDebug!.readComposedPixels({ x: 330, y: 80, width: 500, height: 300 })
+  ).data), 'base64');
+  const moved = await shown();
+  // Hidden and shown again the layer is drawn from the start.
+  await dispatch(paint, 'layer.setVisibility', { id: layerId, visible: false });
+  await paint.waitSettled();
+  expect(difference(moved, await shown())).toBeGreaterThan(2);
+  await dispatch(paint, 'layer.setVisibility', { id: layerId, visible: true });
+  await paint.waitSettled();
+  expect(difference(moved, await shown())).toBeLessThan(0.02);
+});
+
 test('points of several strokes move together as lines, and are painted once the pen rests and where they are put', async ({ paint }) => {
   const { page } = paint;
   await paint.goto();

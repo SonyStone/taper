@@ -80,7 +80,7 @@ export function setMaskOverlay(runtime: Pick<RuntimeState, 'emit' | 'view'>, com
 
 type StatusRuntime = Pick<
   RuntimeState,
-  | 'clock' | 'document' | 'frame' | 'lifetime' | 'modules' | 'post' | 'save' | 'stroke'
+  | 'clock' | 'document' | 'frame' | 'lifetime' | 'modules' | 'post' | 'save' | 'stroke' | 'strokeLayers'
   | 'transactions' | 'view'
 >;
 
@@ -668,6 +668,7 @@ export function status(runtime: StatusRuntime) {
   const folder = tileStore?.folder?.status();
   const missingTiles = tileStore?.stats()?.missingTiles ?? 0;
   const transaction = transactions.active;
+  const { refinement } = runtime.strokeLayers;
   post({
     type: 'state',
     document: viewState.documentState,
@@ -681,7 +682,8 @@ export function status(runtime: StatusRuntime) {
     saveState: saveStatus(runtime),
     ...(folder ? { folder } : {}),
     ...(missingTiles > 0 ? { missingTiles } : {}),
-    ...(transaction ? { transaction } : {})
+    ...(transaction ? { transaction } : {}),
+    ...(refinement?.left ? { refining: { left: refinement.left, most: refinement.most } } : {})
   });
 
   if (viewState.telemetry) {

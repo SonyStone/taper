@@ -1,0 +1,173 @@
+import { errorMessage } from '@taperpaint/solid-gpu/errors';
+import { attempt, unwrapResult } from '../asyncResult';
+import { TILE_SIZE } from '../brush';
+import type { PaintStrokes } from '../composition/documentEdit';
+import { viewBounds } from '../layersInView';
+import type { BrushStroke } from '../lineStrokes';
+import { isRough, tileCoordinates, type TileData } from '../tilePixels';
+import type { VectorShape } from '../vectorShapes';
+import type { RuntimeState } from './runtimeState';
+import { loadTile } from './storageService';
+import { brushStroke, changesOf, largeBrush, paintStrokes, paintTiles, reachOf, roughTile, type StrokeLayerRuntime } from './strokeLayerService';
+import { findOut, placedStrokes, sketchStrokes } from './strokeSketch';
+import { unknownStrokes } from './strokeSources';
+
+/** What is left to paint in full; see {@link refineStrokes}. */
+export type Refinement = {
+  /** The state of the drawing that was looked at last, and whether something was rough in it. */
+  revision: number; rough: boolean;
+  /** Whether `refineStrokes` is in the queue. */
+  due: boolean;
+  /** How many steps are left, and how many there were at most since nothing was. */
+  left: number; most: number;
+  /** The strokes of the layer that is worked on, those of them that a step was spent on, and whether one of them cannot be painted. */
+  of?: readonly VectorShape[]; tried: WeakSet<VectorShape>; failed: boolean;
+};
+
+type RefinementRuntime = StrokeLayerRuntime & Pick<RuntimeState, 'edit' | 'emit' | 'enqueue' | 'failure' | 'stroke' | 'view'>;
+
+/**
+ * Has a layer of strokes hold `next`, as `paintStrokes` does, without a wait for more than the strokes that are new or
+ * changed: where others would have to be painted for that too, the tiles are rough (see `isRough`) and show about the
+ * same, until `refineStrokes` has painted them in full.
+ */
+export async function changeStrokes(
+  runtime: Parameters<typeof sketchStrokes>[0], before: Parameters<PaintStrokes>[0], next: readonly VectorShape[]
+): ReturnType<PaintStrokes> {
+  const known = new Set(before.shapes);
+  const strokes = await placedStrokes(runtime, before.shapes, next);
+  const { altered } = await changesOf(runtime, before.shapes, strokes);
+  const unknown = await unknownStrokes(runtime, strokes, altered);
+  if (unknown.length <= 1 && unknown.every((stroke) => !known.has(stroke) && stroke.stroke.width! < largeBrush)) {
+    return paintStrokes(runtime, before, strokes);
+  }
+
+  const { shapes, tiles } = await sketchStrokes(runtime, before, strokes);
+  const rough = new Map<string, TileData | undefined>();
+  // Those that a stroke over the change hands it on to look as before meanwhile.
+  for (const key of new Set([...tiles.keys(), ...altered])) {
+    const pixels = tiles.has(key) ? tiles.get(key) : before.tiles.get(key);
+    rough.set(key, roughTile(pixels && (await loadTile(runtime, pixels))));
+  }
+
+  return { shapes, tiles: rough };
+}
+
+/** Has what is rough painted in full, in between other work. Called whenever that may have been held up or become needed. */
+export function scheduleRefinement({ document, enqueue, strokeLayers }: Pick<RefinementRuntime, 'document' | 'enqueue' | 'strokeLayers'>) {
+  const own = strokeLayers.refinement ??= { revision: -1, rough: false, due: false, left: 0, most: 0, tried: new WeakSet(), failed: false };
+  if (own.revision !== document.layerRevision) {
+    own.revision = document.layerRevision;
+    own.rough = document.layers.some((layer) => layer.strokes && roughKeys(layer.tiles).length > 0);
+    own.failed = false;
+  }
+
+  if (own.rough && !own.failed && !own.due) {
+    own.due = true;
+    enqueue({ kind: 'refine-strokes' });
+  }
+}
+
+/**
+ * Takes one step towards painting in full what is rough, and enqueues itself for the next: it has the brush go along one
+ * stroke, or lays those it needs on a few tiles, first where the view is. A pen, an undo or another change never waits for
+ * more than that; what became of the drawing is then what is painted.
+ */
+export async function refineStrokes(runtime: RefinementRuntime) {
+  const { document, edit, failure, frame, stroke, strokeLayers } = runtime;
+  const own = strokeLayers.refinement!;
+  own.due = false;
+  // What is under way comes first, and calls for this again.
+  if (stroke.strokeSession || edit.tilePreview || edit.floating || !frame.renderer || frame.lost) {
+    return;
+  }
+
+  const stepped = await attempt(() => step(runtime, own));
+  if (!stepped.ok) {
+    own.failed = true;
+    failure(new Error(`Some strokes show only roughly. ${errorMessage(stepped.error)}`, { cause: stepped.error }), false);
+  }
+
+  report(runtime, own, stepped.ok ? stepped.value : 0);
+  scheduleRefinement({ document, enqueue: runtime.enqueue, strokeLayers });
+}
+
+/**
+ * Paints all that is rough in full, for what takes the pixels of the drawing as they are. A preview is of the drawing as it
+ * was, so it is left alone while there is one.
+ */
+export async function finishRefinement(runtime: RefinementRuntime) {
+  if (runtime.edit.tilePreview || runtime.edit.floating || !runtime.frame.renderer || runtime.frame.lost) {
+    return;
+  }
+
+  scheduleRefinement({ ...runtime, enqueue: () => {} });
+  const own = runtime.strokeLayers.refinement!;
+  own.due = false;
+  while (own.rough) {
+    report(runtime, own, unwrapResult(await attempt(() => step(runtime, own))));
+    scheduleRefinement({ ...runtime, enqueue: () => {} });
+    own.due = false;
+  }
+}
+
+/** One step; resolves to how many are left, about. */
+async function step(runtime: RefinementRuntime, own: Refinement): Promise<number> {
+  const { document, frame, view } = runtime;
+  const layer = document.layers.find((layer) => layer.strokes && roughKeys(layer.tiles).length > 0);
+  if (!layer) {
+    return 0;
+  }
+
+  const shapes = layer.shapes!;
+  if (own.of !== shapes) {
+    own.of = shapes;
+    own.tried = new WeakSet();
+  }
+
+  const strokes = shapes as readonly BrushStroke[];
+  const keys = roughKeys(layer.tiles);
+  const { left, top, width, height } = viewBounds(view.camera, view.size);
+  const seen = keys.filter((key) => {
+    const [x, y] = tileCoordinates(key).map((at) => at * TILE_SIZE) as [number, number];
+    return x < left + width && x + TILE_SIZE > left && y < top + height && y + TILE_SIZE > top;
+  });
+  const untried = (stroke: BrushStroke) => !own.tried.has(stroke);
+  const all = (await unknownStrokes(runtime, strokes, keys)).filter(untried);
+  const next = seen.length ? (await unknownStrokes(runtime, strokes, seen)).find(untried) : all[0];
+  const leftNow = all.length + Math.ceil(keys.length / tilesAtOnce);
+  if (next) {
+    own.tried.add(next);
+    await findOut(runtime, strokes, next);
+    return leftNow - 1;
+  }
+
+  const batch = new Set((seen.length ? seen : keys).slice(0, tilesAtOnce));
+  const exact = new Map([...layer.tiles].filter(([, tile]) => !isRough(tile)));
+  const tiles = await paintTiles(runtime, strokes, { altered: batch, affected: new Set(), before: { shapes, tiles: exact, known: exact } });
+  const settled = [...batch].map((key) => ({ key, from: layer.tiles.get(key)!, to: tiles.get(key) }));
+  document.settleTiles(layer.id, settled);
+  runtime.emit({ captureCommit: true, statusChanged: true, saveDue: true, observersChanged: true });
+  frame.renderer!.restore(settled.map(({ key, from, to }) => ({ layerId: layer.id, key, before: from, after: to })), document.layers);
+  // The rough ones show until these are there.
+  frame.renderer!.holdPresented();
+  await frame.renderer!.prepareOverview(document.layers);
+  runtime.emit({ frameDirty: true });
+  return leftNow - 1;
+}
+
+/** On how many tiles strokes are laid before other work has its turn. */
+const tilesAtOnce = 4;
+
+function report(runtime: RefinementRuntime, own: Refinement, left: number) {
+  const before = own.left;
+  own.left = left;
+  own.most = left ? Math.max(own.most, left) : 0;
+  if (before !== left) {
+    runtime.emit({ statusChanged: true });
+  }
+}
+
+function roughKeys(tiles: ReadonlyMap<string, TileData>) {
+  return [...tiles].flatMap(([key, tile]) => (isRough(tile) ? [key] : []));
+}

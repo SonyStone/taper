@@ -14,7 +14,7 @@ export function packTile(pixels: Uint8Array): Uint8Array {
   if (pixels.byteLength !== TILE_BYTES || packedTiles.has(pixels)) return pixels;
   const packed = encodeTile(pixels);
   packedTiles.add(packed);
-  return packed;
+  return roughTiles.has(pixels) ? asRough(packed) : packed;
 }
 
 /**
@@ -361,4 +361,24 @@ const MAGIC = 0x31544c50;
 /** Immutable packed pixels or an immutable version stored on disk. */
 export type TileData = Uint8Array | TileReference;
 /** Disk references never own a full pixel allocation; byteLength counts packed storage. */
-export type TileReference = { storageId: string; byteLength: number };
+export type TileReference = {
+  storageId: string; byteLength: number;
+  /** See `isRough`. */
+  rough?: true;
+};
+
+/**
+ * Whether a tile of a layer of strokes only shows about what its strokes paint, until they were painted there in full. A
+ * tile keeps that wherever it is held: by the layer, by undo and in storage.
+ */
+export function isRough(tile: TileData): boolean {
+  return tile instanceof Uint8Array ? roughTiles.has(tile) : !!tile.rough;
+}
+
+/** Marks `tile`, which nothing else holds yet, as one that {@link isRough}. */
+export function asRough(tile: Uint8Array): Uint8Array {
+  roughTiles.add(tile);
+  return tile;
+}
+
+const roughTiles = new WeakSet<Uint8Array>();

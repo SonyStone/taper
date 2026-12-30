@@ -438,6 +438,48 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
       brushImages = new Map([...brushImages].map(([id, image]) => [id, { ...image, pieces: image.pieces.map(capture) }]));
       pictures = new Map([...pictures].map(([id, picture]) => [id, { ...picture, pieces: picture.pieces.map(capture) }]));
     },
+    /**
+     * Puts the tiles `to` in place of `from`, which only showed about the same (see `isRough`), in the layer and in every
+     * step that brings them back; undefined where nothing is painted. The drawing stays as it is, so there is no step for it.
+     */
+    settleTiles(layerId: string, settled: readonly { key: string; from: TileData; to: TileData | undefined }[]) {
+      const byKey = new Map(settled.map((tile) => [tile.key, tile]));
+      const is = (tile: TileData | undefined, from: TileData) => tile === from || (!!tile && !(tile instanceof Uint8Array) && !(from instanceof Uint8Array) && tile.storageId === from.storageId);
+      nodes = nodes.map((node) => {
+        if (node.id !== layerId || node.kind === 'group') {
+          return node;
+        }
+
+        const tiles = new Map(node.tiles);
+        for (const { key, from, to } of settled) {
+          if (is(tiles.get(key), from)) {
+            if (to) {
+              tiles.set(key, to);
+            } else {
+              tiles.delete(key);
+            }
+          }
+        }
+
+        return { ...node, tiles };
+      });
+      for (const entry of [...undo, ...redo]) {
+        for (const change of entry.tiles) {
+          const own = change.layerId === layerId ? byKey.get(change.key) : undefined;
+          for (const side of ['before', 'after'] as const) {
+            if (own && is(change[side], own.from)) {
+              change[side] = own.to;
+            }
+          }
+        }
+
+        const bytes = tileBytes(entry.tiles);
+        historyBytes += bytes - entry.bytes;
+        entry.bytes = bytes;
+      }
+
+      advanceLayers();
+    },
     /** Current, undoable and selected-source versions that must survive storage garbage collection. */
     *snapshots(): Generator<TileData> {
       for (const tiles of [...planes(nodes).values(), ...historySource.layers.map((layer) => layer.tiles)])

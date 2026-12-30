@@ -52,6 +52,8 @@ export type MiddlewareHost = Pick<RuntimeState, 'post' | 'clock' | 'failure' | '
   /** Saves now, optionally invalidating the checkpoint after a probe arms an injected failure. */
   saveCheckpoint: (injectFailure?: () => void) => Promise<void>;
   publishStatus: () => void;
+  /** Paints in full what strokes show only roughly. */
+  finishRefinement: () => Promise<void>;
 };
 
 /** Wraps the kernel at admission, ordered dispatch and event publication. All hooks are optional. */

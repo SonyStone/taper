@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 import { defaultCamera } from './camera';
 import { createDocument } from './document';
 import { restoreDocument, snapshotDocument, type EngineHandoff } from './storage';
-import { packTile, TILE_BYTES, unpackTile, type TileData } from './tilePixels';
+import { asRough, isRough, packTile, TILE_BYTES, unpackTile, type TileData } from './tilePixels';
 import { createTileStore, uselessOverviews } from './tileStore';
 import { createVirtualPages } from './virtualPages';
 
@@ -128,6 +128,41 @@ it('keeps a handoff with the checkpoint it was saved with, and drops it with the
 
   await reopened.save(snapshotDocument(next.layers, next.active.id, defaultCamera()));
   expect((await reopened.load())?.handoff).toBeUndefined();
+  await reopened.close();
+});
+
+it('knows which tiles are rough after reopening, in the drawing and in its history, and settles them in both', async () => {
+  const store = await createTileStore('rough-tiles', 0);
+  const document = createDocument();
+  const full = (value: number) => new Uint8Array(TILE_BYTES).fill(value);
+  const layerId = 'layer-1';
+  const commit = (key: string, after: Uint8Array) => document.commit([{ layerId, key, before: document.active.tiles.get(key), after }]);
+  commit('0,0', full(1));
+  commit('0,0', asRough(full(2)));
+  commit('1,0', asRough(packTile(new Uint8Array(TILE_BYTES))));
+  document.persist(store.capture);
+  await store.save(snapshotDocument(document.layers, document.active.id, defaultCamera()), { version: 1, history: document.history() });
+  await store.close();
+
+  const reopened = await createTileStore('rough-tiles', 0);
+  const loaded = await reopened.load();
+  const next = createDocument();
+  next.replace(loaded!.layers, loaded!.activeId);
+  next.restoreHistory(loaded!.handoff!.history);
+  const tiles = () => next.active.tiles;
+  expect([...tiles()].map(([key, tile]) => [key, isRough(tile)])).toEqual([['0,0', true], ['1,0', true]]);
+  next.settleTiles(layerId, [{ key: '0,0', from: tiles().get('0,0')!, to: full(3) }, { key: '1,0', from: tiles().get('1,0')!, to: undefined }]);
+  expect([...tiles().keys()]).toEqual(['0,0']);
+  expect(tiles().get('0,0')).toEqual(full(3));
+  // The steps before and after are as they were, but for what was rough in them.
+  next.undo();
+  next.undo();
+  expect(await reopened.read(tiles().get('0,0')!)).toEqual(full(1));
+  expect(isRough(tiles().get('0,0')!)).toBe(false);
+  next.redo();
+  expect(tiles().get('0,0')).toEqual(full(3));
+  next.redo();
+  expect([...tiles().keys()]).toEqual(['0,0']);
   await reopened.close();
 });
 

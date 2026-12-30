@@ -109,6 +109,7 @@ function install(properties?: Parameters<typeof installPaintDebug>[1]['propertie
     switching: () => false,
     state: () => ({ revision: 0, nodes: [], activeId: '', activeTarget: { type: 'layer' }, canUndo: false, canRedo: false }),
     saveState: () => 'saved',
+    refining: () => undefined,
     mode: () => 'main'
   };
 

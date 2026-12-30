@@ -12,7 +12,7 @@ import type { SelectionMask } from '../selectionMask';
 import { createReplacementProcessor } from '../strokeProcessors';
 import { movedDab, supportsPaintSymmetry, symmetryPoint } from '../symmetry';
 import type { PrintJob } from '../gpu/strokePrints';
-import { packTile, tileCoordinates, tileHasAlpha, unpackTile, type TileData } from '../tilePixels';
+import { asRough, isRough, packTile, TILE_BYTES, tileCoordinates, tileHasAlpha, unpackTile, type TileData } from '../tilePixels';
 import type { Print } from '../strokePrint';
 import { brushReads, lineBrushRefusal, printLook, type LineBrush } from '../vectorBrush';
 import type { ShapeBounds, VectorShape } from '../vectorShapes';
@@ -20,7 +20,9 @@ import { reordered } from '../vectorTiles';
 import { record } from '../protocol/predicates';
 import type { RuntimeState } from './runtimeState';
 import { loadTile } from './storageService';
-import { createStrokePrints, keepLeft, leftBy, printsOf, type StrokePrints } from './strokePrints';
+import { createSources, sameStrokes, type Sources } from './strokeSources';
+import { createStrokePrints, keepLeft, leftBy, printsOf, whereDrawn, type StrokePrints } from './strokePrints';
+import type { Refinement } from './strokeRefinement';
 import type { Sketch, StrokesAtHand } from './strokeSketch';
 import { compileStrokeContact, snapshotStrokeBrush } from './strokeExecutionPlan';
 
@@ -32,6 +34,8 @@ export type StrokeLayerState = {
   images: ReturnType<typeof createBrushResources>;
   /** What strokes paint by themselves; see `printsOf`. */
   prints: StrokePrints;
+  /** Where strokes of a list take paint from; see `createSources`. */
+  sources: WeakMap<readonly VectorShape[], Sources>;
   /** Where each stroke paints and what it takes from there. */
   reach: WeakMap<VectorShape, Reach>;
   /** What a tile held under a stroke that changed, for the next change of it, as while it is dragged. */
@@ -40,16 +44,18 @@ export type StrokeLayerState = {
   sketch?: Sketch | undefined;
   /** The strokes that are likely to change next; see `setStrokesAtHand`. */
   atHand?: StrokesAtHand | undefined;
+  /** What is left to paint in full of strokes that were changed; see `refineStrokes`. */
+  refinement?: Refinement | undefined;
 };
 
 /** The tiles a stroke marks, and for one that changes the paint under it those it reads. */
 type Reach = { marks: ReadonlySet<string>; reads?: ReadonlySet<string> };
 
 /**
- * The pixels that `strokes` left in a tile, one over the other. One of them that reads other tiles makes this true only
- * for a layer that starts with `after`, all of its strokes up to the last such one.
+ * The pixels that `strokes` left in a tile, one over the other. Where one of them paints by what lies under it, this is
+ * true only while the last such one takes its paint from the same `sources`, which end with it.
  */
-export type Fold = { strokes: readonly VectorShape[]; after?: readonly VectorShape[]; pixels: TileData | undefined };
+export type Fold = { strokes: readonly VectorShape[]; sources?: readonly VectorShape[]; pixels: TileData | undefined };
 
 /** A tile being painted: the strokes that reach it, now and as the layer has them, and how many of those now it has. */
 type Work = {
@@ -59,7 +65,7 @@ type Work = {
 };
 
 export function createStrokeLayerState(): StrokeLayerState {
-  return { images: createBrushResources(), prints: createStrokePrints(), reach: new WeakMap(), under: new Map() };
+  return { images: createBrushResources(), prints: createStrokePrints(), sources: new WeakMap(), reach: new WeakMap(), under: new Map() };
 }
 
 /** Lets go of all that is known of the strokes of a drawing that is no longer open. */
@@ -68,6 +74,7 @@ export function forgetStrokes({ strokeLayers }: Pick<StrokeLayerRuntime, 'stroke
   strokeLayers.under.clear();
   strokeLayers.sketch = undefined;
   strokeLayers.atHand = undefined;
+  strokeLayers.refinement = undefined;
 }
 
 /**
@@ -88,7 +95,7 @@ export async function measuredAll(runtime: StrokeLayerRuntime, before: readonly 
   const known = new Set(before);
   const strokes: BrushStroke[] = [];
   for (const shape of next) {
-    strokes.push(known.has(shape) ? brushStroke(shape) : await measured(runtime, brushStroke(shape)));
+    strokes.push(known.has(shape) || runtime.strokeLayers.reach.has(shape) ? brushStroke(shape) : await measured(runtime, brushStroke(shape)));
   }
 
   return strokes;
@@ -107,15 +114,17 @@ export function brushStroke(shape: VectorShape): BrushStroke {
  * the latest state that is known of each: the tiles of the layer `before`, where `known` has them if that says which are
  * right, those in `under`, or `ground` with nothing painted on it. Has `under` remember what the tiles hold below what is
  * new or `affected`, or with `keep` all of what they hold. `lodOf` says which strokes are painted fast, as for a view that
- * much smaller. Resolves to these tiles, undefined where nothing is painted.
+ * much smaller. What only shows about the same is remembered in `rough` instead. Resolves to these tiles, undefined where
+ * nothing is painted; those that go on from a rough tile of the layer are rough too.
  */
-export async function paintTiles(runtime: StrokeLayerRuntime, strokes: readonly BrushStroke[], { altered, affected, before, under = runtime.strokeLayers.under, ground, keep = false, lodOf = () => 0 }: {
+export async function paintTiles(runtime: StrokeLayerRuntime, strokes: readonly BrushStroke[], { altered, affected, before, under = runtime.strokeLayers.under, ground, keep = false, rough, lodOf = () => 0 }: {
   altered: ReadonlySet<string>;
   affected: ReadonlySet<VectorShape>;
   before?: Parameters<PaintStrokes>[0] & { known?: ReadonlyMap<string, unknown> };
   under?: Map<string, Fold>;
   ground?: Uint8Array;
   keep?: boolean;
+  rough?: Map<string, Fold>;
   lodOf?: (stroke: BrushStroke) => number;
 }): Promise<Map<string, TileData | undefined>> {
   const { renderer, lost } = runtime.frame;
@@ -128,8 +137,12 @@ export async function paintTiles(runtime: StrokeLayerRuntime, strokes: readonly 
   }
 
   const nothing: Fold = { strokes: [], pixels: ground };
+  const sources = createSources(runtime, strokes);
+  const sourcesBefore = before && createSources(runtime, before.shapes);
   const place = new Map(strokes.map((stroke, index) => [stroke, index]));
   const work = new Map<string, Work>();
+  /** The tiles that hold something rough. */
+  const inexact = new Set<string>();
   for (const key of altered) {
     await take(key);
   }
@@ -169,7 +182,12 @@ export async function paintTiles(runtime: StrokeLayerRuntime, strokes: readonly 
       }
 
       // It takes in what lies under it, which has to be there now.
-      await lay([...due, ...(await reachOf(runtime, stroke)).reads ?? []]);
+      const taken = [...due, ...(await reachOf(runtime, stroke)).reads ?? []];
+      await lay(taken);
+      if (taken.some((key) => inexact.has(key))) {
+        due.forEach((key) => inexact.add(key));
+      }
+
       const layer: Layer = { id, name: '', visible: true, opacity: 1, blend: 'normal', tiles: state, ...(stroke.stroke.brush.keepsAlpha && { alphaLock: true }) };
       // One that reads its tiles has all of them due, and is faster without a clip.
       const clip = brushReads(stroke.stroke.brush.settings) ? undefined : clipTo(due);
@@ -187,13 +205,13 @@ export async function paintTiles(runtime: StrokeLayerRuntime, strokes: readonly 
 
       due.forEach((key) => work.get(key)!.done++);
       await remember(due);
-      if (!ground) {
+      if (!ground && !rough && !due.some((key) => inexact.has(key))) {
         // Unlike a print, painting it again would take all that it takes in.
         await read(due.filter((key) => resident.has(key)));
         keepLeft(runtime, stroke, new Map(await Promise.all(due.map(async (key) => {
           const { now, done } = work.get(key)!;
           const pixels = state.get(key);
-          return [key, foldOf(now.slice(0, done), strokes, pixels && (await loadTile(runtime, pixels)))] as const;
+          return [key, await foldOf(now.slice(0, done), sources, pixels && (await loadTile(runtime, pixels)))] as const;
         }))));
       }
     }
@@ -204,7 +222,7 @@ export async function paintTiles(runtime: StrokeLayerRuntime, strokes: readonly 
     renderer.releaseLayer(id);
   }
 
-  return new Map([...altered].map((key) => [key, state.get(key)]));
+  return new Map([...altered].map((key) => [key, inexact.has(key) && !rough ? roughTile(state.get(key)) : state.get(key)]));
 
   /**
    * Has the tile `key` painted, from the pixels that are known to have the most of its strokes, but no more than
@@ -219,19 +237,27 @@ export async function paintTiles(runtime: StrokeLayerRuntime, strokes: readonly 
     }
 
     const { now, had } = own;
-    const left = before && (before.known?.has(key) ?? true) ? foldOf(had, before.shapes, before.tiles.get(key)) : undefined;
+    const left = before && (before.known?.has(key) ?? true) ? await foldOf(had, sourcesBefore!, before.tiles.get(key)) : undefined;
     // The topmost stroke without a print after which it is known what the tile held.
-    const known = ground ? undefined : now.slice(0, most).findLast((stroke) => leftBy(runtime, stroke)?.has(key) && fits(leftBy(runtime, stroke)!.get(key)!, now));
-    const folds = [left, under.get(key), known && leftBy(runtime, known)!.get(key), nothing].flatMap((fold) => (
-      fold && fold.strokes.length <= most && fits(fold, now) ? [fold] : []
-    ));
-    own.from = folds.reduce((best, fold) => (fold.strokes.length > best.strokes.length ? fold : best));
+    const known = ground ? [] : now.slice(0, most).flatMap((stroke) => leftBy(runtime, stroke)?.get(key) ?? []);
+    own.from = nothing;
+    for (const fold of [left, rough?.get(key), under.get(key), ...known.reverse()]) {
+      if (fold && fold.strokes.length > own.from.strokes.length && fold.strokes.length <= most && await fits(fold, now)) {
+        own.from = fold;
+      }
+    }
+
     own.done = own.from.strokes.length;
+    if (own.from === left && isRough(before!.tiles.get(key) ?? nothingThere)) {
+      inexact.add(key);
+    } else {
+      inexact.delete(key);
+    }
   }
 
   /** Whether a tile that the strokes `now` reach held `fold` on the way. */
-  function fits(fold: Fold, now: readonly VectorShape[]) {
-    return startsWith(now, fold.strokes) && startsWith(strokes, fold.after ?? []);
+  async function fits({ strokes: own, sources: from }: Fold, now: readonly VectorShape[]) {
+    return startsWith(now, own) && (!from || sameStrokes(await sources.of(from.at(-1)!), from));
   }
 
   /** Has every tile painted that a stroke reads which is, up to what it held as that stroke was painted. */
@@ -275,7 +301,7 @@ export async function paintTiles(runtime: StrokeLayerRuntime, strokes: readonly 
     for (const key of ready) {
       const { now, done } = work.get(key)!;
       const pixels = state.get(key);
-      keepUnder(key, now.slice(0, done), pixels && (await loadTile(runtime, pixels)));
+      await keepUnder(key, now.slice(0, done), pixels && (await loadTile(runtime, pixels)));
     }
 
     forgetOldest();
@@ -288,9 +314,13 @@ export async function paintTiles(runtime: StrokeLayerRuntime, strokes: readonly 
     return altered.has(key) && done === (same < 0 ? now.length : same) && (keep || done < had.length);
   }
 
-  function keepUnder(key: string, own: readonly VectorShape[], pixels: TileData | undefined) {
-    under.delete(key);
-    under.set(key, foldOf(own, strokes, pixels));
+  async function keepUnder(key: string, own: readonly VectorShape[], pixels: TileData | undefined) {
+    if (rough) {
+      rough.set(key, await foldOf(own, sources, pixels));
+    } else if (!inexact.has(key)) {
+      under.delete(key);
+      under.set(key, await foldOf(own, sources, pixels));
+    }
   }
 
   function forgetOldest() {
@@ -337,12 +367,15 @@ export async function paintTiles(runtime: StrokeLayerRuntime, strokes: readonly 
     const tiles = await renderer!.layPrints(jobs);
     // What the GPU has of them is from before.
     renderer!.releaseTiles(id, waiting);
-    waiting.forEach((key, index) => {
+    for (const [index, key] of waiting.entries()) {
       const own = work.get(key)!;
       const { after, states, prints } = jobs[index]!;
       const packed = tiles[index]!.map((tile) => (tileHasAlpha(tile) ? packTile(tile) : undefined));
       const before = own.done - own.laid.length;
-      own.asked.forEach((strokes, at) => keepUnder(key, own.now.slice(0, before + strokes), packed[after.indexOf(states[at]!)]));
+      for (const [at, strokes] of own.asked.entries()) {
+        await keepUnder(key, own.now.slice(0, before + strokes), packed[after.indexOf(states[at]!)]);
+      }
+
       const pixels = packed[after.indexOf(prints.length)];
       if (pixels) {
         state.set(key, pixels);
@@ -352,7 +385,7 @@ export async function paintTiles(runtime: StrokeLayerRuntime, strokes: readonly 
 
       own.laid = [];
       own.asked = [];
-    });
+    }
     forgetOldest();
   }
 
@@ -370,15 +403,29 @@ export async function paintTiles(runtime: StrokeLayerRuntime, strokes: readonly 
   }
 }
 
+const nothingThere = new Uint8Array(0);
+
+/** `tile` marked as rough; one that holds nothing has to say so too. */
+export function roughTile(tile: TileData | undefined): TileData {
+  if (tile && isRough(tile)) {
+    return tile;
+  }
+
+  // The same pixels may be held elsewhere as what they are in full.
+  return asRough(tile ? (tile as Uint8Array).slice() : packTile(new Uint8Array(TILE_BYTES)));
+}
+
 /** Stands for a tile whose pixels are on the GPU, where all that asks for them finds them first. */
 const onGpu = Uint8Array.of(1);
+/** The width in pixels from which a brush covers a large part of a tile with each mark. */
+export const largeBrush = TILE_SIZE / 2;
 /** How many tiles are remembered under strokes that change. */
 export const rememberedTiles = 256;
 
-/** `strokes` of a tile of the layer that has `all`, with the pixels they left. */
-function foldOf(strokes: readonly VectorShape[], all: readonly VectorShape[], pixels: TileData | undefined): Fold {
-  const last = strokes.findLast(({ stroke }) => stroke?.brush && brushReads(stroke.brush.settings));
-  return { strokes, pixels, ...(last && { after: all.slice(0, all.indexOf(last) + 1) }) };
+/** `strokes` of a tile, with the pixels they left. */
+async function foldOf(strokes: readonly VectorShape[], sources: Sources, pixels: TileData | undefined): Promise<Fold> {
+  const last = strokes.findLast((stroke) => stroke.stroke?.brush && !printLook(stroke.stroke.brush));
+  return { strokes, pixels, ...(last && { sources: await sources.of(last) }) };
 }
 
 function startsWith(list: readonly VectorShape[], start: readonly VectorShape[]) {
@@ -464,15 +511,16 @@ async function measured(runtime: StrokeLayerRuntime, changed: BrushStroke): Prom
 
 /** Where `stroke` leaves marks, found without painting them. */
 async function marksOf(runtime: StrokeLayerRuntime, stroke: BrushStroke) {
+  const { stroke: drawn, by = { x: 0, y: 0 } } = whereDrawn(stroke);
   const marks = new Set<string>();
   const reads = brushReads(stroke.stroke.brush.settings);
   const read = new Set<string>();
   let bounds: ShapeBounds | undefined;
-  await contacts(runtime, stroke, {
+  await contacts(runtime, drawn, {
     supportsPaintRound: true,
     begin() {},
     async paint(dabs) {
-      for (const dab of dabs) {
+      for (const dab of dabs.map((dab) => ({ ...dab, x: dab.x + by.x, y: dab.y + by.y }))) {
         const reach = dab.radius + 1;
         dabTiles(dab).forEach((key) => marks.add(key));
         if (reads === 'smear') {

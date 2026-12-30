@@ -349,6 +349,36 @@ test('a stroke shows under those over it while it is dragged, much as it will be
   expect(difference(await layerPixels(paint), drawn)).toBe(0);
 });
 
+test('a change of strokes under others is kept at once, taken back at once, and painted in full after the drawing was opened again', async ({ paint }) => {
+  const { page } = paint;
+  await paint.goto();
+  await dispatch(paint, 'layer.addStrokes');
+  await twoColors(paint, 'builtin:mixer');
+  const drawn = await layerPixels(paint);
+  const [red] = await strokes(paint);
+  const layerId = await page.evaluate(() => window.__paintDebug!.getState().activeId);
+  const moved = { ...red!, matrix: [1, 0, 0, 1, 0, 60] };
+  // Taken back while it is being painted, if it still is.
+  await dispatch(paint, 'shape.edit', { action: 'put', layerId, shapes: [moved] });
+  await dispatch(paint, 'history.undo');
+  await paint.waitSettled();
+  expect(difference(await layerPixels(paint), drawn)).toBe(0);
+  await dispatch(paint, 'history.redo');
+  await paint.waitSettled();
+  const exact = await layerPixels(paint);
+  expect(difference(exact, drawn)).toBeGreaterThan(1);
+
+  await dispatch(paint, 'history.undo');
+  await paint.waitSettled();
+  await dispatch(paint, 'shape.edit', { action: 'put', layerId, shapes: [moved] });
+  // Saved as it is then, whether it was painted in full by that time or not.
+  await page.waitForFunction(() => window.__paintDebug!.getState().saveState === 'saved');
+  await page.reload();
+  await paint.waitSettled();
+  expect((await strokes(paint))[0]!.matrix).toEqual([1, 0, 0, 1, 0, 60]);
+  expect(difference(await layerPixels(paint), exact)).toBe(0);
+});
+
 test('a stroke of the Mixer Brush keeps the paint that was on the brush, picked up from the drawing', async ({ paint }) => {
   const { page } = paint;
   await paint.goto();

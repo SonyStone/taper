@@ -11,7 +11,13 @@ import { contacts, reachOf, type Fold, type StrokeLayerRuntime } from './strokeL
  * What is known of single strokes, those used last at the end: the prints of one on the tiles it reaches, or for one that
  * paints by what lies under it what these tiles held once it was painted.
  */
-export type StrokePrints = { strokes: Map<VectorShape, { tiles: ReadonlyMap<string, Print>; left?: ReadonlyMap<string, Fold>; bytes: number }>; bytes: number };
+export type StrokePrints = { strokes: Map<VectorShape, Known>; bytes: number };
+
+type Known = {
+  tiles: ReadonlyMap<string, Print>; left?: ReadonlyMap<string, Fold>; bytes: number;
+  /** How much smaller the view is that the prints are good enough for. */
+  lod: number;
+};
 
 export const createStrokePrints = (): StrokePrints => ({ strokes: new Map(), bytes: 0 });
 
@@ -22,15 +28,14 @@ export const createStrokePrints = (): StrokePrints => ({ strokes: new Map(), byt
  */
 export async function printsOf(runtime: StrokeLayerRuntime, stroke: BrushStroke, lod = 0): Promise<ReadonlyMap<string, Print>> {
   const { prints } = runtime.strokeLayers;
-  let tiles = prints.strokes.get(stroke)?.tiles;
-  if (!tiles) {
-    tiles = await printed(runtime, stroke, lod);
-    keep(runtime, stroke, { tiles, bytes: [...tiles.values()].reduce((sum, { pixels }) => sum + pixels.length, 0) });
-  } else {
-    keep(runtime, stroke, prints.strokes.get(stroke)!);
+  let own = prints.strokes.get(stroke);
+  if (!own || own.lod > lod) {
+    const tiles = await printed(runtime, stroke, lod);
+    own = { tiles, bytes: [...tiles.values()].reduce((sum, { pixels }) => sum + pixels.length, 0), lod };
   }
 
-  return tiles;
+  keep(runtime, stroke, own);
+  return own.tiles;
 }
 
 /** What tiles held after `stroke` was painted, which has no print, where that is known. It is right only with the same strokes under it. */
@@ -42,10 +47,10 @@ export function leftBy(runtime: StrokeLayerRuntime, stroke: VectorShape): Readon
 export function keepLeft(runtime: StrokeLayerRuntime, stroke: VectorShape, left: ReadonlyMap<string, Fold>) {
   const all = new Map([...leftBy(runtime, stroke) ?? [], ...left]);
   const bytes = [...all.values()].reduce((sum, { pixels }) => sum + (pixels?.byteLength ?? 0), 0);
-  keep(runtime, stroke, { tiles: new Map(), left: all, bytes });
+  keep(runtime, stroke, { tiles: new Map(), left: all, bytes, lod: 0 });
 }
 
-function keep(runtime: StrokeLayerRuntime, stroke: VectorShape, own: { tiles: ReadonlyMap<string, Print>; left?: ReadonlyMap<string, Fold>; bytes: number }) {
+function keep(runtime: StrokeLayerRuntime, stroke: VectorShape, own: Known) {
   const { prints } = runtime.strokeLayers;
   forgetPrints(runtime, stroke);
   prints.bytes += own.bytes;
@@ -60,17 +65,17 @@ function keep(runtime: StrokeLayerRuntime, stroke: VectorShape, own: { tiles: Re
 }
 
 /**
- * Has `moved`, which is the stroke `from` but for where it lies, printed as that one is, by whole pixels, for a stroke that
- * is only shown. The grain of a brush would stay where it is on the drawing; here it comes along.
+ * Has `moved`, which is a stroke with the prints `from` but for where it lies, printed as that one is, by whole pixels.
  */
 export function movePrints(runtime: StrokeLayerRuntime, from: ReadonlyMap<string, Print>, moved: VectorShape, dx: number, dy: number) {
   const tiles = movedPrints(from, dx, dy);
-  keep(runtime, moved, { tiles, bytes: [...tiles.values()].reduce((sum, { pixels }) => sum + pixels.length, 0) });
+  keep(runtime, moved, { tiles, bytes: [...tiles.values()].reduce((sum, { pixels }) => sum + pixels.length, 0), lod: 0 });
   return new Set(tiles.keys());
 }
 
+/** Whether the prints of `stroke` are known in full. */
 export function hasPrints({ strokeLayers: { prints } }: StrokeLayerRuntime, stroke: VectorShape): boolean {
-  return prints.strokes.has(stroke);
+  return prints.strokes.get(stroke)?.lod === 0;
 }
 
 /** Lets go of what is known of a stroke that will not be painted again, as one of a drag. */
@@ -82,7 +87,8 @@ export function forgetPrints({ strokeLayers: { prints } }: StrokeLayerRuntime, s
 /** Room for several hundred strokes. */
 const mostBytes = 192 * 1024 * 1024;
 
-async function printed(runtime: StrokeLayerRuntime, stroke: BrushStroke, lod: number): Promise<Map<string, Print>> {
+async function printed(runtime: StrokeLayerRuntime, moved: BrushStroke, lod: number): Promise<ReadonlyMap<string, Print>> {
+  const { stroke, by } = whereDrawn(moved);
   const renderer = runtime.frame.renderer!;
   const { marks } = await reachOf(runtime, stroke);
   const { erases } = printLook(stroke.stroke.brush)!;
@@ -113,11 +119,23 @@ async function printed(runtime: StrokeLayerRuntime, stroke: BrushStroke, lod: nu
   }
 
   const color = brushRgb(stroke.stroke.color).map((channel) => Math.round(channel * 255)) as [number, number, number];
-  return new Map([...touched].flatMap((key) => {
+  const prints = new Map([...touched].flatMap((key) => {
     const pixels = layer.tiles.get(key);
     const print = pixels || erases ? printOf(pixels ? unpackTile(pixels as Uint8Array) : clear, color, erases) : undefined;
     return print ? [[key, print] as const] : [];
   }));
+  return by ? movedPrints(prints, by.x, by.y) : prints;
+}
+
+/** `moved` where its brush went along it, and how far it was moved since; see `moved` of `LineBrush`. */
+export function whereDrawn(moved: BrushStroke): { stroke: BrushStroke; by?: { x: number; y: number } } {
+  const { moved: by, ...brush } = moved.stroke.brush;
+  if (!by) {
+    return { stroke: moved };
+  }
+
+  const [a, b, c, d, x, y] = moved.matrix;
+  return { stroke: { ...moved, matrix: [a, b, c, d, x - by.x, y - by.y], stroke: { ...moved.stroke, brush } }, by };
 }
 
 /** A tile of paint that hides all, which strokes can erase from. */

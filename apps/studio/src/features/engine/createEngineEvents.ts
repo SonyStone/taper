@@ -48,6 +48,8 @@ export function createEngineEvents(
         a.error === b.error)
   });
   const [missingTiles, setMissingTiles] = createSignal(0);
+  /** How far strokes that show only roughly are from being painted in full; undefined while none are. */
+  const [refining, setRefining] = createSignal<StateEvent['refining']>();
   const [transaction, setTransaction] = createSignal<StateEvent['transaction']>(undefined, {
     equals: (a, b) => a === b || (!!a && !!b && a.opId === b.opId && a.kind === b.kind)
   });
@@ -84,6 +86,7 @@ export function createEngineEvents(
     saveState: () => readObserved(saveState, setSaveState),
     folder,
     missingTiles,
+    refining,
     transaction,
     metrics,
     paging,
@@ -208,6 +211,7 @@ export function createEngineEvents(
 
       setFolder(event.folder);
       setMissingTiles(event.missingTiles ?? 0);
+      setRefining(event.refining);
       setTransaction(event.transaction);
       firstState = false;
     }

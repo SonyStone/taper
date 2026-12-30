@@ -73,6 +73,7 @@ export function createDebugService(
         }
 
         await settleDebugFrame(progress, wait);
+        await wait(host.finishRefinement(), 'strokes to be painted in full');
         progress('observers');
         await wait(host.whenObserversIdle(), 'document observers');
         await settleDebugFrame(progress, wait);

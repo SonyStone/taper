@@ -31,6 +31,11 @@ export const lineBrushSchema = z.object({
   held: z.object({ tiltX: finite, tiltY: finite, rotation: finite.optional() }).optional(),
   /** How long the whole line took to draw, in milliseconds, for brushes that build up while they rest. */
   duration: finite.min(0).optional(),
+  /**
+   * How far the stroke was moved since it was painted, in whole pixels: its grain, which otherwise lies still on the
+   * drawing, went along. Only a stroke with a {@link printLook} has it.
+   */
+  moved: z.object({ x: z.number().int(), y: z.number().int() }).optional(),
   /** It colors what the strokes under it painted and leaves the rest clear, as drawn on a layer with locked alpha. */
   keepsAlpha: z.literal(true).optional(),
   /**

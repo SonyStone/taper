@@ -9,7 +9,7 @@ export type PhaseWork =
   | { kind: 'stroke-idle'; generation: number; previousTime: number }
   | { kind: 'gpu-loss' }
   | { kind: 'target'; id: string; target: CanvasTargetValue | undefined }
-  | { kind: 'redraw' | 'warm-frame' | 'prepare-strokes' }
+  | { kind: 'redraw' | 'warm-frame' | 'prepare-strokes' | 'refine-strokes' }
   | { kind: 'autosave' }
   | { kind: 'effects' }
   | { kind: 'save-view'; timer: ReturnType<RuntimeClock['setTimeout']> }

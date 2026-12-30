@@ -131,6 +131,8 @@ export function createPaintEngine(options: {
     folder: events.folder,
     /** Count of tiles the drawing refers to that storage lost; reported on `state` so notices need no telemetry. */
     missingTiles: events.missingTiles,
+    /** How far strokes that show only roughly are from being painted in full; undefined while none are. */
+    refining: events.refining,
     /** Active edit transaction holding a preview (e.g. a stroke or transform); undefined when idle. */
     transaction: events.transaction,
     /** Observes completions from the current engine, even without debug or telemetry. Returns an unsubscribe. */

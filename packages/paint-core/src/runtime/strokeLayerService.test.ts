@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { dabTiles, defaultBrush, TILE_SIZE, type Dab } from '../brush';
 import type { BrushEngine } from '../composition/contracts';
 import type { BrushStroke } from '../lineStrokes';
-import type { TileData } from '../tilePixels';
+import { isRough, type TileData } from '../tilePixels';
 import type { VectorShape } from '../vectorShapes';
 import type { PrintJob } from '../gpu/strokePrints';
 import { createStrokeLayerState, paintStrokes } from './strokeLayerService';
+import { changeStrokes, refineStrokes, scheduleRefinement } from './strokeRefinement';
 import { prepareStrokes, setStrokesAtHand, sketchStrokes } from './strokeSketch';
 
 const { color: _color, size: _size, ...settings } = { ...defaultBrush(), mixing: 'classic' as const };
@@ -64,6 +65,7 @@ function mount(limit = 64, colors = false) {
     keepStroke: async () => [...touched],
     keepLimit: () => limit,
     readKept: async (id: string, keys: readonly string[]) => new Map(keys.map((key) => [key, tileOf(residents.get(idOf(key, id))!)])),
+    restore() {}, holdPresented() {}, prepareOverview: async () => {},
     releaseLayer: (id: string) => [...residents.keys()].filter((own) => own.startsWith(`${id}/`)).forEach((own) => residents.delete(own)),
     releaseTiles: (id: string, keys: readonly string[]) => keys.forEach((key) => residents.delete(idOf(key, id))),
     layPrints: async (jobs: readonly PrintJob[]) => jobs.map(({ base, prints, after }) => {
@@ -104,16 +106,25 @@ function mount(limit = 64, colors = false) {
     };
   };
   const queued: string[] = [];
-  const document = { revision: 1, brushImages: new Map(), layers: [] as unknown[] };
+  const document = {
+    revision: 1, layerRevision: 1, brushImages: new Map(), layers: [] as { id: string; strokes: true; shapes: readonly VectorShape[]; tiles: Map<string, TileData> }[],
+    settleTiles(_id: string, settled: readonly { key: string; to: TileData | undefined }[]) {
+      const [layer] = document.layers;
+      const tiles = new Map(layer!.tiles);
+      settled.forEach(({ key, to }) => (to ? tiles.set(key, to) : tiles.delete(key)));
+      document.layers = [{ ...layer!, tiles }];
+      document.layerRevision++;
+    }
+  };
   const runtime = {
-    edit: {}, stroke: {}, view: { camera: { zoom: 1 }, dpr: 1 }, enqueue: ({ kind }: { kind: string }) => queued.push(kind), document, frame: { renderer, lost: false }, modules: { engines: { abr: engine }, selectEngine: () => 'abr' },
+    edit: {}, stroke: {}, emit() {}, failure: (error: unknown) => { throw error; }, view: { camera: { x: 0, y: 0, zoom: 1, angle: 0, mirrored: false }, size: { width: 600, height: 300 }, dpr: 1 }, enqueue: ({ kind }: { kind: string }) => queued.push(kind), document, frame: { renderer, lost: false }, modules: { engines: { abr: engine }, selectEngine: () => 'abr' },
     resources: { has: () => false }, save: {}, strokeLayers: createStrokeLayerState()
-  } as unknown as Parameters<typeof prepareStrokes>[0] & Parameters<typeof sketchStrokes>[0];
+  } as unknown as Parameters<typeof prepareStrokes>[0] & Parameters<typeof refineStrokes>[0];
   return {
     painted,
     /** Has the strokes `ids` of `layer` made ready, and tells in how many goes. */
     async atHand(layer: Painted, ...ids: string[]) {
-      document.layers = [{ id: 'layer', strokes: true, ...layer }];
+      show(layer);
       setStrokesAtHand(runtime, { layerId: 'layer', ids });
       let goes = 0;
       for (; queued.shift(); goes++) {
@@ -122,9 +133,31 @@ function mount(limit = 64, colors = false) {
 
       return goes;
     },
+    /** Changes the strokes of `layer` as an edit does. */
+    change: async (layer: Painted, next: readonly VectorShape[]) => changed(layer, await changeStrokes(runtime, layer, next)),
+    /** Takes `steps` in the background, or all it takes, for `layer`; resolves to it and to how many were taken. */
+    async refined(layer: Painted, steps = Infinity) {
+      show(layer);
+      scheduleRefinement(runtime);
+      let taken = 0;
+      while (queued.at(-1) === 'refine-strokes' && taken < steps) {
+        queued.pop();
+        await refineStrokes(runtime);
+        taken++;
+      }
+
+      queued.length = 0;
+      runtime.strokeLayers.refinement!.due = false;
+      return { layer: { shapes: document.layers[0]!.shapes, tiles: document.layers[0]!.tiles }, taken };
+    },
     paint: (before: Parameters<typeof paintStrokes>[1], next: readonly VectorShape[]) => paintStrokes(runtime, before, next),
     sketch: (before: Parameters<typeof paintStrokes>[1], next: readonly VectorShape[]) => sketchStrokes(runtime, before, next)
   };
+
+  function show(layer: Painted) {
+    document.layers = [{ id: 'layer', strokes: true, ...layer }];
+    document.layerRevision++;
+  }
 }
 
 type Painted = { shapes: readonly VectorShape[]; tiles: Map<string, TileData> };
@@ -255,8 +288,9 @@ describe('a layer of strokes', () => {
   });
 
   it('leaves what smears over a dragged stroke as it is until the stroke is put down', async () => {
-    const { paint, sketch, painted } = mount(64, true);
+    const { paint, sketch, painted, atHand } = mount(64, true);
     const layer = changed(blank, await paint(blank, [stroke('a', 'PbTl', [0, 0], 0, 1), stroke('smudge', 'SmTl', [0, 3], 0, 2), stroke('blur', 'BlTl', [0, 4], 0, 3)]));
+    await atHand(layer, 'a');
     painted.length = 0;
     const next = [stroke('a', 'PbTl', [0, 1], 0, 9), ...layer.shapes.slice(1)];
     const shown = await sketch(layer, next);
@@ -309,6 +343,95 @@ describe('a layer of strokes', () => {
         expect(numbers(layer), `round ${round}, step ${step}`).toEqual(numbers(anew));
       }
     }
+  });
+
+  it('has only the brush of a dragged stroke go along it in a drawing that was just opened', async () => {
+    const before = mount(64, true);
+    const all = [stroke('a', 'PbTl', [0, 1], 0, 1), stroke('mix', 'SmTl', [0, 3], 0, 2), ...Array.from({ length: 6 }, (_, index) => stroke(`${index}`, 'PbTl', [0, 4], 0, 10 + index))];
+    const layer = changed(blank, await before.paint(blank, all));
+    const { sketch, atHand, painted } = mount(64, true);
+    const drag = (seed: number) => layer.shapes.map((shape) => (shape.id === 'a' ? stroke('a', 'PbTl', [1, 2], 0, seed) : shape));
+    // To find where strokes reach, they are followed without painting.
+    painted.length = 0;
+    const shown = await sketch(layer, drag(5));
+    const once = painted.length;
+    expect([...shown.tiles.keys()].sort()).toEqual(['0,0', '1,0', '2,0']);
+    expect(shown.tiles.get('1,0')).not.toEqual(layer.tiles.get('1,0'));
+    await atHand(layer, 'a');
+    painted.length = 0;
+    await sketch(layer, drag(6));
+    expect(new Set(painted)).toEqual(new Set(['6']));
+    expect(once).toBeGreaterThan(painted.length);
+  });
+
+  it('shows a change at once, and paints it in full step by step, also where another change came in between', async () => {
+    const { change, refined, painted } = mount(64, true);
+    const [low, smudge, high] = [stroke('low', 'PbTl', [0, 1], 0, 1), stroke('smudge', 'SmTl', [0, 3], 0, 2), stroke('high', 'PbTl', [1, 4], 0, 3)];
+    let layer = blank;
+    for (const next of [low, smudge, high]) {
+      layer = await change(layer, [...layer.shapes, next]);
+    }
+
+    // Nothing else has to be painted for strokes on top.
+    expect([...layer.tiles.values()].some(isRough)).toBe(false);
+    painted.length = 0;
+    layer = await change(layer, layer.shapes.map((shape) => (shape.id === 'low' ? stroke('low', 'PbTl', [0, 1], 0, 9) : shape)));
+    expect(painted).not.toContain('3');
+    expect([...layer.tiles.values()].some(isRough)).toBe(true);
+    ({ layer } = await refined(layer, 1));
+    layer = await change(layer, [...layer.shapes, stroke('last', 'PbTl', [0, 5], 0, 4)]);
+    expect([...layer.tiles.values()].some(isRough)).toBe(true);
+    const { layer: exact, taken } = await refined(layer);
+    expect(taken).toBeGreaterThan(1);
+    expect([...exact.tiles.values()].some(isRough)).toBe(false);
+    expect(numbers(exact)).toEqual(numbers(changed(blank, await mount(64, true).paint(blank, exact.shapes))));
+  });
+
+  it.each([1, 2, 3])('ends up as if painted from the start after any changes that did not wait for each other: %s', async (start) => {
+    let state = 1000 + start;
+    const random = (below: number) => {
+      state = (state * 48271) % 2147483647;
+      return state % below;
+    };
+    const any = (id: string) => {
+      const from = random(6);
+      return stroke(id, (['PbTl', 'ErTl', 'SmTl', 'BlTl'] as const)[random(4)]!, [from, from + random(4)], random(3), 1 + random(1000));
+    };
+    let layer = blank;
+    let engine = mount(random(2) ? 64 : 0, true);
+    for (let round = 0; round < 40; round++) {
+      if (!random(8)) {
+        // The drawing is opened again, with nothing known of its strokes.
+        engine = mount(random(2) ? 64 : 0, true);
+      }
+
+      const { change, refined, sketch } = engine;
+      const shapes = [...layer.shapes];
+      const at = random(shapes.length + 1);
+      const kind = random(6);
+      if (kind === 0 && shapes[at]) {
+        shapes.splice(at, 1);
+      } else if (kind === 1 && shapes[at]) {
+        shapes.splice(random(shapes.length), 0, ...shapes.splice(at, 1));
+      } else if (kind === 2 && shapes[at]) {
+        // By whole tiles, as this renderer has one color for each.
+        const [a, b, c, d, x, y] = shapes[at].matrix;
+        shapes[at] = { ...shapes[at], matrix: [a, b, c, d, x + (random(3) - 1) * TILE_SIZE, y + (random(3) - 1) * TILE_SIZE] };
+        await sketch(layer, shapes);
+      } else if (kind === 3 && shapes[at]) {
+        shapes[at] = any(shapes[at].id);
+        await sketch(layer, shapes);
+      } else {
+        shapes.push(any(`${start}-${round}`));
+      }
+
+      layer = await change(layer, shapes);
+      ({ layer } = await refined(layer, random(6)));
+    }
+
+    ({ layer } = await engine.refined(layer));
+    expect([...layer.tiles.values()].some(isRough)).toBe(false);
+    expect(numbers(layer)).toEqual(numbers(changed(blank, await mount(64, true).paint(blank, layer.shapes))));
   });
 });
 

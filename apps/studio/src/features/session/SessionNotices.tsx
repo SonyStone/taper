@@ -5,6 +5,7 @@ import { FolderAccessNotice } from '../drawing-folder';
 import { FreshTabNotice } from '../fresh-tab';
 import { HiddenLayerNotice } from '../hidden-layer';
 import { OutsideSelectionNotice } from '../selection';
+import { RefiningNotice } from '../stroke-layers';
 import { PsdOpenedNotice } from '../psd';
 import { MissingTilesNotice, StorageLockNotice } from '../storage-lock';
 import type { PaintSession } from './createPaintSession';
@@ -114,6 +115,12 @@ export function SessionNotices(props: {
           />
         </Show>
       </div>
+      <RefiningNotice
+        refining={engine.refining()}
+        area={props.area}
+        canUndo={engine.state().canUndo}
+        onUndo={() => void operators.dispatch('history.undo', undefined, { source: 'session' })}
+      />
       <Show when={engine.storageLock()}>
         {(state) => (
           <StorageLockNotice

@@ -6,6 +6,8 @@ import {
   documentOperationDefinition, documentOperationSchema, documentOperations, settleOperationChange, settleOperationFailure,
   type OperationSettlement
 } from '../operations/documentOperations';
+import type { DocumentOperation } from '../operations/documentOperations';
+import type { LayerAction } from '../operations/layerAction';
 import { modalEditPolicy } from '../operations/modalPolicy';
 import {
   decodePaintInput, encodePaintOutput,
@@ -27,6 +29,7 @@ import { dirtyDocumentLayers } from './receiptDocument';
 import * as selection from './selectionService';
 import * as storage from './storageService';
 import * as stroke from './strokeService';
+import * as strokeRefinement from './strokeRefinement';
 import * as strokeSketch from './strokeSketch';
 import { createEditTransactions } from './transactions';
 import * as viewport from './viewportService';
@@ -175,7 +178,8 @@ export function assemblePaintKernel(
         }
         return storage.save(runtime);
       },
-      publishStatus: () => emit({ statusChanged: true })
+      publishStatus: () => emit({ statusChanged: true }),
+      finishRefinement: () => strokeRefinement.finishRefinement(runtime)
     });
     for (const observer of modules.observers ?? []) {
       observers.set(observer.id, observer.open({
@@ -416,7 +420,7 @@ export function assemblePaintKernel(
       const handle = queued[command.type as keyof QueuedHandlers] as
         (runtime: RuntimeState, command: PaintRuntimeCommand, policy?: MutationPolicy) => void | Promise<void>;
       claimCommand(runtime, command);
-      return handle(runtime, command, policy);
+      return takesPixels(command) ? strokeRefinement.finishRefinement(runtime).then(() => handle(runtime, command, policy)) : handle(runtime, command, policy);
     }
 
     const observer = observers.get(command.type);
@@ -469,6 +473,10 @@ export function assemblePaintKernel(
 
       if (modal.action === 'refuse') {
         return { status: 'refused', code: 'modal', reason: modal.reason };
+      }
+
+      if (operationTakesPixels(operation)) {
+        await strokeRefinement.finishRefinement(runtime);
       }
 
       switch (operation.id) {
@@ -801,6 +809,10 @@ export function assemblePaintKernel(
       if (!result.ok) {
         reportCommandFailure(result.error);
       }
+
+      if (work.kind === 'command' && lifetime.active) {
+        strokeRefinement.scheduleRefinement(runtime);
+      }
     });
   }
 
@@ -814,6 +826,7 @@ export function assemblePaintKernel(
       case 'redraw': return viewport.redraw(runtime);
       case 'warm-frame': return viewport.warmFrame(runtime);
       case 'prepare-strokes': return strokeSketch.prepareStrokes(runtime);
+      case 'refine-strokes': return strokeRefinement.refineStrokes(runtime);
       case 'autosave': return storage.autosave(runtime);
       case 'effects': return effectService.updateEffects(runtime);
       case 'save-view': return storage.persistView(runtime, work.timer);
@@ -871,6 +884,22 @@ export function assemblePaintKernel(
       }
     });
   }
+}
+
+/** Whether what `command` makes of the pixels of a layer stays once they are others, so that they have to be exact first. */
+function takesPixels(command: PaintRuntimeCommand): boolean {
+  return ['png', 'psd', 'download', 'live-list', 'live-read', 'selection'].includes(command.type) ||
+    (command.type === 'layer' && layerActionTakesPixels(command.action));
+}
+
+function operationTakesPixels(operation: DocumentOperation): boolean {
+  const { png, psd, download, selectionPixels, layer } = documentOperations;
+  return [png.id, psd.id, download.id, selectionPixels.id].includes(operation.id as never) ||
+    (operation.id === layer.id && layerActionTakesPixels(operation.params as LayerAction));
+}
+
+function layerActionTakesPixels({ type }: LayerAction): boolean {
+  return type === 'merge-down' || type === 'rasterize' || type === 'apply-mask';
 }
 
 let nextRuntimeGeneration = 0;

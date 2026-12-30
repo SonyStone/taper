@@ -13,7 +13,7 @@ import {
   type SavedDocument
 } from './storage';
 import { compressTile, restoreTile } from './tileCodec';
-import { packTile, TILE_BYTES, type TileData, type TileReference } from './tilePixels';
+import { isRough, packTile, TILE_BYTES, type TileData, type TileReference } from './tilePixels';
 import { idbRequest } from './idbRequest';
 
 /** Immutable tile versions in IndexedDB with a bounded RAM cache.
@@ -122,7 +122,7 @@ export async function createTileStore(name: string, budget = 64 * 1048576) {
     if (!(pixels instanceof Uint8Array)) return pixels;
     const existing = identities.get(pixels);
     if (existing) return existing;
-    const ref = { storageId: crypto.randomUUID(), byteLength: pixels.byteLength };
+    const ref: TileReference = { storageId: crypto.randomUUID(), byteLength: pixels.byteLength, ...(isRough(pixels) && { rough: true }) };
     identities.set(pixels, ref);
     remember(ref.storageId, pixels, true);
     return ref;

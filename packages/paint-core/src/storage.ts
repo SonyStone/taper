@@ -545,7 +545,7 @@ const psdIdentitySchema = z
   }, 'Invalid PSD creation or layer identities.');
 const tileData = z.union([
   z.instanceof(Uint8Array),
-  z.object({ storageId: z.string().uuid(), byteLength: z.number().int().min(8).max(TILE_BYTES) })
+  z.object({ storageId: z.string().uuid(), byteLength: z.number().int().min(8).max(TILE_BYTES), rough: z.literal(true).optional() })
 ]);
 const tileEntries = z
   .array(

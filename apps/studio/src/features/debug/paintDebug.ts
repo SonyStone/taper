@@ -173,6 +173,8 @@ export type PaintDebugState = {
    */
   presented: ViewSize;
   saveState: StateEvent['saveState'];
+  /** How far strokes that show only roughly are from being painted in full. */
+  refining: StateEvent['refining'];
   ready: boolean;
   switching: boolean;
   executionMode: ExecutionMode;
@@ -488,6 +490,7 @@ export function installPaintDebug(
         canvas: { ...session.size() },
         presented: { width: surface?.width ?? 0, height: surface?.height ?? 0 },
         saveState: engine.saveState(),
+        refining: engine.refining(),
         ready: engine.ready(),
         switching: engine.switching(),
         executionMode: engine.mode(),

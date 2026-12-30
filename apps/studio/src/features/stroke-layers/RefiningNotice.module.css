@@ -1,0 +1,12 @@
+.place {
+  position: absolute;
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.progress {
+  width: 96px;
+  accent-color: var(--bar-primary, #2779b5);
+}

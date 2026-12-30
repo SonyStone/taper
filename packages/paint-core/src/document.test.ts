@@ -2,8 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { createStrokeSampler, dabTiles, defaultBrush, TILE_SIZE, type Sample } from './brush';
 import { defaultCamera, panCamera, screenToWorld, transformAt, worldToScreen } from './camera';
 import { createDocument, TILE_BYTES } from './document';
+import type { LayerEffect } from './layerEffects';
 import { decodeDocument, encodeDocument, restoreDocument, snapshotDocument } from './storage';
 import { unpackTile } from './tilePixels';
+import type { VectorShape } from './vectorShapes';
 
 describe('stroke sampling', () => {
   it('produces identical stamps across different event/frame batch sizes', () => {
@@ -331,6 +333,47 @@ it('retains PSD identity and layer IDs through reorder, edits, undo and serializ
   const beforeReplacement = reopened.psdIdentity().creation;
   reopened.replace(restored.layers, restored.activeId);
   expect(reopened.psdIdentity().creation.originalDocumentId).not.toBe(beforeReplacement.originalDocumentId);
+});
+
+it('reads no strokes of the other layers when a layer changes', () => {
+  const document = createDocument();
+  const ink = document.active.id;
+  let reads = 0;
+  const geometry: VectorShape['geometry'] = { kind: 'rect', width: 10, height: 10 };
+  const shape = Object.defineProperty({ id: 'mark', matrix: [1, 0, 0, 1, 0, 0] } as unknown as VectorShape, 'geometry', {
+    enumerable: true,
+    get() {
+      reads++;
+      return geometry;
+    }
+  });
+  document.commit([], undefined, { layerId: ink, shapes: [shape] });
+  document.changeLayer({ type: 'add' });
+  const paper = document.active.id;
+  reads = 0;
+
+  const raw = new Uint8Array(TILE_BYTES).fill(255);
+  document.commit([{ layerId: paper, key: '0,0', before: undefined, after: raw }]);
+  document.changeLayer({ type: 'update', id: paper, patch: { opacity: 0.5 } });
+  document.undo();
+  document.redo();
+
+  expect(reads).toBe(0);
+});
+
+it('takes no undo step for settings that are the same in a new object', () => {
+  const document = createDocument();
+  const id = document.active.id;
+  const effect = { kind: 'stroke', size: 4, position: 'outside', color: [10, 20, 30], opacity: 1, blend: 'normal' } as unknown as LayerEffect;
+  document.changeLayer({ type: 'update', id, patch: { effects: [effect] } });
+  const { revision } = document;
+  const same = structuredClone(effect);
+
+  document.changeLayer({ type: 'update', id, patch: { effects: [same], fill: undefined } });
+  expect(document.revision).toBe(revision);
+
+  document.changeLayer({ type: 'update', id, patch: { effects: [{ ...same, size: 5 } as LayerEffect] } });
+  expect(document.revision).not.toBe(revision);
 });
 
 it('records real layer edit clocks without changing untouched layer clocks', () => {

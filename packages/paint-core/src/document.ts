@@ -30,6 +30,7 @@ import {
 import { orderEffects, type LayerEffect } from './layerEffects';
 import { isRough, packTile, type TileData } from './tilePixels';
 import { movePsdText } from './psdText';
+import { sameValue } from './sameValue';
 import { moveShapeBy, type VectorShape } from './vectorShapes';
 import type { BrushImage } from './brushImages';
 import type { Camera } from './camera';
@@ -1841,16 +1842,11 @@ export function nodeShows(nodes: readonly { id: string; parentId?: string; visib
   return byId.has(id);
 }
 
-/** A node's properties as text, to compare them. Tables are immutable and belong to one record, so their sizes do. */
-function infoKey(info: LayerInfo | undefined) {
-  return JSON.stringify(info, (_key, value: unknown) => (value instanceof Uint8Array ? value.length : value));
-}
-
 /** Whether two node lists have the same nodes, order and properties; tiles are not compared. */
 function sameNodes(a: readonly DocumentNode[], b: readonly DocumentNode[]) {
   return (
     a.length === b.length &&
-    a.every((node, index) => infoKey(nodeInfo(node)) === infoKey(nodeInfo(b[index]!)))
+    a.every((node, index) => sameValue(nodeInfo(node), nodeInfo(b[index]!)))
   );
 }
 
@@ -2010,7 +2006,7 @@ function touchPsdLayers(identity: PsdDocumentIdentity, entry: Pick<HistoryEntry,
   );
   const before = new Map(entry.before.map((layer) => [layer.id, layer]));
   for (const layer of rasters(entry.after)) {
-    if (infoKey(before.get(layer.id)) !== infoKey(layer)) {
+    if (!sameValue(before.get(layer.id), layer)) {
       changed.add(layer.id);
     }
   }

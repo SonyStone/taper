@@ -44,3 +44,39 @@ it('posts a shape again that was gone in between, as after an undo', () => {
   expect(state({ pixels: undefined }).posted).toBe(0);
   expect(state({ lines: [a, b] }).posted).toBe(2);
 });
+
+it('keeps the page the same as the engine however shapes go between layers', () => {
+  const state = connect();
+  let seed = 7;
+  const next = (below: number) => (seed = (seed * 16807) % 2147483647) % below;
+  const all = Array.from({ length: 12 }, (_, index) => shape(`s${index}`));
+  let layers: Record<string, readonly VectorShape[] | undefined> = {};
+  let before = new Set<VectorShape>();
+  for (let step = 0; step < 300; step++) {
+    const id = `layer-${next(4)}`;
+    const { [id]: _changed, ...others } = layers;
+    layers = next(5) ? { ...layers, [id]: all.filter(() => !next(3)) } : others;
+    const has = new Set(Object.values(layers).flatMap((shapes) => shapes ?? []));
+    expect(state(layers).posted).toBe([...has].filter((one) => !before.has(one)).length);
+    before = has;
+  }
+});
+
+it('does not go through the shapes of layers that stayed as they were', () => {
+  const send = createShapeSender();
+  let reads = 0;
+  const large = new Proxy(Array.from({ length: 50 }, (_, index) => shape(`s${index}`)), {
+    get(target, key, own) {
+      reads += Number(typeof key === 'string' && /^\d+$/.test(key));
+      return Reflect.get(target, key, own);
+    }
+  });
+  const states = [[], [shape('a')], [shape('a'), shape('b')]].map((lines) => {
+    const nodes = [{ id: 'large', shapes: large }, { id: 'lines', shapes: lines }];
+    return { payload: { type: 'state', document: { layers: nodes, nodes } } } as unknown as PaintOutputEnvelope;
+  });
+  send(states[0]!);
+  expect(reads).toBe(50);
+  states.slice(1).forEach(send);
+  expect(reads).toBe(50);
+});

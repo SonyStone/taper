@@ -28,7 +28,9 @@ export function createVirtualTexture(
   /** Whether magnified pixels blend smoothly rather than show as flat squares; see `fragment`. */
   smoothPixels: () => boolean = () => true,
   /** Most pages the atlas may grow to, 260 KiB each. */
-  maxPages = atlasPages((navigator as { deviceMemory?: number }).deviceMemory)
+  maxPages = atlasPages((navigator as { deviceMemory?: number }).deviceMemory),
+  /** Whether a stroke is being painted, whose frames loading leaves time for, as for those of a view on the move. */
+  painting: () => boolean = () => false
 ) {
   const bankPages = Math.min(256, root.device.limits.maxTextureArrayLayers);
   const maxBanks = Math.max(1, Math.floor(maxPages / bankPages));
@@ -47,7 +49,9 @@ export function createVirtualTexture(
     fragment,
     targets: { format: 'rgba8unorm' }
   });
-  const work = createPageWork();
+  const work = createPageWork({
+    idle: () => !painting() && ![...views].some((view) => view.moving(performance.now()))
+  });
   const pages = createVirtualPages(read, undefined, storage, work);
   const entries = new Map<string, { page: VirtualPage; token: string; slot: number; used: number }>();
   let coverageLayers: Layer[] | undefined;
@@ -355,6 +359,7 @@ export function createVirtualTexture(
     };
     const view = {
       displayed,
+      moving: motion.moving,
       get draws() {
         return draws;
       },

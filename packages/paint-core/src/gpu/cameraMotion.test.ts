@@ -22,3 +22,14 @@ it('extrapolates a steady pan and zoom, and ignores a still or paused view', () 
   expect(ahead!.zoom).toBeGreaterThan(1.01 ** 8);
   expect(ahead!.zoom).toBeLessThanOrEqual(2 * 1.01 ** 8);
 });
+
+it('moves until the camera has stood still for a while, also where it only turns', () => {
+  const motion = createCameraMotion();
+  motion.update(defaultCamera(), 0);
+  expect(motion.moving(0)).toBe(false);
+  motion.update({ ...defaultCamera(), angle: 0.1 }, 16);
+  expect(motion.moving(16)).toBe(true);
+  motion.update({ ...defaultCamera(), angle: 0.1 }, 32);
+  expect(motion.moving(100)).toBe(true);
+  expect(motion.moving(117)).toBe(false);
+});

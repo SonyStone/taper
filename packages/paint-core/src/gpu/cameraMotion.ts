@@ -4,16 +4,23 @@ import type { Camera } from '../camera';
  * Follows the camera across frames and extrapolates where a pan or zoom in progress will be `lookaheadMs` later, so
  * the virtual texture can load the pages the view is about to reach. `update` takes each frame's camera and
  * `performance.now()` time and returns the camera ahead, or `undefined` while the view stands still or moves too
- * slowly to need it. A pause longer than `pauseMs` starts the motion over.
+ * slowly to need it. A pause longer than `pauseMs` starts the motion over. `moving` tells whether the camera went
+ * anywhere, however slowly, within that time.
  */
 export function createCameraMotion(lookaheadMs = 250) {
   let previous: { camera: Camera; time: number } | undefined;
   let velocity = { x: 0, y: 0, zoom: 0 };
+  let movedAt = -Infinity;
   return {
+    moving: (time: number) => time - movedAt <= pauseMs,
     update(camera: Camera, time: number): Camera | undefined {
       const last = previous;
       previous = { camera, time };
       const elapsed = last ? time - last.time : 0;
+      if (last && !sameView(last.camera, camera)) {
+        movedAt = time;
+      }
+
       if (!last || elapsed <= 0 || elapsed > pauseMs) {
         velocity = { x: 0, y: 0, zoom: 0 };
         return undefined;
@@ -38,6 +45,10 @@ export function createCameraMotion(lookaheadMs = 250) {
       return { ...camera, x: camera.x + velocity.x * lookaheadMs, y: camera.y + velocity.y * lookaheadMs, zoom };
     }
   };
+}
+
+function sameView(a: Camera, b: Camera) {
+  return a.x === b.x && a.y === b.y && a.zoom === b.zoom && a.angle === b.angle && a.mirrored === b.mirrored;
 }
 
 /** A gap between frames, in milliseconds, after which the view is taken to have stopped. */

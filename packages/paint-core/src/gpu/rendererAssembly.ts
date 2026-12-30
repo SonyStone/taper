@@ -229,7 +229,9 @@ async function assemblePaintRenderer(
           },
           (error) => options.onError?.(error),
           options.overviewStorage,
-          () => smoothPixels
+          () => smoothPixels,
+          undefined,
+          () => !!stroke.current
         )
       )
     : undefined;

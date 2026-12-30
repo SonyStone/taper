@@ -117,6 +117,40 @@ it('does not spend a slow frame on a queued page that prepare already made resid
   virtual.destroy();
 });
 
+it('loads without a pause while nothing moves, and leaves time for the frames of a stroke or a moving view', async () => {
+  const pages = 40;
+  /** For how many pages there was time in as many milliseconds as 3 frames take. */
+  const loaded = async (prepare: (scene: ReturnType<typeof fixture>) => void) => {
+    const scene = fixture(pages);
+    prepare(scene);
+    await vi.advanceTimersByTimeAsync(48);
+    const { length } = scene.write.mock.calls;
+    scene.virtual.destroy();
+    return length;
+  };
+  expect(await loaded(({ request }) => request())).toBe(pages);
+  const kept = await loaded((scene) => {
+    scene.painting.mockReturnValue(true);
+    scene.request();
+  });
+  expect(kept).toBeGreaterThan(0);
+  expect(kept).toBeLessThanOrEqual(16);
+  const moved = await loaded(({ request }) => {
+    request();
+    vi.advanceTimersByTime(8);
+    request(undefined, { ...defaultCamera(), x: 5 });
+  });
+  expect(moved).toBeLessThanOrEqual(20);
+  // Having come to rest it is as at first.
+  expect(await loaded(({ request }) => {
+    request();
+    vi.advanceTimersByTime(8);
+    request(undefined, { ...defaultCamera(), x: 5 });
+    vi.advanceTimersByTime(200);
+    request(undefined, { ...defaultCamera(), x: 5 });
+  })).toBe(pages);
+});
+
 it('adds banks while the view needs more pages than the atlas has, and drops them with the drawing', () => {
   const { virtual, request, banks } = fixture(500, false, 768);
   expect(banks()).toBe(1);
@@ -186,7 +220,8 @@ function fixture(detailCount: number, visibleCoverage = false, maxPages = 256) {
   } as unknown as Parameters<typeof createVirtualTexture>[0];
   const changed = vi.fn();
   const failure = vi.fn();
-  const virtual = createVirtualTexture(gpu, async () => pixels, changed, failure, undefined, undefined, maxPages);
+  const painting = vi.fn(() => false);
+  const virtual = createVirtualTexture(gpu, async () => pixels, changed, failure, undefined, undefined, maxPages, painting);
   const view = virtual.view();
 
   return {
@@ -194,16 +229,17 @@ function fixture(detailCount: number, visibleCoverage = false, maxPages = 256) {
     write,
     changed,
     failure,
+    painting,
     bordered,
     document,
     coverage,
     /** Textures of the atlas that are alive. */
     banks: () => banks,
     /** Draws a frame of `layers`, which asks for the pages of the active one when it is among them. */
-    request(layers = document.layers) {
-      view.begin(layers, defaultCamera(), { width: 16, height: 16 }, 1);
+    request(layers = document.layers, camera = defaultCamera()) {
+      view.begin(layers, camera, { width: 16, height: 16 }, 1);
       if (layers.includes(document.active)) {
-        view.plan(document.active, defaultCamera(), { width: 16, height: 16 }, 1, () => {});
+        view.plan(document.active, camera, { width: 16, height: 16 }, 1, () => {});
       }
 
       view.end();

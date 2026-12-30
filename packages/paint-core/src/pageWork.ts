@@ -1,6 +1,7 @@
 /** Shares CPU, operation and upload budgets across overview construction and texture streaming.
  * Background budgets use demand-driven 16ms windows, including workers without animation frames.
- * Blocking work keeps bounded chunks but resumes at the next task instead of the next window.
+ * Blocking work keeps bounded chunks but resumes at the next task instead of the next window, and so does all of it
+ * while `idle` says that no frames need the time between.
  * All budget options must be positive and finite; invalid values throw RangeError.
  * CPU limits are cooperative: a single bounded tile operation may overrun the time budget.
  */
@@ -12,6 +13,8 @@ export function createPageWork(
     windowMs?: number;
     now?: () => number;
     wait?: (ms: number) => Promise<void>;
+    /** Whether the thread has nothing else to do; asked after each spent budget. Never by default. */
+    idle?: () => boolean;
   } = {}
 ) {
   const {
@@ -20,7 +23,8 @@ export function createPageWork(
     uploadBytes = 4 * 258 * 258 * 4,
     windowMs = 16,
     now = () => performance.now(),
-    wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+    wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
+    idle = () => false
   } = options;
   if ([cpuMs, operations, uploadBytes, windowMs].some((value) => !Number.isFinite(value) || value <= 0))
     throw new RangeError('Page work budgets must be positive finite numbers.');
@@ -67,9 +71,10 @@ export function createPageWork(
         if (jobs < operations && cpu < cpuMs && (bytes === 0 || bytes + upload <= uploadBytes)) break;
         if (!continuation) {
           yields++;
-          continuation = wait(blocking ? 0 : Math.max(0, start + windowMs - now()))
+          const rush = blocking > 0 || idle();
+          continuation = wait(rush ? 0 : Math.max(0, start + windowMs - now()))
             .then(() => {
-              if (blocking) {
+              if (rush || blocking) {
                 start = now();
                 cpu = 0;
                 jobs = 0;

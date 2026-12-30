@@ -310,7 +310,8 @@ export function createFrameComposer(
       layers,
       frame,
       view,
-      plan,
+      // A frame whose picture stands in draws nothing of the view that it would have to wait for.
+      plan: standsFor ? { ...plan, full: false, region: undefined } : plan,
       pages,
       camera,
       size,

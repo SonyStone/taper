@@ -145,9 +145,9 @@ export async function verifyStandIn(report: (message: string) => void) {
 
     const compare = async (what: string) => {
       // The same places show, at another size or turned and so somewhat blurred. A strip along the edges is not covered.
-      const picture = await view.pixels();
+      const picture = view.presented();
       await fresh.settle(doc.layers, camera);
-      const sharp = await fresh.pixels();
+      const sharp = fresh.presented();
       let [apart, values] = [0, 0];
       for (let y = 32; y < side - 32; y++) {
         for (let index = (y * side + 32) * 4; index < (y * side + side - 32) * 4; index++) {
@@ -337,9 +337,18 @@ async function open() {
   const errors: string[] = [];
   const canvas = new OffscreenCanvas(side, side);
   let refined = 0;
-  const renderer = await createPaintRenderer(canvas, (message) => errors.push(message), { virtualTexture: true, onRefine: () => refined++ });
+  const screen = new OffscreenCanvas(side, side).getContext('2d', { willReadFrequently: true })!;
+  let onScreen = false;
+  const renderer = await createPaintRenderer(canvas, (message) => errors.push(message), {
+    virtualTexture: true, onRefine: () => refined++,
+    onPresent(shown) {
+      screen.drawImage(shown, 0, 0);
+      onScreen = true;
+    }
+  });
   type Layers = Parameters<typeof renderer.render>[0];
   const render = async (layers: Layers, camera: Camera, exact = false, pace?: 'moving' | 'hurry') => {
+    onScreen = false;
     const drawn = await renderer.render(layers, camera, { width: side, height: side }, 1, exact, undefined, false, pace);
     await renderer.submitted();
     if (errors.length) {
@@ -380,6 +389,14 @@ async function open() {
     },
     async pixels() {
       return (await renderer.readComposed()).data.slice();
+    },
+    /** What the latest frame put on the canvas. Throws for one that left there what an earlier frame did. */
+    presented() {
+      if (!onScreen) {
+        throw new Error('The frame did not reach the canvas.');
+      }
+
+      return screen.getImageData(0, 0, side, side).data;
     }
   };
 }

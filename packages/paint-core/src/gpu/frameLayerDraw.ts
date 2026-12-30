@@ -16,7 +16,7 @@ import type { StrokeRaster } from './strokeRaster';
 import type { StrokeData } from './strokeState';
 import type { TargetView, ViewTexture, ViewTextures } from './targetView';
 import type { TileData } from '../tilePixels';
-import { readAhead } from './readAhead';
+import { readAhead } from '../readAhead';
 import type { TileResidency } from './tileResidency';
 import { clearAttachment, MAX_RESIDENT_TILES, tileCoordinates, tileId, transmittanceBlend, type createMipmapEnsurer } from './tileTextures';
 import { visibleTileKeys } from './visibleTileKeys';

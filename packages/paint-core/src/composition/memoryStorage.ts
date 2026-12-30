@@ -39,6 +39,7 @@ export function createMemoryStorage(): StorageFactory {
     return {
       durability: 'memory',
       capture,
+      captureStored: (pixels) => capture(pixels),
       async read(data) {
         check();
         if (data instanceof Uint8Array) return data;
@@ -110,6 +111,7 @@ export function createMemoryStorage(): StorageFactory {
         dirtyBytes: 0,
         reads: 0,
         writes: 0,
+        compressions: 0,
         pendingLoads: 0,
         overviewReads: 0,
         overviewWrites: 0,

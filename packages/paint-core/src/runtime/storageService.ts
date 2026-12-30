@@ -138,9 +138,13 @@ export function stop(runtime: SaveTimers) {
 }
 
 /** Captures pixels of a large edit, flushing about every 8 MiB to bound retained RAM. */
-export async function stage(runtime: Pick<RuntimeState, 'save'>, pixels: Uint8Array, pending?: Set<TileData>) {
+export async function stage(
+  runtime: Pick<RuntimeState, 'save'>, pixels: Uint8Array, pending?: Set<TileData>,
+  /** The same as storage keeps them, if at hand. */
+  stored?: Uint8Array
+) {
   const store = requireStore(runtime);
-  const ref = store.capture(pixels);
+  const ref = stored ? store.captureStored(pixels, stored) : store.capture(pixels);
   pending?.add(ref);
   if (store.stats().dirtyBytes >= stagedFlushBytes) {
     await store.flush();
@@ -164,7 +168,7 @@ export function stagePsd(runtime: Pick<RuntimeState, 'allocateId' | 'save' | 'vi
  */
 export function stagePaint(runtime: Pick<RuntimeState, 'save'>, file: Blob) {
   const { overviews, read } = requireStore(runtime);
-  return readPaintFile(file, (pixels) => stage(runtime, pixels), (layer) => storeLayerPages(layer, read, overviews));
+  return readPaintFile(file, (pixels, stored) => stage(runtime, pixels, undefined, stored), (layer) => storeLayerPages(layer, read, overviews));
 }
 
 /** Supplies a tile version's bytes from local memory or storage. */

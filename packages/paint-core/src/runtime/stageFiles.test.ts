@@ -27,7 +27,8 @@ it.each(['psd', 'paint'])('makes the small pages of a %s file as it is opened, s
     ? await stagePsd(runtime as unknown as Parameters<typeof stagePsd>[0], await writePsdFile(nodes, read))
     : await stagePaint(runtime as unknown as Parameters<typeof stagePaint>[0], await writePaintFile(snapshotDocument(nodes, 'a', defaultCamera()), read));
   await store.flush();
-  expect(store.stats().reads).toBe(0);
+  // The tiles of a Paint file are compressed as storage keeps them, and are not compressed again.
+  expect(store.stats()).toMatchObject({ reads: 0, ...(kind === 'paint' && { writes: 24, compressions: 0 }) });
 
   const shown = createVirtualPages(store.read, undefined, store.overviews);
   const anew = createVirtualPages(store.read);

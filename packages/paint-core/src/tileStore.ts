@@ -36,7 +36,8 @@ export async function createTileStore(name: string, budget = 64 * 1048576) {
   let overviewPendingBytes = 0;
   let overviewReads = 0;
   let overviewSaved = 0;
-  const cache = new Map<string, { pixels: Uint8Array; dirty: boolean }>();
+  /** `stored` is what storage takes for unsaved pixels, where that was given with them. */
+  const cache = new Map<string, { pixels: Uint8Array; dirty: boolean; stored?: Uint8Array }>();
   const identities = new WeakMap<Uint8Array, TileReference>();
   const loading = new Map<string, Promise<Uint8Array>>();
   /** Versions the drawing refers to that are in neither IndexedDB nor the folder; they read as transparent. */
@@ -45,7 +46,8 @@ export async function createTileStore(name: string, budget = 64 * 1048576) {
     // Running total of pinned (unsaved) bytes; status reads it every frame.
     dirtyBytes = 0,
     reads = 0,
-    writes = 0;
+    writes = 0,
+    compressions = 0;
   const queue = createTaskQueue();
   /**
    * The folder the drawing is kept in, if any: checkpoints are mirrored there (`mirror`) and versions missing from
@@ -79,14 +81,14 @@ export async function createTileStore(name: string, budget = 64 * 1048576) {
       cache.delete(id);
     }
   };
-  const remember = (id: string, pixels: Uint8Array, dirty: boolean) => {
+  const remember = (id: string, pixels: Uint8Array, dirty: boolean, stored?: Uint8Array) => {
     const old = cache.get(id);
     if (old) {
       bytes -= old.pixels.byteLength;
       if (old.dirty) dirtyBytes -= old.pixels.byteLength;
     }
     cache.delete(id);
-    cache.set(id, { pixels, dirty });
+    cache.set(id, { pixels, dirty, ...(stored && { stored }) });
     bytes += pixels.byteLength;
     if (dirty) dirtyBytes += pixels.byteLength;
     trim();
@@ -120,15 +122,17 @@ export async function createTileStore(name: string, budget = 64 * 1048576) {
     loading.set(data.storageId, promise);
     return promise;
   };
-  const capture = (pixels: TileData): TileReference => {
+  /** `stored` is `pixels` as `compressTile` leaves them, for whoever has them so already. */
+  const captureAs = (pixels: TileData, stored?: Uint8Array): TileReference => {
     if (!(pixels instanceof Uint8Array)) return pixels;
     const existing = identities.get(pixels);
     if (existing) return existing;
     const ref: TileReference = { storageId: crypto.randomUUID(), byteLength: pixels.byteLength, ...(isRough(pixels) && { rough: true }) };
     identities.set(pixels, ref);
-    remember(ref.storageId, pixels, true);
+    remember(ref.storageId, pixels, true, stored);
     return ref;
   };
+  const capture = (pixels: TileData) => captureAs(pixels);
   const compressor = createTileCompressor();
   const storedShapes = createStoredShapes();
   /** Writes staged tiles and overviews, and with a `checkpoint` the drawing, its view and its `handoff`, if any. */
@@ -137,7 +141,10 @@ export async function createTileStore(name: string, budget = 64 * 1048576) {
       const dirty = [...cache].filter(([, entry]) => entry.dirty);
       const derived = [...overviewWrites];
       // Compressed before the transaction opens: one left waiting for other work commits early.
-      const storedTiles = await compressor.compress(dirty.map(([, entry]) => entry.pixels));
+      const unstored = dirty.filter(([, entry]) => !entry.stored);
+      const compressed = (await compressor.compress(unstored.map(([, entry]) => entry.pixels))).values();
+      compressions += unstored.length;
+      const storedTiles = dirty.map(([, { stored }]) => stored ?? compressed.next().value!);
       const storedOverviews = await compressor.compress(derived.map(([, { pixels }]) => pixels));
       const split = checkpoint && storedShapes.split(checkpoint);
       await new Promise<void>((resolve, reject) => {
@@ -178,6 +185,7 @@ export async function createTileStore(name: string, budget = 64 * 1048576) {
         const entry = cache.get(id);
         if (entry === saved && entry.dirty) {
           entry.dirty = false;
+          delete entry.stored;
           dirtyBytes -= entry.pixels.byteLength;
         }
       }
@@ -206,15 +214,15 @@ export async function createTileStore(name: string, budget = 64 * 1048576) {
     await link.granted;
     return link.files.readTile(id).catch(() => undefined);
   };
-  /** The stored bytes of version `id` from RAM or IndexedDB, compressed for the folder. */
+  /** The stored bytes of version `id` for the folder: from IndexedDB, which has it compressed, or else from RAM. */
   const storedTile = async (id: string) => {
-    const cached = cache.get(id);
-    if (cached) {
-      return compressTile(cached.pixels);
+    const record = await idbRequest<unknown>(db.transaction('tiles').objectStore('tiles').get(id));
+    if (record instanceof Uint8Array) {
+      return record;
     }
 
-    const record = await idbRequest<unknown>(db.transaction('tiles').objectStore('tiles').get(id));
-    return record instanceof Uint8Array ? record : undefined;
+    const cached = cache.get(id);
+    return cached && (cached.stored ?? compressTile(cached.pixels));
   };
   /** Whether IndexedDB holds version `id`. */
   const savedInDatabase = (id: string) =>
@@ -302,6 +310,8 @@ export async function createTileStore(name: string, budget = 64 * 1048576) {
   return {
     read,
     capture,
+    /** `capture` for pixels that are at hand as storage keeps them too, `stored` being what `compressTile` makes of them. */
+    captureStored: (pixels: Uint8Array, stored: Uint8Array) => captureAs(pixels, stored),
     ...(paintDebugEnabled ? {
       /** Fails the next document checkpoint and leaves its writes available to retry. */
       injectCheckpointFailure() {
@@ -556,6 +566,8 @@ export async function createTileStore(name: string, budget = 64 * 1048576) {
       dirtyBytes,
       reads,
       writes,
+      /** Tiles that had to be compressed to be written. */
+      compressions,
       pendingLoads: loading.size,
       overviewReads,
       overviewWrites: overviewSaved,

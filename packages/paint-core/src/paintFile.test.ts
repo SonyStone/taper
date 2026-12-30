@@ -3,6 +3,7 @@ import { defaultCamera } from './camera';
 import { createDocument } from './document';
 import { readPaintFile, writePaintFile } from './paintFile';
 import { encodeDocument, snapshotDocument } from './storage';
+import { restoreTile } from './tileCodec';
 import { packTile, unpackTile } from './tilePixels';
 
 describe('portable paged drawings', () => {
@@ -52,6 +53,46 @@ describe('portable paged drawings', () => {
     expect(loaded.layers).toHaveLength(2);
     expect(loaded.layers[0]!.tiles.get('0,0')).toBe(loaded.layers[1]!.tiles.get('0,0'));
     expect(loaded.layers[0]!.tiles.get('0,0')).toEqual(flat);
+  });
+  const several = (tiles: readonly Uint8Array[]) => {
+    const { active } = createDocument();
+    const layer = { ...active, tiles: new Map(tiles.map((tile, index) => [`${index},0`, tile])) };
+    return writePaintFile(snapshotDocument([layer], layer.id, defaultCamera()), async (pixels) => pixels as Uint8Array);
+  };
+  const striped = Array.from({ length: 30 }, (_, index) =>
+    Uint8Array.from({ length: 256 * 256 * 4 }, (_, at) => (at % 4 === 3 ? 255 : (at >> 10) % (index + 2)))
+  );
+  const packed = striped.map(packTile);
+  it('captures tiles in their order, as storage keeps them, and no other form as such', async () => {
+    const captured: Uint8Array[] = [];
+    const read = await readPaintFile(await several(packed), async (pixels, stored) => {
+      captured.push(pixels);
+      expect(Buffer.compare(await restoreTile(stored!), pixels)).toBe(0);
+      return pixels;
+    });
+    expect(captured.map((tile, index) => Buffer.compare(tile, packed[index]!))).toEqual(packed.map(() => 0));
+    expect(read.layers[0]!.tiles.get('17,0')).toBe(captured[17]);
+
+    // One that another build left unpacked is packed here, and its bytes in the file are then not those of storage.
+    const sparse = new Uint8Array(256 * 256 * 4).fill(200, 0, 4096);
+    await readPaintFile(await several([sparse]), async (pixels, stored) => {
+      expect(Buffer.compare(pixels, packTile(sparse))).toBe(0);
+      expect(pixels.byteLength).toBeLessThan(sparse.byteLength);
+      expect(stored).toBeUndefined();
+      return pixels;
+    });
+  });
+  it('stops at a damaged tile, and captures none from there on', async () => {
+    const bytes = new Uint8Array(await (await several(packed.slice(0, 12))).arrayBuffer());
+    const starts = [...bytes.keys()].filter((at) => String.fromCharCode(...bytes.subarray(at, at + 4)) === 'PZT1');
+    expect(starts).toHaveLength(12);
+    bytes.fill(0xff, starts[5]! + 8, starts[6]);
+    let captured = 0;
+    await expect(readPaintFile(new Blob([bytes]), async (pixels) => {
+      captured++;
+      return pixels;
+    })).rejects.toThrow();
+    expect(captured).toBe(5);
   });
   it('still reads version 3 drawings', async () => {
     const source = fixture();

@@ -3,7 +3,8 @@ import { packMaskTile, unpackMaskTile } from './layerMask';
 import { drawsShapes, type DocumentNode, type Layer } from './document';
 import type { SmartContents } from './smartObject';
 import { bytesAsText, decodeDocument, restoreDocument, type SavedDocument } from './storage';
-import { compressTile, restoreTile } from './tileCodec';
+import { readAhead } from './readAhead';
+import { compressTile, isCompressedTile, restoreTile } from './tileCodec';
 import { packTile, TILE_BYTES, unpackTile, type TileData } from './tilePixels';
 
 /**
@@ -136,13 +137,14 @@ export async function writePaintFile(
 
 /**
  * Reads a drawing of any version, one tile at a time, validating everything before the caller replaces the drawing.
- * `capture` may page validated pixels to disk; a tile shared by several layers is captured once and shared again.
+ * `capture` may page validated pixels to disk, and gets them as `compressTile` stores them where the file has them so; a
+ * tile shared by several layers is captured once and shared again.
  * `onLayer` gets every layer that shows from its tiles once these are captured, before the next.
  * Older binary and JSON files remain readable.
  */
 export async function readPaintFile(
   file: Blob,
-  capture: (pixels: Uint8Array) => Promise<TileData> = async (pixels) => pixels,
+  capture: (pixels: Uint8Array, stored?: Uint8Array) => Promise<TileData> = async (pixels) => pixels,
   onLayer?: (layer: Layer) => Promise<void>
 ): Promise<ReturnType<typeof restoreDocument>> {
   const prefix = new Uint8Array(await file.slice(0, 12).arrayBuffer());
@@ -208,7 +210,7 @@ export async function readPaintFile(
  * 4 metadata is a flat version 3 document, version 5 a version 4 one with folders, version 6 a version 5 one and
  * so on up to version 26, a version 25 one. A tile is validated as the plane that lists it, pixels or coverage.
  */
-async function readIndexed(file: Blob, version: 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26, capture: (pixels: Uint8Array) => Promise<TileData>, onLayer?: (layer: Layer) => Promise<void>) {
+async function readIndexed(file: Blob, version: 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26, capture: (pixels: Uint8Array, stored?: Uint8Array) => Promise<TileData>, onLayer?: (layer: Layer) => Promise<void>) {
   if (file.size < MAGIC_V4.byteLength + TRAILER_BYTES) throw new Error('Truncated drawing.');
   const trailer = new DataView(await file.slice(file.size - TRAILER_BYTES).arrayBuffer());
   const end = new Uint8Array(trailer.buffer, 12, 4);
@@ -255,17 +257,34 @@ async function readIndexed(file: Blob, version: 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 
   const readRange = createRangeReader(file, offset);
   /** Captured versions by index entry, for pixels and for coverage apart. */
   const captured = { pixels: new Map<number, TileData>(), coverage: new Map<number, TileData>() };
-  const load = async (tile: number, plane: keyof typeof captured) => {
-    let pixels = captured[plane].get(tile);
-    if (!pixels) {
-      const { offset: start, length: size, byteLength } = indexed.tiles[tile]!;
-      const packed = await restoreTile(await readRange(start, start + size));
-      if (packed.byteLength !== byteLength) throw new Error('A tile of the drawing is damaged.');
-      pixels = await capture(plane === 'pixels' ? packTile(unpackTile(packed)) : packMaskTile(unpackMaskTile(packed)));
-      captured[plane].set(tile, pixels);
-    }
+  const restored = async (tile: number) => {
+    const { offset: start, length: size, byteLength } = indexed.tiles[tile]!;
+    const stored = await readRange(start, start + size);
+    const packed = await restoreTile(stored);
+    if (packed.byteLength !== byteLength) throw new Error('A tile of the drawing is damaged.');
+    return { packed, stored };
+  };
+  /** Captures `tiles` in their order, while those after each are already being inflated. */
+  const loadAll = async function* (tiles: readonly number[], plane: keyof typeof captured) {
+    const next = readAhead(tiles.filter((tile) => !captured[plane].has(tile)), restored);
+    for (const tile of tiles) {
+      let pixels = captured[plane].get(tile);
+      if (!pixels) {
+        const { packed, stored } = await next(tile);
+        const own = plane === 'pixels' ? packTile(unpackTile(packed)) : packMaskTile(unpackMaskTile(packed));
+        // Tiles of an older build may be packed or stored otherwise than this one would.
+        pixels = await capture(own, isCompressedTile(stored) && sameBytes(own, packed) ? stored : undefined);
+        captured[plane].set(tile, pixels);
+      }
 
-    return pixels;
+      yield pixels;
+    }
+  };
+  const loadPlane = async (plane: Map<string, TileData>, listed: readonly { key: string; tile: number }[], kind: keyof typeof captured) => {
+    let index = 0;
+    for await (const pixels of loadAll(listed.map(({ tile }) => tile), kind)) {
+      plane.set(listed[index++]!.key, pixels);
+    }
   };
   /** Fills in `nodes`. Restoring puts them in canonical order, so the index is matched by id, which it has checked are unique. */
   const loadNodes = async (nodes: readonly DocumentNode[], layers: readonly IndexedLayer[], onLayer?: (layer: Layer) => Promise<void>) => {
@@ -273,7 +292,7 @@ async function readIndexed(file: Blob, version: 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 
     for (const node of nodes) {
       const listed = tilesOf.get(node.id)!;
       if (node.kind !== 'group') {
-        for (const { key, tile } of listed.tiles ?? []) node.tiles.set(key, await load(tile, 'pixels'));
+        await loadPlane(node.tiles, listed.tiles ?? [], 'pixels');
         // What is drawn from its shapes is shown without its pixels.
         if (node.tiles.size && !drawsShapes(node)) {
           await onLayer?.(node);
@@ -284,16 +303,14 @@ async function readIndexed(file: Blob, version: 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 
         // Coverage tiles of only `outside` are left out by `restoreDocument`; those listed are read.
         const kept = new Set(node.mask.tiles.keys());
         node.mask.tiles.clear();
-        for (const { key, tile } of listed.mask?.tiles ?? []) {
-          if (kept.has(key)) node.mask.tiles.set(key, await load(tile, 'coverage'));
-        }
+        await loadPlane(node.mask.tiles, (listed.mask?.tiles ?? []).filter(({ key }) => kept.has(key)), 'coverage');
       }
     }
   };
   const loadCut = async <Cut extends { pieces: readonly TileData[] }>(cut: Cut, pieces: readonly number[]): Promise<Cut> => {
     const loaded: TileData[] = [];
-    for (const tile of pieces) {
-      loaded.push(await load(tile, 'pixels'));
+    for await (const pixels of loadAll(pieces, 'pixels')) {
+      loaded.push(pixels);
     }
 
     return { ...cut, pieces: loaded };
@@ -342,7 +359,15 @@ async function readIndexed(file: Blob, version: 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 
 function createRangeReader(file: Blob, limit: number) {
   let windowStart = 0;
   let window = new Uint8Array(0);
-  return async (start: number, end: number) => {
+  let last: Promise<unknown> = Promise.resolve();
+  // One after another, however many are asked for at once: they share the window.
+  return (start: number, end: number): Promise<Uint8Array> => {
+    const range = last.then(() => read(start, end));
+    last = range.catch(() => {});
+    return range;
+  };
+
+  async function read(start: number, end: number) {
     if (start < windowStart || end > windowStart + window.byteLength) {
       windowStart = start;
       window = new Uint8Array(
@@ -351,7 +376,32 @@ function createRangeReader(file: Blob, limit: number) {
     }
 
     return window.slice(start - windowStart, end - windowStart);
-  };
+  }
+}
+
+/** Whether both hold the same bytes, a word at a time: this looks at every pixel of a file that is opened. */
+function sameBytes(a: Uint8Array, b: Uint8Array) {
+  if (a.byteLength !== b.byteLength) {
+    return false;
+  }
+
+  const [one, other] = [a, b].map((bytes) => {
+    const aligned = bytes.byteOffset % 4 ? bytes.slice() : bytes;
+    return new Uint32Array(aligned.buffer, aligned.byteOffset, aligned.byteLength >> 2);
+  }) as [Uint32Array, Uint32Array];
+  for (let index = 0; index < one.length; index++) {
+    if (one[index] !== other[index]) {
+      return false;
+    }
+  }
+
+  for (let index = one.length * 4; index < a.byteLength; index++) {
+    if (a[index] !== b[index]) {
+      return false;
+    }
+  }
+
+  return true;
 }
 
 /** A plane's tiles in the index: each key and the index entry holding its pixels. */

@@ -27,6 +27,7 @@ import { AreasControls } from '../../features/areas';
 import { ReshapeControls } from '../../features/reshape';
 import { ShapeGradientControls } from '../../features/shape-gradient';
 import { ShapeBar } from '../../features/shapes';
+import { RefiningNotice } from '../../features/stroke-layers';
 import { createKeyboardInset, isText, TextControls } from '../../features/text';
 import {
   createPaintSession,
@@ -1130,6 +1131,13 @@ export function LegoStudio(
                 </RegionBoundary>
                 <div class={styles.featureTokens}>
                   <LiveBadge live={session.document.live} left={canvasArea().left + 8} top={grid.pitch() + 16} />
+                  <RefiningNotice
+                    refining={session.document.engine.refining()}
+                    right={canvasArea().left + canvasArea().width - 8}
+                    top={grid.pitch() + 16}
+                    canUndo={session.document.engine.state().canUndo}
+                    onUndo={() => void services.operators.dispatch('history.undo', undefined, { source: 'session' })}
+                  />
                   <Show when={session.host.recorder.status() !== 'idle' || session.host.recorder.saved()}>
                     <RecordingControls recorder={session.host.recorder} />
                   </Show>

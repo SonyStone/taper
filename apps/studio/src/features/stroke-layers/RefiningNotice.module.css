@@ -1,12 +1,18 @@
 .place {
   position: absolute;
-  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
-  display: flex;
-  justify-content: center;
+  z-index: 80;
+  width: max-content;
+  transform: translateX(-100%);
   pointer-events: none;
+
+  /* One row: it comes and goes while the pen works. */
+  &.place.place > * {
+    flex-wrap: nowrap;
+    max-width: none;
+  }
 }
 
 .progress {
-  width: 96px;
+  width: 72px;
   accent-color: var(--bar-primary, #2779b5);
 }

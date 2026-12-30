@@ -11,7 +11,7 @@ it('comes up for strokes that take a while, counts them, and takes the change ba
   const [refining, setRefining] = createSignal<{ left: number; most: number } | undefined>(undefined);
   const undo = vi.fn();
   const host = document.body.appendChild(document.createElement('div'));
-  const dispose = render(() => <RefiningNotice refining={refining()} canUndo onUndo={undo} />, host);
+  const dispose = render(() => <RefiningNotice refining={refining()} right={500} top={10} canUndo onUndo={undo} />, host);
   const wait = (ms: number) => {
     flush();
     vi.advanceTimersByTime(ms);

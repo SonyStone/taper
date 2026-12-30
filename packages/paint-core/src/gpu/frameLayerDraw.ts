@@ -15,6 +15,8 @@ import { createShapesDraw } from './shapesDraw';
 import type { StrokeRaster } from './strokeRaster';
 import type { StrokeData } from './strokeState';
 import type { TargetView, ViewTexture, ViewTextures } from './targetView';
+import type { TileData } from '../tilePixels';
+import { readAhead } from './readAhead';
 import type { TileResidency } from './tileResidency';
 import { clearAttachment, MAX_RESIDENT_TILES, tileCoordinates, tileId, transmittanceBlend, type createMipmapEnsurer } from './tileTextures';
 import { visibleTileKeys } from './visibleTileKeys';
@@ -380,6 +382,17 @@ export function createFrameLayerDraw(
       stroke.tail.size && !exact ? 8 : 64,
       Math.max(1, options.cacheTiles ?? MAX_RESIDENT_TILES)
     );
+    // What the loop will wait for is read ahead of it: storage answers many reads in about the time of one.
+    const readSource = readAhead(
+      visible.flatMap((key): TileData[] => {
+        const id = tileId(layer.id, key);
+        const source = layer.tiles.get(key);
+        return !source || source instanceof Uint8Array || stroke.tiles.has(id) || residency.get(id) || displayCache.holds(id, source, camera.zoom * scale)
+          ? []
+          : [source];
+      }),
+      async (source: TileData) => (await residency.readTile(source))!
+    );
     for (let offset = 0; offset < visible.length; offset += batchSize) {
       const keys = visible.slice(offset, offset + batchSize);
       const batch = [];
@@ -404,8 +417,8 @@ export function createFrameLayerDraw(
         const coverage = isMaskPlane(layer) && !snapshot?.output;
         const pixels = async () =>
           coverage
-            ? maskCoverage(await residency.readTile(source), layer.maskOf.outside)
-            : (await residency.readTile(source))!;
+            ? maskCoverage(await readSource(source), layer.maskOf.outside)
+            : readSource(source);
         // Presenting a frame must not reorder the brush's working set in viewport traversal order.
         // A tail still needs a full-resolution tile and may load one on a miss.
         let tile = resident ?? (

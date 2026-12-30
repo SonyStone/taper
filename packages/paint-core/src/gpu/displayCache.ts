@@ -45,7 +45,7 @@ export function createDisplayCache(
   };
   const find = (id: string, version: TileData, scale: number, beforeInvalidate?: (source: TgpuTexture) => void) => {
     const entry = entries.get(id);
-    const level = Math.max(0, Math.min(8, Math.floor(-Math.log2(scale))));
+    const level = levelOf(scale);
     if (!entry) return undefined;
     if (entry.version !== version || entry.level > level) {
       beforeInvalidate?.(entry.texture);
@@ -61,6 +61,11 @@ export function createDisplayCache(
      * beforeInvalidate receives the texture before destruction, so callers can submit its encoded readers.
      */
     find,
+    /** Whether `find` would give an entry; tells so without touching any. */
+    holds(id: string, version: TileData, scale: number) {
+      const entry = entries.get(id);
+      return !!entry && entry.version === version && entry.level <= levelOf(scale);
+    },
     /** Reuses immutable snapshots; zooming in replaces a coarse entry before drawing it.
      * Reduced entries include the current view's mip levels. Further minification extends them on demand.
      * beforeInvalidate runs before replacement/eviction; uploading a fresh texture does not invalidate readers.
@@ -76,7 +81,7 @@ export function createDisplayCache(
       /** Borrow the current display batch until its next flush. Frames must be submitted in order. */
       frame?: ReturnType<typeof commandBatch>
     ) {
-      const level = Math.max(0, Math.min(8, Math.floor(-Math.log2(scale))));
+      const level = levelOf(scale);
       let entry = find(id, version, scale, beforeInvalidate);
       if (entry) return entry;
       const required = entryBytes(level, format);
@@ -184,6 +189,11 @@ export function createDisplayCache(
 export type DisplayFormat = 'rgba8unorm' | 'r8unorm';
 
 const bytesPerPixel: Record<DisplayFormat, number> = { rgba8unorm: 4, r8unorm: 1 };
+
+/** How far a tile shown at `scale` may be reduced. */
+function levelOf(scale: number) {
+  return Math.max(0, Math.min(8, Math.floor(-Math.log2(scale))));
+}
 
 /** Bytes of an entry reduced by `level`, with its mip chain. */
 function entryBytes(level: number, format: DisplayFormat) {

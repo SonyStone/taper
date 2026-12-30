@@ -58,3 +58,47 @@ it('presents resident ink without promoting tiles in viewport order or waiting f
   await frame(250).drawLayer(layer);
   expect(first.camera.write).toHaveBeenCalledTimes(4);
 });
+
+it('reads the committed tiles of a layer ahead of drawing them, but for those that are at hand', async () => {
+  const keys = Array.from({ length: 30 }, (_, x) => `${x},0`);
+  const layer: Layer = {
+    id: 'ink', name: 'Ink', visible: true, opacity: 1, blend: 'normal',
+    tiles: new Map(keys.map((key) => [key, { storageId: key, byteLength: 4 }]))
+  };
+  const tile = { camera: { write: vi.fn() }, viewGroup: {} };
+  let [reading, most] = [0, 0];
+  const readTile = vi.fn(async (_tile: unknown) => {
+    most = Math.max(most, ++reading);
+    await new Promise((resolve) => setTimeout(resolve, 1));
+    reading--;
+    return new Uint8Array(4);
+  });
+  const pass = { setPipeline: vi.fn(), setBindGroup: vi.fn(), draw: vi.fn(), setScissorRect: vi.fn(), end: vi.fn() };
+  const drawn: string[] = [];
+  const held = 'ink/3,0';
+  type Inputs = Parameters<typeof createFrameLayerDraw>;
+  const sources = createFrameLayerDraw(
+    { createRenderPipeline: () => ({}), unwrap: (value: unknown) => value } as unknown as Inputs[0],
+    {
+      stroke: { tiles: new Map(), tail: new Map() },
+      residency: { get: () => undefined, awaitSnapshots: async () => {}, readTile },
+      displayCache: {
+        holds: (id: string) => id === held,
+        find: (id: string) => (id === held ? tile : undefined),
+        get: (id: string) => (drawn.push(id), tile)
+      },
+      floating: { layerId: () => undefined }, smoothPixels: () => true
+    } as unknown as Inputs[1],
+    {}, { sourceTileDraws: 0, previewTileDraws: 0 }
+  );
+  const size = { width: 30 * 256, height: 256 };
+  await sources(
+    { encoder: () => ({ beginRenderPass: () => pass }), flush: () => {} } as unknown as Parameters<typeof sources>[0],
+    size as Parameters<typeof sources>[1], { x: 0, y: 0, ...size },
+    { x: 15 * 256, y: 128, zoom: 1, angle: 0, mirrored: false }, size, 1, true, undefined, false
+  ).drawLayer(layer);
+  // They are drawn in their order all the same.
+  expect(drawn).toEqual(keys.map((key) => `ink/${key}`).filter((id) => id !== held));
+  expect(readTile).toHaveBeenCalledTimes(29);
+  expect(most).toBe(16);
+});

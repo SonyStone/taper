@@ -12,6 +12,7 @@ import {
   type EngineHandoff,
   type SavedDocument
 } from './storage';
+import { createStoredShapes, joinShapes, shapeKeys } from './storedShapes';
 import { compressTile, restoreTile } from './tileCodec';
 import { createTileCompressor } from './tileCompressor';
 import { isRough, packTile, TILE_BYTES, type TileData, type TileReference } from './tilePixels';
@@ -129,14 +130,16 @@ export async function createTileStore(name: string, budget = 64 * 1048576) {
     return ref;
   };
   const compressor = createTileCompressor();
+  const storedShapes = createStoredShapes();
   /** Writes staged tiles and overviews, and with a `checkpoint` the drawing, its view and its `handoff`, if any. */
-  const flush = (checkpoint?: { camera: Camera }, handoff?: EngineHandoff) => {
+  const flush = (checkpoint?: ReturnType<typeof checkpointDocument>, handoff?: EngineHandoff) => {
     const task = queue.run(async () => {
       const dirty = [...cache].filter(([, entry]) => entry.dirty);
       const derived = [...overviewWrites];
       // Compressed before the transaction opens: one left waiting for other work commits early.
       const storedTiles = await compressor.compress(dirty.map(([, entry]) => entry.pixels));
       const storedOverviews = await compressor.compress(derived.map(([, { pixels }]) => pixels));
+      const split = checkpoint && storedShapes.split(checkpoint);
       await new Promise<void>((resolve, reject) => {
         if (paintDebugEnabled && checkpoint && failNextCheckpoint) {
           failNextCheckpoint = false;
@@ -150,8 +153,10 @@ export async function createTileStore(name: string, budget = 64 * 1048576) {
           tx.objectStore('overviews').put(stored, key);
           tx.objectStore('overviewIndex').put({ bytes: stored.byteLength, touched: Date.now(), parts } satisfies OverviewRecord, key);
         });
-        if (checkpoint) {
-          tx.objectStore('documents').put(checkpoint, 'current');
+        if (checkpoint && split) {
+          split.put.forEach(([id, shape]) => tx.objectStore('documents').put(shape, id));
+          split.remove.forEach((id) => tx.objectStore('documents').delete(id));
+          tx.objectStore('documents').put(split.checkpoint, 'current');
           tx.objectStore('documents').put(snapshotView(checkpoint.camera), 'view');
           // A handoff continues only the checkpoint it was written with.
           if (handoff) {
@@ -168,6 +173,7 @@ export async function createTileStore(name: string, budget = 64 * 1048576) {
         tx.oncomplete = () => resolve();
         tx.onabort = tx.onerror = () => reject(tx.error ?? new Error('Tile checkpoint failed.'));
       });
+      split?.written();
       for (const [id, saved] of dirty) {
         const entry = cache.get(id);
         if (entry === saved && entry.dirty) {
@@ -351,14 +357,13 @@ export async function createTileStore(name: string, budget = 64 * 1048576) {
 
     /** Restores the checkpoint, with the newer camera from the separate view record when one is valid. */
     async load() {
-      const [value, view, handoff] = await new Promise<[unknown, unknown, unknown]>((resolve, reject) => {
-        const store = db.transaction('documents').objectStore('documents');
-        const current = store.get('current');
-        const view = store.get('view');
-        const handoff = store.get('handoff');
-        handoff.onsuccess = () => resolve([current.result, view.result, handoff.result]);
-        current.onerror = view.onerror = handoff.onerror = () => reject(current.error ?? view.error ?? handoff.error);
-      });
+      const store = db.transaction('documents').objectStore('documents');
+      // Asked for together, so that all answers are of one moment.
+      const [stored, view, handoff, shapes] = await Promise.all([
+        idbRequest<unknown>(store.get('current')), idbRequest<unknown>(store.get('view')), idbRequest<unknown>(store.get('handoff')),
+        readShapes(store)
+      ]);
+      const value = joinShapes(stored, shapes);
       if (value && typeof value === 'object' && 'overviewKeys' in value && Array.isArray(value.overviewKeys))
         protectedOverviews = new Set(value.overviewKeys.filter((key): key is string => typeof key === 'string'));
       if (value === undefined) {
@@ -371,6 +376,7 @@ export async function createTileStore(name: string, budget = 64 * 1048576) {
       }
 
       const document = restoreDocument(value);
+      storedShapes.adopt(stored, shapes, document);
       return { ...document, camera: restoreView(view) ?? document.camera, handoff: restoreHandoff(handoff) };
     },
     /** Removes unreachable historical versions and the overviews made of them after a checkpoint.
@@ -598,6 +604,14 @@ export async function readLinkedFolder(name: string): Promise<FileSystemDirector
   } finally {
     db.close();
   }
+}
+
+/** The shapes stored beside a checkpoint in the store `documents`, by number. */
+export async function readShapes(documents: IDBObjectStore): Promise<Map<number, unknown>> {
+  const [keys, shapes] = await Promise.all([
+    idbRequest(documents.getAllKeys(shapeKeys())), idbRequest<unknown[]>(documents.getAll(shapeKeys()))
+  ]);
+  return new Map(keys.map((key, index) => [Number(key), shapes[index]]));
 }
 
 /** What the index knows of a stored overview. Those of older versions of Paint do not tell their `parts`. */

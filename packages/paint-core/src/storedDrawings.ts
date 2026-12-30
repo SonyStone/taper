@@ -1,4 +1,4 @@
-import { checkpointTiles, openTileDatabase } from './tileStore';
+import { checkpointTiles, openTileDatabase, readShapes } from './tileStore';
 import { idbRequest } from './idbRequest';
 import { lockStorage } from './storageLock';
 
@@ -14,9 +14,10 @@ export async function copyStoredDrawing(from: string, to: string): Promise<void>
     const documents = reading.objectStore('documents');
     const tiles = reading.objectStore('tiles');
     // Asked for together, so that the transaction stays open and all answers are of one moment.
-    const [current, view, keys] = await Promise.all([
+    const [current, view, shapes, keys] = await Promise.all([
       idbRequest<unknown>(documents.get('current')),
       idbRequest<unknown>(documents.get('view')),
+      readShapes(documents),
       idbRequest(tiles.getAllKeys())
     ]);
     if (current === undefined) {
@@ -43,7 +44,7 @@ export async function copyStoredDrawing(from: string, to: string): Promise<void>
       }
 
       // Last, so that a copy cut short is no drawing.
-      await write(target, 'documents', [['current', current], ...(view === undefined ? [] : [['view', view] as const])]);
+      await write(target, 'documents', [...shapes, ['current', current], ...(view === undefined ? [] : [['view', view] as const])]);
     } finally {
       target.close();
     }
@@ -75,7 +76,7 @@ export async function deleteStoredDrawing(name: string, waitMs = 5000): Promise<
 /** Tiles in one batch: up to 64 of them, each at most 256 KB. */
 const copiedAtOnce = 64;
 
-function write(db: IDBDatabase, store: string, entries: readonly (readonly [string, unknown])[]) {
+function write(db: IDBDatabase, store: string, entries: readonly (readonly [string | number, unknown])[]) {
   return new Promise<void>((resolve, reject) => {
     const tx = db.transaction(store, 'readwrite');
     for (const [key, value] of entries) {

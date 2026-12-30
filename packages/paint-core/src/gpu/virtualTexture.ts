@@ -56,7 +56,7 @@ export function createVirtualTexture(
   const pages = createVirtualPages(read, undefined, storage, work);
   const entries = new Map<string, { page: VirtualPage; token: string; slot: number; used: number }>();
   let coverageLayers: readonly Layer[] | undefined;
-  /** Whether that coverage has room; see `streams`. */
+  /** See `streams`. */
   let streaming = true;
   let coverage: VirtualPage[] = [];
   let pinned = new Set<string>();
@@ -236,17 +236,28 @@ export function createVirtualTexture(
       const count = Math.max(1, visible.length);
       // Past some number of layers each has a coarser one, so that all of them have one.
       const share = Math.max(1, Math.min(Math.max(leastOverview, Math.floor(bankPages / 4 / count)), Math.floor(coverageRoom / count)));
-      coverage = visible.flatMap((layer) => pages.overview(layer.id, share));
-      streaming = coverage.length <= coverageRoom;
-      if (!streaming) {
+      const overviews = visible.map((layer) => pages.overview(layer.id, share));
+      coverage = overviews.flat();
+      if (coverage.length > coverageRoom) {
+        // Layers around the origin take four pages at any level. The atlas is for what the views show of them, and only
+        // what that leaves for coarse views: the layers without one show as soon as their pages are in.
+        const left = maxBanks * bankPages - leastOverview * count;
+        streaming = left >= 0;
         coverage = [];
+        for (const overview of overviews) {
+          if (coverage.length + overview.length <= left) {
+            coverage.push(...overview);
+          }
+        }
+      } else {
+        streaming = true;
       }
 
       pinned = new Set(coverage.map(id));
     }
   };
 
-  /** Whether the atlas has room for a coarse view of every visible layer; otherwise layers are drawn from their tiles. */
+  /** Whether the atlas has room for what a view shows of every visible layer at its coarsest; otherwise layers are drawn from their tiles. */
   function streams(layers: readonly Layer[]) {
     sync(layers);
     return streaming;

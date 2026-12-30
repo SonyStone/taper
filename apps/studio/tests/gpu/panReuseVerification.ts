@@ -123,19 +123,25 @@ export async function verifyPageLoading(report: (message: string) => void) {
  * their tiles read anew for each frame, and look as an exact render does as long as each has room for its few pages.
  */
 export async function verifyManyLayers(report: (message: string) => void) {
+  await showLayers(400, 1, report);
+  // Four pages of every level meet at the origin.
+  await showLayers(300, -1, report);
+}
+
+/** `count` layers, each on the tiles from `corner` on. */
+async function showLayers(count: number, corner: 1 | -1, report: (message: string) => void) {
   const doc = createDocument();
-  const count = 400;
   for (let index = 0; index < count; index++) {
     if (index) {
       doc.changeLayer({ type: 'add' });
     }
 
-    paint(doc, doc.activeId, [index % 256, (index * 7) % 256, 90], (x, y) => ((x >> 5) + (y >> 5) + index) % 9 ? 0 : 120, [`${1 + (index % 3)},${1 + (index % 2)}`]);
+    paint(doc, doc.activeId, [index % 256, (index * 7) % 256, 90], (x, y) => ((x >> 5) + (y >> 5) + index) % 9 ? 0 : 120, corner > 0 ? [`${1 + (index % 3)},${1 + (index % 2)}`] : ['-1,-1', '0,-1', '-1,0', '0,0']);
   }
 
   const view = await open();
   try {
-    let camera: Camera = { x: 520, y: 500, zoom: 1, angle: 0, mirrored: false };
+    let camera: Camera = { x: corner > 0 ? 520 : 8, y: corner > 0 ? 500 : -12, zoom: 1, angle: 0, mirrored: false };
     await view.settle(doc.layers, camera);
     camera = { ...camera, x: camera.x + 6 };
     await view.render(doc.layers, camera);
@@ -147,7 +153,7 @@ export async function verifyManyLayers(report: (message: string) => void) {
     const shown = await view.pixels();
     await view.render(doc.layers, camera, true);
     const difference = largest(shown, await view.pixels());
-    const message = `${count} layers: ${sourceTileDraws} tiles drawn of their own, a step to the side draws ${(step * 100).toFixed(1)}% of the view, ${difference} from an exact render`;
+    const message = `${count} layers${corner > 0 ? '' : ' around the origin'}: ${sourceTileDraws} tiles drawn of their own, a step to the side draws ${(step * 100).toFixed(1)}% of the view, ${difference} from an exact render`;
     report(message);
     if (sourceTileDraws || previewTileDraws || step > 0.1 || difference > 1) {
       throw new Error(message);

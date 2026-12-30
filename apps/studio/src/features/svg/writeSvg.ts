@@ -1,11 +1,15 @@
 import { dashPattern } from '@taperpaint/core/vectorDashes';
 import { isGradient, movedPaint, type Gradient, type Paint } from '@taperpaint/core/vectorPaint';
-import { filledParts, invertMatrix, miterLimit, placedLines, placedOutline, shapeBounds, strokeBand, type VectorGeometry, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { filledParts, invertMatrix, miterLimit, placedLines, placedOutline, shapeBounds, strokeBand, type ShapeMatrix, type VectorGeometry, type VectorShape } from '@taperpaint/core/vectorShapes';
 import { outlineData, pathData } from '@taperpaint/core/vectorTiles';
 import { createLineWidths } from '@taperpaint/core/vectorWidths';
 
 /** A layer of shapes to write, bottom to top; `blend` is one of the drawing's blend modes. */
-export type SvgLayer = { name: string; opacity: number; blend: string; shapes: readonly VectorShape[] };
+export type SvgLayer = {
+  name: string; opacity: number; blend: string; shapes: readonly VectorShape[];
+  /** What it shows in place of shapes: a picture as a `data:` URL, whose (x, y) lies where `matrix` has it. */
+  picture?: { href: string; width: number; height: number; matrix: ShapeMatrix } | undefined;
+};
 
 /**
  * `layers` as an SVG file, a group for each. It shows `area`, or else all of what the shapes paint. Rectangles and
@@ -16,12 +20,12 @@ export type SvgLayer = { name: string; opacity: number; blend: string; shapes: r
 export function writeSvg(
   layers: readonly SvgLayer[], area?: { left: number; top: number; width: number; height: number }, bands: ReadonlyMap<VectorShape, VectorGeometry> = new Map()
 ): string {
-  const { left, top, width, height } = area ?? around(layers.flatMap(({ shapes }) => shapes));
+  const { left, top, width, height } = area ?? around(layers.flatMap(({ shapes, picture }) => [...shapes, ...(picture ? [boxOf(picture)] : [])]));
   const gradients: string[] = [];
-  const groups = layers.map(({ name, opacity, blend, shapes }) => element('g', {
+  const groups = layers.map(({ name, opacity, blend, shapes, picture }) => element('g', {
     id: name || undefined, opacity: opacity < 1 ? number(opacity) : undefined,
     style: cssBlends.has(blend) ? `mix-blend-mode:${blend}` : undefined
-  }, shapes.map((shape) => shapeElement(shape, paintName, bands.get(shape))).join('')));
+  }, (picture ? pictureElement(picture) : '') + shapes.map((shape) => shapeElement(shape, paintName, bands.get(shape))).join('')));
   return `${element('svg', {
     xmlns: 'http://www.w3.org/2000/svg', width: number(width), height: number(height),
     viewBox: [left, top, width, height].map(number).join(' ')
@@ -37,6 +41,16 @@ export function writeSvg(
     gradients.push(gradientElement(id, paint));
     return `url(#${id})`;
   }
+}
+
+function pictureElement({ href, width, height, matrix }: NonNullable<SvgLayer['picture']>): string {
+  // Of a small picture shown large a thousandth of a pixel would add up.
+  const transform = `matrix(${matrix.map((value) => String(Number(value.toPrecision(9)))).join(' ')})`;
+  return element('image', { width: String(width), height: String(height), preserveAspectRatio: 'none', transform, href });
+}
+
+function boxOf({ width, height, matrix }: NonNullable<SvgLayer['picture']>): VectorShape {
+  return { id: '', geometry: { kind: 'rect', width, height }, matrix, fill: '#000000' };
 }
 
 function shapeElement(shape: VectorShape, paintName: (paint: Paint) => string, band?: VectorGeometry): string {

@@ -4,8 +4,8 @@ import type { VectorNode } from '@taperpaint/core/vectorShapes';
 /** One line of a path. */
 export type SvgLine = { closed: boolean; nodes: VectorNode[] };
 
-/** The lines that SVG path data draws, their curves made cubic. Throws for data that is no path. */
-export function readPathData(data: string): SvgLine[] {
+/** The lines that SVG path data draws, their curves made cubic. Throws for data that is no path, unless `asFar` as it is one will do. */
+export function readPathData(data: string, asFar = false): SvgLine[] {
   const lines: SvgLine[] = [];
   let at: Point = { x: 0, y: 0 };
   let start = at;
@@ -36,7 +36,7 @@ export function readPathData(data: string): SvgLine[] {
     pulled = { kind: 'Q', point: pull };
   };
 
-  for (const { name, values } of commandsOf(data)) {
+  for (const { name, values } of asFar ? soundOnes(data) : commandsOf(data)) {
     const relative = name === name.toLowerCase();
     const number = (index: number) => values[index]!;
     const point = (index: number): Point => ({ x: number(index) + (relative ? at.x : 0), y: number(index + 1) + (relative ? at.y : 0) });
@@ -100,6 +100,15 @@ export function readPathData(data: string): SvgLine[] {
   }
 
   return lines;
+}
+
+/** The commands of path data up to the first that is broken, which browsers draw. */
+function* soundOnes(data: string): Iterable<{ name: string; values: number[] }> {
+  try {
+    yield* commandsOf(data);
+  } catch {
+    // The rest is not shown.
+  }
 }
 
 /** The commands of path data, each with its name and its numbers. One that goes on without a name has that of the one before. */

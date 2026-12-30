@@ -485,8 +485,8 @@ async function runEdit(runtime: EditRuntime, command: Command<'edit'>, op: EditT
       }
 
       reverted = document.amendLatest(edits.lastEdit.historyId, result.changes, result.layer, result.content);
-    } else if (result.changes.length || result.layer || result.content) {
-      document.commit(result.changes, result.layer, result.content, result.hides);
+    } else if (result.changes.length || result.layer || result.layers || result.content) {
+      document.commit(result.changes, result.layers ?? result.layer, result.content, result.hides);
     }
     edits.editStates.set(edit.id, editState);
   } catch (error) {

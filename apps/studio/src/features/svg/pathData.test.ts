@@ -28,6 +28,9 @@ it('closes lines, goes on from their start, and turns arcs into curves', () => {
   for (const broken of ['M0 0 L oops', 'M0 0 L1', 'M0 0 z 5 5', 'M0 0z5 5', 'M0 0 a1 1 0 2 0 5 5', '5 5']) {
     expect(() => readPathData(broken), broken).toThrow();
   }
+
+  // Browsers draw what comes before.
+  expect(readPathData('M0 0h10 L oops M5 5h1', true)).toEqual([{ closed: false, nodes: [{ x: 0, y: 0 }, { x: 10, y: 0 }] }]);
 });
 
 it('reads numbers written close together, and arcs of turned and too small ellipses', () => {

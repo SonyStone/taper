@@ -33,6 +33,16 @@ it('joins the dash that a closed line begins in with the one it ends in, and lea
   expect(dashes(square, true, { pattern: [30, 40] })).toEqual(['0,0 10,0 10,10 0,10']);
 });
 
+it('gives a dot on a corner the direction of one side, however the lengths before it are rounded', () => {
+  const third = 100 / 3;
+  const ring = line(straight(0, 0, third, 0), straight(third, 0, third, third), straight(third, third, 0, third), straight(0, third, 0, 0));
+  const dots = dashesOf({ parts: ring, closed: true }, createLineWidths(ring, [], true), { pattern: [0, third / 7] }, 1);
+  expect(dots).toHaveLength(28);
+  for (const { parts } of dots) {
+    expect(parts.every(({ curve: [from, , , to] }) => Math.hypot(to.x - from.x, to.y - from.y) > 1e-6)).toBe(true);
+  }
+});
+
 it('makes the pattern fit: a whole number of times around a closed line, and from end to end of an open one', () => {
   const lengths = (parts: LinePart[], closed: boolean, pattern: number[]) => {
     const along = createLineWidths(parts, [], closed);

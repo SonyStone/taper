@@ -306,6 +306,30 @@ describe('folders in the document', () => {
     expect(outline(doc.nodes)).toEqual([...initial.slice(0, 4), 'Pasted', 'Top']);
   });
 
+  it('adds folders with their layers and masks in one step', () => {
+    const { doc, ids } = folderDocument();
+    doc.changeLayer({ type: 'select', id: ids.a });
+    const look = { visible: true, opacity: 1, blend: 'normal' as const };
+    const mask = { id: 'mask', outside: 0, enabled: true, linked: true, inverted: false };
+    const pixels = new Uint8Array(TILE_BYTES).fill(1);
+    const before = outline(doc.nodes);
+    doc.commit([
+      { layerId: 'low', key: '0,0', before: undefined, after: pixels }, { layerId: 'mask', key: '0,0', before: undefined, after: new Uint8Array(TILE_BYTES / 4).fill(9) }
+    ], [
+      { ...look, kind: 'group', id: 'file', name: 'File' }, { ...look, id: 'low', name: 'Low', parentId: 'file' },
+      { ...look, kind: 'group', id: 'inner', name: 'Inner', parentId: 'file', mask }, { ...look, id: 'high', name: 'High', parentId: 'inner' }
+    ]);
+    const added = outline(doc.nodes).filter((name) => !before.includes(name));
+    expect(added.map((name) => name.split('/').slice(-2).join('/'))).toEqual(['File/Low', 'Inner/High', 'File/Inner', expect.stringMatching(/File$/)]);
+    expect(doc.nodes.find(({ id }) => id === 'inner')!.mask!.tiles.size).toBe(1);
+    expect(doc.activeId).toBe('high');
+    doc.undo();
+    expect(outline(doc.nodes)).toEqual(before);
+    doc.redo();
+    expect(doc.nodes.find(({ id }) => id === 'inner')!.mask!.tiles.size).toBe(1);
+    expect(() => doc.commit([{ layerId: 'x', key: '0,0', before: undefined, after: pixels }], [{ ...look, id: 'x', name: 'X' }, { ...look, id: 'low', name: 'Again' }])).toThrow('Cannot add');
+  });
+
   it('hides the layer that a new one stands in for, in the same step', () => {
     const { doc, ids } = folderDocument();
     doc.changeLayer({ type: 'select', id: ids.a });

@@ -1,5 +1,5 @@
 import type { ShapeMatrix, VectorShape } from '../vectorShapes';
-import type { HistoryStep, Layer, LayerContent, LayerMask, RasterInfo, TileChange } from '../document';
+import type { HistoryStep, Layer, LayerContent, LayerInfo, LayerMask, RasterInfo, TileChange } from '../document';
 import type { FloatingPixels } from '../gpu/floatingPixels';
 import type { ResampleTiles } from '../gpu/resampleTiles';
 import type { ShownLayer } from '../layerTree';
@@ -250,6 +250,8 @@ export type DocumentEditResult = {
   /** Optional coarse image. The runtime checks every tile identity before using it. */
   overview?: PreparedOverview;
   layer?: RasterInfo;
+  /** Adds several layers and folders in place of `layer`, their masks included; see `commit` of the document. */
+  layers?: readonly LayerInfo[];
   /** The layer that `layer` stands in for, which no longer shows, in the same step. */
   hides?: string;
   /** Files for the smart objects this edit adds, by id; see the document's `pictures`. */

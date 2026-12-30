@@ -13,7 +13,7 @@ const file = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3
   <circle cx="90" cy="20" r="5" fill="url(#fade)" stroke="url(#down)" stroke-width="1"/>
   <rect x="70" y="35" width="20" height="10" fill="url(#glow)"/>
   <path d="M10 45h30" fill="none" stroke="black" stroke-width="2"/>
-  <text x="5" y="5">Hi</text>
+  <image x="5" y="5" width="5" height="5" href="elsewhere.png"/>
   <script>window.top.scripted = 1</script>
 </svg>`;
 
@@ -21,7 +21,7 @@ test('an SVG becomes a layer of shapes as a browser shows it, says what it lacks
   const { page } = paint;
   await paint.goto();
   await place(paint, 'Icons.svg', file);
-  await expect(page.getByText('Some of this SVG looks different, since shapes have no text.')).toBeVisible();
+  await expect(page.getByText('Some of this SVG looks different, since Taper has no pictures that are not in the file.')).toBeVisible();
   const [layer] = (await layers(paint)).filter(({ shapes }) => shapes);
   const [first] = layer!.shapes!;
   const corner = { x: first!.matrix[4] - 20, y: first!.matrix[5] - 20 };
@@ -76,12 +76,12 @@ test('an SVG becomes a layer of shapes as a browser shows it, says what it lacks
 
 test('a file that is no SVG or shows nothing says so and changes nothing', async ({ paint }) => {
   const { page } = paint;
-  const messages = ['This file is not an SVG that Taper can read.', 'Taper cannot show anything of this SVG. It has text.'];
+  const messages = ['This file is not an SVG that Taper can read.', 'Taper cannot show anything of this SVG. It has pictures that are not in the file.'];
   paint.expectErrors(messages.map((message) => ({ message })));
   await paint.goto();
   await place(paint, 'broken.svg', '<svg xmlns="http://www.w3.org/2000/svg"><g>');
   await expect(page.getByText(messages[0]!)).toBeVisible();
-  await place(paint, 'words.svg', '<svg xmlns="http://www.w3.org/2000/svg"><text>Hi</text></svg>');
+  await place(paint, 'away.svg', '<svg xmlns="http://www.w3.org/2000/svg"><image href="elsewhere.png" width="9" height="9"/></svg>');
   await expect(page.getByText(messages[1]!)).toBeVisible();
   expect((await layers(paint)).filter(({ shapes }) => shapes)).toEqual([]);
 });
@@ -134,6 +134,170 @@ test('dashes of an SVG show as a browser has them, are written again, and change
   await expect.poll(async () => (await dashes())[0]).toBeUndefined();
 });
 
+/** Files of 200 by 200 pixels, each with what the reader once had wrong or takes another way with. */
+const looks: Record<string, string> = {
+  'cut shapes and lines': `<clipPath id="c"><circle cx="100" cy="100" r="70"/></clipPath>
+    <g clip-path="url(#c)"><rect width="100" height="200" fill="teal"/><path d="M0 60h200" stroke="orange" stroke-width="20"/><rect x="90" y="90" width="20" height="20"/></g>`,
+  'views within the file': `<svg x="20" y="20" width="100" height="60" viewBox="0 0 10 10" preserveAspectRatio="xMidYMid slice"><circle cx="5" cy="5" r="6" fill="purple"/></svg>
+    <symbol id="s" viewBox="0 0 10 10"><rect x="-5" width="10" height="10" fill="green"/></symbol><use href="#s" x="120" y="100" width="60" height="60"/>`,
+  'groups that let through': '<g opacity="0.5"><circle cx="80" cy="100" r="50" fill="red"/><circle cx="120" cy="100" r="50" fill="blue"/></g>',
+  'groups that blend apart': `<rect width="200" height="100" fill="gold"/><g style="isolation:isolate"><rect x="20" y="20" width="100" height="160" fill="cyan"/>
+    <rect x="60" y="40" width="120" height="120" fill="#f8a" style="mix-blend-mode:multiply"/></g>`,
+  masks: `<linearGradient id="g"><stop stop-color="white"/><stop offset="1" stop-color="black"/></linearGradient><mask id="m"><rect width="200" height="200" fill="url(#g)"/></mask>
+    <mask id="o" style="mask-type:alpha"><path d="M20 110h60v60h-60z"/></mask>
+    <rect y="20" width="200" height="60" fill="navy" mask="url(#m)"/><rect y="100" width="200" height="90" fill="green" mask="url(#o)"/>`,
+  'clips and masks at once': `<linearGradient id="g"><stop stop-color="white"/><stop offset="1" stop-color="black"/></linearGradient><mask id="m"><rect width="200" height="200" fill="url(#g)"/></mask>
+    <rect width="200" height="200" fill="navy" mask="url(#m)" style="clip-path:polygon(0 0, 100% 0, 50% 100%)"/>`,
+  'shadows and blurs': `<filter id="f" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="8" dy="8" stdDeviation="5" flood-color="black"/></filter>
+    <filter id="b" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="6"/></filter>
+    <rect x="20" y="20" width="60" height="60" fill="tomato" filter="url(#f)"/><circle cx="140" cy="140" r="30" fill="green" filter="url(#b)"/>`,
+  patterns: `<pattern id="p" width="20" height="20" patternUnits="userSpaceOnUse"><rect width="10" height="10" fill="red"/></pattern><circle cx="100" cy="100" r="80" fill="url(#p)"/>`,
+  'gradients that go on': `<linearGradient id="l" gradientUnits="userSpaceOnUse" x1="60" x2="100" spreadMethod="reflect"><stop stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient>
+    <radialGradient id="r" r="0.2" spreadMethod="repeat"><stop stop-color="white"/><stop offset="1" stop-color="black"/></radialGradient>
+    <rect width="200" height="90" fill="url(#l)"/><rect y="100" width="200" height="100" fill="url(#r)"/>`,
+  marks: `<marker id="a" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="context-stroke"/></marker>
+    <path d="M40 40L160 60L100 160" fill="none" stroke="crimson" stroke-width="5" marker-start="url(#a)" marker-mid="url(#a)" marker-end="url(#a)"/>`,
+  'measures in styles': `<style>circle { cx: 25%; cy: 50px; r: 30px } rect { rx: 20px; fill: oklch(0.7 0.15 150) } path { d: path("M10 150h180v30h-180z") }</style><circle/><rect x="110" y="20" width="80" height="60"/><path/>`,
+  'stretched lines': '<g transform="scale(1 4)"><circle cx="100" cy="25" r="18" fill="none" stroke="black" stroke-width="6"/></g><path d="M20 180h40" transform="scale(3 1)" vector-effect="non-scaling-stroke" stroke="red" stroke-width="8"/>',
+  'dots and order': '<path d="M40 40h0" stroke="black" stroke-width="40" stroke-linecap="round"/><rect x="100" y="60" width="60" height="60" fill="gold" stroke="black" stroke-width="20" paint-order="stroke"/>',
+  'unknown parts': '<rec width="200" height="200"/><foo:bar xmlns:foo="urn:foo"/><switch><rect systemLanguage="xx" width="200" height="200" fill="red"/><rect width="50" height="50" fill="green"/><rect width="99" height="99"/></switch><path d="M80 80h60v60h-60z"/>'
+};
+
+test('files look as the browser shows them', async ({ paint }) => {
+  const { page } = paint;
+  await paint.goto();
+  // As the browser mixes colors.
+  await dispatch(paint, 'layer.setLinearBlending', { linear: false });
+  const wrong: Record<string, number> = {};
+  for (const [name, content] of Object.entries(looks)) {
+    const file = `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200">${content}</svg>`;
+    await place(paint, `${name}.svg`, file);
+    const share = await page.evaluate(async (file) => {
+      const { width, height } = document.querySelector('main canvas')!.getBoundingClientRect();
+      const image = new Image();
+      image.src = `data:image/svg+xml,${encodeURIComponent(file)}`;
+      await image.decode();
+      const context = new OffscreenCanvas(200, 200).getContext('2d')!;
+      context.drawImage(image, 0, 0);
+      const shown = context.getImageData(0, 0, 200, 200).data;
+      const rect = { x: Math.round(width / 2) - 100, y: Math.round(height / 2) - 100, width: 200, height: 200 };
+      const own = Uint8Array.from(atob((await window.__paintDebug!.readComposedPixels(rect)).data), (letter) => letter.charCodeAt(0));
+      // The browser has its colors apart from the alpha.
+      const mixed = shown.map((value, index) => (index % 4 === 3 ? value : Math.round((value * shown[index | 3]!) / 255)));
+      const near = (a: ArrayLike<number>, b: ArrayLike<number>, x: number, y: number) => [0, 1, 2, 3].every((channel) => {
+        let [least, most] = [255, 0];
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            const value = b[((Math.min(199, Math.max(0, y + dy))) * 200 + Math.min(199, Math.max(0, x + dx))) * 4 + channel]!;
+            [least, most] = [Math.min(least, value), Math.max(most, value)];
+          }
+        }
+
+        const value = a[(y * 200 + x) * 4 + channel]!;
+        return value >= least - 40 && value <= most + 40;
+      });
+      let off = 0;
+      for (let y = 0; y < 200; y++) {
+        for (let x = 0; x < 200; x++) {
+          off += Number(!near(own, mixed, x, y) || !near(mixed, own, x, y));
+        }
+      }
+
+      return off / 40_000;
+    }, file);
+    if (share > 0.001) {
+      wrong[name] = share;
+    }
+
+    // Whatever it became goes with one step.
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(async () => (await layers(paint)).length, name).toBe(1);
+  }
+
+  expect(wrong).toEqual({});
+});
+
+test('what a file has becomes shapes, folders and pictures, and text stays text', async ({ paint }) => {
+  const { page } = paint;
+  await paint.goto();
+  await place(paint, 'Card.svg', `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100" font-family="monospace" font-size="20">
+    <filter id="b"><feGaussianBlur stdDeviation="3"/></filter>
+    <rect width="200" height="100" fill="#ffeeaa"/>
+    <g id="Badge" opacity="0.5"><circle cx="40" cy="50" r="20" fill="red"/><circle cx="60" cy="50" r="20" fill="blue"/></g>
+    <circle cx="150" cy="50" r="10" filter="url(#b)"/>
+    <text x="190" y="30" text-anchor="end" fill="#112233">First <tspan font-weight="bold" fill="red">bold</tspan><tspan x="190" dy="25">second</tspan></text>
+    <path d="M150 90h100" stroke="black" stroke-width="4"/>
+  </svg>`);
+  await expect(page.getByText('Pixels show what shapes cannot: filters.')).toBeVisible();
+  const nodes = await page.evaluate(() => window.__paintDebug!.getState().layers.map(({ name, kind, opacity, shapes, frame }) => ({ name, kind, opacity, frame, shapes })));
+  // The line goes over the edge, which a frame hides.
+  expect(nodes.map(({ name, kind, opacity }) => [name, kind, opacity])).toEqual([
+    ['Layer 1', 'raster', 1], ['Card', 'raster', 1], ['Badge', 'raster', 0.5], ['Card', 'raster', 1], ['Card', 'raster', 1], ['Card', 'group', 1]
+  ]);
+  expect(nodes.at(-1)!.frame).toMatchObject({ width: 200, height: 100, clips: true });
+  expect(nodes[3]!.shapes).toBeUndefined();
+  const [text, line] = nodes[4]!.shapes!;
+  expect(text).toMatchObject({ fill: '#112233', geometry: { kind: 'text', font: 'mono', size: 20, text: 'First bold\nsecond', align: 'right', lineHeight: 1.25, spans: [{ start: 6, end: 10, weight: 700, fill: '#ff0000' }] } });
+  expect(line).toMatchObject({ stroke: { width: 4 }, geometry: { kind: 'path' } });
+
+  // Written again it has all of that, the blurred part as a picture.
+  const saving = page.waitForEvent('download');
+  await dispatch(paint, 'file.exportSvg');
+  const written = await readFile((await (await saving).path())!, 'utf8');
+  expect(written.match(/<image /g)).toHaveLength(1);
+  expect(written).toContain('<g id="Badge" opacity="0.5">');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(async () => (await layers(paint)).length).toBe(1);
+  await place(paint, 'Again.svg', written);
+  const again = await layers(paint);
+  expect(again.filter(({ kind }) => kind === 'raster').map(({ shapes }) => shapes?.length)).toEqual([undefined, 1, 2, undefined, 3]);
+});
+
+test('a file brought while the contents of a smart object are open becomes a part of them', async ({ paint }) => {
+  const { page } = paint;
+  await paint.goto();
+  await page.evaluate(async () => {
+    const canvas = new OffscreenCanvas(300, 300);
+    const context = canvas.getContext('2d')!;
+    context.fillStyle = '#ffffff';
+    context.fillRect(0, 0, 300, 300);
+    await window.__paintDebug!.dispatch('file.placeImage', { file: new File([await canvas.convertToBlob()], 'Sheet.png', { type: 'image/png' }) });
+  });
+  await paint.waitSettled();
+  const around = await layers(paint);
+  const [sheet] = around.filter(({ kind, name }) => kind === 'raster' && name === 'Sheet');
+  await dispatch(paint, 'smartObject.openContents');
+  await paint.waitSettled();
+  const own = await layers(paint);
+  await place(paint, 'Card.svg', `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><filter id="b"><feGaussianBlur stdDeviation="3"/></filter>
+    <g opacity="0.5"><rect width="60" height="100" fill="red"/><rect x="30" width="60" height="100" fill="red"/></g><rect x="110" y="10" width="80" height="80" filter="url(#b)"/></svg>`);
+  const contents = () => page.evaluate(() => window.__paintDebug!.getState().contents);
+  expect(await contents()).toMatchObject({ name: 'Sheet' });
+  expect((await layers(paint)).length).toBe(own.length + 3);
+
+  // One step takes it out of the contents again, which stay open.
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(async () => (await layers(paint)).length).toBe(own.length);
+  expect(await contents()).toBeDefined();
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect.poll(async () => (await layers(paint)).length).toBe(own.length + 3);
+
+  await dispatch(paint, 'smartObject.closeContents');
+  await paint.waitSettled();
+  // The drawing around has no layer more, and its smart object shows the file.
+  const after = await layers(paint);
+  expect(after.map(({ id }) => id)).toEqual(around.map(({ id }) => id));
+  expect(after.find(({ id }) => id === sheet!.id)!.smartObject!.file).not.toBe(sheet!.smartObject!.file);
+  const { width, height } = await page.evaluate(() => document.querySelector('main canvas')!.getBoundingClientRect().toJSON() as { width: number; height: number });
+  const [red, dark] = [await colorAt(paint, width / 2 - 60, height / 2), await colorAt(paint, width / 2 + 50, height / 2)];
+  expect(red[0]! - red[1]!).toBeGreaterThan(40);
+  expect(dark[0]).toBeLessThan(10);
+
+  await dispatch(paint, 'smartObject.openContents');
+  await paint.waitSettled();
+  expect((await layers(paint)).filter(({ kind }) => kind === 'raster').map(({ shapes, smartObject }) => [shapes?.length, !!smartObject]).slice(-2)).toEqual([[2, false], [undefined, true]]);
+});
+
 async function place(paint: PaintPage, name: string, text: string) {
   await paint.page.evaluate(async ([name, text]) => {
     await window.__paintDebug!.dispatch('file.placeImage', { file: new File([text!], name!, { type: 'image/svg+xml' }) }).catch(() => undefined);
@@ -146,12 +310,16 @@ async function layers({ page }: PaintPage) {
 }
 
 /** How opaque the paint is at a point of the canvas. */
-async function inkAt({ page }: PaintPage, x: number, y: number) {
+async function inkAt(paint: PaintPage, x: number, y: number) {
+  return (await colorAt(paint, x, y))[3]!;
+}
+
+async function colorAt({ page }: PaintPage, x: number, y: number) {
   const data = await page.evaluate(async ([x, y]) => {
     const rect = { x: Math.round(x! * devicePixelRatio), y: Math.round(y! * devicePixelRatio), width: 1, height: 1 };
     return (await window.__paintDebug!.readComposedPixels(rect)).data;
   }, [x, y]);
-  return Buffer.from(data, 'base64')[3]!;
+  return [...Buffer.from(data, 'base64')];
 }
 
 function dispatch({ page }: PaintPage, id: string, params?: unknown) {

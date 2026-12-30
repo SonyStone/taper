@@ -94,7 +94,8 @@ function createCutter(parts: readonly LinePart[], along: LineWidths) {
     for (let at = index; at < parts.length && (at === index || parts[at]!.from < to); at++) {
       const part = parts[at]!;
       const [a, b] = [Math.max(from, part.from), Math.min(to, part.to)];
-      if (b > a) {
+      // Of a dot at a corner rounding would leave a splinter on its other side, which has no direction.
+      if (b - a > splinter * (part.to - part.from)) {
         found.push(piece(part, a, b));
       }
     }
@@ -110,6 +111,9 @@ function piece(part: LinePart, from: number, to: number): LinePart {
   const shorter = end < 1 ? splitCurve(part.curve, end)[0] : part.curve;
   return { ...part, from, to, curve: start > 0 ? splitCurve(shorter, start / end)[1] : shorter };
 }
+
+/** The share of a curve that is no part of a dash any more. */
+const splinter = 1e-7;
 
 function sum(lengths: readonly number[]) {
   return lengths.reduce((all, length) => all + length, 0);

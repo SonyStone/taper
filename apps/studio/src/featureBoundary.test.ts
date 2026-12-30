@@ -312,6 +312,8 @@ const deepImportAllowlist = new Set<string>([
   'features/engine/studioRuntime.ts (import) -> features/perspective/perspective.ts',
   'features/engine/studioRuntime.ts (import) -> features/selection/selectionEdit.ts',
   'features/engine/studioRuntime.ts (import) -> features/shapes/vectorEdit.ts',
+  'features/engine/studioRuntime.ts (import) -> features/svg/placeLayersEdit.ts',
+  'features/engine/studioRuntime.ts (import) -> features/svg/readPicturesEdit.ts',
   'features/engine/studioRuntime.ts (import) -> features/trace/traceEdit.ts',
   'features/engine/studioRuntime.ts (import) -> features/transform/transformEdit.ts',
 

@@ -66,3 +66,9 @@ it('writes gradients in plain numbers where they are neither slanted nor stretch
   expect(gradients(turned)).toContain('x1="0" y1="0" x2="40" y2="0"');
   expect(writeSvg([{ ...layer, shapes: [turned] }])).toContain('fill="url(#gradient-1)"');
 });
+
+it('writes pictures where they lie, and shows all of them', () => {
+  const written = writeSvg([{ name: 'Photo', opacity: 1, blend: 'normal', shapes: [], picture: { href: 'data:image/png;base64,AA==', width: 10, height: 20, matrix: [2, 0, 0, 0.5, 30, 40] } }]);
+  expect(written).toContain('viewBox="30 40 20 10"');
+  expect(written).toContain('<image width="10" height="20" preserveAspectRatio="none" transform="matrix(2 0 0 0.5 30 40)" href="data:image/png;base64,AA=="/>');
+});

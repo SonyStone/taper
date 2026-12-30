@@ -755,13 +755,17 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
      * has, or says where the text of a Photoshop document went with them; pixels without it make it an ordinary layer.
      * Several say so of a layer each.
      * `hides` is a layer that no longer shows, as the added one stands in for it.
+     *
+     * Several layers and folders may be added at once, with their masks: the first goes where one would, and any other
+     * is in a folder before it, on top of those that are there already. The topmost raster layer becomes the active one.
      */
-    commit(tiles: TileChange[], addedLayer?: RasterInfo, content?: LayerContent | readonly LayerContent[], hides?: string) {
+    commit(tiles: TileChange[], added?: RasterInfo | readonly LayerInfo[], content?: LayerContent | readonly LayerContent[], hides?: string) {
       const contents = new Map((Array.isArray(content) ? content as readonly LayerContent[] : content ? [content as LayerContent] : []).map((content) => [content.layerId, content]));
       if (!tiles.length && !contents.size) return;
-      if (addedLayer && (rasters(nodes).length >= MAX_LAYERS || node(addedLayer.id)))
+      const addedNodes: readonly LayerInfo[] = !added ? [] : isList(added) ? added : [unmasked(added)];
+      if (addedNodes.length && (rasters(nodes).length + rasters(addedNodes).length > MAX_LAYERS || addedNodes.some(({ id }) => node(id))))
         throw new Error(`Cannot add this layer. A drawing can contain at most ${MAX_LAYERS} unique layers.`);
-      const masks = maskOwners(nodes);
+      const masks = maskOwners([...nodes.map(nodeInfo), ...addedNodes]);
       tiles = tiles.map((tile) => {
         const mask = masks.get(tile.layerId)?.mask;
         return {
@@ -812,18 +816,21 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
             ? { ...withoutContent(next), smartObject: content.smartObject }
             : { ...next, psd: { ...info.psd, content: 'text', text: content.text, placed: true } }) as LayerInfo;
       }).map((info) => (info.id === hides ? { ...info, visible: false } : info));
-      if (addedLayer) {
+      if (addedNodes.length) {
         const anchor = node(active)!;
         const tree = editLayerTree(entry.after);
-        const { mask: _mask, ...added } = addedLayer;
-        tree.insert(
-          added,
-          anchor.kind === 'group' && anchor.frame
-            ? { parentId: anchor.id, side: 'above' }
-            : { parentId: anchor.parentId ?? null, anchorId: anchor.id, side: 'above' }
-        );
+        addedNodes.forEach((one, index) => tree.insert(
+          one,
+          index
+            ? { parentId: one.parentId ?? null, side: 'above' }
+            : anchor.kind === 'group' && anchor.frame
+              ? { parentId: anchor.id, side: 'above' }
+              : { parentId: anchor.parentId ?? null, anchorId: anchor.id, side: 'above' }
+        ));
         entry.after = tree.result();
-        entry.activeAfter = addedLayer.id;
+        checkMasks(entry.after);
+        checkFrames(entry.after);
+        entry.activeAfter = (rasters(addedNodes).at(-1) ?? addedNodes[0]!).id;
         entry.maskAfter = false;
       }
       apply({ ...entry, id: nextHistoryId + 1 }, 'after');
@@ -1638,6 +1645,14 @@ function newLayer(id: string, name: string): Layer {
 
 function newGroup(id: string, name: string): LayerGroup {
   return { kind: 'group', id, name, visible: true, opacity: 1, blend: 'pass-through' };
+}
+
+function isList(added: RasterInfo | readonly LayerInfo[]): added is readonly LayerInfo[] {
+  return Array.isArray(added);
+}
+
+function unmasked({ mask: _, ...info }: RasterInfo): RasterInfo {
+  return info;
 }
 
 /** The raster layers of `nodes`, in their order. */

@@ -20,6 +20,7 @@ import { LegoSlider } from './LegoSlider';
  * - the drawing in each blend mode, over the mode's name;
  * - a badge and a page on a layer of shapes, which chooses how they show and can turn them into pixels, and on one of
  *   strokes;
+ * - a button on a layer of pixels, which makes shapes of them;
  * - one small badge on a layer that has effects or is more than pixels in the Photoshop document it came from, and one
  *   popover row that opens the details, in place of a control for every such setting.
  */
@@ -31,6 +32,9 @@ export function createDocumentExtension(
     rasterize: (id: string) => void;
     /** Changes how a vector layer shows its shapes; see `ShapeLook`. */
     setLook: (id: string, look: { pixels: boolean; hard: boolean }) => void;
+    /** Whether a layer has pixels to make shapes of, and shows shapes made of them, to be kept or dropped. */
+    canTrace: (id: string) => boolean;
+    trace: (id: string) => void;
   }
 ): LayersStripExtension {
   const nodes = createMemo(() => new Map(state().nodes.map((node) => [node.id, node])));
@@ -96,6 +100,24 @@ export function createDocumentExtension(
         </Show>
       );
     },
+
+    actions: (layer, close) => (
+      <Show when={nodes().get(layer().id)?.kind === 'raster' && !shapes(layer().id) && !layer().adjustment}>
+        <button
+          type="button"
+          class={styles.actionTile}
+          title="Turn into shapes: areas of color, or the lines of a drawing"
+          disabled={!shapeLayers.canTrace(layer().id)}
+          onClick={() => {
+            shapeLayers.trace(layer().id);
+            close();
+          }}
+        >
+          <SketchIcon name="trace" size={16} />
+          <span>Shapes</span>
+        </button>
+      </Show>
+    ),
 
     pages: [
       {

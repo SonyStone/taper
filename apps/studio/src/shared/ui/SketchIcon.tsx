@@ -70,6 +70,7 @@ const paths = {
   gapsAcross: 'M3 3v18M21 3v18M9 7h6v10H9Z',
   gapsDown: 'M3 3h18M3 21h18M7 9h10v6H7Z',
   parallel: 'M9 9h6v6H9ZM8 3h8a5 5 0 0 1 5 5v8a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5V8a5 5 0 0 1 5-5Z',
+  trace: 'M3 3h11v5M3 3v11h5M6 11l3-4 3 3M13 13h6v6h-6ZM11.5 11.5h3v3h-3ZM17.5 17.5h3v3h-3Z',
   lineAround: 'M7 12h10M7 6.5h10a5.5 5.5 0 0 1 0 11H7a5.5 5.5 0 0 1 0-11Z',
   lineSolid: 'M3 12h18',
   lineDashed: 'M2 12h4.5M9.75 12h4.5M17.5 12H22',

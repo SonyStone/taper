@@ -207,6 +207,8 @@ export type DocumentEditResult = {
   /** Optional coarse image. The runtime checks every tile identity before using it. */
   overview?: PreparedOverview;
   layer?: RasterInfo;
+  /** The layer that `layer` stands in for, which no longer shows, in the same step. */
+  hides?: string;
   /** The next shapes of a vector layer, with `changes` of the pixels they paint; see `commit` of the document. */
   content?: LayerContent;
   amend?: boolean;

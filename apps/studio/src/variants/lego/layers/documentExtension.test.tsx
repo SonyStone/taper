@@ -18,6 +18,19 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
+it('makes shapes of a layer of pixels, and offers nothing like it where there are none', () => {
+  const { popover, trace } = mount([
+    raster('Paint', {}),
+    raster('Drawn', { shapes: [{ id: 'a', geometry: { kind: 'rect', width: 10, height: 10 }, matrix: [1, 0, 0, 1, 0, 0], fill: '#000000' }] })
+  ]);
+  const button = (name: string) => [...popover(name).querySelectorAll('button')].find(({ textContent }) => textContent === 'Shapes');
+  expect(button('Drawn')).toBeUndefined();
+  button('Paint')!.click();
+  flush();
+  expect(trace).toHaveBeenCalledWith('Paint');
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+});
+
 it('marks only layers that are more than pixels in Photoshop, and tells what of them the canvas does not show', () => {
   const { popover, badge } = mount([
     raster('Paint', {}),
@@ -261,6 +274,7 @@ function mount(nodes: DocumentNode[]) {
   const preview = vi.fn();
   const previewEffects = vi.fn();
   const setLook = vi.fn();
+  const trace = vi.fn();
   const host = document.createElement('div');
   document.body.append(host);
   dispose = render(() => {
@@ -287,7 +301,7 @@ function mount(nodes: DocumentNode[]) {
         >[0]['layerProperties']['bind']
       }
     });
-    const extension = createDocumentExtension({ state, blendPictures: undefined }, model, { rasterize: vi.fn(), setLook });
+    const extension = createDocumentExtension({ state, blendPictures: undefined }, model, { rasterize: vi.fn(), setLook, canTrace: () => true, trace });
     return <LayersStripPart model={model} extension={extension} wide={false} interactive />;
   }, host);
   flush();
@@ -297,6 +311,7 @@ function mount(nodes: DocumentNode[]) {
     preview,
     previewEffects,
     setLook,
+    trace,
     drawing,
     refresh: () => setState(drawing.state()),
     badge: (name: string) => tile(name).querySelector('[class*="originBadge"]')?.textContent,

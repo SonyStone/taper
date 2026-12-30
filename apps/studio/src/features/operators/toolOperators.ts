@@ -14,6 +14,7 @@ import { maxShare, type LineWidth } from '../line-width';
 import type { ShapeGradient } from '../shape-gradient';
 import type { Parallel } from '../parallel';
 import type { Pen } from '../pen';
+import type { Trace } from '../trace';
 import type { Pencil } from '../pencil';
 import { reshapeKinds, type Reshape } from '../reshape';
 import { alignedAtLeast, alignments, areaUses, combinations, maxGap, orderSteps, outlinedParts, reaches, shapeKinds, vectorCommandSchema, vectorEdit, type Shapes } from '../shapes';
@@ -32,6 +33,9 @@ export type ToolOperatorContext = {
   gradient: Pick<ReturnType<typeof createGradient>, 'fillSelection' | 'update'>;
   shapes: Pick<Shapes, 'active' | 'pick' | 'update' | 'chosen' | 'remove' | 'duplicate' | 'deselect' | 'combine' | 'canOrder' | 'order' | 'align' | 'setSeveral' | 'canOutline' | 'outline'>;
   parallel: Pick<Parallel, 'start' | 'update' | 'finish' | 'release'> & { view: () => ReturnType<Parallel['view']> };
+  trace: Pick<Trace, 'update' | 'finish' | 'release'> & {
+    start: (id?: string) => Promise<void>; view: () => ReturnType<Trace['view']>; canStart: (id?: string) => boolean;
+  };
   pen: Pick<Pen, 'drawing' | 'setKind' | 'setSlides' | 'corner' | 'remove' | 'clean' | 'setCleanBrush' | 'finish' | 'release'> & {
     view: () => ReturnType<Pen['view']>; picked: () => ReturnType<Pen['picked']>; cleaning: () => ReturnType<Pen['cleaning']>;
   };
@@ -422,6 +426,36 @@ export function createToolOperators(): readonly AnyOperator<ToolOperatorContext>
       label: 'Drop the parallel outline',
       when: (s) => s.parallel.view() !== undefined,
       run: (s) => s.parallel.release()
+    }),
+    localOperator({
+      id: 'trace.start',
+      label: 'Turn into shapes',
+      modal: 'edit',
+      description: 'Shows shapes made of what is painted on the active or specified layer, or of its selected part, which trace.configure changes, until trace.finish keeps them or trace.release drops them.',
+      params: z.object({ id: z.string().optional() }).optional(),
+      when: (s, params) => s.trace.canStart(params?.id),
+      run: (s, params) => s.trace.start(params?.id)
+    }),
+    localOperator({
+      id: 'trace.configure',
+      label: 'Configure the shapes of the picture',
+      description: 'Sets whether areas of color or the lines of a drawing are made of the picture, how much detail areas keep, and how dark lines are at least, both in percent.',
+      params: z.object({ kind: z.enum(['areas', 'lines']), detail: z.number().min(0).max(100), darkness: z.number().min(1).max(100) }).partial(),
+      when: (s) => s.trace.view() !== undefined,
+      run: (s, patch) => s.trace.update(patch)
+    }),
+    localOperator({
+      id: 'trace.finish',
+      label: 'Keep the shapes of the picture',
+      description: 'Puts the shapes that show into a layer of their own, which stands in for that of the picture.',
+      when: (s) => !!s.trace.view()?.count && !s.trace.view()?.busy,
+      run: async (s) => { await s.trace.finish(); }
+    }),
+    localOperator({
+      id: 'trace.release',
+      label: 'Drop the shapes of the picture',
+      when: (s) => s.trace.view() !== undefined,
+      run: (s) => s.trace.release()
     }),
     localOperator({
       id: 'shape.setSeveral',

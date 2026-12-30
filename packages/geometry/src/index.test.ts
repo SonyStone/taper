@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { manifest } from '../scripts/build-wasm.mjs';
-import { loadGeometry, type Combination, type Contour, type Curve, type Point } from './index';
+import { loadGeometry, loadTracer, type Combination, type Contour, type Curve, type Point, type TracedShape } from './index';
 
 const covers: Record<Combination, (a: boolean, b: boolean) => boolean> = {
   unite: (a, b) => a || b, subtract: (a, b) => a && !b, intersect: (a, b) => a && b, exclude: (a, b) => a !== b
@@ -308,9 +308,94 @@ it('meets curves that follow each other exactly where they join, and those that 
   expect(crossings([side([0, 0, 100, 0]), side([20, 0, 60, 0])]).map(({ at, there }) => [Math.round(at * 10), there])).toEqual([[2, 0], [6, 1]]);
 });
 
+it('makes areas of a picture that lie on each other without gaps, in its own colors', async () => {
+  // A dark ring on red, in a picture whose right part is empty and whose lower left one is half see-through.
+  const { pixels, width, height } = picture(120, 80, (x, y) => {
+    const away = Math.hypot(x - 40, y - 40);
+    return x > 90 ? [0, 0, 0, 0] : away < 20 && away > 12 ? [20, 30, 40, 255] : x < 15 && y > 60 ? [0, 0, 100, 128] : [200, 40, 40, 255];
+  });
+  const { areas } = await loadTracer(pixels, width, height);
+  const found = areas(200);
+  expect(found.map(({ color }) => color)).toEqual(['#c82828', '#141e28', '#c82828', '#000064']);
+  expect(found.map(({ opacity }) => Math.round(opacity * 100))).toEqual([100, 100, 100, 50]);
+  // The ground goes on under the ring, and that under what it holds: neither has a hole.
+  expect(found.map(({ lines }) => lines.length)).toEqual([1, 1, 1, 1]);
+  const top = (x: number, y: number) => found.findLastIndex(({ lines }) => winding(lines, { x, y }) !== 0);
+  expect([[60, 10], [40, 24], [40, 40], [5, 70], [110, 40]].map(([x, y]) => top(x!, y!))).toEqual([0, 1, 2, 3, -1]);
+  // Every place of the painted part has a color.
+  const random = numbers(5);
+  expect(Array.from({ length: 300 }, () => top(1 + random() * 88, 1 + random() * 78)).filter((index) => index < 0)).toEqual([]);
+});
+
+it('makes no areas of soft edges, but of thin lines', async () => {
+  // A disc whose edge is as smooth as a pen's, on another color and on nothing, and a line two pixels wide.
+  const inside = (x: number, y: number) => {
+    const parts = [0.125, 0.375, 0.625, 0.875].flatMap((dx) => [0.125, 0.375, 0.625, 0.875].map((dy) => Math.hypot(x - 0.5 + dx - 50.3, y - 0.5 + dy - 40.6) < 30));
+    return parts.filter(Boolean).length / parts.length;
+  };
+  const line = (x: number, y: number) => x > 90 && x < 92 && y > 10 && y < 70;
+  const opaque = picture(110, 80, (x, y) => (line(x, y) ? [0, 0, 0, 255] : [0, 1, 2].map((channel) => [240, 240, 220][channel]! + ([30, 90, 160][channel]! - [240, 240, 220][channel]!) * inside(x, y)).concat(255)));
+  const clear = picture(110, 80, (x, y) => (line(x, y) ? [0, 0, 0, 255] : [30, 90, 160, Math.round(inside(x, y) * 255)]));
+  const found = async ({ pixels, width, height }: ReturnType<typeof picture>) => (await loadTracer(pixels, width, height)).areas(250).map(({ color, opacity }) => [color, opacity]);
+  expect(await found(opaque)).toEqual([['#f0f0dc', 1], ['#1e5aa0', 1], ['#000000', 1]]);
+  expect(await found(clear)).toEqual([['#1e5aa0', 1], ['#000000', 1]]);
+});
+
+it('finds as many areas as are asked for', async () => {
+  const random = numbers(9);
+  const shades = Array.from({ length: 64 }, () => [0, 1, 2].map(() => Math.floor(random() * 256)));
+  const { pixels, width, height } = picture(160, 160, (x, y) => [...shades[Math.floor(x / 20) + 8 * Math.floor(y / 20)]!, 255]);
+  const { areas } = await loadTracer(pixels, width, height);
+  const counts = [0, 51, 102, 255].map((detail) => areas(detail).length);
+  expect(counts[0]).toBe(1);
+  expect(counts[1]).toBeLessThan(counts[2]!);
+  expect(counts[2]).toBeLessThan(counts[3]!);
+  expect(counts[3]).toBe(64);
+  expect((await loadTracer(new Uint8Array(400), 10, 10)).areas(200)).toEqual([]);
+});
+
+it('makes lines of a drawing along their middle, as wide as they are', async () => {
+  // One gets wider from 2 to 10 pixels, one is a ring of 6, and paper is a light gray.
+  const { pixels, width, height } = picture(200, 120, (x, y) => (
+    (x > 20 && x < 180 && Math.abs(y - 20) < 1 + ((x - 20) / 160) * 4) || Math.abs(Math.hypot(x - 100, y - 75) - 25) < 3 ? [10, 20, 90, 255] : [230, 230, 230, 255]
+  ));
+  const { lines, darkness } = await loadTracer(pixels, width, height);
+  expect(darkness).toBeGreaterThan(40);
+  expect(darkness).toBeLessThanOrEqual(230);
+  const found = lines(darkness);
+  expect(found.map(({ color, opacity }) => [color, opacity])).toEqual([['#0a145a', 1], ['#0a145a', 1]]);
+  const open = found.find(({ lines: [line] }) => !line!.closed)!;
+  const ring = found.find(({ lines: [line] }) => line!.closed)!;
+  expect(open.width).toBeGreaterThan(8);
+  expect(open.width).toBeLessThan(10.5);
+  const [{ start, curves, widths }] = open.lines as [TracedShape['lines'][number]];
+  const places = widths.map(({ at, share }) => {
+    const index = Math.min(Math.floor(at), curves.length - 1);
+    return { x: point([curves[index - 1]?.[2] ?? start, ...curves[index]!], at - index).x, width: share * open.width! };
+  });
+  // Toward its cut wide end the line is the round one of a pen.
+  for (const { x, width } of places.filter(({ x }) => x < 174)) {
+    expect(Math.abs(width - (2 + (x - 20) / 20)), `${width} at ${x}`).toBeLessThan(1);
+  }
+  expect(curves.every(([, , { x, y }]) => x > 174 || Math.abs(y - 20) < 1)).toBe(true);
+  expect(ring.width).toBeCloseTo(6, 0);
+  expect(ring.lines[0]!.widths).toEqual([]);
+  expect(ring.lines[0]!.curves.every(([, , { x, y }]) => Math.abs(Math.hypot(x - 100, y - 75) - 25) < 1)).toBe(true);
+  expect(lines(5)).toEqual([] satisfies TracedShape[]);
+});
+
 it('is built from the Rust sources beside it', () => {
   expect(readFileSync(new URL('../wasm/manifest.sha256', import.meta.url), 'utf8'), 'Run pnpm --filter @taperpaint/geometry build:wasm').toBe(manifest());
 });
+
+/** A picture whose pixels, asked for in their middle, are red, green, blue and alpha, before the colors are times that. */
+function picture(width: number, height: number, pixel: (x: number, y: number) => number[]) {
+  const pixels = Array.from({ length: width * height }, (_, at) => {
+    const [r, g, b, alpha] = pixel((at % width) + 0.5, Math.floor(at / width) + 0.5) as [number, number, number, number];
+    return [r, g, b].map((channel) => Math.round((channel * alpha) / 255)).concat(alpha);
+  });
+  return { pixels: Uint8Array.from(pixels.flat()), width, height };
+}
 
 /** Points where `result` does not cover what it should. What lies nearer to an outline than short straight lines tell is left out. */
 function wrong([a, b]: [Contour[], Contour[]], how: Combination, result: Contour[], random = numbers(3)): Point[] {

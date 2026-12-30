@@ -306,6 +306,17 @@ describe('folders in the document', () => {
     expect(outline(doc.nodes)).toEqual([...initial.slice(0, 4), 'Pasted', 'Top']);
   });
 
+  it('hides the layer that a new one stands in for, in the same step', () => {
+    const { doc, ids } = folderDocument();
+    doc.changeLayer({ type: 'select', id: ids.a });
+    const layer = { id: 'new', name: 'Shapes', visible: true, opacity: 1, blend: 'normal' as const };
+    doc.commit([{ layerId: 'new', key: '5,5', before: undefined, after: new Uint8Array(TILE_BYTES).fill(1) }], layer, undefined, ids.a);
+    const shown = () => doc.nodes.filter(({ id }) => id === ids.a || id === 'new').map(({ id, visible }) => [id, visible]);
+    expect(shown()).toEqual([[ids.a, false], ['new', true]]);
+    doc.undo();
+    expect(shown()).toEqual([[ids.a, true]]);
+  });
+
   it('hands its history to a reopened drawing, whose undo restores folders', () => {
     const { doc, ids } = folderDocument();
     doc.changeLayer({ type: 'group', ids: [ids.base, ids.top] });

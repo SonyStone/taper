@@ -18,7 +18,7 @@ const combinations = ['unite', 'subtract', 'intersect', 'exclude'] as const;
  * one, Node reads it from disk. Its functions run at once and throw for a point that is not a finite number.
  */
 export function loadGeometry(): Promise<Geometry> {
-  pending ??= load().catch((error: unknown) => {
+  pending ??= load().then(({ module, instance }) => createGeometry(module, instance)).catch((error: unknown) => {
     pending = undefined;
     throw error;
   });
@@ -27,7 +27,84 @@ export function loadGeometry(): Promise<Geometry> {
 
 export type Geometry = ReturnType<typeof createGeometry>;
 
+/**
+ * Loads the module anew for one picture, `width` by `height` pixels of `pixels`, whose colors are already times their
+ * alpha. It takes some hundred bytes of memory for every pixel until nothing refers to it any more. Its functions take from a
+ * tenth of a second to many, so they are for a worker.
+ */
+export async function loadTracer(pixels: Uint8Array, width: number, height: number) {
+  const { instance } = await load();
+  const wasm = instance.exports as Exports;
+  const room = Math.ceil((width * height) / 2);
+  const at = wasm.reserve(room) >>> 0;
+  new Uint8Array(wasm.memory.buffer, at, width * height * 4).set(pixels.subarray(0, width * height * 4));
+  const darkness = wasm.picture(at, width, height);
+  wasm.release(at, room);
+  return {
+    /** How dark ink has to be to be told from paper in this picture, for `lines`. */
+    darkness,
+    /**
+     * The picture as areas of one color each, bottom to top, the larger ones below: about twice as many for every 25.5 of
+     * `detail`, and no more than there are. Each reaches a pixel under those that cover it, so that nothing shows between
+     * them. What is not painted stays free.
+     */
+    areas: (detail: number): TracedShape[] => shapesOf(taken(wasm, wasm.traced(false, detail))),
+    /**
+     * The picture as the lines of a drawing: what is darker than `darkness`, from 1 to 255, on white paper, along its
+     * middle and as wide as it is there.
+     */
+    lines: (darkness: number): TracedShape[] => shapesOf(taken(wasm, wasm.traced(true, darkness)))
+  };
+}
+
+export type Tracer = Awaited<ReturnType<typeof loadTracer>>;
+
+/** A shape of a picture: an area to fill by the nonzero rule, or with `width` a line. */
+export type TracedShape = {
+  /** `#rrggbb` */
+  color: string;
+  /** From 0 to 1. */
+  opacity: number;
+  width?: number;
+  lines: (Contour & {
+    closed: boolean;
+    /** Where the line is not as wide as `width`: the number of a curve and how far along it, and the share of it there. */
+    widths: { at: number; share: number }[];
+  })[];
+};
+
 let pending: Promise<Geometry> | undefined;
+
+function shapesOf(found: Float64Array): TracedShape[] {
+  let at = 1;
+  const next = () => found[at++]!;
+  const list = <T>(count: number, one: () => T): T[] => Array.from({ length: count }, one);
+  const point = (): Point => ({ x: next(), y: next() });
+  return list(next(), () => {
+    const color = `#${list(3, next).map((channel) => channel.toString(16).padStart(2, '0')).join('')}`;
+    const [opacity, width] = [next(), next()];
+    return {
+      color, opacity, ...(width && { width }),
+      lines: list(next(), () => {
+        const closed = next() === 1;
+        const curves = next();
+        return {
+          closed, start: point(), curves: list(curves, (): [Point, Point, Point] => [point(), point(), point()]),
+          widths: list(next(), () => ({ at: next(), share: next() }))
+        };
+      })
+    };
+  });
+}
+
+/** The list of numbers at `result`, whose place in the memory is given back. */
+function taken(wasm: Exports, result: number): Float64Array {
+  const place = result >>> 0;
+  const length = new Float64Array(wasm.memory.buffer, place, 1)[0]!;
+  const found = new Float64Array(wasm.memory.buffer, place, length).slice();
+  wasm.release(place, length);
+  return found;
+}
 
 function createGeometry(module: WebAssembly.Module, instance: WebAssembly.Instance) {
   let wasm = instance.exports as Exports;
@@ -144,10 +221,7 @@ function createGeometry(module: WebAssembly.Module, instance: WebAssembly.Instan
         // Places beyond two gigabytes come out as negative numbers.
         const at = wasm.reserve(numbers.length) >>> 0;
         new Float64Array(wasm.memory.buffer, at, numbers.length).set(numbers);
-        const result = run(wasm, at, numbers.length) >>> 0;
-        const length = new Float64Array(wasm.memory.buffer, result, 1)[0]!;
-        const found = new Float64Array(wasm.memory.buffer, result, length).slice();
-        wasm.release(result, length);
+        const found = taken(wasm, run(wasm, at, numbers.length));
         wasm.release(at, numbers.length);
         wasm.turn(0);
         return found;
@@ -182,12 +256,13 @@ type Exports = {
   crossed(at: number, count: number, first: boolean): number;
   offset(at: number, count: number): number;
   thinned(at: number, count: number): number;
+  picture(at: number, width: number, height: number): number;
+  traced(lines: boolean, value: number): number;
 };
 
-async function load(): Promise<Geometry> {
+async function load(): Promise<WebAssembly.WebAssemblyInstantiatedSource> {
   const node = (globalThis as { process?: { versions?: { node?: string } } }).process?.versions?.node;
-  const { module, instance } = await WebAssembly.instantiate(await (node ? fileBytes() : fetchedBytes()));
-  return createGeometry(module, instance);
+  return WebAssembly.instantiate(await (node ? fileBytes() : fetchedBytes()));
 }
 
 async function fetchedBytes(): Promise<ArrayBuffer> {

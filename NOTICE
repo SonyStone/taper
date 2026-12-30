@@ -15,7 +15,8 @@ licenses/wasm.txt for Rust dependencies, including Unicode data.
 This software is based in part on the work of the Independent JPEG Group.
 
 Outlines are combined by original Taper code in packages/geometry with
-linesweeper and kurbo; see licenses/geometry-wasm.txt.
+linesweeper and kurbo, and pictures become shapes with VTracer; see
+licenses/geometry-wasm.txt.
 
 Color conversion incorporates chroma.js, ColorBrewer and Little CMS.
 The sRGB profile in Taper and its PSD modules is the unchanged

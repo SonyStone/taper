@@ -5,7 +5,7 @@ edition = "2024"
 rust-version = "1.92"
 license = "MIT"
 publish = false
-description = "Works with the outlines of shapes: combines their areas, finds where curves cross and leaves out points they can do without."
+description = "Works with the outlines of shapes: combines their areas, finds where curves cross, leaves out points they can do without and makes shapes of pictures."
 
 [lib]
 crate-type = ["cdylib"]
@@ -15,6 +15,8 @@ kurbo = "=0.13.2"
 linesweeper = "=0.5.0"
 rustc-hash = "2.1"
 smallvec = "1.15"
+visioncortex = "=0.9.3"
+vtracer = "=1.1.0"
 
 [profile.release]
 opt-level = 3

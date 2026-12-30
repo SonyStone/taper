@@ -32,6 +32,7 @@ import { createShapeGradient } from '../shape-gradient';
 import { createParallel } from '../parallel';
 import { createPen } from '../pen';
 import { createPencil } from '../pencil';
+import { createTrace, openTracer, traceEdit } from '../trace';
 import { createReshape } from '../reshape';
 import { createStrokeBrushes, toolRefusal } from '../stroke-layers';
 import { createShapes, vectorEdit, vectorLayersOf, type VectorCommand } from '../shapes';
@@ -53,7 +54,7 @@ import type { createSessionWindows } from './createSessionWindows';
 export function createSessionTools(options: {
   engine: Pick<
     PaintEngine,
-    'canEdit' | 'isDrawing' | 'isCommandBusy' | 'putResources' | 'runBrushCommand' | 'pickColor' | 'layersAt'
+    'canEdit' | 'isDrawing' | 'isCommandBusy' | 'putResources' | 'runBrushCommand' | 'pickColor' | 'layersAt' | 'runEdit'
   > & { state: () => ReturnType<PaintEngine['state']> };
   camera: { camera: () => Camera; current: () => Camera };
   size: Accessor<ViewSize>;
@@ -218,6 +219,14 @@ export function createSessionTools(options: {
     scale: () => camera.current().zoom
   });
 
+  const trace = createTrace({
+    read: () => engine.runEdit(traceEdit.command({ action: 'read' })),
+    send: (command, requestId) => options.runEdit(traceEdit.command(command), requestId),
+    open: openTracer,
+    drawing: () => engine.state().layerRevision,
+    onError: options.onError
+  });
+
   const pencil = createPencil({
     active: () => tool() === 'shape' && shapes.settings().kind === 'pencil',
     shapes,
@@ -314,6 +323,22 @@ export function createSessionTools(options: {
     fill,
     gradient,
     shapes,
+    trace: {
+      ...trace,
+      /** Whether the active layer, or `id`, is one of pixels that shows. */
+      canStart(id = latest(engine.state).activeId) {
+        const node = latest(engine.state).nodes.find((node) => node.id === id);
+        return options.canStartEdit() && node?.kind === 'raster' && !node.shapes && !node.isAdjustment && node.visible && node.tileCount > 0;
+      },
+      /** Makes shapes of the active layer, or of `id`, which then is it. */
+      async start(id?: string) {
+        if (id !== undefined && id !== latest(engine.state).activeId) {
+          await options.selectLayer(id);
+        }
+
+        await trace.start();
+      }
+    },
     parallel,
     pen,
     pencil,

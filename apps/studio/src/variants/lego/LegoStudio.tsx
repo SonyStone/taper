@@ -21,6 +21,7 @@ import { RecordingControls } from '../../features/recording';
 import { SelectionActions } from '../../features/selection';
 import { LineWidthControls } from '../../features/line-width';
 import { ParallelBar } from '../../features/parallel';
+import { TraceBar } from '../../features/trace';
 import { PencilControls } from '../../features/pencil';
 import { AreasControls } from '../../features/areas';
 import { ReshapeControls } from '../../features/reshape';
@@ -407,6 +408,10 @@ export function LegoStudio(
     developer: () => <DeveloperSwitches session={session} onRecord={() => send({ type: 'closeCatalog' })} />
   };
 
+  /** The lowest layer of a frame that has pixels: the picture that was opened in it. */
+  const pictureLayer = (frame: string) =>
+    services.document.state().nodes.find((node) => node.parentId === frame && node.kind === 'raster' && !node.shapes && node.tileCount > 0)?.id;
+
   /** Runs `id` from the picture's bar, or undefined where the device cannot. */
   const pictureCommand = (id: 'file.sharePicture' | 'file.copyPicture') =>
     services.operators.canRun(id)
@@ -627,7 +632,7 @@ export function LegoStudio(
               <Show
                 when={
                   !session.tools.selectionTool() && !session.canvas.transform.active() && !editing() && !adjusted() &&
-                  session.document.pictures.opened()
+                  !session.tools.trace.view() && session.document.pictures.opened()
                 }
               >
                 {(frame) => (
@@ -637,12 +642,25 @@ export function LegoStudio(
                     size={actionArea()}
                     onShare={pictureCommand('file.sharePicture')}
                     onCopy={pictureCommand('file.copyPicture')}
+                    onTrace={pictureLayer(frame().id) ? () => void services.operators.dispatch('trace.start', { id: pictureLayer(frame().id) }, { source: 'session' }) : undefined}
                     onSave={() => services.operators.dispatch('file.exportPng', undefined, { source: 'session' })}
                     onClose={() => services.operators.dispatch('file.closePicture', undefined, { source: 'session' })}
                   />
                 )}
               </Show>
-              <Show when={!editing() && session.tools.parallel.view()}>
+              <Show when={!editing() && session.tools.trace.view()}>
+                {(view) => (
+                  <TraceBar
+                    view={view()}
+                    area={actionArea()}
+                    onLook={(look) => void services.operators.dispatch('trace.configure', look, { source: 'session' })}
+                    onPreview={(look) => void session.tools.trace.update(look)}
+                    onKeep={() => void services.operators.dispatch('trace.finish', undefined, { source: 'session' })}
+                    onDrop={() => void services.operators.dispatch('trace.release', undefined, { source: 'session' })}
+                  />
+                )}
+              </Show>
+              <Show when={!editing() && !session.tools.trace.view() && session.tools.parallel.view()}>
                 {(view) => (
                   <ParallelBar
                     view={view()}
@@ -655,7 +673,7 @@ export function LegoStudio(
                   />
                 )}
               </Show>
-              <Show when={placesShapes(session.tools.tool()) && !session.canvas.transform.active() && !editing() && !session.tools.parallel.view()}>
+              <Show when={placesShapes(session.tools.tool()) && !session.canvas.transform.active() && !editing() && !session.tools.parallel.view() && !session.tools.trace.view()}>
                 <ShapeBar
                   ref={setShapeBar}
                   label={session.tools.tool() === 'text' ? 'Text' : 'Shapes'}

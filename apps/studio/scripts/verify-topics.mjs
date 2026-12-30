@@ -75,8 +75,9 @@ export const topics = [
   { pattern: /\/features\/(?:fonts|text)\/|\/paint-core\/src\/psdText/, specs: ['fonts', 'text', 'psd-text'] },
   { pattern: /^packages\/paint-core\/src\/gpu\/shape/, specs: ['line-width', 'shape-gradient', 'shapes', 'svg-files', 'vector-display'] },
   { pattern: /\/features\/shapes\/|^packages\/paint-core\/src\/(?:vector|shapeMatrix)/, specs: ['line-width', 'parallel-outline', 'pen-paths', 'pencil-lines', 'reshape', 'shape-areas', 'shape-arrange', 'shape-combine', 'shape-gradient', 'shape-outlines', 'shape-rows', 'shapes', 'svg-files', 'text', 'vector-display', 'stroke-layers'] },
-  { pattern: /^packages\/geometry\//, specs: ['line-width', 'parallel-outline', 'pen-paths', 'pencil-lines', 'shape-areas', 'shape-combine', 'shape-outlines', 'svg-files'] },
+  { pattern: /^packages\/geometry\//, specs: ['line-width', 'parallel-outline', 'pen-paths', 'pencil-lines', 'shape-areas', 'shape-combine', 'shape-outlines', 'svg-files', 'trace-picture'] },
   { pattern: /\/features\/parallel\//, specs: ['parallel-outline'] },
+  { pattern: /\/features\/trace\//, specs: ['trace-picture'] },
   { pattern: /\/features\/pencil\/|^packages\/paint-core\/src\/pathFit/, specs: ['pencil-lines', 'reshape'] },
   { pattern: /\/features\/areas\//, specs: ['shape-areas'] },
   { pattern: /\/features\/reshape\//, specs: ['reshape'] },
@@ -133,6 +134,6 @@ const rendering = [
   /^packages\/paint-core\/src\/(?:adjustments|blend|brush|camera|canvasMarks|colorTable|document|effectCoverage|frame|layer|lineStrokes|mask|pageWork|pixelProvenance|selectionMask|stroke|symmetry|tile|vector|virtualPages)/,
   /^packages\/paint-core\/src\/(?:runtime\/(?:editService|effectService|strokeLayerService|strokeService|viewportService|paintKernel)|\w*Stroke)/,
   // Edits whose engine half paints.
-  /^apps\/studio\/src\/features\/(?:fill|gradient|selection|shapes|transform|local-undo)\/\w*Edit/,
+  /^apps\/studio\/src\/features\/(?:fill|gradient|selection|shapes|trace|transform|local-undo)\/\w*Edit/,
   /^apps\/studio\/src\/(?:features\/engine\/|shared\/floodFill)/
 ];

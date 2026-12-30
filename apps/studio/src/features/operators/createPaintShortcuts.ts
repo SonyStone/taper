@@ -108,6 +108,7 @@ export const paintKeymap: readonly ShortcutBinding[] = [
     preventDefault: true,
     requireEnabled: true
   },
+  { match: ({ event }) => event.key === 'Enter', operator: 'trace.finish', requireEnabled: true },
   { match: ({ event }) => event.key === 'Enter', operator: 'parallel.finish', requireEnabled: true },
   { match: ({ event }) => event.key === 'Enter', operator: 'pen.finish', requireEnabled: true },
   { match: ({ event }) => event.key === 'Enter', operator: 'session.confirm' },
@@ -206,6 +207,7 @@ export const paintKeymap: readonly ShortcutBinding[] = [
   },
   // As Clip Studio's transparent color.
   { match: ({ plain, event, key }) => plain && !event.repeat && key === 'c', operator: 'color.setClear', lends: true },
+  { match: ({ event }) => event.key === 'Escape', operator: 'trace.release', requireEnabled: true },
   { match: ({ event }) => event.key === 'Escape', operator: 'parallel.release', requireEnabled: true },
   { match: ({ event }) => event.key === 'Escape', operator: 'shapeGradient.release', requireEnabled: true },
   { match: ({ event }) => event.key === 'Escape', operator: 'width.release', requireEnabled: true },

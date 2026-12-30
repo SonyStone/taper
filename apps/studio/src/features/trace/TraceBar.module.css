@@ -1,0 +1,13 @@
+.amount {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  --scrub-width: 120px;
+}
+
+/* As wide for any text, so that nothing moves away from under the pen. */
+.note {
+  min-width: 262px;
+  padding: 0 4px;
+  white-space: nowrap;
+}

@@ -16,6 +16,7 @@ import { localUndoEdit } from '../local-undo/localUndoEdit';
 import { perspectiveFeature } from '../perspective/perspective';
 import { selectionEdit } from '../selection/selectionEdit';
 import { vectorEdit } from '../shapes/vectorEdit';
+import { traceEdit } from '../trace/traceEdit';
 import { transformEdit } from '../transform/transformEdit';
 import { studioBrushRecipe } from './studioBrushes';
 
@@ -49,7 +50,7 @@ export function createStudioRuntime(
     resources: createBrushResources,
     observers: [layerThumbnailObserver],
     features: [symmetryFeature, perspectiveFeature],
-    edits: [placeImageEdit, selectionEdit, fillEdit, gradientEdit, transformEdit, vectorEdit, localUndoEdit]
+    edits: [placeImageEdit, selectionEdit, fillEdit, gradientEdit, transformEdit, vectorEdit, traceEdit, localUndoEdit]
   });
 }
 

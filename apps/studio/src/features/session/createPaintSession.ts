@@ -137,7 +137,7 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
   }
   const editGate: EditGate = createEditGate({
     text: {
-      settle: () => toolset.text.settle(), step: (direction) => toolset.text.step(direction) || toolset.parallel.step(direction) || toolset.pen.step(direction),
+      settle: () => toolset.text.settle(), step: (direction) => toolset.text.step(direction) || toolset.trace.step(direction) || toolset.parallel.step(direction) || toolset.pen.step(direction),
       isWriting: () => toolset.text.isWriting()
     },
     engine, selection, transform: { cancel: transform.cancelAndWait, end: transform.end }, localUndo: { cancel: localUndo.cancelAndWait },

@@ -596,8 +596,9 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
      * Commits pixels and an optional new raster layer, which goes right above the active node in the same folder, or
      * into the active frame, as one atomic history entry. `content` gives a layer its next shapes, whose pixels `tiles`
      * has, or says where the text of a Photoshop document went with them; pixels without it make it an ordinary layer.
+     * `hides` is a layer that no longer shows, as the added one stands in for it.
      */
-    commit(tiles: TileChange[], addedLayer?: RasterInfo, content?: LayerContent) {
+    commit(tiles: TileChange[], addedLayer?: RasterInfo, content?: LayerContent, hides?: string) {
       if (!tiles.length && !content) return;
       if (addedLayer && (rasters(nodes).length >= MAX_LAYERS || node(addedLayer.id)))
         throw new Error(`Cannot add this layer. A drawing can contain at most ${MAX_LAYERS} unique layers.`);
@@ -648,7 +649,7 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
               content.look ?? (info as Layer).shapeLook
             )
           : { ...next, psd: { ...info.psd, content: 'text', text: content.text, placed: true } }) as LayerInfo;
-      });
+      }).map((info) => (info.id === hides ? { ...info, visible: false } : info));
       if (addedLayer) {
         const anchor = node(active)!;
         const tree = editLayerTree(entry.after);

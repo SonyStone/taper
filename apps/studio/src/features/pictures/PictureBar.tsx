@@ -19,6 +19,8 @@ export function PictureBar(props: {
   onShare?: () => void;
   /** Absent where the browser cannot copy a picture. */
   onCopy?: () => void;
+  /** Makes shapes of the picture; absent where its layer is not there any more. */
+  onTrace?: (() => void) | undefined;
   onSave: () => void;
   onClose: () => void;
 }) {
@@ -30,7 +32,7 @@ export function PictureBar(props: {
       { x: left + width, y: top + height },
       { x: left, y: top + height }
     ].map(props.toScreen);
-    return placeBeside(corners, props.size, { width: 210, height: 48 }, 10);
+    return placeBeside(corners, props.size, { width: 254, height: 48 }, 10);
   };
 
   return (
@@ -46,6 +48,13 @@ export function PictureBar(props: {
         {(copy) => (
           <button aria-label="Copy picture" title={`Copy ${props.frame.name}`} onClick={() => copy()()}>
             <SketchIcon name="copy" size={20} />
+          </button>
+        )}
+      </Show>
+      <Show when={props.onTrace}>
+        {(trace) => (
+          <button aria-label="Turn picture into shapes" title="Turn into shapes: areas of color, or the lines of a drawing" onClick={() => trace()()}>
+            <SketchIcon name="trace" size={20} />
           </button>
         )}
       </Show>

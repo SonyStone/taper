@@ -7,12 +7,15 @@ mod curves;
 mod offset;
 mod sides;
 mod thin;
+mod trace;
 
 use combine::{Contour, Fill, How, combine};
 use curves::Side;
 use kurbo::{CubicBez, Point};
 use offset::{Asked, beside, moved};
+use std::cell::RefCell;
 use thin::{Leads, Stay, thin};
+use trace::{Traced, Tracer};
 
 /// Room for `count` numbers, which [`release`] gives back.
 #[unsafe(no_mangle)]
@@ -86,13 +89,22 @@ fn answer_lines(lines: Option<Vec<Contour>>) -> *mut f64 {
 
     let mut out = vec![0.0, lines.len() as f64];
     for line in &lines {
-        out.extend([line.len() as f64, line[0].curve.p0.x, line[0].curve.p0.y]);
-        for Side { curve: CubicBez { p1, p2, p3, .. }, .. } in line {
-            out.extend([p1.x, p1.y, p2.x, p2.y, p3.x, p3.y]);
-        }
+        push_curves(&mut out, line.iter().map(|side| &side.curve));
     }
 
     answer(out)
+}
+
+/// How many `curves` a line has, one at least, its start and those.
+fn push_curves<'a>(out: &mut Vec<f64>, curves: impl ExactSizeIterator<Item = &'a CubicBez>) {
+    let count = curves.len();
+    for (index, CubicBez { p0, p1, p2, p3 }) in curves.enumerate() {
+        if index == 0 {
+            out.extend([count as f64, p0.x, p0.y]);
+        }
+
+        out.extend([p1.x, p1.y, p2.x, p2.y, p3.x, p3.y]);
+    }
 }
 
 /// Where the curves of `count` numbers at `at`, eight each, cross each other and themselves, or with `first` where the
@@ -138,6 +150,50 @@ pub unsafe extern "C" fn thinned(at: *const f64, count: usize) -> *mut f64 {
             Leads::Curve(a, b) => (2.0, a, b),
         };
         out.extend([index as f64, f64::from(u8::from(soft)), kind, a.x, a.y, b.x, b.y]);
+    }
+
+    answer(out)
+}
+
+thread_local! {
+    /// The picture that shapes are made of.
+    static TRACER: RefCell<Option<Tracer>> = const { RefCell::new(None) };
+}
+
+/// Takes the picture that [`traced`] makes shapes of, `width` by `height` pixels of four bytes from `at` on, the colors
+/// already times the alpha. It takes the place of one from before. Returns how dark ink has to be to be told from paper.
+///
+/// # Safety
+/// `at` is the start of room from [`reserve`] for that many bytes at least.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn picture(at: *const u8, width: usize, height: usize) -> u32 {
+    // SAFETY: the caller promises that the bytes are there.
+    let pixels = unsafe { std::slice::from_raw_parts(at, width * height * 4) }.to_vec();
+    let tracer = Tracer::new(pixels, width, height);
+    let darkness = tracer.darkness();
+    TRACER.set(Some(tracer));
+    u32::from(darkness)
+}
+
+/// The shapes of the picture: areas of one color in that much detail, or with `lines` the lines of what is darker than
+/// `value`. The result starts with its own length, then comes how many there are, and for each its color, its opacity, the
+/// width of its line or 0 for an area, and how many lines it has. Each of those is 1 if it is closed, then how many curves
+/// it has, its start and those, and how many widths and those, each as a place and a share.
+#[unsafe(no_mangle)]
+pub extern "C" fn traced(lines: bool, value: u32) -> *mut f64 {
+    let shapes = TRACER.with_borrow_mut(|tracer| {
+        tracer.as_mut().map_or(vec![], |tracer| if lines { tracer.lines(value.min(255) as u8) } else { tracer.areas(value) })
+    });
+    let mut out = vec![0.0, shapes.len() as f64];
+    for Traced { color, opacity, lines, width } in &shapes {
+        out.extend(color);
+        out.extend([*opacity, width.unwrap_or(0.0), lines.len() as f64]);
+        for line in lines {
+            out.push(f64::from(u8::from(line.closed)));
+            push_curves(&mut out, line.curves.iter());
+            out.push(line.widths.len() as f64);
+            out.extend(line.widths.iter().flat_map(|&(at, share)| [at, share]));
+        }
     }
 
     answer(out)

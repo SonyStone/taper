@@ -50,6 +50,7 @@ function setup() {
         runBrushCommand: async () => ok(undefined),
         pickColor: async () => ok({ color: '#112233' }),
         layersAt: async () => ok([]),
+        runEdit: async () => ok(undefined),
         state: () => documentState
       },
       camera: {

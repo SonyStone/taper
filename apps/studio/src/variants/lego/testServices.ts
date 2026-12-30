@@ -260,6 +260,7 @@ export function createTestServices() {
       canOrder: () => false, order: vi.fn(), align: vi.fn(), setSeveral: vi.fn(), canOutline: () => false, outline: vi.fn()
     },
     strokeBrushes: { use: vi.fn() },
+    trace: { view: () => undefined, canStart: () => false, start: vi.fn(), update: vi.fn(), finish: vi.fn(), release: vi.fn() },
     parallel: { view: () => undefined, start: vi.fn(), update: vi.fn(), finish: vi.fn(), release: vi.fn() },
     pencil: { setCuts: vi.fn() },
     reshape: { setKind: vi.fn() },

@@ -194,11 +194,13 @@ export function createStrokeState(
       end(false);
     },
 
-    /** Invalidates cached pixels after undo, redo or import. */
-    reset() {
+    /** Invalidates cached pixels after undo, redo or import. What `keeps` shows still covers its next frames. */
+    reset(keeps?: OffscreenCanvas | HTMLCanvasElement) {
       setTail([]);
       for (const target of targets.all()) {
-        target.dropFallback();
+        if (target.canvas !== keeps) {
+          target.dropFallback();
+        }
       }
 
       deps.invalidateOverview();

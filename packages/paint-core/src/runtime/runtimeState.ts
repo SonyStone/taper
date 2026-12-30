@@ -98,6 +98,11 @@ export type FrameState = {
   surroundTimer?: { timer: Timer; camera: Camera };
   /** The camera of the latest frame. */
   drawnCamera?: Camera;
+  /**
+   * While the flattened image of an opened document covers its layers, which are still loading: the layer revision that it
+   * shows.
+   */
+  coveredRevision?: number;
   /** Runs while a moving view shows something left for when it rests. */
   restTimer?: Timer;
   /** How long the latest frame that drew all of the view took until the GPU was done, in milliseconds. */

@@ -69,6 +69,7 @@ export function createEngineEvents(
     return [];
   });
   const [restored, setRestored] = createSignal<RestoredView>();
+  const [opening, setOpening] = createSignal(false);
   const [layersInRegions, setLayersInRegions] = createSignal<Readonly<Record<string, readonly string[]>>>(
     {},
     { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) }
@@ -97,6 +98,7 @@ export function createEngineEvents(
     shadesAround,
     debugTiles,
     restored,
+    opening,
     layersInView,
     layersInRegions,
     forConnection,
@@ -154,6 +156,9 @@ export function createEngineEvents(
         case 'restored':
           setRestored({ camera: event.camera, features: event.features ?? {}, psdOpened: event.psdOpened });
           setFeatures(event.features ?? {});
+          break;
+        case 'opening':
+          setOpening(event.shown);
           break;
         case 'state':
           update(event);
@@ -240,8 +245,9 @@ export function createEngineEvents(
     resetSelection();
   }
 
-  /** Clears selection and clipboard state when the drawing engine is replaced or stops. */
+  /** Clears selection and clipboard state, and that of a file being opened, when the drawing engine is replaced or stops. */
   function resetSelection() {
+    setOpening(false);
     lifecycleEvents.emit('selection', emptySelection);
   }
 

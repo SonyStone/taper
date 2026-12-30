@@ -27,8 +27,8 @@ import type { SessionTools } from './createSessionTools';
  * Builds the declarative canvas contact router for a Paint session.
  *
  * Priority rules (highest to lowest):
- * 1. `contents` — While the contents of a smart object are being opened or put back, pen/mouse contacts do nothing: they
- *    would land in the other drawing.
+ * 1. `contents` — While the contents of a smart object are being opened or put back, or a file is being opened, pen/mouse
+ *    contacts do nothing: they would land in the other drawing.
  * 2. `color-picker` — Armed eyedropper or Alt/Option on color-painting tools samples color even while transforming or
  *    over a hidden layer.
  * 3. `layer-picker` — The next contact after arming it chooses a layer by its paint, also from a hidden layer.
@@ -83,7 +83,7 @@ export function createSessionCanvasRouter(actions: {
   const routes: readonly CanvasInteractionRoute<SessionCanvasRouteId>[] = [
     {
       id: 'contents',
-      priority: 'contents that are being opened or put back hold every contact that would change a drawing',
+      priority: 'contents and files that are being opened hold every contact that would change a drawing',
       action: actions.contents
     },
     {
@@ -230,7 +230,7 @@ export function createCanvasInput(options: {
   camera: Pick<ReturnType<typeof createPaintCamera>, 'current' | 'navigate'>;
   size: Accessor<ViewSize>;
   tools: Pick<ReturnType<typeof createBrushTools>, 'brush' | 'eraser' | 'tool'>;
-  engine: Pick<PaintEngine, 'canEdit' | 'switchingContents'>;
+  engine: Pick<PaintEngine, 'canEdit' | 'switchingContents' | 'opening'>;
   selection: Pick<Selection, 'begin' | 'move' | 'end' | 'cancel'>;
   selectionGuard?: Pick<ReturnType<typeof createSelectionGuard>, 'observe'>;
   transform: Pick<Transform, 'canvasAction'>;
@@ -319,7 +319,7 @@ export function createCanvasInput(options: {
       drawn: (event, brush) => (strokeGuide.guiding() ? guards.inkTrail.withheld(event) : guards.inkTrail.drawn(event, brush)),
       withheld: guards.inkTrail.withheld,
       canvasAction: createSessionCanvasRouter({
-        contents: { enabled: ({ pointerType }) => pointerType !== 'touch' && !!engine.switchingContents(), run: () => {} },
+        contents: { enabled: ({ pointerType }) => pointerType !== 'touch' && (!!engine.switchingContents() || engine.opening()), run: () => {} },
         mixer: toolset.mixer.canvasAction,
         colorPicker: toolset.colorPicker.canvasAction,
         layerPicker: toolset.layerPicker.canvasAction,

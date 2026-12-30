@@ -86,6 +86,11 @@ export function SessionNotices(props: {
             <span role="status">Opening the contents of the smart object…</span>
           </NoticeBar>
         </Show>
+        <Show when={engine.opening()}>
+          <NoticeBar label="Opening file">
+            <span role="status">Loading the layers…</span>
+          </NoticeBar>
+        </Show>
         <Show when={!engine.switchingContents() && hiddenLayer.notice()}>
           {(notice) => (
             <HiddenLayerNotice

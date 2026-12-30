@@ -10,6 +10,9 @@ import type { RenderGraphSnapshot } from '../gpu/renderGraph';
 import type { GpuError } from '@taperpaint/solid-gpu/errors';
 import type { Command } from './context';
 import { attach as attachEdit, dropStalePreview, shownLayers } from './editService';
+import { effectsDue } from './effectService';
+import { shownLayers as layersShown } from '../layerTree';
+import type { SavedPicture } from '../psdFile';
 import { attach as attachSelection, framePresented } from './selectionService';
 import { reportedFeatures } from './drawingState';
 import { requireStore, saveStatus, type PrimarySubmission, type RuntimeState } from './runtimeState';
@@ -257,7 +260,7 @@ function syncBlending(runtime: Pick<RuntimeState, 'document' | 'emit' | 'frame' 
   }
 }
 
-type DrawRuntime = StatusRuntime & Pick<RuntimeState, 'batch' | 'edit' | 'enqueue' | 'failure' | 'runClock' | 'selection'>;
+type DrawRuntime = StatusRuntime & Pick<RuntimeState, 'batch' | 'edit' | 'effects' | 'enqueue' | 'failure' | 'runClock' | 'selection'>;
 
 /**
  * Presents the primary frame before secondary targets and keeps at most two frames on their way. A frame cut short by
@@ -284,6 +287,18 @@ export async function draw(runtime: DrawRuntime, exact = false) {
     frameState.renderer.surround.clear();
   }
 
+  if (frameState.coveredRevision !== undefined && frameState.coveredRevision !== document.layerRevision) {
+    // An edit has to show at once.
+    frameState.coveredRevision = undefined;
+    frameState.renderer.dropEarlierView();
+  }
+
+  const due = frameState.coveredRevision !== undefined && effectsDue(runtime);
+  if (frameState.coveredRevision !== undefined && !due) {
+    // The frame that ends the cover has to draw all of the view.
+    frameState.renderer.invalidateView();
+  }
+
   const layers = shownLayers(runtime);
   const start = clock.now();
   const revision = document.revision;
@@ -296,11 +311,11 @@ export async function draw(runtime: DrawRuntime, exact = false) {
   const moved = !!frameState.drawnCamera && !sameView(frameState.drawnCamera, viewState.camera);
   const pace = exact || (!moved && frameState.restTimer === undefined) ? 'rests' : (frameState.wholeFrameMs ?? 0) > continuousFrameMs ? 'hurry' : 'moving';
   frameState.drawnCamera = viewState.camera;
-  let drawn: { whole: boolean; settled: boolean } | undefined;
+  let drawn: { whole: boolean; settled: boolean; complete: boolean } | undefined;
   if (viewState.primaryAttached) {
     frameState.primarySubmission = primary;
     try {
-      drawn = await frameRenderer.render(layers, viewState.camera, viewState.size, viewState.dpr, exact, viewState.canvas, true, pace) ?? undefined;
+      drawn = await frameRenderer.render(layers, viewState.camera, viewState.size, viewState.dpr, exact, viewState.canvas, true, pace, due) ?? undefined;
     } catch (error) {
       lifecycle?.noPresentation(frameState.lost ? 'device-lost' : 'failed', revision);
       if (!exact && lossReported()) {
@@ -312,6 +327,10 @@ export async function draw(runtime: DrawRuntime, exact = false) {
     }
   } else {
     lifecycle?.noPresentation('no-primary', revision);
+  }
+
+  if (drawn?.complete) {
+    frameState.coveredRevision = undefined;
   }
 
   if (drawn && !exact) {
@@ -396,6 +415,35 @@ export async function draw(runtime: DrawRuntime, exact = false) {
   if (!exact) {
     framePresented(runtime, frameState.renderer, frameState.lost);
   }
+}
+
+/**
+ * Shows the flattened image of a document while its layers are read, as the view will show the document, and tells the
+ * editor. Nothing of the drawing changes. Returns whether it shows: not without a canvas to show it in, nor over an edit
+ * that is under way there.
+ */
+export async function showSavedPicture(
+  { failure, frame, post, transactions, view }: Pick<RuntimeState, 'failure' | 'frame' | 'post' | 'transactions' | 'view'>,
+  { nodes, camera }: SavedPicture
+) {
+  const { renderer } = frame;
+  if (!renderer || frame.lost || !view.primaryAttached || transactions.active) {
+    return false;
+  }
+
+  const shown = await attempt(async () => {
+    await renderer.showApart([...layersShown(nodes)], camera, view.size, view.dpr, false);
+    await renderer.submitted();
+  });
+  if (!shown.ok) {
+    // The document opens without it.
+    failure(shown.error, false, undefined, true);
+    renderer.dropEarlierView();
+    return false;
+  }
+
+  post({ type: 'opening', shown: true });
+  return true;
 }
 
 type SurroundRuntime = Pick<RuntimeState, 'clock' | 'document' | 'emit' | 'enqueue' | 'frame' | 'view'>;

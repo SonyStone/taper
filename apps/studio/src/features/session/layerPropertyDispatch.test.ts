@@ -22,7 +22,7 @@ it('routes property and explicit opacity writes through the gate with their own 
         status: 'noop', reason: 'The layer already has those values.'
       });
       const gate = createEditGate({
-        engine: { operate, send: vi.fn(), runEdit: vi.fn(), session: () => undefined },
+        engine: { operate, send: vi.fn(), runEdit: vi.fn(), session: () => undefined, opening: () => false },
         selection: { cancel: vi.fn(), action: vi.fn() },
         transform: { cancel: vi.fn(), end: vi.fn() },
         localUndo: { cancel: vi.fn() },

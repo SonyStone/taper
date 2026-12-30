@@ -2,6 +2,8 @@ import { decoratePsdLayers, readPsdLayers, writePsd, type PsdLayer, type PsdLaye
 import { openPsd } from '@taperpaint/psd/viewer';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { PNG } from 'pngjs';
+import { dropFiles } from './support/dropFiles';
 import { expect, test, type PaintPage } from './support/fixtures';
 
 const sample = (name: string) =>
@@ -41,6 +43,43 @@ test('a Photoshop document opens as it looks, says what is missing, and saves wi
   const facts = ({ nodes }: typeof saved) =>
     nodes.map(({ name, content, effects, blend, opacity }) => ({ name, content, effects, blend, opacity }));
   expect(facts(saved)).toEqual(facts(original));
+  await paint.assertNoUnexpectedErrors();
+});
+
+test('the flattened image of a document shows while its layers are read, and nothing changes or saves the drawing then', async ({ paint }) => {
+  const { page } = paint;
+  await paint.goto('worker');
+  const state = () => page.evaluate(() => window.__paintDebug!.getState());
+  const dispatch = (id: string, params?: unknown) => page.evaluate(([id, params]) => window.__paintDebug!.dispatch(id as string, params), [id, params]);
+  const { revision } = await state();
+  const empty = await canvasOf(paint);
+  const storage = await holdStorage(paint);
+  const file = 'adjustment-stack.psd';
+  await dropFiles(paint, [{ name: file, bytes: await readFile(sample(file)) }]);
+  const notice = page.getByRole('status').filter({ hasText: 'Loading the layers' });
+  await expect(notice).toBeVisible();
+
+  await page.mouse.move(500, 300);
+  await page.mouse.down();
+  await page.mouse.move(800, 420, { steps: 5 });
+  await page.mouse.up();
+  await page.keyboard.press('ControlOrMeta+z');
+  for (const [id, params] of [['layer.action', { type: 'add' }], ['file.download'], ['history.undo'], ['selection.pixels', { action: 'delete' }]] as const) {
+    expect(await dispatch(id, params)).toMatchObject({ status: 'refused' });
+  }
+
+  expect((await state()).revision).toBe(revision);
+  const picture = await canvasOf(paint);
+  expect(share(picture, empty)).toBeGreaterThan(0.5);
+  await storage.release();
+  await expect(notice).toHaveCount(0);
+  await paint.waitSettled();
+
+  const original = await readPsdLayers(await readFile(sample(file)));
+  const opened = await state();
+  expect(opened.layers.filter(({ kind }) => kind === 'raster').map(({ name }) => name)).toEqual(original.nodes.filter(({ group }) => !group).map(({ name }) => name));
+  expect(opened).toMatchObject({ canUndo: false });
+  expect(share(picture, await canvasOf(paint))).toBeLessThan(0.02);
   await paint.assertNoUnexpectedErrors();
 });
 
@@ -334,4 +373,47 @@ async function layersOf(bytes: Uint8Array): Promise<Uint8Array> {
   }
 
   return result.value.pixels;
+}
+
+/** The colors within the canvas of `adjustment-stack.psd`, in the middle of the view. */
+async function canvasOf({ page }: PaintPage) {
+  await page.mouse.move(600, 60);
+  const { data } = PNG.sync.read(await page.screenshot({ clip: { x: 600, y: 320, width: 80, height: 80 } }));
+  return new Uint8Array(data);
+}
+
+/** Keeps the storage of the drawings from being written, so that a file goes on being opened until `release`. */
+async function holdStorage({ page }: PaintPage) {
+  const hold = await page.evaluateHandle(async () => {
+    let holding = true;
+    for (const { name } of await indexedDB.databases()) {
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const request = indexedDB.open(name!);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      if (!db.objectStoreNames.contains('tiles')) {
+        db.close();
+        continue;
+      }
+
+      const store = db.transaction('tiles', 'readwrite').objectStore('tiles');
+      await new Promise<void>((resolve) => {
+        const poll = () => {
+          store.get('held').onsuccess = () => {
+            resolve();
+            if (holding) {
+              poll();
+            } else {
+              db.close();
+            }
+          };
+        };
+        poll();
+      });
+    }
+
+    return { release: () => { holding = false; } };
+  });
+  return { release: () => hold.evaluate(({ release }) => release()) };
 }

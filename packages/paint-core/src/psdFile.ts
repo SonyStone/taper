@@ -1,6 +1,7 @@
 import {
   decoratePsdLayers,
   psdAdjustmentTable,
+  psdSavedPicture,
   readPsdLayers,
   writePsd,
   type PsdDocument,
@@ -509,15 +510,17 @@ export async function isPsdFile(file: Blob) {
  * canvas into `view`. A document with artboards has a frame for each of them instead of one for the canvas. Adjustment layers recolor what is below them; text, smart objects, shapes and fills show as
  * Photoshop last drew them. What the canvas does not show is named in each node's `psd`, and `psdSource` keeps it for
  * `writePsdFile`. `capture` stores each tile, as for `readPaintFile`, and `onLayer` gets every layer that has some, with
- * these unpacked, before the next is cut. Throws `readPsdLayers`' errors for documents it
- * cannot open, and for more layers or folders than a drawing holds.
+ * these unpacked, before the next is cut. `onPicture` gets the flattened image that the document was
+ * saved with before any layer is read, if there is a real one. Throws `readPsdLayers`' errors for documents it cannot
+ * open, and for more layers or folders than a drawing holds.
  */
 export async function readPsdFile(
   file: Blob,
   view: ViewSize,
   capture: (pixels: Uint8Array) => Promise<TileData> = async (pixels) => pixels,
   allocateId: () => string = () => crypto.randomUUID(),
-  onLayer?: (layer: Pick<Layer, 'id' | 'tiles'>, pixels: ReadonlyMap<string, Uint8Array>) => Promise<void>
+  onLayer?: (layer: Pick<Layer, 'id' | 'tiles'>, pixels: ReadonlyMap<string, Uint8Array>) => Promise<void>,
+  onPicture?: (picture: SavedPicture) => Promise<void>
 ): Promise<{
   /** The layer tree in canonical order. */
   nodes: DocumentNode[];
@@ -531,7 +534,13 @@ export async function readPsdFile(
   psdSource?: PsdSource;
   psdOpened: PsdOpened;
 }> {
-  const psd = await readPsdLayers(await file.arrayBuffer());
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const picture = onPicture && (await savedPicture(bytes, view, allocateId));
+  if (picture) {
+    await onPicture(picture);
+  }
+
+  const psd = await readPsdLayers(bytes);
   const count = psd.nodes.filter(({ group }) => !group).length;
   if (count > MAX_LAYERS || psd.nodes.length - count > MAX_FOLDERS) {
     throw new Error(
@@ -614,13 +623,12 @@ export async function readPsdFile(
     nodes.push(frame);
   }
 
-  const zoom = Math.max(0.05, Math.min(1, (0.9 * view.width) / width, (0.9 * view.height) / height));
   return {
     nodes,
     canvas: { width, height },
     layers,
     activeId: (layers.findLast((layer) => !layer.adjustment) ?? layers.at(-1)!).id,
-    camera: { x: width / 2, y: height / 2, zoom, angle: 0, mirrored: false },
+    camera: fittingCamera(width, height, view),
     features: {},
     // Photoshop blends in encoded sRGB unless its color settings say otherwise, which the file does not record.
     linearBlending: false,
@@ -632,6 +640,35 @@ export async function readPsdFile(
     },
     ...(source ? { psdSource: { width, height, length: source.length, pieces: await Promise.all(cutBytes(source).map(capture)) } } : {})
   };
+}
+
+/** The flattened image of a Photoshop document as a drawing, and the camera that the document opens with. */
+export type SavedPicture = { nodes: DocumentNode[]; camera: Camera };
+
+async function savedPicture(bytes: Uint8Array, view: ViewSize, allocateId: () => string): Promise<SavedPicture | undefined> {
+  const picture = await psdSavedPicture(bytes);
+  if (!picture) {
+    return undefined;
+  }
+
+  const { width, height, pixels } = picture;
+  const [id, parentId] = [allocateId(), allocateId()];
+  const tiles = new Map<string, TileData>();
+  for (const [key, tile] of imageTiles(new Uint8ClampedArray(pixels.buffer, pixels.byteOffset, pixels.length), width, height, 0, 0)) {
+    tiles.set(key, packTile(tile));
+  }
+
+  const common = { name: 'Picture', visible: true, opacity: 1, blend: 'normal' } as const;
+  return {
+    nodes: [{ ...common, id, parentId, tiles }, { ...common, id: parentId, kind: 'group', frame: { left: 0, top: 0, width, height, clips: true } }],
+    camera: fittingCamera(width, height, view)
+  };
+}
+
+/** The camera that shows a canvas of `width` by `height` whole in `view`, not larger than life. */
+function fittingCamera(width: number, height: number, view: ViewSize): Camera {
+  const zoom = Math.max(0.05, Math.min(1, (0.9 * view.width) / width, (0.9 * view.height) / height));
+  return { x: width / 2, y: height / 2, zoom, angle: 0, mirrored: false };
 }
 
 /** A smart object of an opened document, whose source keeps its file. */

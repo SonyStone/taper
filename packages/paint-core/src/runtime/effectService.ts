@@ -59,9 +59,18 @@ export async function updateEffects(runtime: EffectRuntime) {
     throw error;
   } finally {
     effects.queued = false;
+    if (runtime.frame.coveredRevision !== undefined && !effectsDue(runtime)) {
+      // The picture that covers the layers has waited for them.
+      runtime.emit({ frameDirty: true });
+    }
   }
 
   scheduleEffects(runtime);
+}
+
+/** Whether the canvas does not show the effects of the drawing as they are yet. */
+export function effectsDue(runtime: Pick<RuntimeState, 'document' | 'edit' | 'effects'>) {
+  return hasEffects(runtime) && !sameTarget(runtime.effects.covered, latestTarget(runtime));
 }
 
 /** Finishes the update at once, for an export or a settled view. May run inside a command, ahead of the queued one. */

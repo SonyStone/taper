@@ -157,6 +157,11 @@ export function createPaintEngine(options: {
     shadesAround: events.shadesAround,
     /** The contents of a smart object are being opened or put back, which takes a while for large ones. */
     switchingContents,
+    /**
+     * The canvas shows the flattened image of a Photoshop document whose layers are still being read. The document is the
+     * one before it: nothing may change or save it.
+     */
+    opening: events.opening,
     /** Occupied tile keys while the canvas wireframe is enabled; empty while it is off. */
     debugTiles: events.debugTiles,
     /** Camera and symmetry of a loaded, imported or replaced document; UI state resets from it. */

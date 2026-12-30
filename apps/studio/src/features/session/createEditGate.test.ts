@@ -8,6 +8,7 @@ import type { ActiveModal } from '@taperpaint/core/operations/modal';
 import { createRoot, createSignal, flush } from 'solid-js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { engineError, type PaintError } from '../../shared/errors';
+import { OperatorUnavailable } from '../operators';
 import { createTransform } from '../transform';
 import { createEditGate, createModalFinishes, type EditCommand } from './createEditGate';
 import { createSessionOverlays } from './createSessionOverlays';
@@ -25,6 +26,7 @@ function setup(overrides: {
   selection?: Parameters<typeof createEditGate>[0]['selection'];
   finishes?: ReturnType<typeof createModalFinishes>;
   active?: () => ReadonlySet<ActiveModal>;
+  opening?: boolean;
 } = {}) {
   const send = vi.fn<(command: EditCommand) => void>();
   const cancelSelection = vi.fn();
@@ -35,7 +37,7 @@ function setup(overrides: {
   const operate = vi.fn(async () => ({ status: 'committed' as const }));
 
   const gate = createEditGate({
-    engine: { send, operate, runEdit: vi.fn(), session: overrides.session ?? (() => engineSession) },
+    engine: { send, operate, runEdit: vi.fn(), session: overrides.session ?? (() => engineSession), opening: () => !!overrides.opening },
     selection: overrides.selection ?? { cancel: cancelSelection, action: vi.fn() },
     transform: overrides.transform ?? { cancel: cancelTransform, end: endTransform },
     localUndo: overrides.localUndo ?? { cancel: cancelLocalUndo },
@@ -61,6 +63,31 @@ function setup(overrides: {
 }
 
 describe('createEditGate', () => {
+  it('changes and saves nothing while the picture of a file that is being opened shows, but moves the view and ends a stroke', async () => {
+    const { gate, send, operate, recordCommand } = setup({ opening: true });
+    const held = { status: 'refused', code: 'disabled', reason: 'Wait until the layers of the file have loaded.' };
+
+    const operations = [
+      { id: 'history.undo' }, { id: 'file.download' }, { id: 'layer.action', params: { type: 'add' } }, { id: 'file.folder', params: { action: 'unlink' } }
+    ] as const;
+    for (const operation of operations) {
+      await expect(gate.operate(operation, 'held')).resolves.toEqual(held);
+    }
+
+    await expect(gate.selectionAction('delete', 'held')).resolves.toEqual(held);
+    await expect(gate.runEdit({ type: 'edit', edit: 'fill', command: {} })).resolves.toMatchObject(held);
+    expect(gate.edit({ type: 'begin' } as EditCommand)).toBeInstanceOf(OperatorUnavailable);
+    expect(gate.canTapHistory(2, true)).toBe(false);
+    expect(operate).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+    expect(recordCommand).not.toHaveBeenCalled();
+
+    // One that began before the picture came goes on, or the engine would wait for its end.
+    gate.edit({ type: 'end' } as EditCommand);
+    expect(send).toHaveBeenCalledExactlyOnceWith({ type: 'end' });
+    await expect(gate.operate({ id: 'smartObject.shadeAround', params: { on: true } }, 'view')).resolves.toEqual({ status: 'committed' });
+  });
+
   it('records and forwards a correlated Undo to the engine', async () => {
     const { gate, operate, recordCommand } = setup();
     const command = { type: 'operation', requestId: 'undo', operation: { id: 'history.undo' } };
@@ -437,7 +464,7 @@ function setupOverlays(run: Parameters<typeof createTransform>[0]['run']) {
     dispose,
     overlay: createSessionOverlays({
       engine: {
-        send: vi.fn(), runEdit: run, state, canEdit: () => true, switchingContents: createSignal<undefined>()[0], isDrawing: () => false,
+        send: vi.fn(), runEdit: run, state, canEdit: () => true, switchingContents: createSignal<undefined>()[0], opening: () => false, isDrawing: () => false,
         session,
         onReceipt(listener) {
           listeners.add(listener);

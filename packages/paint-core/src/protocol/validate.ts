@@ -116,6 +116,7 @@ export function validOutput(value: unknown): value is PaintConnectionEvent {
     case 'error': return string(value.message) && bool(value.recoverable) && optional(value.background, bool) && optional(value.code, string);
     case 'storage-lock': return value.state === 'busy' || value.state === 'lost';
     case 'restored': return validCamera(value.camera) && optional(value.features, record);
+    case 'opening': return bool(value.shown);
     case 'state':
       return record(value.document) && counter(value.document.revision) && validCamera(value.camera) &&
         bool(value.saved) && (value.saveState === 'saved' || value.saveState === 'unsaved' || value.saveState === 'saving') &&

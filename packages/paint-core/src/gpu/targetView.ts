@@ -69,6 +69,14 @@ export function createTargetViews(
       }
     },
 
+    /** Lets go of the earlier view that covers what is not there yet of each target, and draws them anew. */
+    dropFallbacks() {
+      for (const target of targets.values()) {
+        target.dropFallback();
+        target.damage.invalidate();
+      }
+    },
+
     /**
      * Has the targets that show `page` of the atlas or miss it draw its place anew, or everything where an earlier view
      * covers what is not there yet. Returns whether there are any: many pages load for places that no view shows yet.

@@ -19,10 +19,13 @@ import type { Text } from '../text';
  *
  * Commands with concrete targets are recorded before guard checks. Pixel edits capture and record their target after
  * pending preview finishes settle. Undo closes a Local Undo or Transform preview when one opened. An edit of the drawing,
- * such as a new layer, applies an open transform first, as choosing another tool does.
+ * such as a new layer, applies an open transform first, as choosing another tool does. While the canvas shows the picture
+ * of a file that is being opened, nothing but the view changes.
  */
 export function createEditGate(options: {
-  engine: Pick<PaintEngine, 'operate' | 'runEdit'> & { send: (command: EditCommand) => void; session: () => object | undefined };
+  engine: Pick<PaintEngine, 'operate' | 'runEdit'> & {
+    send: (command: EditCommand) => void; session: () => object | undefined; opening: () => boolean;
+  };
   selection: Pick<Selection, 'cancel' | 'action'>;
   transform: { cancel: FinishModal; end: FinishModal };
   localUndo: { cancel: FinishModal };
@@ -42,7 +45,7 @@ export function createEditGate(options: {
     /** Applies the same history admission rules to taps in every layout. */
     canTapHistory(fingers: 2 | 3, hasStep: boolean) {
       const operation = fingers === 2 ? documentOperations.undo : documentOperations.redo;
-      return canTapHistory(operation, active(), hasStep || (fingers === 2 && (!!options.finishes.pending() || options.text.isWriting())));
+      return !options.engine.opening() && canTapHistory(operation, active(), hasStep || (fingers === 2 && (!!options.finishes.pending() || options.text.isWriting())));
     }
   };
 
@@ -59,8 +62,14 @@ export function createEditGate(options: {
    * that await a reply.
    */
   function applyEdit<Command extends EditCommand, Outcome>(command: Command, send: (command: Command) => Outcome) {
-    options.recorder.command(command);
     const operation = commandModalOperation(command.type);
+    // A stroke that began before goes on to its end, which the engine waits for.
+    const goesOn = command.type === 'samples' || command.type === 'end' || command.type === 'cancel';
+    if (!goesOn && heldByOpening(operation)) {
+      return new OperatorUnavailable(openingReason, 'disabled');
+    }
+
+    options.recorder.command(command);
     return waitsForFinish(operation) && options.finishes.pending() ? dispatchAfterFinish() : dispatch();
 
     async function dispatchAfterFinish() {
@@ -103,6 +112,10 @@ export function createEditGate(options: {
    * An operation triggered immediately after Undo waits for the in-flight cancellation before entering the worker.
    */
   function operate(operation: DocumentOperation, requestId: string): Promise<OperationSettlement> {
+    if (heldByOpening(documentOperationDefinition(operation))) {
+      return Promise.resolve(heldOperation());
+    }
+
     const step = operation.id === documentOperations.undo.id ? 'undo' : operation.id === documentOperations.redo.id ? 'redo' : undefined;
     if (step && options.text.step(step)) {
       return Promise.resolve({ status: 'noop', reason: 'Went through the typing.' });
@@ -114,6 +127,10 @@ export function createEditGate(options: {
 
   /** Reads the selected pixels' target and layer revision after pending preview finishes settle. */
   function selectionAction(kind: Parameters<Selection['action']>[0], requestId: string): Promise<OperationSettlement> {
+    if (heldByOpening(documentOperations.selectionPixels)) {
+      return Promise.resolve(heldOperation());
+    }
+
     return runOperation(documentOperations.selectionPixels, requestId, () => options.selection.action(kind, (params) => {
       const command = recordOperation({ id: documentOperations.selectionPixels.id, params }, requestId);
       return options.engine.operate(command);
@@ -161,6 +178,10 @@ export function createEditGate(options: {
     return send();
   }
 
+  function heldByOpening({ modal }: ModalOperation) {
+    return modal !== 'view' && untrack(options.engine.opening);
+  }
+
   /** Whether an open transform is applied ahead of the operation; one that fails to apply reports why and closes. */
   function appliesTransform({ modal }: ModalOperation) {
     return (modal === 'edit' || modal === 'selection') && untrack(active).has('transform');
@@ -181,6 +202,12 @@ export function createEditGate(options: {
     return settleEdit(reply, { status: 'rolled-back', reason, canceledModal: true }, 'not-started');
   }
 
+}
+
+const openingReason = 'Wait until the layers of the file have loaded.';
+
+function heldOperation(): OperationSettlement {
+  return { status: 'refused', code: 'disabled', reason: openingReason };
 }
 
 function waitsForFinish({ modal }: ModalOperation) {

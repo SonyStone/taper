@@ -153,12 +153,15 @@ export async function stage(
   return ref;
 }
 
-/** Reads a Photoshop document into storage, with the smaller pages that views show its layers from. */
-export function stagePsd(runtime: Pick<RuntimeState, 'allocateId' | 'save' | 'view'>, file: Blob) {
+/** Reads a Photoshop document into storage, with the smaller pages that views show its layers from; see `readPsdFile`. */
+export function stagePsd(
+  runtime: Pick<RuntimeState, 'allocateId' | 'save' | 'view'>, file: Blob, onPicture?: Parameters<typeof readPsdFile>[5]
+) {
   const { overviews } = requireStore(runtime);
   return readPsdFile(
     file, runtime.view.size, (pixels) => stage(runtime, pixels), runtime.allocateId,
-    (layer, pixels) => storeLayerPages(layer, async (_tile, key) => pixels.get(key)!, overviews)
+    (layer, pixels) => storeLayerPages(layer, async (_tile, key) => pixels.get(key)!, overviews),
+    onPicture
   );
 }
 

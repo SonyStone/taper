@@ -27,7 +27,7 @@ export type EditMilestone = OperationIdentity & (
 export type MilestoneEvent = { type: 'receipt'; lifecycle: EditMilestone };
 
 export const lifecycleTags = {
-  ready: true, receipt: true, disposed: true, 'storage-lock': true, restored: true, error: true, 'ingress-warning': true
+  ready: true, receipt: true, disposed: true, 'storage-lock': true, restored: true, opening: true, error: true, 'ingress-warning': true
 } as const satisfies Partial<Record<PaintEvent['type'], true>>;
 
 type Download = Tagged<PaintEvent, 'download'>;

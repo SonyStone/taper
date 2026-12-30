@@ -70,6 +70,22 @@ it('reads same-turn reports by reference and coalesces equal document revisions'
   expect(events.features()).toBe(restored);
 });
 
+it('knows a file that is being opened until its layers are there, or the engine stops', () => {
+  const { events, receive } = setup();
+  expect(events.opening()).toBe(false);
+  receive({ type: 'opening', shown: true });
+  flush();
+  expect(events.opening()).toBe(true);
+  receive({ type: 'opening', shown: false });
+  flush();
+  expect(events.opening()).toBe(false);
+
+  receive({ type: 'opening', shown: true });
+  events.resetSelection();
+  flush();
+  expect(events.opening()).toBe(false);
+});
+
 it('restores the first state of a replacement even when its document has the same revision', () => {
   const { events, receive, lifecycle } = setup();
   const state: StateEvent = {

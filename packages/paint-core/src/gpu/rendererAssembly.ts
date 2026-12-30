@@ -330,7 +330,8 @@ async function assemblePaintRenderer(
    * `linear`. It leaves what is kept for the views as it is.
    */
   async function renderApart(
-    layers: ShownLayer[], camera: Camera, size: ViewSize, dpr: number, linear: boolean, target: OffscreenCanvas
+    layers: ShownLayer[], camera: Camera, size: ViewSize, dpr: number, linear: boolean,
+    target: OffscreenCanvas | HTMLCanvasElement
   ) {
     const own = linearBlending;
     linearBlending = linear;
@@ -656,10 +657,17 @@ async function assemblePaintRenderer(
       pendingContact = undefined;
       strokes.cancel();
     },
-    /** Drops every cached pixel after an import or a failed stroke; committed tiles reload on demand. */
-    reset() {
+    /**
+     * Drops every cached pixel after an import or a failed stroke; committed tiles reload on demand. With `keepShown`
+     * what the construction canvas shows now covers its next frames, until one is complete or `dropEarlierView`.
+     */
+    reset(keepShown = false) {
       pendingContact = undefined;
-      strokes.reset();
+      strokes.reset(keepShown ? canvas : undefined);
+    },
+    /** Ends the time of an earlier view that covers what is not there yet, as the document it showed has changed. */
+    dropEarlierView() {
+      targets.dropFallbacks();
     },
     /** Reloads only `changes` after undo, redo or a selection edit, and recomposites for layer changes.
      * Resident tiles of other layers stay cached; tiles of layers missing from `layers` return to the spare pool.
@@ -742,19 +750,26 @@ async function assemblePaintRenderer(
         ? virtual.brushLod(layers, layer, camera, size, scale)
         : viewLod(camera.zoom, scale);
     },
+    /**
+     * Shows another drawing in the construction canvas in place of its own, exactly and with nothing of the editor over it.
+     * `linear` is how the layers of that drawing blend.
+     */
+    showApart: (layers: ShownLayer[], camera: Camera, size: ViewSize, dpr: number, linear: boolean) =>
+      renderApart(layers, camera, size, dpr, linear, canvas),
     /** Rebuilds changed screen regions of `target` (the construction canvas by default), attaching it on first
      * use; camera/layer changes rebuild the full view. Cached output survives tile eviction. `withMarks` shows the
-     * editor's marks over it, unless it is `exact`. `pace` is what the frame may leave for later; the answer says whether
-     * all of the view was drawn, and whether nothing was left.
+     * editor's marks over it, unless it is `exact`. `pace` is what the frame may leave for later, and `due` tells that
+     * something the layers show is still being made. The answer says whether all of the view was drawn, whether nothing was
+     * left, and whether all that it shows was there.
      */
-    async render(layers: ShownLayer[], camera: Camera, size: ViewSize, dpr: number, exact = false, target = canvas, withMarks = false, pace: FramePace = 'rests') {
+    async render(layers: ShownLayer[], camera: Camera, size: ViewSize, dpr: number, exact = false, target = canvas, withMarks = false, pace: FramePace = 'rests', due = false) {
       if (disposed) {
         throw new Error('The renderer is disposed.');
       }
 
       await stroke.current?.solver.flush?.(false);
       const view = targets.attach(target);
-      const drawn = await composer.render(view, layers, camera, size, dpr, exact, { marks: withMarks, pace });
+      const drawn = await composer.render(view, layers, camera, size, dpr, exact, { marks: withMarks, pace, due });
       if (view.view?.refinesShapes()) {
         // The same shapes, drawn better.
         view.damage.refresh();

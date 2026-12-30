@@ -21,6 +21,7 @@ export function openHarnessEngine(mode: ExecutionMode, init: EngineInit, receive
 
   const transport = opened.value;
   return {
+    canvas,
     send(command: EngineCommand) {
       const result = transport.post(command);
       if (result.isErr()) {

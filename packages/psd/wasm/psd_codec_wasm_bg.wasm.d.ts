@@ -21,6 +21,7 @@ export const psdEffectCoverage: (a: any, b: number, c: number, d: number) => [nu
 export const psdEffectReach: (a: any) => [number, number, number];
 export const psdLinkedFile: (a: number, b: number, c: number, d: number) => [number, number, number];
 export const psdPicture: (a: number, b: number) => [number, number, number];
+export const psdSavedPicture: (a: number, b: number) => [number, number, number];
 export const psdSettingsTable: (a: any) => [number, number, number];
 export const psdallocationcontext_new: (a: any) => [number, number, number];
 export const psdallocationcontext_retainedBytes: (a: number) => bigint;

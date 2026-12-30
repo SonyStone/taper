@@ -252,8 +252,12 @@ export function createFrameComposer(
     size: ViewSize,
     dpr: number,
     exact: boolean,
-    { marks = false, capture, pace = 'rests' }: { marks?: boolean; capture?: FrameState['capture']; pace?: FramePace } = {}
-  ): Promise<{ whole: boolean; settled: boolean }> {
+    { marks = false, capture, pace = 'rests', due = false }: {
+      marks?: boolean; capture?: FrameState['capture']; pace?: FramePace;
+      /** Something the layers show is still being made: an earlier view goes on covering them, as while pages load. */
+      due?: boolean;
+    } = {}
+  ): Promise<{ whole: boolean; settled: boolean; complete: boolean }> {
     const start = performance.now();
     const scale = renderScale(size, dpr, device.limits.maxTextureDimension2D);
     const width = Math.max(1, Math.round(size.width * scale));
@@ -323,7 +327,7 @@ export function createFrameComposer(
       capture,
       started: start,
       refinementUploads: 0,
-      refining: false,
+      refining: due && !exact,
       held: false,
       reproject: false,
       shifted: open.length > 0,
@@ -408,7 +412,7 @@ export function createFrameComposer(
       target.standIn = undefined;
     }
 
-    return { whole: plan.full && !standsFor, settled: !standsFor && !target.mixed };
+    return { whole: plan.full && !standsFor, settled: !standsFor && !target.mixed, complete: !standsFor && !state.refining };
   }
 
   function setPassTiming(subscription?: TimingSubscription) {

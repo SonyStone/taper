@@ -1,10 +1,11 @@
 import { newAdjustmentSettings, type AdjustmentSettings } from './adjustments';
 import { layerThumbnailObserver } from './composition/layerThumbnailObserver';
+import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { readPsd, readPsdSource, type PsdNewDocumentContext } from '@taperpaint/psd';
 import { createBrushResources } from '@taperpaint/abr-paint/resources';
 import { gpuError } from '@taperpaint/solid-gpu/errors';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRendererDouble } from '../tests/fixtures/rendererDouble';
 import { defaultBrush } from './brush';
 import { defaultCamera } from './camera';
@@ -284,7 +285,7 @@ it('hurries a movement whose whole frames take long, and draws in full once the 
       renderer.submitted.mockImplementationOnce(() => new Promise((resolve) => setTimeout(resolve, 200)));
     }
 
-    return { whole, settled: whole };
+    return { whole, settled: whole, complete: true };
   });
 
   renderer.render.mockClear();
@@ -304,7 +305,7 @@ it('hurries a movement whose whole frames take long, and draws in full once the 
 
 it('settles a movement by the frame that draws the view in full', async () => {
   const { runtime, renderer, events, waitFor } = await start({ debugBridge: true });
-  renderer.render.mockImplementation(async (...call) => ({ whole: call[7] === 'rests', settled: call[7] === 'rests' }));
+  renderer.render.mockImplementation(async (...call) => ({ whole: call[7] === 'rests', settled: call[7] === 'rests', complete: true }));
   renderer.render.mockClear();
   runtime.send({ type: 'view', camera: { ...defaultCamera(), x: 5 }, size: { width: 256, height: 256 }, dpr: 1 });
   runtime.send({ type: 'debug-probe', requestId: 'settled', probe: { kind: 'settle', persisted: false } });
@@ -1874,6 +1875,108 @@ const shadowEffect: LayerEffect = {
   kind: 'dropShadow', blend: 'normal', opacity: 128 / 255, color: [0, 0, 0], angle: 90, globalLight: false, distance: 20,
   spread: 0, size: 0, noise: 0, smoothContour: false, knockedOut: true
 };
+
+describe('the flattened image of a Photoshop document', () => {
+  const psd = (change?: (bytes: Buffer) => void) => {
+    const bytes = readFileSync(new URL('../../../tests/fixtures/psd/type-with-layer-styles.psd', import.meta.url));
+    change?.(bytes);
+    return new Blob([bytes]);
+  };
+  /** What came of opening the file, in order. */
+  const course = (events: PaintEvent[]) => events.flatMap((event) => (event.type === 'opening' ? [`opening ${event.shown}`] : event.type === 'restored' || event.type === 'imported' ? [event.type] : []));
+
+  it('shows until the layers are there, over a drawing that stays as it was, and then covers them until they have loaded', async () => {
+    const { runtime, renderer, events, document, storage, waitFor } = await start();
+    const before = document.nodes;
+    let during: unknown;
+    renderer.showApart.mockImplementation(async () => {
+      during = { same: document.nodes === before, saves: storage.save.mock.calls.length };
+    });
+    const saves = storage.save.mock.calls.length;
+    renderer.render.mockImplementation(async () => ({ whole: true, settled: true, complete: false }));
+    let loaded!: () => void;
+    renderer.loadingPages.mockReturnValueOnce(new Promise((resolve) => (loaded = resolve)));
+    renderer.reset.mockImplementation(() => { renderer.render.mockClear(); });
+
+    runtime.send({ type: 'import', file: psd(), requestId: 'file' });
+    await waitFor(() => events.some((event) => event.type === 'imported'));
+
+    expect(during).toEqual({ same: true, saves });
+    expect(course(events)).toEqual(['opening true', 'restored', 'opening false', 'imported']);
+    const [layers, camera, size, dpr, linear] = renderer.showApart.mock.calls[0]!;
+    expect(layers).toMatchObject([{ tiles: expect.any(Map) }]);
+    // The same view of the same place as the document then has.
+    expect(camera).toEqual(events.findLast((event) => event.type === 'restored')!.camera);
+    expect([size, dpr, linear]).toEqual([{ width: 256, height: 256 }, 1, false]);
+    expect(renderer.reset).toHaveBeenLastCalledWith(true);
+
+    // It waits for the effects of the layers, which are made after their pages came in.
+    await waitFor(() => renderer.render.mock.calls.length > 0);
+    expect(renderer.render.mock.lastCall?.[8]).toBe(true);
+    loaded();
+    await waitFor(() => renderer.render.mock.lastCall?.[8] === false);
+    expect(renderer.dropEarlierView).not.toHaveBeenCalled();
+    runtime.send({ type: 'layer', action: { type: 'add' } });
+    await waitFor(() => renderer.dropEarlierView.mock.calls.length > 0);
+    await runtime.terminate();
+  });
+
+  it('does not wait for effects that cannot be made', async () => {
+    const { runtime, renderer, events, storage, waitFor } = await start();
+    renderer.render.mockImplementation(async () => ({ whole: true, settled: true, complete: false }));
+    renderer.reset.mockImplementation(() => { renderer.render.mockClear(); });
+    storage.read.mockRejectedValue(new Error('No tiles.'));
+    let loaded!: () => void;
+    renderer.loadingPages.mockReturnValueOnce(new Promise((resolve) => (loaded = resolve)));
+    runtime.send({ type: 'import', file: psd(), requestId: 'file' });
+    await waitFor(() => renderer.render.mock.lastCall?.[8] === true);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(renderer.render.mock.lastCall?.[8]).toBe(true);
+    loaded();
+    await waitFor(() => events.some((event) => event.type === 'error' && event.message === 'No tiles.'));
+    await waitFor(() => renderer.render.mock.lastCall?.[8] === false);
+    await runtime.terminate();
+  });
+
+  it('is not asked for where the file has no real one', async () => {
+    const { runtime, renderer, events, waitFor } = await start();
+    // The version resource, whose flag tells.
+    runtime.send({ type: 'import', file: psd((bytes) => { bytes[bytes.indexOf('8BIM\x04\x21', 0, 'latin1') + 16] = 0; }), requestId: 'file' });
+    await waitFor(() => events.some((event) => event.type === 'imported'));
+    expect(course(events)).toEqual(['restored', 'imported']);
+    expect(renderer.showApart).not.toHaveBeenCalled();
+    expect(renderer.reset).toHaveBeenLastCalledWith(false);
+    await runtime.terminate();
+  });
+
+  it('gives way to the drawing before when the file cannot be opened', async () => {
+    const memory = createMemoryStorage();
+    const { runtime, renderer, events, document, waitFor } = await start({
+      openStorage: async (name) => ({ ...(await memory(name)), flush: async () => { throw new Error('No room.'); } })
+    });
+    const before = document.nodes;
+    renderer.reset.mockClear();
+    renderer.showApart.mockImplementation(async () => { renderer.render.mockClear(); });
+    runtime.send({ type: 'import', file: psd(), requestId: 'file' });
+    await waitFor(() => events.some((event) => event.type === 'imported') && renderer.render.mock.calls.length > 0);
+    expect(events.find((event) => event.type === 'imported')).toMatchObject({ result: { ok: false, error: 'No room.' } });
+    expect(course(events)).toEqual(['opening true', 'opening false', 'imported']);
+    expect(document.nodes).toBe(before);
+    expect(renderer.dropEarlierView).toHaveBeenCalledOnce();
+    expect(renderer.reset).not.toHaveBeenCalled();
+    await runtime.terminate();
+  });
+
+  it('is left out, and the document opens, when it cannot be shown', async () => {
+    const { runtime, renderer, events, waitFor } = await start();
+    renderer.showApart.mockRejectedValue(new Error('No memory.'));
+    runtime.send({ type: 'import', file: psd(), requestId: 'file' });
+    await waitFor(() => events.some((event) => event.type === 'imported'));
+    expect(course(events)).toEqual(['restored', 'imported']);
+    expect(events).toContainEqual(expect.objectContaining({ type: 'error', message: 'No memory.', background: true }));
+    await runtime.terminate();
+  });
+});
 
 async function start(
   options: {

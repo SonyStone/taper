@@ -60,6 +60,15 @@ export async function psdPicture(bytes: Uint8Array): Promise<{ width: number; he
 }
 
 /**
+ * The straight RGBA of the flattened image that a PSD or PSB was saved with, made much sooner than its layers are read.
+ * Undefined for a file that does not say it has a real one, and for an image that is damaged or shows nothing.
+ */
+export async function psdSavedPicture(bytes: Uint8Array): Promise<{ width: number; height: number; pixels: Uint8Array } | undefined> {
+  const codec = await loadPsd();
+  return codec.psdSavedPicture(bytes);
+}
+
+/**
  * Samples what adjustment layer `record` of `source` makes of colors; undefined for one the codec cannot render.
  */
 export async function psdAdjustmentTable(source: Uint8Array, record: number) {

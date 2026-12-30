@@ -430,6 +430,11 @@ export type PaintEvent =
    */
   | { type: 'restored'; camera: Camera; features?: Record<string, unknown>; psdOpened?: PsdOpened }
   /**
+   * With `shown`, the view shows the flattened image of a Photoshop document whose layers are still being read: the
+   * document is still the one before. Without it, that has ended, after `restored` or a file that could not be opened.
+   */
+  | { type: 'opening'; shown: boolean }
+  /**
    * `code` classifies renderer failures, for example `validation` versus a `lost` device. `background` marks a failure
    * of autosave or storage cleanup rather than of a command, so a stroke or checkpoint in progress is unaffected.
    */

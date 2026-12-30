@@ -20,6 +20,7 @@ import { dirtyDocumentLayers } from './receiptDocument';
 import { changeSelection } from './selectionService';
 import { beginImport, endImport, liveTiles, stagePaint, stagePsd } from './storageService';
 import { requireStore, type RuntimeState } from './runtimeState';
+import { showSavedPicture } from './viewportService';
 
 type DownloadRuntime = Pick<RuntimeState, 'document' | 'post' | 'save' | 'transactions' | 'view'>;
 
@@ -272,7 +273,7 @@ type ReplaceRuntime = Pick<
   | 'view'
 >;
 
-type ImportRuntime = ReplaceRuntime & Pick<RuntimeState, 'allocateId' | 'clock' | 'enqueue' | 'save'>;
+type ImportRuntime = ReplaceRuntime & Pick<RuntimeState, 'allocateId' | 'clock' | 'enqueue' | 'failure' | 'save'>;
 
 /** Stages an imported drawing and replies with its settlement when the command carries a request ID. */
 export async function open(runtime: ImportRuntime, command: Command<'import'>, throwFailure = false) {
@@ -293,18 +294,33 @@ export async function open(runtime: ImportRuntime, command: Command<'import'>, t
 /** Opens a portable drawing using the normal import pipeline. */
 export async function importDrawing(runtime: ImportRuntime, command: Command<'import'>, op: EditTransaction) {
   beginImport(runtime);
+  let pictured = false;
   try {
     const next =
       'file' in command
         ? (await isPsdFile(command.file))
-          ? await stagePsd(runtime, command.file)
+          ? await stagePsd(runtime, command.file, async (picture) => {
+              pictured = await showSavedPicture(runtime, picture);
+            })
           : await stagePaint(runtime, command.file)
         : decodeDocument(command.text);
     await requireStore(runtime).flush();
     // The opened drawing is not the one kept in a folder, if any.
     requireStore(runtime).folder?.detach();
-    await replaceDrawing(runtime, next, op);
+    await replaceDrawing(runtime, next, op, pictured);
+  } catch (error) {
+    if (pictured) {
+      // The drawing before is still there.
+      runtime.frame.renderer?.dropEarlierView();
+      runtime.emit({ frameDirty: true });
+    }
+
+    throw error;
   } finally {
+    if (pictured) {
+      runtime.post({ type: 'opening', shown: false });
+    }
+
     endImport(runtime);
   }
 }
@@ -354,7 +370,9 @@ function requireFolder(runtime: Pick<RuntimeState, 'save'>) {
 async function replaceDrawing(
   runtime: ReplaceRuntime,
   next: ReturnType<typeof restoreDocument> & { psdOpened?: PsdOpened },
-  op: EditTransaction
+  op: EditTransaction,
+  /** The view shows its flattened image, which goes on covering the layers until they are there. */
+  pictured = false
 ) {
   const { document, emit, frame, post, transactions, view } = runtime;
   await transactions.interrupt('replace-drawing');
@@ -365,7 +383,8 @@ async function replaceDrawing(
   emit({ blendingChanged: true, camera: next.camera });
   reset(runtime);
   publishCommit(runtime);
-  frame.renderer?.reset();
+  frame.renderer?.reset(pictured);
+  frame.coveredRevision = pictured ? document.layerRevision : undefined;
   await frame.renderer?.prepareOverview(document.layers);
   post({ type: 'restored', camera: view.camera, features: reportedFeatures(runtime), psdOpened: next.psdOpened });
 }

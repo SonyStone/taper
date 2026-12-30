@@ -64,6 +64,30 @@ describe('Photoshop documents as drawings', () => {
     expect(plain.psd).not.toHaveProperty('content');
   });
 
+  it.each(['deleted', 'turned into pixels', 'given another picture'])('leaves the file of a smart object out that was %s, which Photoshop would not open', async (how) => {
+    const drawing = await open('smart-object.psd');
+    const layer = drawing.layers.find(({ smartObject }) => smartObject)!;
+    const { file } = layer.smartObject!;
+    const doc = createDocument();
+    doc.replace(drawing.nodes, layer.id, false, undefined, false, undefined, drawing.psdSource);
+    const png = new Blob([Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3])], { type: 'image/png' });
+    const [other, picture] = await pictureFile(png, 'Other.png');
+    if (how === 'given another picture') {
+      const { linked: _linked, ...place } = layer.smartObject!;
+      const [key, before] = [...layer.tiles][0]!;
+      const drawn = [{ layerId: layer.id, key, before, after: new Uint8Array(TILE_BYTES).fill(255) }];
+      doc.commit(drawn, undefined, { layerId: layer.id, smartObject: { ...place, file: other } });
+    } else {
+      doc.changeLayer(how === 'deleted' ? { type: 'delete', id: layer.id } : { type: 'rasterize', id: layer.id });
+    }
+
+    const save = (nodes: readonly DocumentNode[], pictures = new Map([[other, picture]])) =>
+      writePsdFile(nodes, read, undefined, false, undefined, { source: drawing.psdSource, pictures });
+    const files = async (blob: Blob) => smartObjectFiles({ pictures: new Map(), psdSource: (await readPsdFile(blob, view)).psdSource }, read);
+    await expect((await files(await save(doc.nodes))).bytes({ file, linked: true })).rejects.toThrow('missing');
+    expect((await (await files(await save(drawing.nodes))).bytes({ file, linked: true })).name).toBe('motif.psb');
+  });
+
   it('keeps smart objects of both kinds and text on a line in one drawing', async () => {
     const drawing = await open('smart-object.psd');
     const linked = drawing.layers.find(({ smartObject }) => smartObject)!;

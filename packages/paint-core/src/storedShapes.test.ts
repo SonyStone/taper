@@ -87,6 +87,25 @@ it('keeps what was saved when a save fails, and writes all that is missing with 
   await store.close();
 });
 
+it('keeps the drawing that a line is made of with that line', async () => {
+  const line: VectorShape = {
+    id: 'line', matrix: [1, 0, 0, 1, 0, 0], geometry: { kind: 'path', subpaths: [{ closed: false, nodes: [{ x: 0, y: 0 }, { x: 80, y: 0 }] }] },
+    stroke: { color: '#ff0000', width: 8, art: { name: 'Bar', length: 1, repeats: { gap: 0.5 }, parts: [{ color: '#0000ff', contours: [[0, -0.5, 1, -0.5, 1, 0.5, 0, 0.5]] }] } }
+  };
+  const { document, draw, snapshot } = drawing([line]);
+  const store = await createTileStore('line-art');
+  await store.save(snapshot());
+  const counted = countRecords();
+  draw([...document.layers[0]!.shapes!, mark('beside')]);
+  await store.save(snapshot());
+  expect(counted()).toEqual({ written: 1, removed: 0 });
+  await store.close();
+
+  const reopened = await createTileStore('line-art');
+  expect((await reopened.load())!.layers[0]!.shapes).toEqual([line, mark('beside')]);
+  await reopened.close();
+});
+
 it('keeps the shapes of layers inside smart objects, open ones too', async () => {
   const { document } = drawing([mark('outside')]);
   const contents = (id: string): SmartContents => ({

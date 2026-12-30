@@ -100,6 +100,8 @@ const paths = {
   comb: 'M7 19a5 5 0 0 1 10 0M2 19a10 10 0 0 1 20 0M12 14V9M8.5 15.5l-3.6-3.6M15.5 15.5l3.6-3.6',
   /* A line from one point to another, with one between them crossed out. */
   nodesClean: 'M6 17.5C8 12 16 12 18 17.5M6 19.5a2 2 0 1 0-4 0 2 2 0 0 0 4 0M22 19.5a2 2 0 1 0-4 0 2 2 0 0 0 4 0M9 3.5l6 6M15 3.5l-6 6',
+  /* A disc whose edge fades out in rings of dots. */
+  softEdge: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM12 3.5v.6M12 19.9v.6M3.5 12h.6M19.9 12h.6M6 6l.4.4M17.6 17.6l.4.4M6 18l.4-.4M17.6 6.4l.4-.4',
   corner: 'M4 20v-6A10 10 0 0 1 14 4h6',
   cornerInverted: 'M4 20v-6A10 10 0 0 0 14 4h6',
   cornerCut: 'M4 20v-6L14 4h6',

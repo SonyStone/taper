@@ -151,6 +151,9 @@ const looks: Record<string, string> = {
   'shadows and blurs': `<filter id="f" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="8" dy="8" stdDeviation="5" flood-color="black"/></filter>
     <filter id="b" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="6"/></filter>
     <rect x="20" y="20" width="60" height="60" fill="tomato" filter="url(#f)"/><circle cx="140" cy="140" r="30" fill="green" filter="url(#b)"/>`,
+  'soft edges': `<filter id="b" x="-50%" y="-50%" width="200%" height="200%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="4"/></filter>
+    <g transform="translate(20 20) rotate(20) scale(1.5)"><rect x="20" width="50" height="40" fill="tomato" stroke="navy" stroke-width="8" filter="url(#b)" opacity="0.8"/></g>
+    <path d="M20 130h80v50h-80z" fill="seagreen" style="filter:blur(6px)"/><filter id="cut"><feGaussianBlur stdDeviation="9"/></filter><rect x="130" y="130" width="50" height="50" filter="url(#cut)"/>`,
   patterns: `<pattern id="p" width="20" height="20" patternUnits="userSpaceOnUse"><rect width="10" height="10" fill="red"/></pattern><circle cx="100" cy="100" r="80" fill="url(#p)"/>`,
   'gradients that go on': `<linearGradient id="l" gradientUnits="userSpaceOnUse" x1="60" x2="100" spreadMethod="reflect"><stop stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient>
     <radialGradient id="r" r="0.2" spreadMethod="repeat"><stop stop-color="white"/><stop offset="1" stop-color="black"/></radialGradient>

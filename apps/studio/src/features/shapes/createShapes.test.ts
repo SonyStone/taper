@@ -474,6 +474,23 @@ it('finds shapes only on layers that show', () => {
   expect(vectorLayersOf({ nodes }).map(({ id }) => id)).toEqual(['a']);
 });
 
+it('makes the edges of a shape soft, and sharp again, but not those of the next one', async () => {
+  const { shapes, layers, drag } = mount([{ id: 'vector', shapes: [square('one', 0, 0)] }]);
+  await shapes.pick('vector', 'one');
+  flush();
+  await shapes.style({ soft: 6 });
+  await shapes.style({ fill: '#00ff00' });
+  expect(layers()[0]!.shapes[0]).toMatchObject({ soft: 6, fill: '#00ff00' });
+  expect(shapes.look().soft).toBe(6);
+  await shapes.style({ soft: 0 });
+  expect(layers()[0]!.shapes[0]).not.toHaveProperty('soft');
+  await shapes.style({ soft: 6 });
+  shapes.update({ kind: 'rect' });
+  flush();
+  await drag([100, 100], [140, 140]);
+  expect(layers()[0]!.shapes[1]).not.toHaveProperty('soft');
+});
+
 it('gives a line dashes and ends, remembers them for the next one, and takes them away', async () => {
   const line: VectorShape = { id: 'line', matrix: [1, 0, 0, 1, 0, 0], geometry: { kind: 'path', subpaths: [{ closed: false, nodes: [{ x: 0, y: 0 }, { x: 50, y: 0 }] }] }, stroke: { color: '#112233', width: 8 } };
   const { shapes, layers, drag } = mount([{ id: 'vector', shapes: [line] }]);

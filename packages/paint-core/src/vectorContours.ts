@@ -27,6 +27,15 @@ export function shapeContours(shape: VectorShape, precision: number, inset?: num
   };
 }
 
+/** The paints of what {@link shapeContours} gives, in the same order. */
+export function shapePaints(shape: VectorShape): { fills: Paint[]; line?: Paint } {
+  const { stroke } = shape;
+  const drawing = artAreas(shape).map(({ fill }) => fill);
+  const alone = drawing.length === 1;
+  const line = stroke?.art ? (alone ? drawing[0] : undefined) : stroke?.color;
+  return { fills: [...filledParts(shape).map(({ fill }) => fill), ...(alone ? [] : drawing)], ...(line !== undefined && { line }) };
+}
+
 function contoursOf(outline: readonly Curves[], precision: number): Point[][] {
   return outline.map(({ start, curves }) => {
     let from = start;

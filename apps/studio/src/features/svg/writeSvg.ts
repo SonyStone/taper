@@ -22,14 +22,30 @@ export function writeSvg(
 ): string {
   const { left, top, width, height } = area ?? around(layers.flatMap(({ shapes, picture }) => [...shapes, ...(picture ? [boxOf(picture)] : [])]));
   const gradients: string[] = [];
+  const filters: string[] = [];
   const groups = layers.map(({ name, opacity, blend, shapes, picture }) => element('g', {
     id: name || undefined, opacity: opacity < 1 ? number(opacity) : undefined,
     style: cssBlends.has(blend) ? `mix-blend-mode:${blend}` : undefined
-  }, (picture ? pictureElement(picture) : '') + shapes.map((shape) => shapeElement(shape, paintName, bands.get(shape))).join('')));
+  }, (picture ? pictureElement(picture) : '') + shapes.map((shape) => softened(shape, shapeElement(shape, paintName, bands.get(shape)))).join('')));
   return `${element('svg', {
     xmlns: 'http://www.w3.org/2000/svg', width: number(width), height: number(height),
     viewBox: [left, top, width, height].map(number).join(' ')
-  }, `${gradients.length ? element('defs', {}, gradients.join('')) : ''}${groups.join('')}`)}\n`;
+  }, `${gradients.length || filters.length ? element('defs', {}, [...gradients, ...filters].join('')) : ''}${groups.join('')}`)}\n`;
+
+  /** `drawn` with the blur that the soft edges of `shape` are. */
+  function softened(shape: VectorShape, drawn: string): string {
+    if (!shape.soft) {
+      return drawn;
+    }
+
+    const id = `soft-${filters.length + 1}`;
+    const { left, top, right, bottom } = shapeBounds(shape);
+    filters.push(element('filter', {
+      id, filterUnits: 'userSpaceOnUse', x: number(left), y: number(top), width: number(right - left), height: number(bottom - top),
+      'color-interpolation-filters': 'sRGB'
+    }, element('feGaussianBlur', { stdDeviation: number(shape.soft) })));
+    return element('g', { filter: `url(#${id})` }, drawn);
+  }
 
   /** How an attribute names `paint`; a gradient is defined for that. */
   function paintName(paint: Paint): string {

@@ -3,6 +3,7 @@ import { MAX_DOCUMENT_TILES } from './document';
 import { packTile, tileCoordinates, tileHasAlpha } from './tilePixels';
 import type { Point } from './camera';
 import { channels, isGradient, type Paint } from './vectorPaint';
+import { softParts, softPixels } from './vectorSoft';
 import { artAreas, filledParts, invertMatrix, miterLimit, placedOutline, shapeBounds, strokeBand, type Curves, type VectorShape } from './vectorShapes';
 
 /**
@@ -37,7 +38,7 @@ export function createVectorPainter() {
       context.setTransform(1, 0, 0, 1, -left, -top);
       for (const shape of reaching) {
         const { opacity = 1 } = shape;
-        if (opacity === 1 && !hard) {
+        if (opacity === 1 && !hard && !shape.soft) {
           paint(context, shape);
           continue;
         }
@@ -46,7 +47,9 @@ export function createVectorPainter() {
         whole.setTransform(1, 0, 0, 1, 0, 0);
         whole.clearRect(0, 0, TILE_SIZE, TILE_SIZE);
         whole.setTransform(1, 0, 0, 1, -left, -top);
-        if (hard) {
+        if (shape.soft) {
+          paintSoft(whole, shape, left, top, hard);
+        } else if (hard) {
           paintHard(whole, shape);
         } else {
           paint(whole, shape);
@@ -76,6 +79,22 @@ export function createVectorPainter() {
   function paintHard(context: OffscreenCanvasRenderingContext2D, shape: VectorShape) {
     for (const { paint, draw } of stepsOf(shape)) {
       lay(context, paint, draw, true);
+    }
+  }
+
+  /** Paints `shape` with soft edges in the tile at (`left`, `top`), as a view shows it. */
+  function paintSoft(context: OffscreenCanvasRenderingContext2D, shape: VectorShape, left: number, top: number, hard: boolean) {
+    let adds = false;
+    for (const part of softParts(shape)) {
+      const pixels = softPixels(part, left, top, TILE_SIZE);
+      for (const [paint, cover] of [[part.fill, pixels?.fill], [part.line, pixels?.line]] as const) {
+        if (paint !== undefined && cover) {
+          context.globalCompositeOperation = adds ? 'lighter' : 'source-over';
+          lay(context, paint, (layer) => layer.putImageData(coverImage(cover), 0, 0), hard);
+          context.globalCompositeOperation = 'source-over';
+          adds = true;
+        }
+      }
     }
   }
 
@@ -151,6 +170,15 @@ export function createVectorPainter() {
 
     return own;
   }
+}
+
+/** A tile that `cover`, a share for each of its pixels, says how far to paint. */
+function coverImage(cover: Float32Array): ImageData {
+  const image = new ImageData(TILE_SIZE, TILE_SIZE);
+  cover.forEach((share, index) => {
+    image.data[index * 4 + 3] = Math.round(share * 255);
+  });
+  return image;
 }
 
 /** Draws something in one color, where the transform of `context` has it. */

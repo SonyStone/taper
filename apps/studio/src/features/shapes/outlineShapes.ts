@@ -82,13 +82,13 @@ async function lineArea({ stroke, ...shape }: VectorShape): Promise<VectorShape[
     return [whole];
   }
 
-  const { opacity } = shape;
-  const own: VectorShape = { ...areaPath(area), id: crypto.randomUUID(), fill: stroke.color, ...(opacity !== undefined && { opacity }) };
+  const { opacity, soft } = shape;
+  const own: VectorShape = { ...areaPath(area), id: crypto.randomUUID(), fill: stroke.color, ...(opacity !== undefined && { opacity }), ...(soft !== undefined && { soft }) };
   if (shape.fill === undefined && !filledParts(shape).length) {
     return [own];
   }
 
-  if (opacity === undefined) {
+  if (opacity === undefined && soft === undefined) {
     return [shape, own];
   }
 

@@ -3,6 +3,7 @@ import { drawsShapes, type Layer, type LayerContent, type TileChange } from '@ta
 import { isBrushStroke } from '@taperpaint/core/lineStrokes';
 import type { TileData } from '@taperpaint/core/tilePixels';
 import { pictureBounds } from '@taperpaint/core/strokePrint';
+import { blocksToMake } from '@taperpaint/core/vectorSoft';
 import { maxShapes, transformShape, vectorShapeSchema, type VectorShape } from '@taperpaint/core/vectorShapes';
 import { redrawnTiles } from '@taperpaint/core/vectorTiles';
 import { z } from 'zod';
@@ -17,7 +18,8 @@ import { z } from 'zod';
  * `order` puts all shapes of a layer in the order of `ids`, bottom to top.
  * `split` puts several shapes in the place of each of some others.
  * `look` changes how a layer shows its shapes (see `ShapeLook`). `preview` shows shapes changed, or `parts` in place of
- * some, without changing the drawing, until `put` or `split` keeps them or `cancel` drops them. Runs in the drawing engine's realm.
+ * some, without changing the drawing, until `put` or `split` keeps them or `cancel` drops them. Soft edges that would take
+ * long to make for each step of a drag show sharp, unless it `rests`. Runs in the drawing engine's realm.
  *
  * A type layer of an opened Photoshop document is a vector layer whose one shape it does not have yet: `put` gives it
  * that, in place of the pixels Photoshop drew.
@@ -43,7 +45,8 @@ export const vectorEdit = defineDocumentEdit({
       }
       case 'preview': {
         const layer = shapedLayer(context, command.layerId);
-        const next = divided(replaced(layer, command.shapes), command.parts ?? []);
+        const asked = divided(replaced(layer, command.shapes), command.parts ?? []);
+        const next = command.rests || layer.strokes ? asked : quickly(asked, layer.shapes);
         if (drawsShapes(layer) && !layer.original) {
           context.state.set({});
           context.preview.showShapes(layer.id, next);
@@ -190,7 +193,7 @@ const placement = z.tuple([finite, finite, finite, finite, finite, finite]);
 export const vectorCommandSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('add'), shape: vectorShapeSchema, /** What a new layer is called. */ name: z.string().max(200) }),
   z.object({ action: z.literal('add-layer'), shapes: z.array(vectorShapeSchema).min(1).max(5_000), name: z.string().max(200) }),
-  z.object({ action: z.literal('preview'), layerId: z.string(), shapes: z.array(vectorShapeSchema), parts: parts.optional() }),
+  z.object({ action: z.literal('preview'), layerId: z.string(), shapes: z.array(vectorShapeSchema), parts: parts.optional(), rests: z.boolean().optional() }),
   /** Shows the strokes `ids` of a layer of them as `matrix` puts them together, or `place` keeps that. They get as thick as they get large. */
   z.object({ action: z.literal('show-placed'), layerId: z.string(), ids: z.array(z.string()).max(maxShapes), matrix: placement }),
   z.object({ action: z.literal('place'), layerId: z.string(), ids: z.array(z.string()).max(maxShapes), matrix: placement }),
@@ -259,6 +262,21 @@ function divided(shapes: readonly VectorShape[], parts: readonly { id: string; s
   const byId = new Map(parts.map(({ id, shapes }) => [id, shapes]));
   return parts.length ? shapes.flatMap((shape) => byId.get(shape.id) ?? [shape]) : shapes;
 }
+
+/** `shapes` with sharp edges for those that a drag changes from how they were `before`, where to make them soft takes longer than a step of it. */
+function quickly(shapes: readonly VectorShape[], before: readonly VectorShape[]): readonly VectorShape[] {
+  const known = new Map(before.map((shape) => [shape.id, shape]));
+  // What is changed may be how soft they are, which is to show then.
+  const changed = new Set(shapes.filter((shape) => shape.soft && known.get(shape.id) !== shape && (known.get(shape.id)?.soft ?? shape.soft) === shape.soft));
+  const blocks = [...changed].reduce((sum, shape) => sum + blocksToMake(shape), 0);
+  return blocks <= quickBlocks ? shapes : shapes.map((shape) => {
+    const { soft: _, ...sharp } = shape;
+    return changed.has(shape) ? sharp : shape;
+  });
+}
+
+/** Blocks of `softParts` that a step of a drag has time for: some milliseconds on a tablet. */
+const quickBlocks = 120;
 
 /** The shapes to keep and the tiles that showing `next` on `layer` changes, each with what draws it. */
 async function redrawn(

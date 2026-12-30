@@ -36,6 +36,13 @@ it('writes dashes in pixels, and where they fit each line on its own as each has
   expect(lines([first!, second!], fitting).match(/stroke-dasharray="[^"]+"/g)).toEqual(['stroke-dasharray="6 8"', 'stroke-dasharray="5.823529 7.764706"']);
 });
 
+it('writes soft edges as a blur with room for all of it, around the shape with its opacity', () => {
+  const written = writeSvg([{ ...layer, shapes: [{ ...rect, soft: 5, opacity: 0.5 }, rect] }]);
+  expect(written).toContain('<defs><filter id="soft-1" filterUnits="userSpaceOnUse" x="-6" y="-11" width="72" height="52" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="5"/></filter></defs>');
+  expect(written).toContain('<g filter="url(#soft-1)"><rect x="10" y="5" width="40" height="20" rx="10" fill="#ff0000" opacity="0.5"/></g><rect x="10"');
+  expect(written).toContain('viewBox="-6 -11 72 52"');
+});
+
 it('writes a skewed box as a path, so that its line keeps its width', () => {
   expect(writeSvg([{ ...layer, shapes: [{ ...rect, matrix: [1, 0, 0.5, 1, 0, 0] }] }])).toContain('<path d="M');
 });

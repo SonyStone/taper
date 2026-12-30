@@ -28,7 +28,7 @@ export function ShapeSwatch(props: { shape: VectorShape; size: number }) {
     <svg width={props.size} height={props.size} viewBox={drawn().box} aria-hidden="true">
       <PaintDefinition id={fillId} paint={props.shape.fill} toScreen={(point) => point} />
       <PaintDefinition id={lineId} paint={props.shape.stroke?.color} toScreen={(point) => point} />
-      <g opacity={props.shape.opacity ?? 1}>
+      <g opacity={props.shape.opacity ?? 1} style={{ filter: props.shape.soft ? `blur(${props.shape.soft}px)` : undefined }}>
         <For each={drawn().parts}>{({ fill, path }) => <path d={path} fill={paintName(fill, fillId)} />}</For>
         <path
           d={drawn().path}

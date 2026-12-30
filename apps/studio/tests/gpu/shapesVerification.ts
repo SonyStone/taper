@@ -1,5 +1,5 @@
 import { curvePoint, isStraightCurve, type Curve } from '@taperpaint/core/bezier';
-import { worldToScreen, type Camera } from '@taperpaint/core/camera';
+import { screenToWorld, worldToScreen, type Camera } from '@taperpaint/core/camera';
 import { createDocument, type TileChange } from '@taperpaint/core/document';
 import { createPaintRenderer } from '@taperpaint/core/gpu/renderer';
 import { createShapesDraw, createShapesTarget } from '@taperpaint/core/testing/gpu/shapesDraw';
@@ -53,6 +53,7 @@ export async function verifyShapes(report: (message: string) => void) {
       }
     }
 
+    await verifySoftEdges(root, report);
     await verifyZoomSteps(root, report);
     await verifyGradientPixels(root, report);
     await verifyTogether(root, report);
@@ -77,6 +78,75 @@ export async function verifyShapes(report: (message: string) => void) {
   report('ALL SHAPE CHECKS PASSED');
 }
 
+/**
+ * Soft edges at every zoom and angle are what a Gaussian leaves of a box, which is known exactly, under a line and in a
+ * gradient, and the pixels a layer has of them are those a view shows at their size.
+ */
+async function verifySoftEdges(root: ReturnType<typeof tgpu.initFromDevice>, report: (message: string) => void) {
+  const [left, top, width, height] = [60, 80, 120, 70];
+  for (const soft of [2, 9, 30]) {
+    const whole: VectorShape = { id: 'soft', matrix: at(left, top), geometry: { kind: 'rect', width, height }, fill: '#ff0000', soft, opacity: 0.8 };
+    // The same box, all of it red and its lower half in another red over that, as a drawing along a line.
+    const drawing: VectorShape = { id: 'drawing', ...halves(left, top, width, height), soft, opacity: 0.8 };
+    const looks = [...views, ['Very close', { x: left, y: 110, zoom: 40, angle: 0.4, mirrored: false }, 1] as const];
+    for (const [what, shape, [name, camera, density]] of looks.flatMap((look) => [['', whole, look] as const, [' of a drawing', drawing, look] as const])) {
+      const shown = await drawn(root, [shape], false, camera, density);
+      const wide = size.width * density;
+      let largest = 0;
+      for (let index = 0; index < shown.length / 4; index++) {
+        const place = { x: ((index % wide) + 0.5) / density, y: (Math.floor(index / wide) + 0.5) / density };
+        const { x, y } = screenToWorld(place, camera, size);
+        const wanted = 255 * 0.8 * (normal((x - left) / soft) - normal((x - left - width) / soft)) * (normal((y - top) / soft) - normal((y - top - height) / soft));
+        largest = Math.max(largest, Math.abs(shown[index * 4]! - wanted), Math.abs(shown[index * 4 + 3]! - wanted));
+      }
+
+      report(`${name}, edges${what} soft over ${soft}: largest difference ${largest.toFixed(1)}`);
+      // Each part of the drawing is rounded by itself, and where both end together that is a hundredth off.
+      assert(largest <= (shape === drawing ? 3 : 2), `${name}: edges${what} soft over ${soft} are off by ${largest}`);
+    }
+  }
+
+  const camera: Camera = { x: 64, y: 64, zoom: 1, angle: 0, mirrored: false };
+  const drawing = { id: 'drawing', opacity: 0.6, ...halves(20, 60, 90, 40) } as VectorShape;
+  const shapes = [scenes['fills and lines']!, [drawing], scenes.gradients!].flatMap((all) => all.map((shape, index) => ({ ...shape, soft: 1.5 + index * 3 })));
+  const shown = await drawn(root, shapes, false, camera, 1);
+  const tile = unpackTile(createVectorPainter().tile(shapes, '0,0')!);
+  const { far, largest } = compared(shown, shown.map((_, index) => tile[Math.floor(index / 512) * 1024 + (index % 512)]!), () => false, 6);
+  assert(!far, `${far} pixels of shapes with soft edges are not as the view shows them, by up to ${largest}`);
+  report(`PASS: soft edges run out as a Gaussian does at every zoom, and their pixels are as a view shows them, but for ${largest.toFixed(1)}`);
+}
+
+/** A box as a contour of `LineArt`. */
+function boxContour(left: number, top: number, right: number, bottom: number): number[] {
+  return [
+    left, top, left, top, right, top, right, top, right, top, right, bottom, right, bottom, right, bottom, left, bottom, left, bottom, left, bottom, left, top, left, top
+  ];
+}
+
+/** A straight line whose drawing fills a box, in two parts of which the one lies over half of the other. */
+function halves(left: number, top: number, width: number, height: number): Pick<VectorShape, 'geometry' | 'matrix' | 'stroke'> {
+  const half = (y: number) => boxContour(0, y, width / height, 0.5);
+  return {
+    matrix: at(0, 0), geometry: { kind: 'path', subpaths: [{ closed: false, nodes: [{ x: left, y: top + height / 2 }, { x: left + width, y: top + height / 2 }] }] },
+    stroke: { color: '#000000', width: height, art: { length: width / height, parts: [{ color: '#ff0000', contours: [half(-0.5)] }, { color: '#ff0040', contours: [half(0)] }] } }
+  };
+}
+
+/** The share of a Gaussian of deviation 1 that lies before `x`. */
+function normal(x: number): number {
+  if (Math.abs(x) > 6) {
+    return x > 0 ? 1 : 0;
+  }
+
+  let [sum, term] = [x, x];
+  for (let index = 1; index < 100; index++) {
+    term *= (-x * x) / (2 * index);
+    sum += term / (2 * index + 1);
+  }
+
+  return 0.5 + sum / Math.sqrt(2 * Math.PI);
+}
+
 /** The pixels a layer has of gradients are those a view shows at their size. */
 async function verifyGradientPixels(root: ReturnType<typeof tgpu.initFromDevice>, report: (message: string) => void) {
   const shapes = scenes.gradients!;
@@ -95,12 +165,9 @@ async function verifyGradientPixels(root: ReturnType<typeof tgpu.initFromDevice>
 
 /** A see-through shape whose parts lie over each other lets through as one, in the pixels of its layer and under any camera. */
 async function verifyTogether(root: ReturnType<typeof tgpu.initFromDevice>, report: (message: string) => void) {
-  const box = (left: number, top: number, right: number, bottom: number) => [
-    left, top, left, top, right, top, right, top, right, top, right, bottom, right, bottom, right, bottom, left, bottom, left, bottom, left, bottom, left, top, left, top
-  ];
   const line: VectorShape = {
     id: 'drawing', matrix: at(20, 60), geometry: { kind: 'path', subpaths: [{ closed: false, nodes: [{ x: 0, y: 40 }, { x: 200, y: 40 }] }] }, fill: '#20a040',
-    stroke: { color: '#000000', width: 80, art: { length: 1, repeats: { gap: 0 }, parts: [{ color: '#d02020', contours: [box(0, -0.5, 1, 0.5)] }, { color: '#2040d0', contours: [box(0.2, -0.2, 0.7, 0.3)] }] } }
+    stroke: { color: '#000000', width: 80, art: { length: 1, repeats: { gap: 0 }, parts: [{ color: '#d02020', contours: [boxContour(0, -0.5, 1, 0.5)] }, { color: '#2040d0', contours: [boxContour(0.2, -0.2, 0.7, 0.3)] }] } }
   };
   const under: VectorShape = { id: 'under', matrix: at(50, 20), geometry: { kind: 'rect', width: 60, height: 200 }, fill: '#f0d020' };
   const over: VectorShape = { id: 'over', matrix: at(150, 80), geometry: { kind: 'ellipse', width: 70, height: 90 }, fill: '#102030', opacity: 0.6 };

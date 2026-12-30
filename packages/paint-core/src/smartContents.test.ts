@@ -175,6 +175,32 @@ it('saves lines made of a drawing beside a smart object with layers, and in it',
   }
 });
 
+it('asks for a build that knows soft edges wherever in the drawing they are', async () => {
+  const soft: VectorShape = { id: 'soft', matrix: [1, 0, 0, 1, 0, 0], geometry: { kind: 'rect', width: 40, height: 40 }, fill: '#ff0000', soft: 4 };
+  const own = contents();
+  const within: SmartContents = { ...own, nodes: [...own.nodes, { ...info('soft', 'Soft'), shapes: [soft], tiles: new Map() }] };
+  const { nodes } = placed();
+  const saved = snapshotDocument(nodes, 'photo', defaultCamera(), {}, true, undefined, false, undefined, undefined, new Map([['file', { ...picture, contents: within }]]));
+  expect(saved.version).toBe(25);
+  const open = snapshotDocument(nodes, 'photo', defaultCamera(), {}, true, undefined, false, undefined, undefined, new Map([['file', picture]]), [{ open: { layerId: 'photo', camera: defaultCamera(), name: 'Photo', width: 400, height: 300 }, contents: within }]);
+  expect(open.version).toBe(25);
+  const drawing = await readPaintFile(await writePaintFile(saved, read), async (tile) => tile);
+  expect(drawing.pictures!.get('file')!.contents!.nodes.at(-1)).toMatchObject({ shapes: [soft] });
+
+  // Together with a line made of a drawing, which may have soft edges itself.
+  const art = { length: 1, tinted: true as const, parts: [{ color: '#000000', contours: [[0, -0.5, 1, -0.5, 1, 0.5, 0, 0.5]] }] };
+  const line: VectorShape = {
+    id: 'line', matrix: [1, 0, 0, 1, 0, 0], geometry: { kind: 'path', subpaths: [{ closed: false, nodes: [{ x: 0, y: 0 }, { x: 40, y: 30 }] }] }, stroke: { color: '#ff0000', width: 8, art }
+  };
+  for (const shapes of [[line, soft], [{ ...line, soft: 2 }]]) {
+    const both = snapshotDocument([...nodes, { ...info('both', 'Both'), shapes, tiles: new Map() }], 'photo', defaultCamera());
+    expect(both.version).toBe(25);
+    for (const drawing of [restoreDocument(structuredClone(both)), await readPaintFile(await writePaintFile(both, read), async (tile) => tile)]) {
+      expect(drawing.nodes.at(-1)).toMatchObject({ id: 'both', shapes });
+    }
+  }
+});
+
 it('goes on with the history of every level in the next engine', () => {
   const document = placed();
   document.commit([{ layerId: 'below', key: '0,0', before: pixels(4), after: pixels(6) }]);

@@ -153,7 +153,7 @@ export function createBend(options: {
 
   function set(work: Work, rough = false) {
     setNow(work);
-    shapes.showParts(work.layerId, partsOf(work, rough));
+    shapes.showParts(work.layerId, partsOf(work, rough), !rough);
   }
 
   function partsOf({ bender, warp }: Work, rough = false): BentParts {

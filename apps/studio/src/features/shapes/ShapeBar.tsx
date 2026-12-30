@@ -205,6 +205,17 @@ export function ShapeBar(props: {
           />
         </span>
       </Show>
+      <Show when={props.selected > 0 && !shades() && !props.look.strokes}>
+        <Length
+          label="Soft edges"
+          icon="softEdge"
+          value={props.look.soft}
+          min={0}
+          max={maxSoft}
+          onPreview={(soft) => props.onPreview(soft === undefined ? undefined : { soft })}
+          onChange={(soft) => props.onStyle({ soft })}
+        />
+      </Show>
       <Show when={props.look.kind === 'rect' && !shades()}>
         <Length
           label="Corner radius"
@@ -382,6 +393,8 @@ function Length(props: {
   icon?: SketchIconName;
   value: number;
   min: number;
+  /** That of a line by default. */
+  max?: number;
   onPreview: (value: number | undefined) => void;
   onChange: (value: number) => void;
 }) {
@@ -391,7 +404,7 @@ function Length(props: {
       <ScrubNumber
         label={props.label}
         min={props.min}
-        max={maxLineWidth}
+        max={props.max ?? maxLineWidth}
         rate={0.5}
         scale={props.min > 0 ? 'log' : undefined}
         unit="px"
@@ -403,6 +416,9 @@ function Length(props: {
     </span>
   );
 }
+
+/** How far edges run out at most, in pixels of the drawing. */
+const maxSoft = 200;
 
 const combined: Record<Combination, { label: string; icon: SketchIconName }> = {
   unite: { label: 'Unite', icon: 'shapesUnite' },

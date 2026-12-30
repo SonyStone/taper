@@ -47,6 +47,7 @@ describe('text as type layers', () => {
     const { typeset: __, ...older } = written;
     expect(toPsdText({ ...text('a'), geometry: older })).toBeUndefined();
     expect(toPsdText(box)).toBeUndefined();
+    expect(toPsdText({ ...text('a'), soft: 3 })).toBeUndefined();
     expect(toPsdText(text('a', { line: { closed: false, nodes: [{ x: 0, y: 0 }, { x: 40, y: 0 }], at: 0 } }))).toBeUndefined();
   });
 

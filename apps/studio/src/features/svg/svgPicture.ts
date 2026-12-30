@@ -176,7 +176,8 @@ function sourceInput(last: Element): Element | undefined {
   }
 }
 
-function filterOf(element: Element, filter: string): Element | undefined {
+/** The filter element that `filter`, a value of that property, names. */
+export function filterOf(element: Element, filter: string): Element | undefined {
   const id = /^url\(["']?#([^"')]+)["']?\)$/.exec(filter)?.[1];
   const found = id === undefined ? null : (element.getRootNode() as Document | Element).querySelector(`[id="${CSS.escape(id)}"]`);
   return found?.localName === 'filter' ? found : undefined;

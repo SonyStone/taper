@@ -2,6 +2,7 @@ import { d, std, tgpu, type TgpuRoot } from 'typegpu';
 import { worldToScreen, type Camera, type ViewSize } from '../camera';
 import { channels, type Gradient } from '../vectorPaint';
 import { invertMatrix, multiplyMatrix, shapeBounds, type VectorShape } from '../vectorShapes';
+import { blockSide, cellSamples } from '../vectorSoft';
 import type { DirtyRegion as Region } from './dirtyRegion';
 import { cellInts, keptCells, shapeCells, type ItemPaint, type ShapeItem } from './shapeCells';
 
@@ -12,6 +13,9 @@ import { cellInts, keptCells, shapeCells, type ItemPaint, type ShapeItem } from 
  * One pass paints all shapes of a layer one over another, as the cells of `shapeCells`. The inside of a shape is plain
  * paint. A pixel near an edge adds up what the few sides of its cell cover of it: each covers what lies to its right
  * within its height, up or down as it goes, so that this comes to one inside of the shape and to nothing outside.
+ *
+ * A shape with soft edges has the blurred picture of what it covers in place of sides, as samples between which each
+ * pixel finds its own; see `softParts`.
  *
  * In a turned view the edges of cells lie between pixels, and the GPU would leave out some or paint them twice where a
  * long run of cells meets several short ones. There runs reach out by a pixel, and each pixel finds its own cell.
@@ -24,6 +28,8 @@ import { cellInts, keptCells, shapeCells, type ItemPaint, type ShapeItem } from 
  */
 export function createShapesDraw(root: TgpuRoot) {
   let pipeline: ReturnType<typeof createPipeline> | undefined;
+  /** The same for what adds up, as the parts of a shape with soft edges do. */
+  let adding: ReturnType<typeof createPipeline> | undefined;
   let laying: ReturnType<typeof createLaying> | undefined;
 
   return {
@@ -49,6 +55,7 @@ export function createShapesDraw(root: TgpuRoot) {
 
       layer.upload();
       const cells = (pipeline ??= createPipeline(root)).with(layer.group()).with(cellLayout, layer.cells());
+      const added = runs.some(({ together }) => together?.adds) && (adding ??= createPipeline(root, true)).with(layer.group()).with(cellLayout, layer.cells());
       const paint = (onto: GPUTextureView, clears: boolean, box: Region, draw: (pass: GPURenderPassEncoder) => void) => {
         const pass = encoder.beginRenderPass({ colorAttachments: [{ view: onto, loadOp: clears ? 'clear' : 'load', storeOp: 'store' }] });
         pass.setScissorRect(box.x, box.y, box.width, box.height);
@@ -60,7 +67,7 @@ export function createShapesDraw(root: TgpuRoot) {
         const end = runs.findIndex((run, index) => index > from && run.together !== together);
         const own = runs.slice(from, end < 0 ? undefined : end);
         from += own.length;
-        const draw = (pass: GPURenderPassEncoder) => own.forEach(({ first, count }) => cells.with(pass).draw(4, count, 0, first));
+        const draw = (pass: GPURenderPassEncoder) => own.forEach(({ first, count }) => (together?.adds && added ? added : cells).with(pass).draw(4, count, 0, first));
         if (!together) {
           paint(target, clears, region, draw);
           continue;
@@ -394,7 +401,7 @@ function placeItems(
     const at = index * itemFloats;
     table.set([
       ...axes.map((axis) => axis * cell), e / area, -b / area, -c / area, a / area, x, y, 2 / view.width, 2 / view.height,
-      cell / square, margin / square, half, 0, ...colorOf(item.fill), ...colorOf(item.line), item.opacity, hard ? 1 : 0, view.turned ? 1 : 0, 0
+      cell / square, margin / square, half, 0, ...colorOf(item.fill), ...colorOf(item.line), item.opacity, hard ? 1 : 0, view.turned ? 1 : 0, item.soft ? 1 : 0
     ], at);
     counts[at + 15] = firstSide;
     counts.set([fillShade, lineShade], at + 28);
@@ -427,8 +434,8 @@ function levelOf(pixels: number) {
   return Math.max(-8, Math.min(12, 2 * Math.ceil(Math.log2(pixels) / 2)));
 }
 
-function createPipeline(root: TgpuRoot) {
-  const over = { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } as const;
+function createPipeline(root: TgpuRoot, adds = false) {
+  const over = { srcFactor: 'one', dstFactor: adds ? 'one' : 'one-minus-src-alpha' } as const;
   return root.createRenderPipeline({
     attribs: cellLayout.attrib, vertex: cellVertex, fragment: cellFragment, primitive: { topology: 'triangle-strip' },
     targets: { format: 'rgba8unorm', blend: { color: over, alpha: over } }
@@ -467,7 +474,7 @@ const ItemData = d.struct({
   firstSide: d.u32,
   fill: d.vec4f,
   line: d.vec4f,
-  /** Its opacity, whether its edges have no shades, and whether the view is turned. */
+  /** Its opacity, whether its edges have no shades, whether the view is turned, and whether its edges are soft. */
   look: d.vec4f,
   /** One more than where the gradients of its fill and its line begin, or 0 for a color. */
   shades: d.vec2u
@@ -596,6 +603,41 @@ const covered = tgpu.fn([d.u32, d.u32, d.f32, d.vec2f, d.f32], d.f32)((first, co
   return std.min(std.abs(sum), 1);
 });
 
+/**
+ * How far the fill and the line of a shape with soft edges cover a place `at` in a cell, by the cubic B-spline through
+ * the samples of the block that begins at `first`.
+ */
+const softly = tgpu.fn([d.u32, d.vec2f], d.vec2f)((first, at) => {
+  'use gpu';
+  const place = std.sub(std.mul(at, cellSamples), 0.5);
+  const from = std.floor(place);
+  const t = std.sub(place, from);
+  const s = std.sub(1, t);
+  const t2 = std.mul(t, t);
+  const t3 = std.mul(t2, t);
+  const before = std.div(std.mul(std.mul(s, s), s), 6);
+  const near = std.div(std.add(std.sub(std.mul(t3, 3), std.mul(t2, 6)), 4), 6);
+  const after = std.div(t3, 6);
+  const next = std.sub(std.sub(std.sub(1, before), near), after);
+  const column = d.u32(from.x + 1);
+  const row = d.u32(from.y + 1);
+  let sum = d.vec2f();
+  for (let y = d.u32(0); y < 4; y++) {
+    let line = d.vec2f();
+    for (let x = d.u32(0); x < 4; x++) {
+      const index = (row + y) * blockSide + column + x;
+      const pair = itemsLayout.$.sides[first + (index >> 1)]!;
+      const sample = std.select(pair.x, pair.y, (index & 1) === 1);
+      const weight = std.select(std.select(before.x, near.x, x === 1), std.select(next.x, after.x, x === 3), x >= 2);
+      line = std.add(line, std.mul(d.vec2f(d.f32(sample & 0xffff), d.f32(sample >> 16)), weight / 65535));
+    }
+
+    sum = std.add(sum, std.mul(line, std.select(std.select(before.y, near.y, y === 1), std.select(next.y, after.y, y === 3), y >= 2)));
+  }
+
+  return sum;
+});
+
 export const cellFragment = tgpu.fragmentFn({
   in: {
     position: d.builtin.position, at: d.vec2f, run: d.interpolate('flat', d.vec3f), item: d.interpolate('flat', d.u32),
@@ -623,11 +665,18 @@ export const cellFragment = tgpu.fragmentFn({
     at = std.add(std.mul(within, item.square.x), item.square.y);
   }
 
-  const soft = d.vec2f(
-    covered(input.sides.x, input.sides.y, input.turns.x, at, item.square.z),
-    covered(input.sides.z, input.sides.w, input.turns.y, at, item.square.z)
-  );
-  const cover = std.select(soft, std.step(d.vec2f(0.5), soft), item.look.y > 0.5);
+  let shades = d.vec2f(std.min(std.abs(input.turns), d.vec2f(1)));
+  const soft = item.look.w > 0.5;
+  if (!soft) {
+    shades = d.vec2f(
+      covered(input.sides.x, input.sides.y, input.turns.x, at, item.square.z),
+      covered(input.sides.z, input.sides.w, input.turns.y, at, item.square.z)
+    );
+  } else if (input.sides.y > 0) {
+    shades = softly(input.sides.x, at);
+  }
+
+  const cover = std.select(shades, std.step(d.vec2f(0.5), shades), item.look.y > 0.5);
   // A gradient is looked up only where it shows.
   let line = d.vec4f(item.line);
   if (item.shades.y > 0 && cover.y > 0) {
@@ -637,6 +686,11 @@ export const cellFragment = tgpu.fragmentFn({
   let fill = d.vec4f(item.fill);
   if (item.shades.x > 0 && cover.x * (1 - line.w * cover.y) > 0) {
     fill = shadeAt(item.shades.x - 1, cell);
+  }
+
+  if (soft) {
+    // What the line covers is left out of the fill already.
+    return std.mul(std.add(std.mul(fill, cover.x), std.mul(line, cover.y)), item.look.x);
   }
 
   return over(fill, line, cover, item.look.x);

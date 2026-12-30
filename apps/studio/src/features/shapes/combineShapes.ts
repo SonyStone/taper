@@ -57,12 +57,12 @@ type PathGeometry = Extract<VectorGeometry, { kind: 'path' }>;
 const bandTolerance = 0.15;
 
 /** `areas` as one new path with the paint of another shape; undefined for none. */
-export function areaShape(areas: readonly Contour[], { fill, stroke, opacity }: Pick<VectorShape, 'fill' | 'stroke' | 'opacity'>): VectorShape | undefined {
+export function areaShape(areas: readonly Contour[], { fill, stroke, opacity, soft }: Pick<VectorShape, 'fill' | 'stroke' | 'opacity' | 'soft'>): VectorShape | undefined {
   const subpaths = areas.map(lineOf);
   return subpaths.length
     ? {
         ...areaPath({ kind: 'path', subpaths }), id: crypto.randomUUID(), ...(fill && { fill }), ...(stroke && { stroke }),
-        ...(opacity !== undefined && { opacity })
+        ...(opacity !== undefined && { opacity }), ...(soft !== undefined && { soft })
       }
     : undefined;
 }

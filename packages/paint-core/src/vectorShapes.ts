@@ -161,7 +161,9 @@ export const vectorShapeSchema = z.object({
     art: artSchema.optional()
   }).refine(({ art, brush }) => !art || !brush, { message: 'A line has a brush or a drawing, not both.' }).optional(),
   /** How much the whole shape covers, its line over its fill; all of it by default. */
-  opacity: finite.min(0).max(1).optional()
+  opacity: finite.min(0).max(1).optional(),
+  /** How far its edges run out, in pixels of the drawing: the shape shows as a Gaussian of that deviation blurs it. */
+  soft: finite.positive().max(1_000).optional()
 });
 
 /** How many shapes a layer has room for. */
@@ -215,6 +217,11 @@ export function hasGradient({ fill, stroke }: VectorShape): boolean {
 /** Whether `shape` has corners apart from their points, a line with ends or joins that are not round, or lets through. */
 export function hasOwnFinish({ geometry, stroke, opacity }: VectorShape): boolean {
   return opacity !== undefined || !!stroke?.cap || !!stroke?.join || (geometry.kind === 'path' && geometry.subpaths.some(({ nodes }) => nodes.some(({ corner }) => corner)));
+}
+
+/** Whether `shape` has soft edges. */
+export function hasSoftEdges({ soft }: VectorShape): boolean {
+  return soft !== undefined;
 }
 
 /** Whether the line of `shape` is made of dashes. */
@@ -477,6 +484,11 @@ export function shapeBounds(shape: VectorShape): ShapeBounds {
       bounds = { left: Math.min(bounds.left, x), top: Math.min(bounds.top, y), right: Math.max(bounds.right, x), bottom: Math.max(bounds.bottom, y) };
     }
 
+    if (shape.soft && right > left) {
+      const reach = shape.soft * softReach;
+      bounds = { left: bounds.left - reach, top: bounds.top - reach, right: bounds.right + reach, bottom: bounds.bottom + reach };
+    }
+
     measured.set(shape, bounds);
   }
 
@@ -489,6 +501,9 @@ export function outlineBounds(shape: Pick<VectorShape, 'geometry' | 'matrix'>): 
   const [, , , , x, y] = shape.matrix;
   return outlines.length ? curveBounds(outlines) : { left: x, top: y, right: x, bottom: y };
 }
+
+/** How far soft edges run out beyond the outline, as a multiple of `soft`; what is farther would not show. */
+export const softReach = 3.2;
 
 /** How many times half the width of a line its pointed joins may reach out, as in SVG and on a canvas for paths without a limit of their own. */
 export const miterLimit = 4;
@@ -552,7 +567,7 @@ export function transformShape(shape: VectorShape, matrix: ShapeMatrix): VectorS
     ...placed,
     ...(geometry.kind === 'rect' && geometry.radius !== undefined && { geometry: { ...geometry, radius: geometry.radius * growth } }),
     ...(geometry.kind === 'path' && { geometry: { ...geometry, subpaths: geometry.subpaths.map((line) => withCorners(line, growth)) } }),
-    ...(stroke && { stroke: { ...stroke, width: stroke.width * growth } })
+    ...(stroke && { stroke: { ...stroke, width: stroke.width * growth } }), ...(shape.soft && { soft: shape.soft * growth })
   };
 }
 

@@ -117,6 +117,7 @@
     "./lineStrokes": "./src/lineStrokes.ts",
     "./vectorPaint": "./src/vectorPaint.ts",
     "./vectorShapes": "./src/vectorShapes.ts",
+    "./vectorSoft": "./src/vectorSoft.ts",
     "./vectorTextLine": "./src/vectorTextLine.ts",
     "./vectorTiles": "./src/vectorTiles.ts",
     "./vectorWidths": "./src/vectorWidths.ts",

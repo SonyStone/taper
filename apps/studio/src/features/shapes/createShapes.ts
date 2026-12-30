@@ -139,14 +139,14 @@ export function createShapes(options: {
         return {
           kind: isLine(shape) ? 'line' : shape.geometry.kind,
           fill: shape.fill, stroke: shape.stroke?.color, width: shape.stroke?.width ?? settings().width,
-          radius: shape.geometry.kind === 'rect' ? (shape.geometry.radius ?? 0) : 0, opacity: shape.opacity ?? 1,
+          radius: shape.geometry.kind === 'rect' ? (shape.geometry.radius ?? 0) : 0, opacity: shape.opacity ?? 1, soft: shape.soft ?? 0,
           dash: shape.stroke?.dash, cap: shape.stroke?.cap, art: shape.stroke?.art, ...(shape.stroke?.brush && { strokes: true, brush: shape.stroke.brush.name })
         };
       }
 
       const { kind, width, radius, dash, cap, art } = settings();
       const { fill, stroke } = paint(kind === 'select' || kind === 'width' || kind === 'reshape' || kind === 'gradient' || kind === 'areas' ? 'rect' : kind === 'pencil' ? 'pen' : kind);
-      return { kind, fill, stroke: stroke?.color, width, radius, opacity: 1, dash: dash ?? undefined, cap: cap ?? undefined, art: artCalled(art), ...(onStrokes() && { strokes: true }) };
+      return { kind, fill, stroke: stroke?.color, width, radius, opacity: 1, soft: 0, dash: dash ?? undefined, cap: cap ?? undefined, art: artCalled(art), ...(onStrokes() && { strokes: true }) };
     },
     deselect: () => setSelection(undefined),
     /** Changes the look of the selected shape, and of the next one drawn. `keep` false only shows it. */
@@ -223,8 +223,8 @@ export function createShapes(options: {
     put: ({ layerId, shape }: PlacedShape) => putAll({ layerId, shapes: [shape] }),
     /** The layer of the selected shapes. */
     layerOfChosen: () => chosen()?.layerId,
-    /** Shows shapes in the places of others of a layer without keeping them, until `putParts` or `revert`. */
-    showParts: (layerId: string, parts: PlacedParts['parts']) => request({ layerId, parts }),
+    /** Shows shapes in the places of others of a layer without keeping them, until `putParts` or `revert`; `rests` once they are not dragged on, as `preview` of `vectorEdit` has it. */
+    showParts: (layerId: string, parts: PlacedParts['parts'], rests: boolean) => request({ layerId, parts, rests }),
     /** Keeps shapes in the places of others of a layer and selects them. */
     async putParts(layerId: string, parts: PlacedParts['parts']): Promise<OperationSettlement> {
       stopPainting();
@@ -648,7 +648,7 @@ export function createShapes(options: {
       while (next) {
         change = next;
         next = undefined;
-        await options.preview('parts' in change ? { action: 'preview', layerId: change.layerId, shapes: [], parts: change.parts } : placedTogether(change) ? { action: 'show-placed', ...placement(change) } : { action: 'preview', layerId: change.layerId, shapes: altered(change) });
+        await options.preview('parts' in change ? { action: 'preview', layerId: change.layerId, shapes: [], parts: change.parts, rests: change.rests } : placedTogether(change) ? { action: 'show-placed', ...placement(change) } : { action: 'preview', layerId: change.layerId, shapes: altered(change) });
       }
     } finally {
       showing = false;
@@ -806,6 +806,8 @@ export type ShapeLook = {
   radius: number;
   /** From 0 to 1. */
   opacity: number;
+  /** How far its edges run out, in pixels of the drawing; 0 for sharp ones. */
+  soft: number;
   /** The dashes of the line; undefined for one without gaps. */
   dash: LineDash | undefined;
   /** The ends of the line and of its dashes; undefined for round ones. */
@@ -826,7 +828,7 @@ export type StrokeBrush = Pick<LineBrush, 'name' | 'settings' | 'images'> & { si
  * `brush` paints a stroke of a layer of them.
  */
 export type ShapeStyle = {
-  fill?: string | null; stroke?: string | null; width?: number; radius?: number; opacity?: number; dash?: LineDash | null; cap?: LineCap | null; art?: LineArt | null; brush?: StrokeBrush;
+  fill?: string | null; stroke?: string | null; width?: number; radius?: number; opacity?: number; soft?: number; dash?: LineDash | null; cap?: LineCap | null; art?: LineArt | null; brush?: StrokeBrush;
 };
 
 /** What the tool can do, in the order the bar lists it. */
@@ -838,7 +840,7 @@ const keepsSelection: ReadonlySet<ShapeSettings['kind']> = new Set(['select', 'p
 /** A shape and the layer it is on. */
 export type PlacedShape = { layerId: string; shape: VectorShape };
 /** Shapes that take the places of others of a layer; see `split` of `vectorEdit`. */
-type PlacedParts = { layerId: string; parts: { id: string; shapes: VectorShape[] }[] };
+type PlacedParts = { layerId: string; parts: { id: string; shapes: VectorShape[] }[]; rests: boolean };
 /** Some shapes of a layer, bottom to top. */
 type PlacedShapes = { layerId: string; shapes: readonly VectorShape[]; /** What put all of them elsewhere together, if that is all that changed. */ by?: ShapeMatrix };
 
@@ -872,7 +874,7 @@ function only(all: PlacedShapes | undefined): PlacedShape | undefined {
 }
 
 /** `shape` with `patch`; a line that comes back has `width`. */
-export function styledShape({ fill, stroke, opacity = 1, ...shape }: VectorShape, patch: ShapeStyle, width = defaultSettings.width): VectorShape {
+export function styledShape({ fill, stroke, opacity = 1, soft = 0, ...shape }: VectorShape, patch: ShapeStyle, width = defaultSettings.width): VectorShape {
   const nextFill = patch.fill === undefined ? fill : (patch.fill ?? undefined);
   const color = patch.stroke === undefined ? stroke?.color : (patch.stroke ?? undefined);
   const { dash, cap, art, ...line } = stroke ?? {};
@@ -887,7 +889,7 @@ export function styledShape({ fill, stroke, opacity = 1, ...shape }: VectorShape
     ...(color && { stroke: {
       ...line, color, width: patch.width ?? stroke?.width ?? width, ...(nextCap && { cap: nextCap }), ...(nextDash && { dash: nextDash }), ...(nextArt && { art: nextArt }), ...(patch.brush && { brush: withSeed(patch.brush, stroke?.brush) })
     } }),
-    ...((patch.opacity ?? opacity) < 1 && { opacity: patch.opacity ?? opacity })
+    ...((patch.opacity ?? opacity) < 1 && { opacity: patch.opacity ?? opacity }), ...((patch.soft ?? soft) > 0 && { soft: patch.soft ?? soft })
   };
 }
 

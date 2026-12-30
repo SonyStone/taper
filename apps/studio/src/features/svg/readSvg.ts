@@ -7,6 +7,7 @@ import { cornerReaches, geometryOf, verticesOf, type PlacedGeometry } from './sv
 import { blends, joined, lookOf, withLook, type NodeLook, type SvgCoverage, type SvgNode } from './svgLayers';
 import { emptyPage, hrefOf, isSvg, putInUses, sizeOf, svgSpace, useName, viewOf } from './svgPage';
 import { createPaintReader, diagonalOf, lengthIn, matrixOf, NoSuchPaint, ownMatrixOf, type PaintContext, type SvgPaint } from './svgPaint';
+import { softened } from './svgBlur';
 import { createPartPainter, isBehind } from './svgPicture';
 import { textOf } from './svgText';
 
@@ -163,7 +164,12 @@ async function readPage(
       return [...partOf(element, around, 'shadows', true), ...await content(element, style, around)];
     }
 
-    return partOf(element, around, 'filters');
+    // What is clipped before it is blurred has other edges.
+    const nodes = around.clip || element.querySelector('image, foreignObject') ? [] : await content(element, style, around);
+    const [first, ...others] = nodes;
+    const [shape, ...more] = first?.kind === 'shapes' && !others.length ? first.shapes : [];
+    const soft = shape && !more.length && softened(shape, element, style.filter);
+    return soft ? [{ ...first!, shapes: [soft] } as SvgNode] : partOf(element, around, 'filters');
   }
 
   async function content(element: SVGGraphicsElement, style: CSSStyleDeclaration, around: Around): Promise<SvgNode[]> {

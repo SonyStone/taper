@@ -472,14 +472,16 @@ export async function isPsdFile(file: Blob) {
  * document origin, with its layers and folders, their masks and blending, the top layer active, and a camera that fits the
  * canvas into `view`. Adjustment layers recolor what is below them; text, smart objects, shapes and fills show as
  * Photoshop last drew them. What the canvas does not show is named in each node's `psd`, and `psdSource` keeps it for
- * `writePsdFile`. `capture` stores each tile, as for `readPaintFile`. Throws `readPsdLayers`' errors for documents it
+ * `writePsdFile`. `capture` stores each tile, as for `readPaintFile`, and `onLayer` gets every layer that has some, with
+ * these unpacked, before the next is cut. Throws `readPsdLayers`' errors for documents it
  * cannot open, and for more layers or folders than a drawing holds.
  */
 export async function readPsdFile(
   file: Blob,
   view: ViewSize,
   capture: (pixels: Uint8Array) => Promise<TileData> = async (pixels) => pixels,
-  allocateId: () => string = () => crypto.randomUUID()
+  allocateId: () => string = () => crypto.randomUUID(),
+  onLayer?: (layer: Pick<Layer, 'id' | 'tiles'>, pixels: ReadonlyMap<string, Uint8Array>) => Promise<void>
 ): Promise<{
   /** The layer tree in canonical order. */
   nodes: DocumentNode[];
@@ -545,8 +547,13 @@ export async function readPsdFile(
 
     const tiles = new Map<string, TileData>();
     const pixels = new Uint8ClampedArray(source.pixels.buffer, source.pixels.byteOffset, source.pixels.length);
-    for (const [key, tile] of imageTiles(pixels, source.width, source.height, source.left, source.top)) {
+    const cut = imageTiles(pixels, source.width, source.height, source.left, source.top);
+    for (const [key, tile] of cut) {
       tiles.set(key, await capture(packTile(tile)));
+    }
+
+    if (cut.size) {
+      await onLayer?.({ id: common.id, tiles }, cut);
     }
 
     // Let the codec's copy go before the next layer is cut.

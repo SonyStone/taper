@@ -1,7 +1,7 @@
 import { d, std, tgpu, type TgpuRoot } from 'typegpu';
 import { drawsShapes, type Layer } from '../document';
 import type { Camera, ViewSize } from '../camera';
-import { createVirtualPages, PAGE_SIDE, MAX_LEVEL, viewLod, type VirtualPage, type OverviewStorage, type PreparedOverview } from '../virtualPages';
+import { createVirtualPages, leastOverview, PAGE_SIDE, MAX_LEVEL, viewLod, type VirtualPage, type OverviewStorage, type PreparedOverview } from '../virtualPages';
 import { type TileData } from '../tilePixels';
 import { pageCrop, pageFallback } from './pageFallback';
 import { createPageWork, ObsoletePageError } from '../pageWork';
@@ -230,7 +230,7 @@ export function createVirtualTexture(
       coverageLayers = layers;
       const visible = layers.filter(isShown);
       // The overviews do not follow the size of the atlas: they are stored, and a grown atlas must find the same ones.
-      const share = Math.max(4, Math.floor(bankPages / 4 / Math.max(1, visible.length)));
+      const share = Math.max(leastOverview, Math.floor(bankPages / 4 / Math.max(1, visible.length)));
       coverage = streams(layers) ? visible.flatMap((layer) => pages.overview(layer.id, share)) : [];
       pinned = new Set(coverage.map(id));
     }

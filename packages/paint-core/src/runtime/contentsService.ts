@@ -4,7 +4,7 @@ import { replacedTiles, smartObjectTiles } from '../smartObjectPixels';
 import { defaultCamera, type Camera } from '../camera';
 import type { DocumentNode, Layer, LayerContent, TileChange } from '../document';
 import { bitmapTiles } from '../imageTiles';
-import { isPsdFile, readPsdFile } from '../psdFile';
+import { isPsdFile } from '../psdFile';
 import { emptySelection } from '../selectionMask';
 import { publishCommit, reportedFeatures } from './drawingState';
 import { reset } from './editService';
@@ -13,7 +13,7 @@ import { regionComposer } from './ioService';
 import { dirtyDocumentLayers } from './receiptDocument';
 import { requireStore, type RuntimeState } from './runtimeState';
 import { changeSelection } from './selectionService';
-import { beginImport, endImport, stage } from './storageService';
+import { beginImport, endImport, stage, stagePsd } from './storageService';
 import type { EditTransaction } from './transactions';
 import { takeSurround } from './viewportService';
 
@@ -106,13 +106,13 @@ async function show(runtime: ContentsRuntime, op: EditTransaction, change: () =>
 
 /** The layers in the file of a smart object that has not been opened here yet. */
 async function unpacked(runtime: ContentsRuntime, object: SmartObject): Promise<SmartContents> {
-  const { allocateId, document, view } = runtime;
+  const { allocateId, document } = runtime;
   const files = smartObjectFiles(document, requireStore(runtime).read);
   const { name: fileName, type, bytes } = await files.bytes(object);
   const name = fileName.replace(/\.[^.]+$/, '') || 'Contents';
   const file = new File([bytes as Uint8Array<ArrayBuffer>], fileName, { type });
   if (await isPsdFile(file)) {
-    const { nodes, activeId, linearBlending, psdSource } = await readPsdFile(file, view.size, (pixels) => stage(runtime, pixels), allocateId);
+    const { nodes, activeId, linearBlending, psdSource } = await stagePsd(runtime, file);
     const { width, height } = nodes.flatMap((node) => (node.kind === 'group' && node.frame) || [])[0]!;
     return { name, width, height, nodes, activeId, linearBlending, ...(psdSource && { psdSource }) };
   }

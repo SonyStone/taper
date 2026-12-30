@@ -1,7 +1,9 @@
 import type { PaintStorage } from '../composition/contracts';
 import { lockStorage, lockedStorage } from '../storageLock';
 import type { EngineHandoff, snapshotDocument } from '../storage';
+import { readPsdFile } from '../psdFile';
 import type { TileData } from '../tilePixels';
+import { storeLayerPages } from '../virtualPages';
 import type { Command } from './context';
 import { snapshot } from './drawingState';
 import { requireStore, type RuntimeState } from './runtimeState';
@@ -144,6 +146,15 @@ export async function stage(runtime: Pick<RuntimeState, 'save'>, pixels: Uint8Ar
   }
 
   return ref;
+}
+
+/** Reads a Photoshop document into storage, with the smaller pages that views show its layers from. */
+export function stagePsd(runtime: Pick<RuntimeState, 'allocateId' | 'save' | 'view'>, file: Blob) {
+  const { overviews } = requireStore(runtime);
+  return readPsdFile(
+    file, runtime.view.size, (pixels) => stage(runtime, pixels), runtime.allocateId,
+    (layer, pixels) => storeLayerPages(layer, pixels, overviews)
+  );
 }
 
 /** Supplies a tile version's bytes from local memory or storage. */

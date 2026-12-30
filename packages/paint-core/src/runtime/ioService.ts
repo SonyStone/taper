@@ -6,7 +6,7 @@ import { frameContents } from '../frame';
 import type { DocumentRect } from '../layersInView';
 import { shownLayers } from '../layerTree';
 import { readPaintFile, writePaintFile } from '../paintFile';
-import { isPsdFile, psdRecords, readPsdFile, writePsdFile, type PsdOpened } from '../psdFile';
+import { isPsdFile, psdRecords, writePsdFile, type PsdOpened } from '../psdFile';
 import { emptySelection } from '../selectionMask';
 import { separateTexts } from '../psdTextLayers';
 import { decodeDocument, type restoreDocument } from '../storage';
@@ -18,7 +18,7 @@ import { reset, withoutPreview } from './editService';
 import { finishOwnEffects, type CoverageRuntime } from './effectService';
 import { dirtyDocumentLayers } from './receiptDocument';
 import { changeSelection } from './selectionService';
-import { beginImport, endImport, liveTiles, stage } from './storageService';
+import { beginImport, endImport, liveTiles, stage, stagePsd } from './storageService';
 import { requireStore, type RuntimeState } from './runtimeState';
 
 type DownloadRuntime = Pick<RuntimeState, 'document' | 'post' | 'save' | 'transactions' | 'view'>;
@@ -239,13 +239,12 @@ export async function open(runtime: ImportRuntime, command: Command<'import'>, t
 
 /** Opens a portable drawing using the normal import pipeline. */
 export async function importDrawing(runtime: ImportRuntime, command: Command<'import'>, op: EditTransaction) {
-  const { allocateId } = runtime;
   beginImport(runtime);
   try {
     const next =
       'file' in command
         ? (await isPsdFile(command.file))
-          ? await readPsdFile(command.file, runtime.view.size, (pixels) => stage(runtime, pixels), allocateId)
+          ? await stagePsd(runtime, command.file)
           : await readPaintFile(command.file, (pixels) => stage(runtime, pixels))
         : decodeDocument(command.text);
     await requireStore(runtime).flush();

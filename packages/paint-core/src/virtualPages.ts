@@ -67,6 +67,32 @@ export async function prepareLayerOverview(
   }
 }
 
+/**
+ * Makes the smaller pages of `layer`, up to those that show it whole, and stores them, while `pixels` has its tiles
+ * unpacked at hand: whatever shows the layer then finds them by the storage ids of its tiles, and reads no tile back.
+ */
+export async function storeLayerPages(
+  layer: Pick<Layer, 'id' | 'tiles'>, pixels: ReadonlyMap<string, Uint8Array>, storage: OverviewStorage
+) {
+  const work = createPageWork();
+  const pages = createVirtualPages(async (_tile, key) => pixels.get(key)!, undefined, storage, work);
+  try {
+    pages.sync([layer]);
+    await work.blocking(async () => {
+      // An overview never takes coarser ones than a layer that has the least share of the atlas.
+      for (const page of pages.overview(layer.id, leastOverview)) {
+        await pages.pagePixels(page);
+      }
+    });
+  } finally {
+    pages.clear();
+    work.dispose();
+  }
+}
+
+/** How many pages the overview of a layer may take, however many layers share the atlas. */
+export const leastOverview = 4;
+
 /** Sparse overview pyramid. Level n covers 2^n source tiles along each axis.
  * Derived pages are disposable; only level-zero snapshots are authoritative for painting and undo.
  */

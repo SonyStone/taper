@@ -394,7 +394,7 @@ function join(runs: Run[]) {
 /** Whether two shapes are painted the same, so that a line of both would look as they do. */
 function alike(a: VectorShape, b: VectorShape) {
   return samePaint(a.fill, b.fill) && a.opacity === b.opacity && samePaint(a.stroke!.color, b.stroke!.color) && a.stroke!.width === b.stroke!.width &&
-    a.stroke!.cap === b.stroke!.cap && a.stroke!.join === b.stroke!.join && sameDashes(a.stroke!.dash, b.stroke!.dash);
+    a.stroke!.cap === b.stroke!.cap && a.stroke!.join === b.stroke!.join && sameDashes(a.stroke!.dash, b.stroke!.dash) && JSON.stringify(a.stroke!.art) === JSON.stringify(b.stroke!.art);
 }
 
 function sameDashes(a: LineDash | undefined, b: LineDash | undefined) {

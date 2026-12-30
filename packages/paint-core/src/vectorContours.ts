@@ -1,7 +1,7 @@
 import { curvePoint, type Curve } from './bezier';
 import type { Point } from './camera';
 import type { Paint } from './vectorPaint';
-import { filledParts, paintedLines, placedOutline, type VectorShape } from './vectorShapes';
+import { artAreas, filledParts, paintedLines, placedOutline, type Curves, type VectorShape } from './vectorShapes';
 import { lineBand } from './vectorWidths';
 
 /**
@@ -12,18 +12,30 @@ export type ShapeContours = { fills: { color: Paint; contours: Point[][] }[]; li
 
 export function shapeContours(shape: VectorShape, precision: number, inset?: number): ShapeContours {
   const { stroke } = shape;
+  const drawing = artAreas(shape).map(({ fill, curves }) => ({ color: fill, contours: contoursOf(curves, precision) }));
+  // One area alone lets through together with the fill under it, as a line does.
+  const [only, ...others] = drawing;
+  const drawn = stroke?.art && only && !others.length ? only : undefined;
   return {
-    fills: filledParts(shape).map(({ fill, part }) => ({ color: fill, contours: placedOutline(part).map(({ start, curves }) => {
-      let from = start;
-      return [start, ...curves.flatMap(([out, into, to]) => {
-        const curve: Curve = [from, out, into, to];
-        from = to;
-        return sides(curve, precision);
-      })];
-    }).filter((points) => points.length > 2) })),
-    ...(stroke && { line: { color: stroke.color, contours: paintedLines(shape).flatMap(({ parts, closed, along }) =>
+    fills: [
+      ...filledParts(shape).map(({ fill, part }) => ({ color: fill, contours: contoursOf(placedOutline(part), precision) })),
+      ...(drawn ? [] : drawing)
+    ],
+    ...(drawn && { line: drawn }),
+    ...(stroke && !stroke.art && { line: { color: stroke.color, contours: paintedLines(shape).flatMap(({ parts, closed, along }) =>
       lineBand(parts, along, stroke.width / 2, closed, stroke, precision, inset)) } })
   };
+}
+
+function contoursOf(outline: readonly Curves[], precision: number): Point[][] {
+  return outline.map(({ start, curves }) => {
+    let from = start;
+    return [start, ...curves.flatMap(([out, into, to]) => {
+      const curve: Curve = [from, out, into, to];
+      from = to;
+      return sides(curve, precision);
+    })];
+  }).filter((points) => points.length > 2);
 }
 
 /** The ends of the straight sides that stand for `curve`. */

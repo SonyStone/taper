@@ -1,6 +1,7 @@
 import { standardGremlinOperators } from '@taperpaint/core/fuzz/standardOperators';
 import { documentOperations, type OperationSettlement } from '@taperpaint/core/operations/document';
 import type { PaintCommand, SelectionAction } from '@taperpaint/core/protocol';
+import { artSchema } from '@taperpaint/core/vectorArt';
 import { z } from 'zod';
 import { paintTools, toggleTools, type SelectionBarTool, type ToggleTool } from '../../shared/paintTools';
 import type { PaintTool } from '../brush';
@@ -19,6 +20,7 @@ import type { Pen } from '../pen';
 import type { Trace } from '../trace';
 import type { Pencil } from '../pencil';
 import { reshapeKinds, type Reshape } from '../reshape';
+import type { LineArtLibrary } from '../line-art';
 import { alignedAtLeast, alignments, areaUses, combinations, maxGap, orderSteps, outlinedParts, reaches, shapeKinds, vectorCommandSchema, vectorEdit, type Shapes } from '../shapes';
 import { lineHeights, textAligns, textSizes, trackings, type Text } from '../text';
 import { settleEdit } from './operatorSettlement';
@@ -43,6 +45,7 @@ export type ToolOperatorContext = {
     view: () => ReturnType<Pen['view']>; picked: () => ReturnType<Pen['picked']>; cleaning: () => ReturnType<Pen['cleaning']>;
   };
   strokeBrushes: { use: (preset: string) => Promise<unknown> };
+  lineArt: Pick<LineArtLibrary, 'canMake' | 'make' | 'find' | 'use' | 'remove'>;
   pencil: Pick<Pencil, 'setCuts'>;
   reshape: Pick<Reshape, 'setKind'>;
   shapeGradient: Pick<ShapeGradient, 'works' | 'kind' | 'picked' | 'canRemove' | 'setPart' | 'setKind' | 'reverse' | 'setStop' | 'remove' | 'release'>;
@@ -403,6 +406,34 @@ export function createToolOperators(): readonly AnyOperator<ToolOperatorContext>
           s.chooseTool('shape');
         }
       }
+    }),
+    localOperator({
+      id: 'shape.makeLineArt',
+      label: 'Make a drawing for lines',
+      description: 'Keeps the selected shapes as a drawing that lines can be made of, bent along them; it joins the list of line styles, and the shapes stay as they are.',
+      when: (s) => s.lineArt.canMake(),
+      run: async (s) => { await s.lineArt.make(); }
+    }),
+    localOperator({
+      id: 'shape.setLineArt',
+      label: 'Make lines of a drawing',
+      description: 'Has the selected shapes, and the next line drawn, made of a drawing bent along the line: one of the list by its name, or one given in full. Null makes them plain lines again.',
+      params: z.object({ art: z.union([artSchema, z.string()]).nullable() }),
+      run: (s, { art }) => {
+        const chosen = typeof art === 'string' ? s.lineArt.find(art) : art;
+        if (chosen === undefined) {
+          throw new Error('There is no such drawing for lines any more.');
+        }
+
+        void s.lineArt.use(chosen);
+      }
+    }),
+    localOperator({
+      id: 'shape.removeLineArt',
+      label: 'Take a drawing for lines off the list',
+      description: 'Lines that are made of it stay as they are.',
+      params: z.object({ name: z.string() }),
+      run: async (s, { name }) => { await s.lineArt.remove(name); }
     }),
     localOperator({
       id: 'parallel.start',

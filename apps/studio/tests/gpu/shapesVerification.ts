@@ -55,6 +55,7 @@ export async function verifyShapes(report: (message: string) => void) {
 
     await verifyZoomSteps(root, report);
     await verifyGradientPixels(root, report);
+    await verifyTogether(root, report);
     // Every one of the sides to its left adds to a pixel, and nothing of that may stay where they are over.
     for (const [what, shape] of Object.entries(streaky)) {
       const wide = 2048;
@@ -90,6 +91,38 @@ async function verifyGradientPixels(root: ReturnType<typeof tgpu.initFromDevice>
   }
 
   report('PASS: the pixels of gradients are as a view shows them');
+}
+
+/** A see-through shape whose parts lie over each other lets through as one, in the pixels of its layer and under any camera. */
+async function verifyTogether(root: ReturnType<typeof tgpu.initFromDevice>, report: (message: string) => void) {
+  const box = (left: number, top: number, right: number, bottom: number) => [
+    left, top, left, top, right, top, right, top, right, top, right, bottom, right, bottom, right, bottom, left, bottom, left, bottom, left, bottom, left, top, left, top
+  ];
+  const line: VectorShape = {
+    id: 'drawing', matrix: at(20, 60), geometry: { kind: 'path', subpaths: [{ closed: false, nodes: [{ x: 0, y: 40 }, { x: 200, y: 40 }] }] }, fill: '#20a040',
+    stroke: { color: '#000000', width: 80, art: { length: 1, repeats: { gap: 0 }, parts: [{ color: '#d02020', contours: [box(0, -0.5, 1, 0.5)] }, { color: '#2040d0', contours: [box(0.2, -0.2, 0.7, 0.3)] }] } }
+  };
+  const under: VectorShape = { id: 'under', matrix: at(50, 20), geometry: { kind: 'rect', width: 60, height: 200 }, fill: '#f0d020' };
+  const over: VectorShape = { id: 'over', matrix: at(150, 80), geometry: { kind: 'ellipse', width: 70, height: 90 }, fill: '#102030', opacity: 0.6 };
+  const scene = [under, { ...line, opacity: 0.5 }, over];
+  const upright: Camera = { x: 128, y: 128, zoom: 1, angle: 0, mirrored: false };
+  const tile = unpackTile(createVectorPainter().tile(scene, '0,0')!);
+  const edges = edgesOf(tile);
+  const { far } = compared(await drawn(root, scene, false, upright, 1, { width: 256, height: 256 }), tile, (index) => edges.has(index), 3);
+  assert(!far, `${far} pixels of a see-through drawing are not as a view shows them`);
+
+  for (const camera of [upright, { ...upright, zoom: 1.7, angle: 0.4 }, { x: 120, y: 100, zoom: 0.8, angle: -1.1, mirrored: true }]) {
+    const wanted = [under, line, over].reduce<Promise<Float64Array>>(async (before, shape) => {
+      const below = await before;
+      const own = await drawn(root, [shape], false, camera, 1);
+      const share = shape === line ? 0.5 : 1;
+      return below.map((value, index) => own[index]! * share + value * (1 - (own[index | 3]! * share) / 255));
+    }, Promise.resolve(new Float64Array(size.width * size.height * 4)));
+    const { largest } = compared(await drawn(root, scene, false, camera, 1), await wanted);
+    assert(largest < 3, `A see-through drawing is off by ${largest} at zoom ${camera.zoom}`);
+  }
+
+  report('PASS: a see-through shape of several parts lets through as one');
 }
 
 /** Whether an edge of a shape is in a pixel or in one beside it. */

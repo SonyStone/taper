@@ -1,7 +1,7 @@
 import type { Point } from '@taperpaint/core/camera';
 import { lineOutline } from '@taperpaint/core/vectorLineOutline';
 import type { Paint } from '@taperpaint/core/vectorPaint';
-import { filledParts, multiplyMatrix, outline, paintedLines, placeShape, strokeBand, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { artAreas, filledParts, multiplyMatrix, outline, paintedLines, placeShape, strokeBand, type VectorShape } from '@taperpaint/core/vectorShapes';
 import { areaPath, bandArea, cutArea, lineOf, unitedArea, type Contour } from './combineShapes';
 
 /** What of a shape becomes paths of its own: the letters of a text, or the line of any shape. */
@@ -69,6 +69,10 @@ async function lineArea({ stroke, ...shape }: VectorShape): Promise<VectorShape[
   }
 
   const whole = { ...shape, stroke };
+  if (stroke.art) {
+    return drawingArea(whole);
+  }
+
   const band = strokeBand(whole);
   const varying = band && (await bandArea(band.band));
   const even = paintedLines(whole).filter(({ varies }) => !varies)
@@ -95,6 +99,18 @@ async function lineArea({ stroke, ...shape }: VectorShape): Promise<VectorShape[
 
   const rest = await cutArea(shape, own);
   return rest ? [{ ...rest, id: shape.id }, own] : [own];
+}
+
+/** The areas of the drawing that the line of `shape` is made of, as paths over what else there is of it. */
+function drawingArea({ stroke, ...shape }: VectorShape): VectorShape[] {
+  if (shape.opacity !== undefined) {
+    throw new Error('Give this shape its full opacity first: the parts of its line would show through each other.');
+  }
+
+  const areas = artAreas({ ...shape, stroke }).map(({ fill, curves }): VectorShape => ({
+    ...areaPath({ kind: 'path', subpaths: curves.map((contour) => lineOf(closing(contour))) }), id: crypto.randomUUID(), fill
+  }));
+  return filledParts(shape).length ? [shape, ...areas] : areas;
 }
 
 /** `contour` with a last curve that comes back to its start. */

@@ -23,6 +23,7 @@ import { LineWidthControls } from '../../features/line-width';
 import { BendBar } from '../../features/bend';
 import { ParallelBar } from '../../features/parallel';
 import { TraceBar } from '../../features/trace';
+import { LineArtPicker } from '../../features/line-art';
 import { PencilControls } from '../../features/pencil';
 import { AreasControls } from '../../features/areas';
 import { ReshapeControls } from '../../features/reshape';
@@ -724,7 +725,23 @@ export function LegoStudio(
                     }
                   }}
                   brushes={session.tools.strokeBrushes.choices()}
+                  drawings={
+                    <LineArtPicker
+                      choices={session.tools.lineArt.choices()}
+                      art={session.tools.shapes.look(writtenShape()).art}
+                      isOwn={session.tools.lineArt.isOwn}
+                      onChoose={(art) => void services.operators.dispatch('shape.setLineArt', { art }, { source: 'session' })}
+                      onRemove={(name) => void services.operators.dispatch('shape.removeLineArt', { name }, { source: 'session' })}
+                    />
+                  }
                   onBrush={(preset) => void services.operators.dispatch('shape.setBrush', { preset }, { source: 'session' })}
+                  canMakeDrawing={!writing() && session.tools.lineArt.canMake()}
+                  onMakeDrawing={async () => {
+                    const before = session.tools.lineArt.choices()[0];
+                    await services.operators.dispatch('shape.makeLineArt', undefined, { source: 'session' });
+                    const made = session.tools.lineArt.choices()[0];
+                    return made === before ? undefined : made?.name;
+                  }}
                   canOutline={session.tools.shapes.canOutline}
                   onOutline={(of) => void services.operators.dispatch('shape.makePaths', { of }, { source: 'session' })}
                   onParallel={() => void services.operators.dispatch('parallel.start', undefined, { source: 'session' })}

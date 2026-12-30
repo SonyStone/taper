@@ -16,11 +16,15 @@ import { cellInts, keptCells, shapeCells, type ItemPaint, type ShapeItem } from 
  * In a turned view the edges of cells lie between pixels, and the GPU would leave out some or paint them twice where a
  * long run of cells meets several short ones. There runs reach out by a pixel, and each pixel finds its own cell.
  *
+ * A see-through shape of several paints that lie over each other is put together on a texture of its own first, and laid
+ * down as one.
+ *
  * The cells of a shape stand still on the drawing. They serve every view of about their zoom, so that moving the camera
  * only draws them again. For another one they are made anew, a few shapes a frame, while the old ones show.
  */
 export function createShapesDraw(root: TgpuRoot) {
   let pipeline: ReturnType<typeof createPipeline> | undefined;
+  let laying: ReturnType<typeof createLaying> | undefined;
 
   return {
     /**
@@ -44,15 +48,54 @@ export function createShapesDraw(root: TgpuRoot) {
       }
 
       layer.upload();
-      const pass = encoder.beginRenderPass({ colorAttachments: [{ view: target, loadOp: over ? 'load' : 'clear', storeOp: 'store' }] });
-      pass.setScissorRect(region.x, region.y, region.width, region.height);
-      const drawn = (pipeline ??= createPipeline(root)).with(pass).with(layer.group()).with(cellLayout, layer.cells());
-      for (const { first, count } of runs) {
-        drawn.draw(4, count, 0, first);
+      const cells = (pipeline ??= createPipeline(root)).with(layer.group()).with(cellLayout, layer.cells());
+      const paint = (onto: GPUTextureView, clears: boolean, box: Region, draw: (pass: GPURenderPassEncoder) => void) => {
+        const pass = encoder.beginRenderPass({ colorAttachments: [{ view: onto, loadOp: clears ? 'clear' : 'load', storeOp: 'store' }] });
+        pass.setScissorRect(box.x, box.y, box.width, box.height);
+        draw(pass);
+        pass.end();
+      };
+      for (let [from, clears] = [0, !over]; from < runs.length; clears = false) {
+        const { together } = runs[from]!;
+        const end = runs.findIndex((run, index) => index > from && run.together !== together);
+        const own = runs.slice(from, end < 0 ? undefined : end);
+        from += own.length;
+        const draw = (pass: GPURenderPassEncoder) => own.forEach(({ first, count }) => cells.with(pass).draw(4, count, 0, first));
+        if (!together) {
+          paint(target, clears, region, draw);
+          continue;
+        }
+
+        const box = within(region, own.map((run) => run.box));
+        const { texture, view: whole } = kept.whole();
+        paint(whole, true, box, draw);
+        paint(target, clears, region, (pass) => (laying ??= createLaying(root)).lay(pass, texture, box, together.opacity));
       }
 
-      pass.end();
       return true;
+    }
+  };
+}
+
+/** The part of `region` that holds all of `boxes`; a pixel of it where they are outside. */
+function within({ x, y, width, height }: Region, boxes: readonly Box[]): Region {
+  const [left, top] = [Math.min(...boxes.map((box) => box.left)), Math.min(...boxes.map((box) => box.top))].map(Math.floor) as [number, number];
+  const [right, bottom] = [Math.max(...boxes.map((box) => box.right)), Math.max(...boxes.map((box) => box.bottom))].map(Math.ceil) as [number, number];
+  const [x0, y0] = [Math.min(x + width - 1, Math.max(x, left)), Math.min(y + height - 1, Math.max(y, top))];
+  return { x: x0, y: y0, width: Math.max(1, Math.min(x + width, right) - x0), height: Math.max(1, Math.min(y + height, bottom) - y0) };
+}
+
+/** Lays what a texture holds over what is there, as see-through as it is told. */
+function createLaying(root: TgpuRoot) {
+  const over = { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } as const;
+  const pipeline = root.createRenderPipeline({
+    vertex: wholeVertex, fragment: wholeFragment, targets: { format: 'rgba8unorm', blend: { color: over, alpha: over } }
+  });
+  return {
+    lay(pass: GPURenderPassEncoder, texture: WholeTexture, box: Region, opacity: number) {
+      pass.setScissorRect(box.x, box.y, box.width, box.height);
+      // The number of the instance says how much lets through, so that nothing has to be written between two of them.
+      pipeline.with(pass).with(root.createBindGroup(wholeLayout, { whole: texture })).draw(3, 1, 0, Math.round(opacity * opacitySteps));
     }
   };
 }
@@ -66,10 +109,21 @@ export type ShapesDraw = ReturnType<typeof createShapesDraw>;
 export function createShapesTarget(root: TgpuRoot, width: number, height: number, budget = Infinity) {
   const { device } = root;
   const layers = new Map<string, ReturnType<typeof createLayer>>();
+  let whole: { texture: WholeTexture; view: GPUTextureView } | undefined;
 
   return {
     width,
     height,
+
+    /** Where a shape is put together that lets through as one. */
+    whole() {
+      if (!whole) {
+        const texture = wholeTexture(root, width, height);
+        whole = { texture, view: root.unwrap(texture).createView() };
+      }
+
+      return whole;
+    },
 
     /** The cells of the shapes of a layer that are `visible`, for views of `level`. */
     layer(id: string, shapes: readonly VectorShape[], level: number, visible: (shape: VectorShape) => boolean) {
@@ -96,11 +150,13 @@ export function createShapesTarget(root: TgpuRoot, width: number, height: number
     /** Whether some shapes are still drawn as made for another zoom, which the next frames change. */
     unfinished: () => [...layers.values()].some((layer) => layer.unfinished()),
 
-    bytes: () => [...layers.values()].reduce((sum, layer) => sum + layer.bytes(), 0),
+    bytes: () => [...layers.values()].reduce((sum, layer) => sum + layer.bytes(), whole ? width * height * 4 : 0),
 
     destroy() {
       layers.forEach((layer) => layer.destroy());
       layers.clear();
+      whole?.texture.destroy();
+      whole = undefined;
     }
   };
 
@@ -312,23 +368,24 @@ function viewOf(camera: Camera, size: ViewSize, width: number, height: number, r
   };
 }
 
-/** The cells to draw, those that follow each other as one run; writes down where each item is and what it looks like. */
+/** The cells to draw, those that follow each other and are not put together apart as one run; writes down where each item is and what it looks like. */
 function placeItems(
   layer: { items: () => readonly PlacedItem[]; table: () => { table: Float32Array; counts: Uint32Array } }, view: ReturnType<typeof viewOf>, hard: boolean
-): { first: number; count: number }[] {
+): Run[] {
   const { axes, scale } = view;
   const { table, counts } = layer.table();
-  const runs: { first: number; count: number }[] = [];
+  const runs: Run[] = [];
   for (const { item, index, first, count, firstSide, fillShade, lineShade } of layer.items()) {
-    const { left, top, cell, margin } = item;
+    const { left, top, cell, margin, together } = item;
+    const { x, y } = view.place(left, top);
     const last = runs.at(-1);
-    if (last && last.first + last.count === first) {
+    if (last && last.first + last.count === first && last.together === together) {
       last.count += count;
+      last.box = joined(last.box, boxAt(x, y, item, axes));
     } else if (count) {
-      runs.push({ first, count });
+      runs.push({ first, count, together, box: boxAt(x, y, item, axes) });
     }
 
-    const { x, y } = view.place(left, top);
     const [a, b, c, e] = axes;
     const area = (a * e - b * c) * cell;
     // Half a pixel in the squares that the ends of the sides are given in, never more than those reach beyond their cells.
@@ -344,6 +401,20 @@ function placeItems(
   }
 
   return runs;
+}
+
+/** Cells to draw in one go, what they are put together for, and the box around them in the pixels of the view. */
+type Run = { first: number; count: number; together: ShapeItem['together']; box: Box };
+type Box = { left: number; top: number; right: number; bottom: number };
+
+/** The box around the grid of `item`, which begins at (x, y), with a pixel around it. */
+function boxAt(x: number, y: number, { width, height }: ShapeItem, [a, b, c, e]: readonly [number, number, number, number]): Box {
+  const [xs, ys] = [[0, a * width, c * height, a * width + c * height], [0, b * width, e * height, b * width + e * height]];
+  return { left: x + Math.min(...xs) - 1, top: y + Math.min(...ys) - 1, right: x + Math.max(...xs) + 1, bottom: y + Math.max(...ys) + 1 };
+}
+
+function joined(a: Box, b: Box): Box {
+  return { left: Math.min(a.left, b.left), top: Math.min(a.top, b.top), right: Math.max(a.right, b.right), bottom: Math.max(a.bottom, b.bottom) };
 }
 
 /** What a gradient has in place of its color is not used. */
@@ -363,6 +434,26 @@ function createPipeline(root: TgpuRoot) {
     targets: { format: 'rgba8unorm', blend: { color: over, alpha: over } }
   });
 }
+
+function wholeTexture(root: TgpuRoot, width: number, height: number) {
+  return root.createTexture({ size: [width, height], format: 'rgba8unorm' }).$usage('sampled', 'render');
+}
+type WholeTexture = ReturnType<typeof wholeTexture>;
+
+const wholeLayout = tgpu.bindGroupLayout({ whole: { texture: d.texture2d() } });
+/** How finely the number of an instance says an opacity. */
+const opacitySteps = 65_535;
+const wholeVertex = tgpu.vertexFn({
+  in: { index: d.builtin.vertexIndex, instance: d.builtin.instanceIndex },
+  out: { position: d.builtin.position, opacity: d.interpolate('flat', d.f32) }
+})(({ index, instance }) => {
+  'use gpu';
+  return { position: d.vec4f(d.f32((index << 1) & 2) * 2 - 1, d.f32(index & 2) * 2 - 1, 0, 1), opacity: d.f32(instance) / opacitySteps };
+});
+const wholeFragment = tgpu.fragmentFn({ in: { position: d.builtin.position, opacity: d.interpolate('flat', d.f32) }, out: d.vec4f })(({ position, opacity }) => {
+  'use gpu';
+  return std.mul(std.textureLoad(wholeLayout.$.whole, d.vec2i(position.xy), 0), opacity);
+});
 
 const ItemData = d.struct({
   /** Where a cell to the right and one down go in the view, in its pixels. */

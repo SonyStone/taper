@@ -77,6 +77,19 @@ it('cuts the line out of the fill of a see-through shape, so that neither shows 
   await expect(outlined({ ...text, opacity: 0.5, stroke: { color: '#000000', width: 2 } }, 'line')).rejects.toThrow('Make paths of these letters first');
 });
 
+it('makes paths of a drawing along a line, one for each of its colors, over the fill', async () => {
+  const square = (left: number, right: number) => [left, -0.5, left, -0.5, right, -0.5, right, -0.5, right, -0.5, right, 0.5, right, 0.5, right, 0.5, left, 0.5, left, 0.5];
+  const art = { length: 2, repeats: { gap: 0 }, parts: [{ color: '#ff0000', contours: [square(0, 1)] }, { color: '#0000ff', contours: [square(1, 2)] }] };
+  const drawn: VectorShape = {
+    id: 'line', matrix: [1, 0, 0, 1, 0, 0], geometry: { kind: 'path', subpaths: [{ closed: false, nodes: [{ x: 0, y: 50 }, { x: 80, y: 50 }] }] }, fill: '#00ff00',
+    stroke: { color: '#000000', width: 20, art }
+  };
+  const [rest, red, blue, ...others] = await outlined(drawn, 'line');
+  expect([rest!.id, rest!.stroke, red!.fill, blue!.fill, others.length]).toEqual(['line', undefined, '#ff0000', '#0000ff', 0]);
+  expect([10, 30, 50, 70].map((x) => shapeAt([red!, blue!], { x, y: 45 }, 0)?.fill)).toEqual(['#ff0000', '#0000ff', '#ff0000', '#0000ff']);
+  await expect(outlined({ ...drawn, opacity: 0.5 }, 'line')).rejects.toThrow('full opacity');
+});
+
 it('is there for letters and for lines', () => {
   expect([canOutline(text, 'letters'), canOutline(text, 'line'), canOutline({ ...text, stroke: { color: '#000000', width: 1 } }, 'line')]).toEqual([true, false, true]);
 });

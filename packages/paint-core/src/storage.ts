@@ -26,7 +26,7 @@ import { packTile, unpackTile, type TileData, type TileReference } from './tileP
 import type { BrushImage } from './brushImages';
 import { pieceCount, type PictureFile, type SmartContents } from './smartObject';
 import { psdTextSchema } from './psdText';
-import { hasDashes, hasGradient, hasOwnFinish, hasOwnFont, hasOwnWidths, isMixedText, isSpacedText, isTextOnLine, vectorShapesSchema } from './vectorShapes';
+import { hasArt, hasDashes, hasGradient, hasOwnFinish, hasOwnFont, hasOwnWidths, isMixedText, isSpacedText, isTextOnLine, vectorShapesSchema } from './vectorShapes';
 
 /**
  * Versioned on-disk format. Tile pixels remain premultiplied; no lossy image conversion occurs. Versions 1 and 2 are
@@ -96,6 +96,9 @@ import { hasDashes, hasGradient, hasOwnFinish, hasOwnFont, hasOwnWidths, isMixed
  * Version 23 has the shape of version 22 with smart objects that hold layers, the `contents` of a picture, whose tiles
  * and `psdSource` are saved as those of the drawing are, and with the contents that were `opened`, each in the one
  * before. Written only for a drawing with such.
+ *
+ * Version 24 has the shape of version 23 with lines made of a drawing (see `LineArt`), written only for a drawing with
+ * some, in itself or in what smart objects hold.
  */
 export type SavedDocument = ReturnType<typeof snapshotDocument>;
 
@@ -151,9 +154,11 @@ export function snapshotDocument(
   const linked = nodes.some((node) => node.kind !== 'group' && node.smartObject?.linked);
   const files = [...pictures].map(([id, { contents, ...picture }]) => ({ id, ...picture, ...(contents && { contents: savedContents(contents) }) }));
   const layered = opened.length > 0 || files.some(({ contents }) => contents);
+  const every = [nodes, ...opened.map(({ contents }) => contents.nodes), ...[...pictures.values()].map(({ contents }) => contents?.nodes ?? [])];
+  const ornate = every.flat().some((node) => node.kind !== 'group' && node.shapes?.some(hasArt));
   const shaded = nodes.some((node) => node.kind !== 'group' && node.shapes?.some(hasGradient));
   return {
-    version: (layered ? 23 : bent ? 22 : linked ? 21 : smart || files.length ? 20 : dashed ? 19 : brushed ? 18 : shaded ? 17 : looked ? 16 : tapered ? 15 : finished ? 14 : spaced ? 13 : mixed ? 12 : lettered ? 11 : written ? 10 : drawn ? 9 : framed ? 8 : blendsAnew ? 7 : masked ? 6 : clipsToFolder ? 5 : 4) as 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23,
+    version: (ornate ? 24 : layered ? 23 : bent ? 22 : linked ? 21 : smart || files.length ? 20 : dashed ? 19 : brushed ? 18 : shaded ? 17 : looked ? 16 : tapered ? 15 : finished ? 14 : spaced ? 13 : mixed ? 12 : lettered ? 11 : written ? 10 : drawn ? 9 : framed ? 8 : blendsAnew ? 7 : masked ? 6 : clipsToFolder ? 5 : 4) as 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24,
     ...(psdIdentity ? { psdIdentity: structuredClone(psdIdentity) } : {}),
     tileSize: TILE_SIZE,
     activeId,
@@ -770,7 +775,7 @@ const savedSchema = z.union([
   }),
   z.object({
     ...savedFields,
-    version: z.union([z.literal(6), z.literal(7), z.literal(8), z.literal(9), z.literal(10), z.literal(11), z.literal(12), z.literal(13), z.literal(14), z.literal(15), z.literal(16), z.literal(17), z.literal(18), z.literal(19), z.literal(20), z.literal(21), z.literal(22), z.literal(23)]),
+    version: z.union([z.literal(6), z.literal(7), z.literal(8), z.literal(9), z.literal(10), z.literal(11), z.literal(12), z.literal(13), z.literal(14), z.literal(15), z.literal(16), z.literal(17), z.literal(18), z.literal(19), z.literal(20), z.literal(21), z.literal(22), z.literal(23), z.literal(24)]),
     activeMask: z.boolean().optional(),
     psdSource: psdSourceSchema.optional(),
     brushImages: z

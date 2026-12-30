@@ -1,4 +1,4 @@
-import { filledParts, paintedLines, shapeBounds, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { artAreas, filledParts, paintedLines, shapeBounds, type VectorShape } from '@taperpaint/core/vectorShapes';
 import { partCurves } from '@taperpaint/core/vectorCorners';
 import { outlineData, pathData } from '@taperpaint/core/vectorTiles';
 import { createMemo, createUniqueId, For } from 'solid-js';
@@ -14,10 +14,13 @@ export function ShapeSwatch(props: { shape: VectorShape; size: number }) {
     const side = Math.max(right - left, bottom - top, 1);
     return {
       box: `${(left + right - side) / 2} ${(top + bottom - side) / 2} ${side} ${side}`,
-      parts: filledParts(shape).map(({ fill, part }) => ({ fill, path: pathData(part) })),
+      parts: [
+        ...filledParts(shape).map(({ fill, part }) => ({ fill, path: pathData(part) })),
+        ...artAreas(shape).map(({ fill, curves }) => ({ fill, path: outlineData(curves) }))
+      ],
       path: shape.stroke?.dash ? outlineData(paintedLines(shape).filter(({ parts }) => parts.length).map(({ parts, closed }) => partCurves(parts, closed))) : pathData(shape),
       // A thin line would not show at all.
-      line: shape.stroke && Math.max(shape.stroke.width, side / size)
+      line: shape.stroke && !shape.stroke.art ? Math.max(shape.stroke.width, side / size) : undefined
     };
   });
 
@@ -30,7 +33,7 @@ export function ShapeSwatch(props: { shape: VectorShape; size: number }) {
         <path
           d={drawn().path}
           fill="none"
-          stroke={paintName(props.shape.stroke?.color, lineId)}
+          stroke={paintName(drawn().line ? props.shape.stroke?.color : undefined, lineId)}
           stroke-width={drawn().line}
           stroke-linecap={props.shape.stroke?.cap ?? 'round'}
           stroke-linejoin={props.shape.stroke?.join ?? 'round'}

@@ -1,6 +1,6 @@
 import { dashPattern } from '@taperpaint/core/vectorDashes';
 import { isGradient, movedPaint, type Gradient, type Paint } from '@taperpaint/core/vectorPaint';
-import { filledParts, invertMatrix, miterLimit, placedLines, placedOutline, shapeBounds, strokeBand, type ShapeMatrix, type VectorGeometry, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { artAreas, filledParts, invertMatrix, miterLimit, placedLines, placedOutline, shapeBounds, strokeBand, type ShapeMatrix, type VectorGeometry, type VectorShape } from '@taperpaint/core/vectorShapes';
 import { outlineData, pathData } from '@taperpaint/core/vectorTiles';
 import { createLineWidths } from '@taperpaint/core/vectorWidths';
 
@@ -15,7 +15,7 @@ export type SvgLayer = {
  * `layers` as an SVG file, a group for each. It shows `area`, or else all of what the shapes paint. Rectangles and
  * ellipses that are not skewed stay those, everything else is a path; letters are written as their outlines. A line of
  * varying width, which SVG does not have, is the filled path that `bands` has for its shape. A blend mode that SVG does
- * not have is left out.
+ * not have is left out. A drawing along a line is the paths that it is bent to.
  */
 export function writeSvg(
   layers: readonly SvgLayer[], area?: { left: number; top: number; width: number; height: number }, bands: ReadonlyMap<VectorShape, VectorGeometry> = new Map()
@@ -71,6 +71,13 @@ function shapeElement(shape: VectorShape, paintName: (paint: Paint) => string, b
   }
 
   const parts = filledParts(shape);
+  if (stroke?.art) {
+    return element('g', { opacity }, [
+      ...parts.map(({ fill, part }) => element('path', { d: rounded(pathData(part)), fill: paintName(fill) })),
+      ...artAreas(shape).map(({ fill, curves }) => element('path', { d: rounded(outlineData(curves)), fill: paintName(fill) }))
+    ].join(''));
+  }
+
   const dashes = dashesIn(shape);
   if (parts.length > 1 || (parts[0] && parts[0].fill !== shape.fill) || dashes.length > 1) {
     const lines = dashes.length > 1 ? placedOutline(shape).map((outline) => outlineData([outline])) : [pathData(shape)];

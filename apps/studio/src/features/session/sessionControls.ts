@@ -50,6 +50,7 @@ export function toolControls(
     ),
     /** The brushes that strokes of a layer can have. */
     strokeBrushes: { choices: toolset.strokeBrushes.choices },
+    lineArt: toolset.lineArt,
     toolRefusal: toolset.toolRefusal,
     /** Shapes made of a picture; its commands go through the session's. */
     trace: sessionView(trace, 'view', 'update', 'canStart'),

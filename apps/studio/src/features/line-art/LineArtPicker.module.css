@@ -1,0 +1,36 @@
+.choices {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  max-height: 168px;
+  padding: 4px 8px;
+  overflow-y: auto;
+
+  button {
+    display: grid;
+    place-items: center;
+    min-height: 36px;
+    padding: 4px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+
+    &:hover {
+      background: rgb(128 128 128 / 0.18);
+    }
+
+    &[aria-checked='true'] {
+      border-color: currentColor;
+    }
+  }
+}
+
+.gap {
+  display: grid;
+  grid-template-columns: 1fr 96px;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 8px;
+}

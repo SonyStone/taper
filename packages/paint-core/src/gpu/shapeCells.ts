@@ -17,6 +17,11 @@ export type ShapeItem = {
   fill: ItemPaint;
   line: ItemPaint;
   opacity: number;
+  /** All items of a see-through shape that has several: they are put together before they let through as one. */
+  together?: { opacity: number };
+  /** The size of the grid on the drawing. */
+  width: number;
+  height: number;
   /** {@link cellInts} numbers for each run of cells, from the top row down; see `CellData` of `createShapesDraw`. */
   cells: Uint32Array;
   /** Two numbers for each side: its ends in the square of a cell with its margin, 16 bits for each coordinate. */
@@ -50,10 +55,12 @@ export function shapeCells(shape: VectorShape, level: number): readonly ShapeIte
     parts.push({ ...last, line: line.contours, linePaint: painted(line.color) });
   }
 
-  const items = parts.flatMap(({ fill, line, fillPaint, linePaint }) => {
+  const grids = parts.flatMap(({ fill, line, fillPaint, linePaint }) => {
     const grid = gridOf(fill, line, pixel);
-    return grid ? [{ ...grid, fill: fillPaint, line: linePaint, opacity }] : [];
+    return grid ? [{ ...grid, fill: fillPaint, line: linePaint }] : [];
   });
+  const look = opacity < 1 && grids.length > 1 ? { opacity: 1, together: { opacity } } : { opacity };
+  const items = grids.map((grid) => ({ ...grid, ...look }));
   // Two views, such as the canvas and a small picture of it, ask for the same shape at levels of their own.
   made.set(shape, [{ level, items }, ...(known ?? [])].slice(0, 2));
   return items;
@@ -102,7 +109,7 @@ function gridOf(fill: Contours, line: Contours, pixel: number) {
   const rows = Math.max(1, Math.ceil((bottom - top) / cell));
   const near = margin / cell;
   const [filled, lined] = [fill, line].map((contours) => sidesOf(contours, left, top, cell, near, columns, rows)) as [CellSides, CellSides];
-  return { left, top, cell, margin, ...packed(filled, lined, columns, rows) };
+  return { left, top, cell, margin, width: right - left, height: bottom - top, ...packed(filled, lined, columns, rows) };
 }
 
 /** What a paint has in the cells of a grid. */

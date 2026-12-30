@@ -260,6 +260,7 @@ export function createTestServices() {
       canOrder: () => false, order: vi.fn(), align: vi.fn(), canTurnBox: () => false, turnBox: vi.fn(), setSeveral: vi.fn(), canOutline: () => false, outline: vi.fn()
     },
     strokeBrushes: { use: vi.fn() },
+    lineArt: { canMake: () => false, make: vi.fn(), find: () => undefined, use: vi.fn(), remove: vi.fn() },
     trace: { view: () => undefined, canStart: () => false, start: vi.fn(), update: vi.fn(), finish: vi.fn(), release: vi.fn() },
     bend: { view: () => undefined, start: vi.fn(), setGrid: vi.fn(), finish: vi.fn(), release: vi.fn() },
     parallel: { view: () => undefined, start: vi.fn(), update: vi.fn(), finish: vi.fn(), release: vi.fn() },

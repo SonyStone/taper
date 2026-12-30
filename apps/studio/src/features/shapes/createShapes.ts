@@ -5,6 +5,7 @@ import { moveShapeBy, multiplyMatrix, outlineBounds, placeShape, shapeAt, transf
 import { dashSchema, type LineDash } from '@taperpaint/core/vectorDashes';
 import type { Paint } from '@taperpaint/core/vectorPaint';
 import { maxStabilizerLevel } from '@taperpaint/core/strokeSettings';
+import type { LineArt } from '@taperpaint/core/vectorArt';
 import type { LineBrush } from '@taperpaint/core/vectorBrush';
 import { createMemo, createSignal, onCleanup } from 'solid-js';
 import { createStoredSettings } from '../../shared/createStoredSettings';
@@ -39,6 +40,8 @@ export function createShapes(options: {
   activeLayer: () => string;
   /** The brush in use, which paints what is drawn on a layer of strokes; undefined for one that cannot. */
   strokeBrush?: () => StrokeBrush | undefined;
+  /** The drawing for lines called `name`, if there still is one. */
+  lineArt?: (name: string) => LineArt | undefined;
   selectLayer: (id: string) => unknown;
   /** CSS pixels a document pixel takes on the screen. */
   scale: () => number;
@@ -137,13 +140,13 @@ export function createShapes(options: {
           kind: isLine(shape) ? 'line' : shape.geometry.kind,
           fill: shape.fill, stroke: shape.stroke?.color, width: shape.stroke?.width ?? settings().width,
           radius: shape.geometry.kind === 'rect' ? (shape.geometry.radius ?? 0) : 0, opacity: shape.opacity ?? 1,
-          dash: shape.stroke?.dash, cap: shape.stroke?.cap, ...(shape.stroke?.brush && { strokes: true, brush: shape.stroke.brush.name })
+          dash: shape.stroke?.dash, cap: shape.stroke?.cap, art: shape.stroke?.art, ...(shape.stroke?.brush && { strokes: true, brush: shape.stroke.brush.name })
         };
       }
 
-      const { kind, width, radius, dash, cap } = settings();
+      const { kind, width, radius, dash, cap, art } = settings();
       const { fill, stroke } = paint(kind === 'select' || kind === 'width' || kind === 'reshape' || kind === 'gradient' || kind === 'areas' ? 'rect' : kind === 'pencil' ? 'pen' : kind);
-      return { kind, fill, stroke: stroke?.color, width, radius, opacity: 1, dash: dash ?? undefined, cap: cap ?? undefined, ...(onStrokes() && { strokes: true }) };
+      return { kind, fill, stroke: stroke?.color, width, radius, opacity: 1, dash: dash ?? undefined, cap: cap ?? undefined, art: artCalled(art), ...(onStrokes() && { strokes: true }) };
     },
     deselect: () => setSelection(undefined),
     /** Changes the look of the selected shape, and of the next one drawn. `keep` false only shows it. */
@@ -157,6 +160,7 @@ export function createShapes(options: {
           ...(patch.width !== undefined && { width: patch.width }),
           ...(patch.radius !== undefined && { radius: patch.radius }),
           ...(patch.dash !== undefined && { dash: patch.dash }),
+          ...(patch.art !== undefined && { art: patch.art?.name ?? null }),
           ...(patch.cap !== undefined && { cap: patch.cap })
         });
       }
@@ -574,7 +578,8 @@ export function createShapes(options: {
 
   /** What a new shape of `kind` is painted with: a filled one takes the second color for its line. */
   function paint(kind: ShapeKind | 'pen'): Pick<VectorShape, 'fill' | 'stroke'> {
-    const { width, dash, cap, ...settings } = currentSettings();
+    const { width, dash, cap, art: name, ...settings } = currentSettings();
+    const art = artCalled(name);
     const brush = onStrokes() ? options.strokeBrush?.() : undefined;
     if (brush) {
       return { stroke: { color: options.colors().foreground, width: brush.size, brush: withSeed(brush) } };
@@ -585,8 +590,12 @@ export function createShapes(options: {
     const fills = filled && kind !== 'line';
     return {
       ...(fills && { fill: foreground }),
-      ...((stroked || !fills) && { stroke: { color: fills ? background : foreground, width, ...(cap && { cap }), ...(dash && { dash }) } })
+      ...((stroked || !fills) && { stroke: { color: fills ? background : foreground, width, ...(cap && { cap }), ...(dash && { dash }), ...(art && { art }) } })
     };
+  }
+
+  function artCalled(name: string | null): LineArt | undefined {
+    return name === null ? undefined : options.lineArt?.(name);
   }
 
   function newShape(id: string, kind: ShapeKind, start: Point, end: Point, even: boolean): VectorShape {
@@ -763,6 +772,8 @@ export type ShapeSettings = {
   /** The dashes of the line, and its ends where they are not round. */
   dash: LineDash | null;
   cap: LineCap | null;
+  /** The name of the drawing that the line is made of. */
+  art: string | null;
   /** Radius of the corners of a rectangle, in pixels of the drawing. */
   radius: number;
   /** How calm the pencil makes a line: a level of the stabilizer, see `StrokeSettings`. */
@@ -799,6 +810,8 @@ export type ShapeLook = {
   dash: LineDash | undefined;
   /** The ends of the line and of its dashes; undefined for round ones. */
   cap: LineCap | undefined;
+  /** The drawing that the line is made of; undefined for a plain one. */
+  art: LineArt | undefined;
   /** It is about strokes of brushes, which have a color and a size only. */
   strokes?: true;
   /** What the brush of a stroke is called, if it is known. */
@@ -809,11 +822,11 @@ export type ShapeLook = {
 export type StrokeBrush = Pick<LineBrush, 'name' | 'settings' | 'images'> & { size: number };
 
 /**
- * A change of a shape's look; `null` takes its fill, its line or the gaps of that away, or makes the ends of it round, and
+ * A change of a shape's look; `null` takes its fill, its line or the gaps or the drawing of that away, or makes the ends of it round, and
  * `brush` paints a stroke of a layer of them.
  */
 export type ShapeStyle = {
-  fill?: string | null; stroke?: string | null; width?: number; radius?: number; opacity?: number; dash?: LineDash | null; cap?: LineCap | null; brush?: StrokeBrush;
+  fill?: string | null; stroke?: string | null; width?: number; radius?: number; opacity?: number; dash?: LineDash | null; cap?: LineCap | null; art?: LineArt | null; brush?: StrokeBrush;
 };
 
 /** What the tool can do, in the order the bar lists it. */
@@ -862,7 +875,8 @@ function only(all: PlacedShapes | undefined): PlacedShape | undefined {
 export function styledShape({ fill, stroke, opacity = 1, ...shape }: VectorShape, patch: ShapeStyle, width = defaultSettings.width): VectorShape {
   const nextFill = patch.fill === undefined ? fill : (patch.fill ?? undefined);
   const color = patch.stroke === undefined ? stroke?.color : (patch.stroke ?? undefined);
-  const { dash, cap, ...line } = stroke ?? {};
+  const { dash, cap, art, ...line } = stroke ?? {};
+  const nextArt = patch.art === undefined ? art : (patch.art ?? undefined);
   const nextDash = patch.dash === undefined ? dash : (patch.dash ?? undefined);
   const nextCap = patch.cap === undefined ? cap : (patch.cap ?? undefined);
   const { geometry } = shape;
@@ -871,7 +885,7 @@ export function styledShape({ fill, stroke, opacity = 1, ...shape }: VectorShape
     geometry: patch.radius !== undefined && geometry.kind === 'rect' ? { ...geometry, radius: patch.radius } : geometry,
     ...(nextFill && { fill: nextFill }),
     ...(color && { stroke: {
-      ...line, color, width: patch.width ?? stroke?.width ?? width, ...(nextCap && { cap: nextCap }), ...(nextDash && { dash: nextDash }), ...(patch.brush && { brush: withSeed(patch.brush, stroke?.brush) })
+      ...line, color, width: patch.width ?? stroke?.width ?? width, ...(nextCap && { cap: nextCap }), ...(nextDash && { dash: nextDash }), ...(nextArt && { art: nextArt }), ...(patch.brush && { brush: withSeed(patch.brush, stroke?.brush) })
     } }),
     ...((patch.opacity ?? opacity) < 1 && { opacity: patch.opacity ?? opacity })
   };
@@ -903,7 +917,7 @@ const tapSlop = 4;
 const duplicateOffset = 16;
 
 const defaultSettings: ShapeSettings = {
-  kind: 'rect', snaps: true, filled: true, stroked: false, penFilled: false, penStroked: true, width: 8, dash: null, cap: null, radius: 0, smoothing: 10, pressure: true, reach: 90, areas: 'fill', gap: 8, comb: false
+  kind: 'rect', snaps: true, filled: true, stroked: false, penFilled: false, penStroked: true, width: 8, dash: null, cap: null, art: null, radius: 0, smoothing: 10, pressure: true, reach: 90, areas: 'fill', gap: 8, comb: false
 };
 
 /** `shapes` with their box turned as `turnBox` does; undefined where most of them have the axes they have, or it is upright already. */
@@ -940,6 +954,7 @@ function readSettings(parsed: unknown): ShapeSettings {
     gap: typeof stored.gap === 'number' && stored.gap >= 0 && stored.gap <= maxGap ? stored.gap : defaultSettings.gap,
     width: length(stored.width, 1, defaultSettings.width),
     dash: dashSchema.safeParse(stored.dash).data ?? null,
+    art: typeof stored.art === 'string' ? stored.art : null,
     cap: stored.cap === 'butt' || stored.cap === 'square' ? stored.cap : null,
     radius: length(stored.radius, 0, defaultSettings.radius),
     smoothing: typeof stored.smoothing === 'number' && Number.isInteger(stored.smoothing) && stored.smoothing >= 0 && stored.smoothing <= maxStabilizerLevel

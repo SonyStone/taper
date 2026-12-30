@@ -86,7 +86,7 @@ export function createSvgFiles(options: {
       }));
       const bands = new Map<VectorShape, VectorGeometry>();
       for (const shape of layers.flatMap(({ shapes }) => shapes)) {
-        const line = strokeBand(shape);
+        const line = shape.stroke?.art ? undefined : strokeBand(shape);
         const area = line && (await bandArea(line.band));
         if (area) {
           bands.set(shape, area);

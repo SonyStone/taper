@@ -140,6 +140,7 @@ export function createCatalogueFixture() {
       combine: async () => undefined, canOrder: off, order: () => undefined, align: () => undefined, canTurnBox: off, turnBox: () => undefined, setSeveral: () => {}, canOutline: off, outline: async () => undefined
     },
     strokeBrushes: { use: async () => {} },
+    lineArt: { canMake: () => false, make: async () => { throw new Error('There are no shapes here.'); }, find: () => undefined, use: () => {}, remove: async () => {} },
     trace: { view: () => undefined, canStart: off, start: async () => {}, update: async () => {}, finish: async () => undefined, release: () => {} },
     bend: { view: () => undefined, start: async () => {}, setGrid: () => {}, finish: async () => undefined, release: () => {} },
     parallel: { view: () => undefined, start: async () => {}, update: () => {}, finish: () => undefined, release: () => {} },

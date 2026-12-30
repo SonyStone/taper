@@ -3,7 +3,7 @@ import { MAX_DOCUMENT_TILES } from './document';
 import { packTile, tileCoordinates, tileHasAlpha } from './tilePixels';
 import type { Point } from './camera';
 import { channels, isGradient, type Paint } from './vectorPaint';
-import { filledParts, invertMatrix, miterLimit, placedOutline, shapeBounds, strokeBand, type Curves, type VectorShape } from './vectorShapes';
+import { artAreas, filledParts, invertMatrix, miterLimit, placedOutline, shapeBounds, strokeBand, type Curves, type VectorShape } from './vectorShapes';
 
 /**
  * Paints vector shapes into tiles of premultiplied RGBA8, as a vector layer's pixels are made: smooth edges, one
@@ -91,7 +91,7 @@ export function createVectorPainter() {
           context.fill(path);
         }
       })),
-      ...(stroke ? [{
+      ...(stroke && !stroke.art ? [{
         paint: stroke.color,
         draw(context: OffscreenCanvasRenderingContext2D, color: string) {
           if (band) {
@@ -141,7 +141,10 @@ export function createVectorPainter() {
       const line = strokeBand(shape);
       own = {
         whole: line ? new Path2D(outlineData(line.stroked)) : outline, ...(line && { band: new Path2D(bandData(line.band)) }),
-        parts: filledParts(shape).map(({ fill, part }) => ({ fill, path: part === shape ? outline : new Path2D(pathData(part)) }))
+        parts: [
+          ...filledParts(shape).map(({ fill, part }) => ({ fill, path: part === shape ? outline : new Path2D(pathData(part)) })),
+          ...artAreas(shape).map(({ fill, curves }) => ({ fill, path: new Path2D(outlineData(curves)) }))
+        ]
       };
       paths.set(shape, own);
     }

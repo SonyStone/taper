@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { curvePoint } from './bezier';
 import type { Point } from './camera';
 import { applyMatrix, invertMatrix, multiplyMatrix, type ShapeMatrix } from './shapeMatrix';
+import { artAlong, artSchema } from './vectorArt';
 import { lineBrushSchema, type LineBrush } from './vectorBrush';
 import { cornerKinds, lineCurves, lineParts, partCurves } from './vectorCorners';
 import { dashesOf, dashSchema, type Dash } from './vectorDashes';
@@ -155,8 +156,10 @@ export const vectorShapeSchema = z.object({
     /** The dashes and gaps it is made of, each dash with the ends of a line; absent for a line without gaps. */
     dash: dashSchema.optional(),
     /** The brush that paints it in place of an even line; the ends and joins are those of the brush then, and it has no gaps. */
-    brush: lineBrushSchema.optional()
-  }).optional(),
+    brush: lineBrushSchema.optional(),
+    /** A drawing bent along the line in place of the line itself, which then has no dashes, ends or joins. */
+    art: artSchema.optional()
+  }).refine(({ art, brush }) => !art || !brush, { message: 'A line has a brush or a drawing, not both.' }).optional(),
   /** How much the whole shape covers, its line over its fill; all of it by default. */
   opacity: finite.min(0).max(1).optional()
 });
@@ -217,6 +220,11 @@ export function hasOwnFinish({ geometry, stroke, opacity }: VectorShape): boolea
 /** Whether the line of `shape` is made of dashes. */
 export function hasDashes({ stroke }: VectorShape): boolean {
   return !!stroke?.dash;
+}
+
+/** Whether the line of `shape` is made of a drawing. */
+export function hasArt({ stroke }: VectorShape): boolean {
+  return !!stroke?.art;
 }
 
 /** Whether a brush paints the line of `shape`. */
@@ -316,7 +324,7 @@ export function paintedLines(shape: VectorShape): (Dash & { along: LineWidths; v
   return placedLines(shape).flatMap(({ parts, closed, widths }) => {
     const along = createLineWidths(parts, widths ?? [], closed);
     const line = { parts, closed };
-    return (stroke?.dash && !stroke.brush ? dashesOf(line, along, stroke.dash, stroke.width) : [line]).map((dash) => ({ ...dash, along, varies: !!widths }));
+    return (stroke?.dash && !stroke.brush && !stroke.art ? dashesOf(line, along, stroke.dash, stroke.width) : [line]).map((dash) => ({ ...dash, along, varies: !!widths }));
   });
 }
 
@@ -327,7 +335,7 @@ export function paintedLines(shape: VectorShape): (Dash & { along: LineWidths; v
  */
 export function strokeBand(shape: VectorShape): { band: Point[][]; stroked: Curves[] } | undefined {
   const { stroke } = shape;
-  if (!stroke || (!hasOwnWidths(shape) && (!stroke.dash || stroke.brush))) {
+  if (!stroke || (!hasOwnWidths(shape) && (!stroke.dash || stroke.brush || stroke.art))) {
     return undefined;
   }
 
@@ -350,6 +358,31 @@ export function strokeBand(shape: VectorShape): { band: Point[][]; stroked: Curv
 
 /** Shapes never change, and a band takes many points. */
 const bands = new WeakMap<VectorShape, { band: Point[][]; stroked: Curves[] }>();
+
+/** The areas of the drawing that the line of `shape` is made of, where they lie on the drawing, bottom to top; none for another line. */
+export function artAreas(shape: VectorShape): readonly { fill: Paint; curves: Curves[] }[] {
+  const { stroke } = shape;
+  const { art } = stroke ?? {};
+  if (!stroke || !art) {
+    return [];
+  }
+
+  let found = bentArt.get(shape);
+  if (!found) {
+    const tolerance = Math.min(0.02, stroke.width / 200);
+    const lines = paintedLines(shape).map(({ parts, closed, along }) => artAlong(parts, along, closed, art, stroke.width, tolerance));
+    found = art.parts.flatMap(({ color }, part) => {
+      const curves = lines.flatMap((areas) => areas[part]?.curves ?? []);
+      return curves.length ? [{ fill: art.tinted ? stroke.color : color, curves }] : [];
+    });
+    bentArt.set(shape, found);
+  }
+
+  return found;
+}
+
+/** Shapes never change, and bending a drawing takes a while. */
+const bentArt = new WeakMap<VectorShape, { fill: Paint; curves: Curves[] }[]>();
 
 /**
  * What `shape` fills and with which paint, bottom to top: all of it in one, except for text whose letters differ. Its
@@ -427,6 +460,12 @@ export function shapeBounds(shape: VectorShape): ShapeBounds {
     bounds = { left: left - half, top: top - half, right: right + half, bottom: bottom + half };
     // A brush paints beside the line too, and leaves out some of it.
     const { painted } = shape.stroke?.brush ?? {};
+    const art = artAreas(shape).flatMap(({ curves }) => curves);
+    if (art.length) {
+      const drawn = curveBounds(art);
+      bounds = { left: Math.min(left, drawn.left), top: Math.min(top, drawn.top), right: Math.max(right, drawn.right), bottom: Math.max(bottom, drawn.bottom) };
+    }
+
     if (painted) {
       bounds = {
         left: Math.min(left, painted.left), top: Math.min(top, painted.top), right: Math.max(right, painted.right), bottom: Math.max(bottom, painted.bottom)
@@ -434,7 +473,7 @@ export function shapeBounds(shape: VectorShape): ShapeBounds {
     }
 
     // Where a line has widths of its own they may be more than that of its stroke.
-    for (const { x, y } of (painted || !hasOwnWidths(shape) ? undefined : strokeBand(shape))?.band.flat() ?? []) {
+    for (const { x, y } of (painted || art.length || !hasOwnWidths(shape) ? undefined : strokeBand(shape))?.band.flat() ?? []) {
       bounds = { left: Math.min(bounds.left, x), top: Math.min(bounds.top, y), right: Math.max(bounds.right, x), bottom: Math.max(bounds.bottom, y) };
     }
 

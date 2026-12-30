@@ -35,6 +35,7 @@ import { createPen } from '../pen';
 import { createPencil } from '../pencil';
 import { createTrace, openTracer, traceEdit } from '../trace';
 import { createReshape } from '../reshape';
+import { createLineArt } from '../line-art';
 import { createStrokeBrushes, createStrokesAtHand, toolRefusal } from '../stroke-layers';
 import { createShapes, vectorEdit, vectorLayersOf, type VectorCommand } from '../shapes';
 import { createFonts } from '../fonts';
@@ -177,6 +178,7 @@ export function createSessionTools(options: {
     frames: () => framesOf(latest(engine.state)).map(({ left, top, width, height }) => ({ left, top, right: left + width, bottom: top + height })),
     activeLayer: () => latest(engine.state).activeId,
     strokeBrush: strokeBrushes.inUse,
+    lineArt: (name) => lineArt.find(name),
     selectLayer: options.selectLayer,
     scale: () => camera.current().zoom,
     canEdit: options.canStartEdit,
@@ -195,6 +197,11 @@ export function createSessionTools(options: {
       return false;
     },
     reflow: (shape, handle, start, end) => text.reflow(shape, handle, start, end)
+  });
+
+  const lineArt = createLineArt({
+    chosen: shapes.chosen,
+    use: (art) => shapes.style({ art, dash: null })
   });
 
   /** Where the pointer is over the drawing while it does not draw. */
@@ -369,6 +376,7 @@ export function createSessionTools(options: {
     quickShape,
     recentPresets,
     strokeBrushes: { choices: strokeBrushes.choices, use: useStrokeBrush },
+    lineArt,
     toolRefusal: (tool: PaintTool) => toolRefusal(tool, engine.state()),
     chooseTool,
     chooseLocalUndo,

@@ -1,7 +1,7 @@
 import type { ViewSize } from '@taperpaint/core/camera';
 import { channels, isGradient, type Gradient, type Paint } from '@taperpaint/core/vectorPaint';
 import type { JSX } from '@solidjs/web';
-import { createMemo, For, Show } from 'solid-js';
+import { createMemo, createSignal, For, Show } from 'solid-js';
 import { FloatingBar, FloatingBarSeparator } from '../../shared/ui/FloatingBar';
 import { Flyout, FlyoutIcon, FlyoutItem, FlyoutRow } from '../../shared/ui/Flyout';
 import { placeAtBottom } from '../../shared/ui/placeBeside';
@@ -43,6 +43,12 @@ export function ShapeBar(props: {
   /** The brushes to paint the selected strokes with, by preset id, the one in use first. */
   brushes: readonly { id: string; name: string }[];
   onBrush: (preset: string) => void;
+  /** What chooses the drawing that the line is made of, for the menu of line styles. */
+  drawings: JSX.Element;
+  /** Keeps the selected shapes as such a drawing, where that can be done. */
+  canMakeDrawing: boolean;
+  /** Resolves to what it is called, or to nothing where that failed. */
+  onMakeDrawing: () => Promise<string | undefined>;
   onSeveral: (on: boolean) => void;
   onCombine: (how: Combination) => void;
   /** Whether the selected shapes have others of their layer to go over or under. */
@@ -67,6 +73,11 @@ export function ShapeBar(props: {
   onRemove: () => void;
   children?: JSX.Element;
 }) {
+  /** The drawing that was just made of what is selected. */
+  const [made, setMade] = createSignal((): string | undefined => {
+    void props.selected;
+    return undefined;
+  });
   /** The shape a drag draws, or drew last. */
   const drawn = createMemo<DrawnKind>((before) => drawnKinds.find((kind) => kind === props.kind) ?? before ?? 'rect');
 
@@ -154,7 +165,7 @@ export function ShapeBar(props: {
           onChange={(width) => props.onStyle({ width })}
         />
         <Show when={!props.look.strokes}>
-          <LineStyle dash={props.look.dash} cap={props.look.cap} onPreview={props.onPreview} onStyle={props.onStyle} />
+          <LineStyle dash={props.look.dash} cap={props.look.cap} drawn={!!props.look.art} drawings={props.drawings} onPreview={props.onPreview} onStyle={props.onStyle} />
         </Show>
       </Show>
       <Show when={props.look.strokes && props.selected > 0}>
@@ -225,23 +236,31 @@ export function ShapeBar(props: {
           )}
         </Flyout>
       </Show>
-      <Show when={props.selected > 0 && outlinedParts.some((what) => props.canOutline(what))}>
-        <Flyout label="Make paths" title="Make paths of letters or lines, to change their outlines" face={<SketchIcon name="outlines" size={20} />}>
+      <Show when={props.selected > 0 && (props.canMakeDrawing || outlinedParts.some((what) => props.canOutline(what)))}>
+        <Flyout label="Make paths" title="Make paths of letters or lines, or a drawing that lines are made of" face={<SketchIcon name="outlines" size={20} />}>
           {(close) => (
-            <For each={outlinedParts}>
-              {(what) => (
-                <FlyoutItem
-                  icon={paths[what].icon}
-                  label={paths[what].label}
-                  shortcut={paths[what].shortcut}
-                  disabled={!props.canOutline(what)}
-                  onClick={() => {
-                    props.onOutline(what);
-                    close();
-                  }}
-                />
-              )}
-            </For>
+            <>
+              <For each={outlinedParts}>
+                {(what) => (
+                  <FlyoutItem
+                    icon={paths[what].icon}
+                    label={paths[what].label}
+                    shortcut={paths[what].shortcut}
+                    disabled={!props.canOutline(what)}
+                    onClick={() => {
+                      props.onOutline(what);
+                      close();
+                    }}
+                  />
+                )}
+              </For>
+              <FlyoutItem
+                icon="lineAround"
+                label={made() ? `Kept as ${made()}, in the line styles` : 'Drawing for lines'}
+                disabled={!props.canMakeDrawing || !!made()}
+                onClick={() => void props.onMakeDrawing().then(setMade)}
+              />
+            </>
           )}
         </Flyout>
       </Show>

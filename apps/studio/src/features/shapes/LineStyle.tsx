@@ -1,5 +1,6 @@
 import type { LineDash } from '@taperpaint/core/vectorDashes';
 import { For, Show } from 'solid-js';
+import type { JSX } from '@solidjs/web';
 import { Flyout, FlyoutIcon, FlyoutItem, FlyoutRow } from '../../shared/ui/Flyout';
 import { ScrubNumber } from '../../shared/ui/ScrubNumber';
 import { SketchIcon, type SketchIconName } from '../../shared/ui/SketchIcon';
@@ -9,7 +10,8 @@ import styles from './Shapes.module.css';
 /**
  * The button of the bar of shapes for how the line looks along its way: solid, of dashes or of dots, how long those and
  * their gaps are, in widths of the line, and its ends. What is chosen here goes evenly around a shape and from end to
- * end of a line; the dashes of an SVG file stay as they were until they are chosen anew.
+ * end of a line; the dashes of an SVG file stay as they were until they are chosen anew. A line can be made of a drawing
+ * instead.
  */
 export function LineStyle(props: {
   dash: LineDash | undefined;
@@ -17,6 +19,9 @@ export function LineStyle(props: {
   onStyle: (style: ShapeStyle) => void;
   /** Receives a style while it is dragged, and nothing once it is dropped. */
   onPreview: (style: ShapeStyle | undefined) => void;
+  /** Whether the line is made of a drawing, and what chooses that. */
+  drawn: boolean;
+  drawings: JSX.Element;
 }) {
   const kind = () => kindOf(props.dash);
   /** The dashes with another first dash, or gap after it. */
@@ -26,7 +31,7 @@ export function LineStyle(props: {
   };
 
   return (
-    <Flyout label="Line style" title="Line style: dashes, dots and the ends of the line" face={<SketchIcon name={kinds[kind()].icon} size={20} />}>
+    <Flyout label="Line style" title="Line style: dashes, dots and the ends of the line" face={<SketchIcon name={props.drawn ? 'widthTaper' : kinds[kind()].icon} size={20} />}>
       {() => (
         <>
           <For each={['solid', 'dashes', 'dots'] as const}>
@@ -34,17 +39,17 @@ export function LineStyle(props: {
               <FlyoutItem
                 icon={kinds[name].icon}
                 label={kinds[name].label}
-                checked={kind() === name}
+                checked={!props.drawn && kind() === name}
                 onClick={() => {
                   // Of several shapes others may have dashes still.
-                  if (kind() !== name || name === 'solid') {
-                    props.onStyle(kinds[name].style);
+                  if (props.drawn || kind() !== name || name === 'solid') {
+                    props.onStyle({ ...kinds[name].style, art: null });
                   }
                 }}
               />
             )}
           </For>
-          <Show when={props.dash}>
+          <Show when={!props.drawn && props.dash}>
             {(dash) => (
               <div class={styles.dashes}>
                 <Show when={kind() === 'dashes'}>
@@ -62,14 +67,17 @@ export function LineStyle(props: {
               </div>
             )}
           </Show>
-          <FlyoutRow label="Ends of the line">
-            <For each={ends}>
-              {({ cap, label, icon }) => (
-                // A dot is all ends, and nothing without them.
-                <FlyoutIcon icon={icon} label={label} checked={(props.cap ?? null) === cap} disabled={cap === 'butt' && kind() === 'dots'} onClick={() => props.onStyle({ cap })} />
-              )}
-            </For>
-          </FlyoutRow>
+          <Show when={!props.drawn}>
+            <FlyoutRow label="Ends of the line">
+              <For each={ends}>
+                {({ cap, label, icon }) => (
+                  // A dot is all ends, and nothing without them.
+                  <FlyoutIcon icon={icon} label={label} checked={(props.cap ?? null) === cap} disabled={cap === 'butt' && kind() === 'dots'} onClick={() => props.onStyle({ cap })} />
+                )}
+              </For>
+            </FlyoutRow>
+          </Show>
+          {props.drawings}
         </>
       )}
     </Flyout>

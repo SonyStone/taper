@@ -144,6 +144,37 @@ it('saves text on a line beside a smart object with layers, and in it', async ()
   }
 });
 
+it('saves lines made of a drawing beside a smart object with layers, and in it', async () => {
+  const line: VectorShape = {
+    id: 'line', matrix: [1, 0, 0, 1, 0, 0], geometry: { kind: 'path', subpaths: [{ closed: false, nodes: [{ x: 0, y: 0 }, { x: 40, y: 30 }] }] },
+    stroke: { color: '#ff0000', width: 8, art: {
+      name: 'Bar', length: 1, repeats: { gap: 0.5 }, tinted: true, parts: [{ color: '#000000', contours: [[0, -0.5, 1, -0.5, 1, 0.5, 0, 0.5]] }]
+    } }
+  };
+  const drawn = (id: string) => ({ ...info(id, id), shapes: [line], tiles: new Map() });
+  const { nodes, pictures } = placed();
+  const inside = contents();
+  const made = new Map([...pictures, ['file', { ...picture, contents: { ...inside, nodes: [...inside.nodes, drawn('inside')] } }]]);
+  const save = (nodes: Parameters<typeof snapshotDocument>[0], files: typeof made) =>
+    snapshotDocument(nodes, 'photo', defaultCamera(), {}, true, undefined, false, undefined, undefined, files);
+  // In one of the two is enough for a build that does not know such lines to lose them.
+  expect([save(nodes, made).version, save([...nodes, drawn('beside')], new Map(pictures)).version, save(nodes, new Map(pictures)).version]).toEqual([24, 24, 20]);
+  // As is one in contents that are open, which no picture has yet.
+  const open = placed();
+  open.enter('photo', { ...inside, nodes: [...inside.nodes, drawn('inside')] }, defaultCamera());
+  const working = snapshot({ document: open, view: { camera: defaultCamera() } });
+  expect(working.version).toBe(24);
+  for (const drawing of [restoreDocument(structuredClone(working)), await readPaintFile(await writePaintFile(working, read), async (tile) => tile)]) {
+    expect(drawing.opened![0]!.contents.nodes.at(-1)).toMatchObject({ id: 'inside', shapes: [line] });
+  }
+
+  const saved = save([...nodes, drawn('beside')], made);
+  for (const drawing of [restoreDocument(structuredClone(saved)), await readPaintFile(await writePaintFile(saved, read), async (tile) => tile)]) {
+    expect(drawing.nodes.at(-1)).toMatchObject({ id: 'beside', shapes: [line] });
+    expect(drawing.pictures!.get('file')!.contents!.nodes).toMatchObject([{ id: 'paint' }, { id: 'inside', shapes: [line] }]);
+  }
+});
+
 it('goes on with the history of every level in the next engine', () => {
   const document = placed();
   document.commit([{ layerId: 'below', key: '0,0', before: pixels(4), after: pixels(6) }]);

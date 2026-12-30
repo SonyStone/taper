@@ -6,7 +6,7 @@ import { dashSchema, type LineDash } from '@taperpaint/core/vectorDashes';
 import type { Paint } from '@taperpaint/core/vectorPaint';
 import { maxStabilizerLevel } from '@taperpaint/core/strokeSettings';
 import type { LineBrush } from '@taperpaint/core/vectorBrush';
-import { createMemo, createSignal } from 'solid-js';
+import { createMemo, createSignal, onCleanup } from 'solid-js';
 import { createStoredSettings } from '../../shared/createStoredSettings';
 import { jsonSetting, settingsKeys } from '../../shared/settings/settingsStore';
 import { aligned, orderSteps, reordered, type Alignment, type OrderStep } from './arrangeShapes';
@@ -76,6 +76,10 @@ export function createShapes(options: {
   /** A preview the engine has not shown yet, and the one to show after it. */
   let showing = false;
   let next: PlacedShapes | undefined;
+  /** Until the pen has rested long enough for brushes to go along strokes that show as lines, and the change those are of. */
+  let resting: ReturnType<typeof setTimeout> | undefined;
+  let painting: PlacedShapes | undefined;
+  onCleanup(() => clearTimeout(resting));
 
   const chosen = createMemo((): (PlacedShapes & { box?: VectorShape }) | undefined => {
     return options.active() ? (draft() ?? stored()) : undefined;
@@ -167,6 +171,8 @@ export function createShapes(options: {
     revert,
     /** The selected shape as the drawing has it, or is about to, for a change to start from. */
     held,
+    /** The same for all selected shapes. */
+    heldAll,
     /** The topmost shape under a point, those of the active layer first. */
     under: (point: Point) => shapeUnder(point, pressReach / options.scale()),
     /** The topmost shape other than text whose line or edge is under a point, those of the active layer first. */
@@ -204,6 +210,10 @@ export function createShapes(options: {
     },
     /** Shows a change of a shape without keeping it. */
     show: ({ layerId, shape }: PlacedShape) => showAll({ layerId, shapes: [shape] }),
+    /** Shows changes of selected shapes without keeping them; those that are not named stay as they are. */
+    showChanged: (changed: readonly VectorShape[]) => showAll(withChanged(changed)),
+    /** Keeps such changes, as one undo step. */
+    putChanged: (changed: readonly VectorShape[]) => putAll(withChanged(changed)),
     /** Keeps a change of a shape. */
     put: ({ layerId, shape }: PlacedShape) => putAll({ layerId, shapes: [shape] }),
     /** Shows a shape over the canvas that no layer has yet, or stops that. */
@@ -575,6 +585,7 @@ export function createShapes(options: {
 
   /** Shows a change on the canvas: the outline at once, the pixels as fast as the engine draws them. */
   function showAll(change: PlacedShapes & { box?: VectorShape }) {
+    stopPainting();
     setDraft(change);
     next = change;
     if (!showing) {
@@ -584,15 +595,62 @@ export function createShapes(options: {
 
   async function showNext() {
     showing = true;
+    let change: PlacedShapes | undefined;
     try {
       while (next) {
-        const change = next;
+        change = next;
         next = undefined;
-        await options.preview(placedTogether(change) ? { action: 'show-placed', ...placement(change) } : { action: 'preview', layerId: change.layerId, shapes: [...change.shapes] });
+        await options.preview(placedTogether(change) ? { action: 'show-placed', ...placement(change) } : { action: 'preview', layerId: change.layerId, shapes: altered(change) });
       }
     } finally {
       showing = false;
     }
+
+    if (change && change === draft() && onStrokes() && !placedTogether(change) && altered(change).length > 1) {
+      resting = setTimeout(paintLines, restMs, change);
+    }
+  }
+
+  /**
+   * Has brushes go along the strokes of `change`, which may show as lines, one after another until there is another change.
+   * Nothing comes of it for those that are painted.
+   */
+  async function paintLines(change: PlacedShapes) {
+    painting = change;
+    showing = true;
+    try {
+      for (const { id } of altered(change)) {
+        if (painting !== change) {
+          break;
+        }
+
+        await options.preview({ action: 'paint-line', layerId: change.layerId, id });
+      }
+    } finally {
+      showing = false;
+    }
+
+    if (next) {
+      await showNext();
+    }
+  }
+
+  function stopPainting() {
+    clearTimeout(resting);
+    painting = undefined;
+  }
+
+  /** The shapes of `change` that are not as the drawing has them. */
+  function altered({ layerId, shapes }: PlacedShapes): VectorShape[] {
+    const known = new Set(options.layers().find(({ id }) => id === layerId)?.shapes);
+    return shapes.filter((shape) => !known.has(shape));
+  }
+
+  /** The selected shapes with `changed` in place of those they are of. */
+  function withChanged(changed: readonly VectorShape[]): PlacedShapes {
+    const { layerId, shapes } = heldAll()!;
+    const byId = new Map(changed.map((shape) => [shape.id, shape]));
+    return { layerId, shapes: shapes.map((shape) => byId.get(shape.id) ?? shape) };
   }
 
   /** Whether `change` puts several strokes elsewhere, which the engine does with a picture of them instead of their brushes. */
@@ -601,11 +659,12 @@ export function createShapes(options: {
   }
 
   async function putAll(change: PlacedShapes) {
+    stopPainting();
     next = undefined;
     kept = change;
     setDraft(change);
     const settled = await options.commit(
-      placedTogether(change) ? { action: 'place', ...placement(change) } : { action: 'put', layerId: change.layerId, shapes: [...change.shapes] }
+      placedTogether(change) ? { action: 'place', ...placement(change) } : { action: 'put', layerId: change.layerId, shapes: altered(change) }
     );
     if (settled.status !== 'committed') {
       await options.preview({ action: 'cancel' });
@@ -625,6 +684,7 @@ export function createShapes(options: {
   }
 
   async function revert() {
+    stopPainting();
     next = undefined;
     setDraft(undefined);
     await options.preview({ action: 'cancel' });
@@ -792,6 +852,8 @@ function hollow({ fill: _, ...shape }: VectorShape): VectorShape {
 
 /** How far beside a shape a press still takes it, in CSS pixels. */
 const pressReach = 6;
+/** How long a pen has to stay where it is to rest, in milliseconds: longer than between two moves of a slow one. */
+const restMs = 120;
 /** From how far something snaps, in CSS pixels. */
 const snapReach = 6;
 /** How far a contact moves before it is a drag, in CSS pixels. */

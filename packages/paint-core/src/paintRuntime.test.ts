@@ -25,6 +25,7 @@ import { defaultPaintSymmetry } from './symmetry';
 import { documentHash } from './tileHash';
 import type { LayerEffect } from './layerEffects';
 import { TILE_BYTES, unpackTile, type TileData } from './tilePixels';
+import type { ShownLayer } from './layerTree';
 import type { VectorShape } from './vectorShapes';
 
 beforeEach(() => {
@@ -1960,6 +1961,46 @@ it('shows shapes of a preview in place of those of their layer, without loading 
   runtime.send({ type: 'undo' });
   await waitFor(() => !shown());
   expect(document.active.shapes).toBeUndefined();
+});
+
+it('draws lines over a layer in a preview, which the drawing and what is saved of it know nothing of', async () => {
+  const line: VectorShape = { id: 'a', matrix: [1, 0, 0, 1, 0, 0], geometry: { kind: 'rect', width: 300, height: 9 }, fill: '#000000' };
+  const edit = defineDocumentEdit({
+    id: 'lines',
+    parse: (input: unknown) => input as { show?: VectorShape[] },
+    async run({ active, preview }, { show }) {
+      if (show) {
+        preview.show([], { layerId: active!.id, shapes: show });
+      } else {
+        preview.clear();
+      }
+
+      return { changes: [] };
+    }
+  });
+  const { runtime, renderer, document, storage, events, waitFor } = await start({ edits: [edit] });
+  const send = async (command: { show?: VectorShape[] }) => {
+    const replies = () => events.filter((event) => event.type === 'edited').length;
+    const before = replies();
+    runtime.send(edit.command(command, `${before}`));
+    await waitFor(() => replies() > before);
+  };
+  const shown = () => (renderer.render.mock.lastCall![0] as ShownLayer[])[0]!;
+  await send({ show: [line] });
+  await waitFor(() => !!shown().lines);
+  expect(shown().lines).toEqual([line]);
+  expect(new Set(renderer.redraw.mock.lastCall![0])).toEqual(new Set(['0,0', '1,0']));
+  expect(document.nodes.some((node) => 'lines' in node)).toBe(false);
+
+  // The name of a layer is saved while they show.
+  runtime.send({ type: 'layer', action: { type: 'update', id: document.active.id, patch: { name: 'Lines' } } });
+  await waitFor(() => storage.save.mock.calls.length > 0);
+  expect(JSON.stringify(storage.save.mock.calls)).toContain('"Lines"');
+  expect(JSON.stringify(storage.save.mock.calls)).not.toContain('"lines"');
+
+  await send({ show: [line] });
+  await send({});
+  await waitFor(() => !shown().lines);
 });
 
 it('ignores strokes and refuses pixel edits while a folder is active, saying so in its state', async () => {

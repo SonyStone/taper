@@ -113,6 +113,16 @@ export type DocumentEditContext = {
   paintStrokes?: PaintStrokes;
   /** Does so roughly and fast, for a preview: strokes over those that change are not painted anew. */
   sketchStrokes?: PaintStrokes;
+  /**
+   * Shows several strokes that change as plain lines over the rest of the layer, where their brushes would not keep up
+   * with a pen. Undefined for a change that `sketchStrokes` has painted in time.
+   */
+  sketchLines?: (...change: Parameters<PaintStrokes>) => Promise<LinedStrokes | undefined>;
+  /**
+   * The same with the stroke `id` painted in place of its line, for a pen that rests. Undefined where nothing comes of
+   * it: the drawing or the change is another one by now, the stroke is painted already, or has no paint of its own.
+   */
+  paintLine?: (layer: Parameters<PaintStrokes>[0], id: string) => Promise<LinedStrokes | undefined>;
   /** The strokes `ids` of a layer as a picture, the same one until more is known of them. */
   strokePicture?: (layer: Parameters<PaintStrokes>[0], ids: ReadonlySet<string>) => Promise<StrokePicture>;
   /**
@@ -191,8 +201,11 @@ export type DocumentEditContext = {
    * A replacement renderer shows it again.
    */
   preview: {
-    /** Shows `tiles` instead of the same tiles of their layers, replacing any shown before, and redraws. */
-    show(tiles: readonly PreviewTile[]): void;
+    /**
+     * Shows `tiles` instead of the same tiles of their layers, replacing any shown before, and redraws. A layer can have
+     * `lines` drawn over its pixels, as sharp as the view is.
+     */
+    show(tiles: readonly PreviewTile[], lines?: { layerId: string; shapes: readonly VectorShape[] }): void;
     /** The same for the shapes of a vector layer that views draw from them (see `drawsShapes`), which need no tiles. */
     showShapes(layerId: string, shapes: readonly VectorShape[]): void;
     /** Stops showing the preview; committed changes of the same command replace it without a blank interim. */
@@ -209,6 +222,9 @@ export type DocumentEditContext = {
 export type PaintStrokes = (
   before: { shapes: readonly VectorShape[]; tiles: ReadonlyMap<string, TileData> }, next: readonly VectorShape[]
 ) => Promise<{ shapes: readonly VectorShape[]; tiles: Map<string, TileData | undefined> }>;
+
+/** What a layer shows while strokes of it are lines: the `tiles` that differ, unpacked, the same ones until they change, and the lines over them. */
+export type LinedStrokes = { tiles: ReadonlyMap<string, Uint8Array | undefined>; lines: readonly VectorShape[] };
 
 /**
  * Several strokes of a layer painted by themselves, in tiles, and the `rest` of the layer on the tiles they reach, without

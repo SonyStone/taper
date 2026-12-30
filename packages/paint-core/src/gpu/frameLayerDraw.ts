@@ -5,7 +5,7 @@ import { screenToWorld, worldToScreen, type Camera, type ViewSize } from '../cam
 import { drawsShapes, type Layer } from '../document';
 import { maskCoverage, type LayerMask } from '../layerMask';
 import type { DocumentRect } from '../layersInView';
-import { shownMask } from '../layerTree';
+import { shownMask, type ShownLayer } from '../layerTree';
 import type { DirtyRegion as Region } from './dirtyRegion';
 import type { createDisplayCache } from './displayCache';
 import type { FloatingPixelsState } from './floatingPixels';
@@ -131,7 +131,7 @@ export function createFrameLayerDraw(
      * `box` the part of the region its pixels are in. Only `bounded` leaves something else around a box; without one the
      * whole region holds the layer.
      */
-    async function drawLayer(layer: Layer, bounded = false): Promise<{ box?: Region } | false> {
+    async function drawLayer(layer: ShownLayer, bounded = false): Promise<{ box?: Region } | false> {
       const active = stroke.current?.layer.id === layer.id;
       const floats = deps.floating.layerId() === layer.id;
       if (floats && deps.floating.masked()) {
@@ -152,7 +152,7 @@ export function createFrameLayerDraw(
       let streamed = false;
       if (stream && !exact && !drawsShapes(layer)) {
         const planned = pages!.plan(layer, camera, size, scale, frame.flush);
-        const alone = !active && !floats;
+        const alone = !active && !floats && !layer.lines;
         const box = planned.area && screenBox(planned.area);
         if (alone && !box) {
           return false;
@@ -191,13 +191,17 @@ export function createFrameLayerDraw(
           area
         );
         if (!drawn) {
-          if (!floats) {
+          if (!floats && !layer.lines) {
             return false;
           }
 
-          // Floating pixels may move over a part of their layer without pixels of its own.
+          // Floating pixels and lines may lie on a part of their layer without pixels of its own.
           clearAttachment(frame.encoder(), view.layerRender);
         }
+      }
+
+      if (layer.lines && !exact) {
+        shapesDraw.draw(frame.encoder(), view.layerRender, view.shapes(), layer.id, layer.lines, false, camera, size, region, true);
       }
 
       if (floats) {

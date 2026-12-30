@@ -134,13 +134,26 @@ export async function placeStrokes(
   const picture = await strokePicture(runtime, layer, ids);
   const byId = new Map(layer.shapes.map((shape) => [shape.id, shape]));
   const [a, b, c, d] = matrix;
+  const growth = Math.max(1, Math.hypot(a, b), Math.hypot(c, d));
   // What is only moved keeps its paint. All others are followed again before they are painted.
   const strokes = a === 1 && !b && !c && d === 1
     ? await placedStrokes(runtime, layer.shapes, next)
-    : next.map((shape) => (ids.has(shape.id) ? foreseen(brushStroke(shape), brushStroke(byId.get(shape.id)!), matrix) : brushStroke(shape)));
+    : next.map((shape) => (ids.has(shape.id) ? foreseen(brushStroke(shape), brushStroke(byId.get(shape.id)!), growth) : brushStroke(shape)));
   const placed = await placedTiles(runtime, picture.tiles, matrix);
-  const altered = new Set([...picture.rest?.keys() ?? [], ...placed.keys()]);
-  if (!picture.rest) {
+  const { rest } = picture;
+  return roughLayer(runtime, layer, strokes, ids, { under: rest ?? new Map(), whole: !!rest, over: placed });
+}
+
+/**
+ * A layer that holds `strokes` instead, of which those called `ids` changed, with tiles that show nearly that: `over` on
+ * top of `under`, or of what the layer has where that says nothing. `whole` says that `under` is without those strokes
+ * wherever they were. All tiles that what changed comes into are rough.
+ */
+export async function roughLayer(runtime: StrokeLayerRuntime, layer: Layer, strokes: readonly BrushStroke[], ids: ReadonlySet<string>, { under, whole, over }: {
+  under: ReadonlyMap<string, TileData | undefined>; whole: boolean; over: ReadonlyMap<string, Uint8Array>;
+}): ReturnType<PaintStrokes> {
+  const altered = new Set([...under.keys(), ...over.keys()]);
+  if (!whole) {
     for (const shape of layer.shapes.filter(({ id }) => ids.has(id))) {
       (await reachOf(runtime, shape)).marks.forEach((key) => altered.add(key));
     }
@@ -159,21 +172,21 @@ export async function placeStrokes(
   }
 
   const keys = [...altered];
-  const whole = { x: 0, y: 0, width: TILE_SIZE, height: TILE_SIZE };
+  const all = { x: 0, y: 0, width: TILE_SIZE, height: TILE_SIZE };
   const states = await runtime.frame.renderer!.layPrints(await Promise.all(keys.map(async (key) => {
-    const under = picture.rest?.has(key) ? picture.rest.get(key) : layer.tiles.get(key);
-    const pixels = placed.get(key);
+    const base = under.has(key) ? under.get(key) : layer.tiles.get(key);
+    const pixels = over.get(key);
     return {
-      base: under && unpackTile(await loadTile(runtime, under)),
-      prints: pixels ? [{ print: { ...whole, pixels }, look: { mode: 'Nrml', linear: false, erases: false, keepsAlpha: false } }] : [],
+      base: base && unpackTile(await loadTile(runtime, base)),
+      prints: pixels ? [{ print: { ...all, pixels }, look: { mode: 'Nrml', linear: false, erases: false, keepsAlpha: false } }] : [],
       after: [pixels ? 1 : 0]
     };
   })));
   return { shapes: strokes, tiles: new Map(keys.map((key, index) => [key, roughTile(tileHasAlpha(states[index]![0]!) ? packTile(states[index]![0]!) : undefined)] as const)) };
 }
 
-/** `stroke`, which was `before`, with a box that has room for all its marks where it is now. */
-function foreseen(stroke: BrushStroke, before: BrushStroke, [a, b, c, d]: ShapeMatrix): BrushStroke {
+/** `stroke`, which was `before` and is `growth` times as thick now, with a box that has room for all its marks where it is now. */
+export function foreseen(stroke: BrushStroke, before: BrushStroke, growth: number): BrushStroke {
   const { painted, foreseen: _, ...brush } = stroke.stroke.brush;
   const old = before.stroke.brush.painted;
   if (!old) {
@@ -182,7 +195,6 @@ function foreseen(stroke: BrushStroke, before: BrushStroke, [a, b, c, d]: ShapeM
 
   // Marks reach over the line by the size of the tip, and as far as it scatters them, whichever way the line turns.
   const [line, now] = [outlineBounds(before), outlineBounds(stroke)];
-  const growth = Math.max(1, Math.hypot(a, b), Math.hypot(c, d));
   const over = Math.max(line.left - old.left, line.top - old.top, old.right - line.right, old.bottom - line.bottom, 0) * growth * Math.SQRT2 + 1;
   const box = { left: now.left - over, top: now.top - over, right: now.right + over, bottom: now.bottom + over };
   return { ...stroke, stroke: { ...stroke.stroke, brush: { ...brush, painted: box, foreseen: true } } };

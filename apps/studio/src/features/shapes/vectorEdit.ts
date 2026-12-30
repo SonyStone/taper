@@ -1,4 +1,4 @@
-import { defineDocumentEdit, type DocumentEditContext, type DocumentEditResult } from '@taperpaint/core/composition/documentEdit';
+import { defineDocumentEdit, type DocumentEditContext, type DocumentEditResult, type LinedStrokes } from '@taperpaint/core/composition/documentEdit';
 import { drawsShapes, type Layer, type LayerContent, type TileChange } from '@taperpaint/core/document';
 import { isBrushStroke } from '@taperpaint/core/lineStrokes';
 import type { TileData } from '@taperpaint/core/tilePixels';
@@ -50,6 +50,12 @@ export const vectorEdit = defineDocumentEdit({
           return { changes: [] };
         }
 
+        const lined = layer.strokes && await context.sketchLines!(layer, next);
+        if (lined) {
+          showLines(context, layer, lined);
+          return { changes: [] };
+        }
+
         // What an earlier preview changed shows as it is in the drawing again.
         const { keys = [] } = (context.state.get() ?? {}) as { keys?: string[] };
         const { tiles: drawn } = await redrawn(context, layer, next, context.sketchStrokes);
@@ -59,6 +65,15 @@ export const vectorEdit = defineDocumentEdit({
         context.preview.show(await Promise.all([...tiles].map(async ([key, data]) => ({
           layerId: layer.id, key, pixels: data && (await context.readTile(data))
         }))));
+        return { changes: [] };
+      }
+      case 'paint-line': {
+        const layer = strokeLayer(context, command.layerId);
+        const lined = await context.paintLine!(layer, command.id);
+        if (lined) {
+          showLines(context, layer, lined);
+        }
+
         return { changes: [] };
       }
       case 'show-placed': {
@@ -176,6 +191,8 @@ export const vectorCommandSchema = z.discriminatedUnion('action', [
   /** Shows the strokes `ids` of a layer of them as `matrix` puts them together, or `place` keeps that. They get as thick as they get large. */
   z.object({ action: z.literal('show-placed'), layerId: z.string(), ids: z.array(z.string()).max(maxShapes), matrix: placement }),
   z.object({ action: z.literal('place'), layerId: z.string(), ids: z.array(z.string()).max(maxShapes), matrix: placement }),
+  /** Where `preview` shows changed strokes as lines, has the brush of one go along it, for a pen that rests. */
+  z.object({ action: z.literal('paint-line'), layerId: z.string(), id: z.string() }),
   z.object({ action: z.literal('cancel') }),
   z.object({ action: z.literal('put'), layerId: z.string(), shapes: z.array(vectorShapeSchema) }),
   z.object({ action: z.literal('replace'), layerId: z.string(), ids: z.array(z.string()), shapes: z.array(vectorShapeSchema) }),
@@ -203,6 +220,11 @@ function shapedLayer(context: DocumentEditContext, id: string): VectorLayer {
   }
 
   return editable(layer);
+}
+
+function showLines(context: DocumentEditContext, layer: VectorLayer, { tiles, lines }: LinedStrokes) {
+  context.state.set({ keys: [...tiles.keys()] });
+  context.preview.show([...tiles].map(([key, pixels]) => ({ layerId: layer.id, key, pixels })), { layerId: layer.id, shapes: lines });
 }
 
 function strokeLayer(context: DocumentEditContext, id: string): VectorLayer {

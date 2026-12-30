@@ -30,7 +30,9 @@ export async function printsOf(runtime: StrokeLayerRuntime, stroke: BrushStroke,
   const { prints } = runtime.strokeLayers;
   let own = prints.strokes.get(stroke);
   if (!own || own.lod > lod) {
+    const start = performance.now();
     const tiles = await printed(runtime, stroke, lod);
+    runtime.strokeLayers.took.set(stroke.id, performance.now() - start);
     own = { tiles, bytes: [...tiles.values()].reduce((sum, { pixels }) => sum + pixels.length, 0), lod };
   }
 

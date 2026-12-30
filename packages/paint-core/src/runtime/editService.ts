@@ -11,7 +11,7 @@ import { coverageReader } from '../layerMask';
 import { appliedMaskTiles, mergeDownTiles, mergeStyledTiles } from '../layerMerge';
 import { orderEffects, type LayerEffect } from '../layerEffects';
 import { changedTiles } from '../vectorTiles';
-import { blendsWithClipped, shownLayers as shownNodes, siblingBelow } from '../layerTree';
+import { blendsWithClipped, shownLayers as shownNodes, siblingBelow, type ShownLayer } from '../layerTree';
 import type { OperationSettlement } from '../operations/documentOperations';
 import { commandModalOperation, modalEditPolicy, type EditInterrupt } from '../operations/modalPolicy';
 import { shiftTiles } from '../shiftTiles';
@@ -25,6 +25,7 @@ import { smartObjectFiles } from '../smartObject';
 import { forgetStrokes, keepBrushImages } from './strokeLayerService';
 import { changeStrokes } from './strokeRefinement';
 import { placeStrokes, strokePicture } from './strokePicture';
+import { paintLine, sketchLines } from './strokeLines';
 import { sketchStrokes } from './strokeSketch';
 import { publishCommit } from './drawingState';
 import { changeSelection } from './selectionService';
@@ -385,6 +386,8 @@ async function runEdit(runtime: EditRuntime, command: Command<'edit'>, op: EditT
         maskGoal: runtime.view.maskPaint === 'reveal' ? 255 : 0,
         paintStrokes: (before, next) => changeStrokes(runtime, before, next),
         sketchStrokes: (before, next) => sketchStrokes(runtime, before, next),
+        sketchLines: (before, next) => sketchLines(runtime, before, next),
+        paintLine: (layer, id) => paintLine(runtime, layer, id),
         strokePicture: (layer, ids) => strokePicture(runtime, layer, ids),
         placeStrokes: (layer, next, ids, matrix) => placeStrokes(runtime, layer, next, ids, matrix),
         readTile: async (pixels) =>
@@ -424,11 +427,11 @@ async function runEdit(runtime: EditRuntime, command: Command<'edit'>, op: EditT
         history: document.undoSteps(),
         revision: document.layerRevision,
         preview: {
-          show(tiles) {
+          show(tiles, lines) {
             const previous = edits.tilePreview?.tiles ?? new Map<string, PreviewTile>();
             const stale = previewedShapes(runtime);
             const next = new Map(tiles.map((tile) => [previewId(tile), { ...tile }]));
-            edits.tilePreview = { tiles: next, revision: document.layerRevision };
+            edits.tilePreview = { tiles: next, ...(lines && { lines }), revision: document.layerRevision };
             showedPreview = true;
             clearPreview = false;
             // Only tiles whose shown pixels changed reload.
@@ -439,7 +442,7 @@ async function runEdit(runtime: EditRuntime, command: Command<'edit'>, op: EditT
             runtime.frame.renderer?.restore(changed, document.layers);
             // The frame before stays until these tiles are there, which a view from afar loads by themselves.
             runtime.frame.renderer?.holdPresented();
-            runtime.frame.renderer?.redraw(stale);
+            runtime.frame.renderer?.redraw([...stale, ...previewedShapes(runtime)]);
             runtime.emit({ frameDirty: true });
           },
           showShapes(layerId, shapes) {
@@ -697,7 +700,7 @@ export function previewEffects(
  * derived from previewed tiles may stay in the renderer's page cache, which is content-addressed and pruned like any
  * other derived page.
  */
-export function shownLayers(runtime: Pick<RuntimeState, 'document' | 'edit'>): Layer[] {
+export function shownLayers(runtime: Pick<RuntimeState, 'document' | 'edit'>): ShownLayer[] {
   const { document } = runtime;
   const edits = runtime.edit;
   const adjusted = edits.previewHidden ? undefined : edits.adjustmentPreview;
@@ -738,13 +741,14 @@ export function shownLayers(runtime: Pick<RuntimeState, 'document' | 'edit'>): L
     }
   }
 
-  const { shapes } = edits.tilePreview;
+  const { shapes, lines } = edits.tilePreview;
   const result = document.layers.map((layer) => {
     if (shapes?.layerId === layer.id) {
       return { ...layer, shapes: shapes.shapes };
     }
 
-    const tiles = byLayer.get(layer.id);
+    const over = lines?.layerId === layer.id ? lines.shapes : undefined;
+    const tiles = byLayer.get(layer.id) ?? (over && []);
     if (!tiles) {
       return layer;
     }
@@ -758,17 +762,18 @@ export function shownLayers(runtime: Pick<RuntimeState, 'document' | 'edit'>): L
       }
     }
 
-    return { ...layer, tiles: replaced };
+    return { ...layer, tiles: replaced, ...(over && { lines: over }) };
   });
   edits.shown = { layers: document.layers, revision: document.layerRevision, preview: edits.tilePreview, result };
   return result;
 }
 
-/** The tiles where a preview of shapes differs from the document, or none without one. */
+/** The tiles where a preview of shapes or lines differs from the document, or none without one. */
 function previewedShapes({ document, edit }: Pick<RuntimeState, 'document' | 'edit'>): string[] {
   const shown = edit.tilePreview?.shapes;
   const layer = shown && document.layers.find(({ id }) => id === shown.layerId);
-  return shown ? [...changedTiles(layer?.shapes ?? [], shown.shapes)] : [];
+  const lines = edit.tilePreview?.lines?.shapes ?? [];
+  return [...(shown ? changedTiles(layer?.shapes ?? [], shown.shapes) : []), ...changedTiles([], lines)];
 }
 
 /** Stops showing the edit preview and reloads the document's own tiles in its place. */

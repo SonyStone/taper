@@ -196,13 +196,6 @@ export function createSessionTools(options: {
     reflow: (shape, handle, start, end) => text.reflow(shape, handle, start, end)
   });
 
-  createStrokesAtHand({
-    layer: () => (shapes.active() ? vectorLayersOf(latest(engine.state)).find(({ id }) => id === latest(engine.state).activeId) : undefined),
-    chosen: shapes.chosen,
-    ready: engine.ready,
-    send: (command) => void engine.send(command)
-  });
-
   /** Where the pointer is over the drawing while it does not draw. */
   const hovered = () => {
     const cursor = options.cursor();
@@ -217,6 +210,13 @@ export function createSessionTools(options: {
     scale: () => camera.camera().zoom,
     comb: () => shapes.settings().comb,
     canEdit: options.canStartEdit
+  });
+
+  createStrokesAtHand({
+    layer: () => (shapes.active() ? vectorLayersOf(latest(engine.state)).find(({ id }) => id === latest(engine.state).activeId) : undefined),
+    chosen: () => (pen.works() ? pen.atHand() : shapes.chosen()),
+    ready: engine.ready,
+    send: (command) => void engine.send(command)
   });
 
   const parallel = createParallel({

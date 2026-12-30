@@ -398,6 +398,44 @@ it('draws strokes of the brush in use on a layer of them, whatever shapes are pa
   expect(shapes.settings()).toMatchObject({ filled: true, width: 3 });
 });
 
+it('has brushes go along several strokes that change once the pen rests, until it goes on', async () => {
+  vi.useFakeTimers();
+  const stroke = (id: string): VectorShape => ({
+    id, matrix: [1, 0, 0, 1, 0, 0], geometry: { kind: 'path', subpaths: [{ closed: false, nodes: [{ x: 0, y: 0 }, { x: 50, y: 0 }] }] }, stroke: { color: '#112233', width: 8 }
+  });
+  const all = ['a', 'b', 'c'].map(stroke);
+  const { shapes, previews, commands, settle } = mount([{ id: 'strokes', shapes: all, strokes: true }], true);
+  shapes.choose('strokes', ['a', 'b', 'c']);
+  flush();
+  const wider = (width: number) => all.slice(0, 2).map((shape) => ({ ...shape, stroke: { ...shape.stroke!, width } }));
+  const said = () => previews.splice(0).map((command) => (command.action === 'paint-line' ? command.id : command.action));
+  const next = async (ms = 0) => { void settle(); await vi.advanceTimersByTimeAsync(ms); };
+  shapes.showChanged(wider(9));
+  await next(100);
+  shapes.showChanged(wider(10));
+  await next(100);
+  expect(said()).toEqual(['preview', 'preview']);
+  await next(100);
+  expect(said()).toEqual(['a']);
+  shapes.showChanged(wider(11));
+  await next();
+  expect(said()).toEqual(['preview']);
+  await next(200);
+  await next();
+  await next();
+  await next(500);
+  expect(said()).toEqual(['a', 'b']);
+
+  // What is kept leaves nothing to paint, and names only what changed.
+  shapes.showChanged(wider(12));
+  void shapes.putChanged(wider(12));
+  await next();
+  await next(500);
+  expect(said()).toEqual(['preview']);
+  expect(commands).toMatchObject([{ action: 'put', shapes: [{ id: 'a' }, { id: 'b' }] }]);
+  vi.useRealTimers();
+});
+
 it('finds shapes only on layers that show', () => {
   const nodes = [
     { id: 'a', visible: true, shapes: [] }, { id: 'b', visible: false, shapes: [] }, { id: 'c', visible: true },

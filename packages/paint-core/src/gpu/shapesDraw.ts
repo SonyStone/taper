@@ -25,11 +25,12 @@ export function createShapesDraw(root: TgpuRoot) {
   return {
     /**
      * Draws `shapes`, bottom to top and premultiplied, into `target` where the view shows them in `region`, clearing it
-     * there. `hard` leaves out the shades along their edges. Returns false, drawing nothing, where none of them is.
+     * there, or with `over` on top of what it holds. `hard` leaves out the shades along their edges. Returns false,
+     * drawing nothing, where none of them is.
      */
     draw(
       encoder: GPUCommandEncoder, target: GPUTextureView, kept: ShapesTarget, layerId: string, shapes: readonly VectorShape[],
-      hard: boolean, camera: Camera, size: ViewSize, region: Region
+      hard: boolean, camera: Camera, size: ViewSize, region: Region, over = false
     ): boolean {
       const { width, height } = kept;
       const view = viewOf(camera, size, width, height, region);
@@ -43,7 +44,7 @@ export function createShapesDraw(root: TgpuRoot) {
       }
 
       layer.upload();
-      const pass = encoder.beginRenderPass({ colorAttachments: [{ view: target, loadOp: 'clear', storeOp: 'store' }] });
+      const pass = encoder.beginRenderPass({ colorAttachments: [{ view: target, loadOp: over ? 'load' : 'clear', storeOp: 'store' }] });
       pass.setScissorRect(region.x, region.y, region.width, region.height);
       const drawn = (pipeline ??= createPipeline(root)).with(pass).with(layer.group()).with(cellLayout, layer.cells());
       for (const { first, count } of runs) {

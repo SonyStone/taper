@@ -3,6 +3,7 @@ import type { DocumentNode, GroupBlendMode, Layer, LayerGroup } from './document
 import { effectCoats, type EffectCoat } from './layerEffects';
 import { frameClip, type LayerFrame } from './frame';
 import type { LayerMask } from './layerMask';
+import type { VectorShape } from './vectorShapes';
 
 /**
  * The layer tree of a drawing is one list of nodes, raster layers and folders, each naming the folder it is in by
@@ -313,6 +314,11 @@ export type ShownLayer = Layer & {
    * the layer shows only where that group covers.
    */
   clipGroup?: CompositeGroup;
+  /**
+   * Shapes that a preview has drawn over the pixels: lines in place of strokes whose brushes cannot keep up. The drawing
+   * itself never has them, so they are in no file.
+   */
+  lines?: readonly VectorShape[];
 };
 
 /**

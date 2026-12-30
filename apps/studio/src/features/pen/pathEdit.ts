@@ -82,6 +82,38 @@ export function openLine(shape: VectorShape): ReturnType<typeof openPath> {
   };
 }
 
+/** The lines of `shapes` together, those that have none left out; see {@link openLine}. */
+export function openPaths(shapes: readonly VectorShape[]): {
+  lines: readonly PathLine[];
+  /** The shapes with changed `lines`, as many as there were. One without points is gone, and so is a shape that has no other. */
+  close: (lines: readonly PathLine[]) => { shapes: VectorShape[]; gone: string[] };
+} | undefined {
+  const opened = shapes.flatMap((shape) => { const own = openLine(shape); return own ? [{ shape, ...own }] : []; });
+  return opened.length ? {
+    lines: opened.flatMap(({ lines }) => lines),
+    close(lines) {
+      const changed: { shapes: VectorShape[]; gone: string[] } = { shapes: [], gone: [] };
+      let from = 0;
+      for (const { shape, lines: before, close } of opened) {
+        const own = lines.slice(from, from += before.length);
+        const left = own.filter(({ nodes }) => nodes.length);
+        if (!left.length) {
+          changed.gone.push(shape.id);
+        } else if (own.some((line, index) => line !== before[index])) {
+          changed.shapes.push(close(left));
+        }
+      }
+
+      return changed;
+    }
+  } : undefined;
+}
+
+/** How many lines {@link openLine} finds in `shape`; none in one that it does not open. */
+export function lineCount({ geometry, matrix }: VectorShape): number {
+  return !invertMatrix(matrix) || (geometry.kind === 'text' && !geometry.line) ? 0 : geometry.kind === 'path' ? geometry.subpaths.length : 1;
+}
+
 /** `line` the other way round. */
 export function reversed(line: PathLine): PathLine {
   const { closed, nodes, widths } = line;

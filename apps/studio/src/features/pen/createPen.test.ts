@@ -356,6 +356,34 @@ it('drops a cancelled drag, and takes the outline of another shape only', async 
   expect(pen.drawing()).toBe(true);
 });
 
+it('works on the points of all selected shapes together, and leaves out a shape without any', async () => {
+  const row = (id: string, y: number): VectorShape => ({
+    id, matrix: [1, 0, 0, 1, 0, y], stroke: { color: '#000000', width: 4 },
+    geometry: { kind: 'path', subpaths: [{ closed: false, nodes: [{ x: 0, y: 0 }, { x: 100, y: 0 }] }] }
+  });
+  const { pen, shapes, tap, drag, commands, layers } = mount([row('low', 0), row('middle', 50), row('high', 200)], false, true);
+  await tap([50, 50], shift);
+  await tap([50, 200], shift);
+  expect(shapes.chosen().map(({ id }) => id)).toEqual(['low', 'middle', 'high']);
+  expect(pen.view()!.lines).toHaveLength(3);
+
+  await drag([90, -20], [120, 70]);
+  expect(pen.picked()?.points).toHaveLength(2);
+  expect(pen.atHand().map(({ id }) => id)).toEqual(['low', 'middle']);
+  await drag([100, 50], [100, 80]);
+  const ends = () => layers()[0]!.shapes.map((shape) => { const { x, y } = openPath(shape)!.lines[0]!.nodes.at(-1)!; return [shape.id, x, y]; });
+  expect(ends()).toEqual([['low', 100, 30], ['middle', 100, 80], ['high', 100, 200]]);
+  expect(commands()).toEqual(['put']);
+
+  // Both points of one line and one of another: a line needs two.
+  await drag([-20, 40], [120, 90]);
+  pen.remove();
+  await settled();
+  expect(layers()[0]!.shapes.map(({ id }) => id)).toEqual(['low', 'high']);
+  expect(shapes.chosen().map(({ id }) => id)).toEqual(['low', 'high']);
+  expect(commands()).toEqual(['put', 'replace']);
+});
+
 /** The square with more points on its sides, three of them on the lower one. */
 const hedged: VectorShape = {
   id: 'hedged', matrix: [1, 0, 0, 1, 0, 0], fill: '#ff0000',
@@ -420,7 +448,7 @@ function mount(shapes: VectorShape[] = [], held = false, select = false) {
     return shape?.geometry.kind === 'path' ? openPath(shape)?.lines[0] : undefined;
   };
   return {
-    pen: own.pen, shapes: own.tool,
+    pen: own.pen, shapes: own.tool, layers,
     commands: () => commands.map(({ action }) => action),
     tap: (at: [number, number], contact = plain) => press(contact, at),
     drag: (from: [number, number], to: [number, number], contact = plain) => press(contact, from, to),
@@ -440,6 +468,8 @@ function mount(shapes: VectorShape[] = [], held = false, select = false) {
           return [{ id, shapes: [...shapes, command.shape] }];
         case 'put':
           return [{ id, shapes: shapes.map((shape) => command.shapes.find(({ id }) => id === shape.id) ?? shape) }];
+        case 'replace':
+          return [{ id, shapes: shapes.flatMap((shape) => command.shapes.find(({ id }) => id === shape.id) ?? (command.ids.includes(shape.id) ? [] : shape)) }];
         case 'remove':
           return [{ id, shapes: shapes.filter(({ id }) => !command.ids.includes(id)) }];
         default:

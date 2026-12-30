@@ -22,6 +22,7 @@ import type { RuntimeState } from './runtimeState';
 import { loadTile } from './storageService';
 import { createSources, sameStrokes, type Sources } from './strokeSources';
 import { createStrokePrints, keepLeft, leftBy, printsOf, whereDrawn, type StrokePrints } from './strokePrints';
+import type { KnownLines } from './strokeLines';
 import type { KnownPicture } from './strokePicture';
 import type { Refinement } from './strokeRefinement';
 import type { Sketch, StrokesAtHand } from './strokeSketch';
@@ -47,6 +48,10 @@ export type StrokeLayerState = {
   atHand?: StrokesAtHand | undefined;
   /** Several strokes as one picture; see `strokePicture`. */
   picture?: KnownPicture | undefined;
+  /** Strokes that change, shown as lines; see `sketchLines`. */
+  lines?: KnownLines | undefined;
+  /** How many milliseconds a brush took along each stroke the last time, by the id of the stroke. */
+  took: Map<string, number>;
   /** What is left to paint in full of strokes that were changed; see `refineStrokes`. */
   refinement?: Refinement | undefined;
 };
@@ -68,7 +73,7 @@ type Work = {
 };
 
 export function createStrokeLayerState(): StrokeLayerState {
-  return { images: createBrushResources(), prints: createStrokePrints(), sources: new WeakMap(), reach: new WeakMap(), under: new Map() };
+  return { images: createBrushResources(), prints: createStrokePrints(), sources: new WeakMap(), reach: new WeakMap(), under: new Map(), took: new Map() };
 }
 
 /** Lets go of all that is known of the strokes of a drawing that is no longer open. */
@@ -79,6 +84,8 @@ export function forgetStrokes({ strokeLayers }: Pick<StrokeLayerRuntime, 'stroke
   strokeLayers.atHand = undefined;
   strokeLayers.refinement = undefined;
   strokeLayers.picture = undefined;
+  strokeLayers.lines = undefined;
+  strokeLayers.took.clear();
 }
 
 /**

@@ -10,6 +10,7 @@ import type { VectorShape } from '../vectorShapes';
 import type { RuntimeState } from './runtimeState';
 import { loadTile } from './storageService';
 import { brushStroke, changesOf, largeBrush, measured, paintStrokes, paintTiles, reachOf, roughTile, type StrokeLayerRuntime } from './strokeLayerService';
+import { placeLines } from './strokeLines';
 import { findOut, placedStrokes, sketchStrokes } from './strokeSketch';
 import { unknownStrokes } from './strokeSources';
 
@@ -37,6 +38,11 @@ type RefinementRuntime = StrokeLayerRuntime & Pick<RuntimeState, 'edit' | 'emit'
 export async function changeStrokes(
   runtime: Parameters<typeof sketchStrokes>[0], before: Parameters<PaintStrokes>[0], next: readonly VectorShape[]
 ): ReturnType<PaintStrokes> {
+  const lined = await placeLines(runtime, before, next);
+  if (lined) {
+    return lined;
+  }
+
   const known = new Set(before.shapes);
   const strokes = await placedStrokes(runtime, before.shapes, next);
   const { altered } = await changesOf(runtime, before.shapes, strokes);

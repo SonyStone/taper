@@ -155,7 +155,8 @@ async function movedStroke(runtime: StrokeLayerRuntime, from: BrushStroke, strok
   return own;
 }
 
-function sameButPlace(a: BrushStroke, b: BrushStroke) {
+/** Whether the two strokes differ in nothing but where they lie. */
+export function sameButPlace(a: BrushStroke, b: BrushStroke) {
   const look = ({ geometry, matrix, stroke: { brush: { trace, ...brush }, ...stroke } }: BrushStroke) => JSON.stringify([geometry, matrix.slice(0, 4), stroke, brush, trace?.of]);
   return a.stroke.brush.trace?.input === b.stroke.brush.trace?.input && look(a) === look(b);
 }

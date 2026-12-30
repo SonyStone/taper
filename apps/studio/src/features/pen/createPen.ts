@@ -3,19 +3,19 @@ import type { CornerKind } from '@taperpaint/core/vectorCorners';
 import type { VectorNode, VectorShape } from '@taperpaint/core/vectorShapes';
 import { loadGeometry, type Geometry } from '@taperpaint/geometry';
 import { createEffect, createMemo, createSignal } from 'solid-js';
-import type { Shapes } from '../shapes';
+import type { PlacedShape, Shapes } from '../shapes';
 import { cleanLine, pointsAlong, pointsBetween, toleranceOf } from './cleanPath';
 import { evenedHandle, withReach } from './curvature';
 import { evenCurveOut, fillCurve, fullnessOf, percentOf } from './fullness';
 import {
-  bendCurve, canRound, canSlide, cornerGrip, curveCount, distanceBetween, insertNode, kindOf, moveNodes, openLine, opposite, pullHandle, removeNodes, reversed, setCorner, setKind,
+  bendCurve, canRound, canSlide, cornerGrip, curveCount, distanceBetween, insertNode, kindOf, lineCount, moveNodes, openPaths, opposite, pullHandle, removeNodes, reversed, setCorner, setKind,
   slideNode, throughPoint, type NodeKind, type PathLine, type Side
 } from './pathEdit';
 import { cornerGrips, endAt, fullnessGrips, gripDistance, hitAt, shownHandles, tailNode, type CurveRef, type Hit, type NodeRef, type Handhold, type PickedPath, type Tail } from './pathHit';
 
 /**
- * The pen of the shape tool: draws paths point by point and changes the points of the selected shape, whichever tool
- * drew it, or those of the line that selected text stands on. Built on `createShapes`, which keeps the shape.
+ * The pen of the shape tool: draws paths point by point and changes the points of the selected shapes, whichever tool
+ * drew them, of several at once too, or those of the line that selected text stands on. Built on `createShapes`, which keeps the shapes.
  *
  * With nothing selected a press places the first point, and further presses go on from it; a drag pulls the point's
  * handles out. A press on the first point closes the line, one on the last point ends it, and one on the end of an
@@ -27,13 +27,15 @@ import { cornerGrips, endAt, fullnessGrips, gripDistance, hitAt, shownHandles, t
  * line does without, which shows until it is kept or dropped; nothing else is changed meanwhile. With its brush only
  * those go that the pen passes. With `comb` the lines worked on show how much they bend, and a handle pulled near to
  * where the line bends as much on both sides of its point snaps to that.
+ * A tap with Shift on another shape has its points show too.
  * Must be created within a Solid owner.
  */
 export function createPen(options: {
   /** The shape tool is active with the pen chosen. */
   active: () => boolean;
   shapes: Pick<Shapes,
-    'held' | 'selected' | 'find' | 'outlined' | 'select' | 'deselect' | 'show' | 'revert' | 'put' | 'add' | 'draw' | 'remove' | 'nextPaint' | 'several'
+    'heldAll' | 'chosen' | 'find' | 'outlined' | 'select' | 'pick' | 'deselect' | 'showChanged' | 'putChanged' | 'replace' | 'revert' | 'put' | 'add' | 'draw' |
+    'remove' | 'nextPaint' | 'several'
   > & { canvasAction: Pick<Shapes['canvasAction'], 'enabled'> };
   /** Where a pen or a mouse is over the drawing without pressing, if one is. */
   hovered: () => Point | undefined;
@@ -73,13 +75,13 @@ export function createPen(options: {
     }
   });
 
-  // Another change of the shape, such as an undo, leaves nothing to clean.
+  // Another change of the shapes, such as an undo, leaves nothing to clean.
   createEffect(() => {
     const held = cleaning();
-    return held && { held, shape: shapes.find(held.at.shape.id)?.shape };
+    return held?.at.shapes.map((before) => ({ before, now: shapes.find(before.id)?.shape }));
   }, (found) => {
     // The engine may send the same shape again.
-    if (found && found.shape !== found.held.at.shape && JSON.stringify(found.shape) !== JSON.stringify(found.held.at.shape)) {
+    if (found?.some(({ before, now }) => now !== before && JSON.stringify(now) !== JSON.stringify(before))) {
       dropCleaning();
     }
   });
@@ -95,9 +97,10 @@ export function createPen(options: {
       return held;
     }
 
-    const shape = arriving() ?? shapes.selected();
-    const opened = shape && openLine(shape);
-    return opened ? { lines: opened.lines, ...workOn(work(), shape, opened.lines) } : work().start && { lines: [{ closed: false, nodes: [work().start!] }], picks: [], tail: startTail };
+    const coming = arriving();
+    const all = coming ? [coming] : shapes.chosen();
+    const opened = openPaths(all);
+    return opened ? { lines: opened.lines, ...workOn(work(), all, opened.lines) } : work().start && { lines: [{ closed: false, nodes: [work().start!] }], picks: [], tail: startTail };
   });
 
   const view = createMemo((): PenView | undefined => {
@@ -122,8 +125,18 @@ export function createPen(options: {
   return {
     /** What the canvas shows of the pen's work; undefined while there is nothing to change. */
     view,
-    /** Whether the pen has taken over the selected shape, whose box then has no handles. */
+    /** Whether the pen has taken over the selected shapes, whose box then has no handles. */
     works: () => path() !== undefined,
+    /** The shapes that something is picked of, or all that are selected while nothing is: those a drag is likely to change. */
+    atHand: createMemo((): readonly VectorShape[] => {
+      const picked = new Set(path()?.picks.map(({ line }) => line));
+      let from = 0;
+      return !picked.size ? shapes.chosen() : shapes.chosen().filter((shape) => {
+        const first = from;
+        from += lineCount(shape);
+        return Array.from({ length: from - first }, (_, index) => first + index).some((line) => picked.has(line));
+      });
+    }),
     /** Whether a line is being drawn that the next press goes on with. */
     drawing: () => path()?.tail !== undefined,
     /** The picked points as the bar next to them shows them; undefined while there are none or they are being changed. */
@@ -232,9 +245,9 @@ export function createPen(options: {
 
       const points = at.picks.filter(({ part }) => part === 'point');
       const lines = points.length
-        ? at.lines.flatMap((line, index) => {
+        ? at.lines.map((line, index) => {
             const gone = new Set(points.filter((pick) => pick.line === index).map(({ node }) => node));
-            return gone.size ? (removeNodes(line, gone) ?? []) : [line];
+            return gone.size ? (removeNodes(line, gone) ?? { ...line, nodes: [] }) : line;
           })
         : at.lines.map((line, index) => ({
             ...line,
@@ -243,12 +256,11 @@ export function createPen(options: {
               return handles.length ? withoutHandles(node, handles.map(({ part }) => part as Side)) : node;
             })
           }));
-      const { shape } = at;
-      if (lines.length) {
+      if (lines.some(({ nodes }) => nodes.length)) {
         keepChange(at, { lines, picks: points.length ? [] : nodesOf(at.picks).map(asPoint) });
       } else {
         setWork(idle);
-        void shapes.remove(shapes.find(shape.id));
+        void shapes.remove();
       }
     },
     /** Keeps what is cleaned, or ends the line being drawn where it is. */
@@ -382,10 +394,7 @@ export function createPen(options: {
       cleaned && last![index] === loose[index] && cleaned.strength === next.strength ? cleaned.lines[index]! : cleanLine(geometry, line, tolerance, loose[index]!)
     ));
     setCleaned({ ...next, lines });
-    const kept = shapes.find(at.shape.id);
-    if (kept) {
-      shapes.show({ layerId: kept.layerId, shape: at.close(lines) });
-    }
+    shapes.showChanged(at.close(lines).shapes);
   }
 
   function dropCleaning() {
@@ -401,16 +410,16 @@ export function createPen(options: {
     showCleaning(next);
   }
 
-  /** The path that a change starts from, whatever is shown of it. */
+  /** The paths that a change starts from, whatever is shown of them. */
   function current(): Current | undefined {
-    const shape = coming ?? shapes.held()?.shape;
-    const opened = shape && openLine(shape);
+    const all = coming ? [coming] : (shapes.heldAll()?.shapes ?? []);
+    const opened = openPaths(all);
     if (opened) {
-      return { shape, close: opened.close, lines: opened.lines, ...workOn(now, shape, opened.lines) };
+      return { shapes: all, ...opened, ...workOn(now, all, opened.lines) };
     }
 
     // The first point waits for the second to make a shape with it.
-    return now.start && !shape ? newPath(now.start) : undefined;
+    return now.start && !all.length ? newPath(now.start) : undefined;
   }
 
   function newPath(start: VectorNode): Current {
@@ -418,14 +427,14 @@ export function createPen(options: {
       id: crypto.randomUUID(), geometry: { kind: 'path', subpaths: [{ closed: false, nodes: [{ x: 0, y: 0 }] }] },
       matrix: [1, 0, 0, 1, start.x, start.y], ...shapes.nextPaint()
     };
-    return { shape, close: openLine(shape)!.close, lines: [{ closed: false, nodes: [start] }], picks: [], tail: startTail, fresh: true };
+    return { shapes: [shape], close: openPaths([shape])!.close, lines: [{ closed: false, nodes: [start] }], picks: [], tail: startTail, fresh: true };
   }
 
   function tap({ at, hit, from, node, adds }: Contact) {
     if (!at) {
       const other = shapes.outlined(from);
       if (other) {
-        void shapes.select(other);
+        selectOther(other, adds);
       } else {
         // Text that is selected has no points, and a new line has nothing to do with it.
         shapes.deselect();
@@ -442,7 +451,7 @@ export function createPen(options: {
           finish();
         } else {
           const picks = picked(at.picks, asPoint(hit), adds);
-          setWork(workWith(at.shape, { lines: at.lines, picks, ...(!adds && { tail: endAt(at.lines, hit) }) }));
+          setWork(workWith(at.shapes, { lines: at.lines, picks, ...(!adds && { tail: endAt(at.lines, hit) }) }));
         }
 
         break;
@@ -451,7 +460,7 @@ export function createPen(options: {
         keepChange(at, closed(at, at.tail!));
         break;
       case 'handle':
-        setWork(workWith(at.shape, { ...at, picks: picked(at.picks, { line: hit.line, node: hit.node, part: hit.side }, adds) }));
+        setWork(workWith(at.shapes, { ...at, picks: picked(at.picks, { line: hit.line, node: hit.node, part: hit.side }, adds) }));
         break;
       case 'curve': {
         const lines = at.lines.with(hit.line, insertNode(at.lines[hit.line]!, hit.curve, hit.t));
@@ -473,14 +482,23 @@ export function createPen(options: {
         const other = shapes.outlined(from);
         if (other) {
           setWork(idle);
-          void shapes.select(other);
+          selectOther(other, adds);
         } else if (at.picks.length) {
-          setWork(workWith(at.shape, { ...at, picks: [] }));
+          setWork(workWith(at.shapes, { ...at, picks: [] }));
         } else {
           setWork(idle);
           shapes.deselect();
         }
       }
+    }
+  }
+
+  /** Selects a shape that was not, or puts it to those that are. */
+  function selectOther(other: PlacedShape, adds: boolean) {
+    if (adds) {
+      shapes.pick(other.layerId, other.shape.id, true);
+    } else {
+      void shapes.select(other);
     }
   }
 
@@ -635,7 +653,7 @@ export function createPen(options: {
       : shownHandles(at).filter(({ point }) => inside(point)).map(({ line, node, side }): Handhold => ({ line, node, part: side }));
     return {
       lines: at.lines,
-      picks: adds ? [...at.picks, ...found.filter((pick) => !at.picks.some((other) => samePick(other, pick)))] : found,
+      picks: adds ? [...new Map([...at.picks, ...found].map((pick) => [`${keyOf(pick)} ${pick.part}`, pick])).values()] : found,
       box: [a, { x: b.x, y: a.y }, b, { x: a.x, y: b.y }].map(options.toDocument)
     };
   }
@@ -646,12 +664,11 @@ export function createPen(options: {
       return;
     }
 
-    const shape = at.close(change.lines);
-    const kept = at.fresh || coming ? undefined : shapes.find(shape.id);
-    if (kept) {
-      shapes.show({ layerId: kept.layerId, shape });
+    const { shapes: changed } = at.close(change.lines);
+    if (at.fresh || coming) {
+      shapes.draw(changed[0]!);
     } else {
-      shapes.draw(shape);
+      shapes.showChanged(changed);
     }
   }
 
@@ -662,22 +679,24 @@ export function createPen(options: {
       return;
     }
 
-    setWork(workWith(at.shape, change));
+    setWork(workWith(at.shapes, change));
     if (change.lines === at.lines) {
       return;
     }
 
-    const shape = at.close(change.lines);
+    const { shapes: changed, gone } = at.close(change.lines);
     if (at.fresh) {
-      void add(shape);
+      void add(changed[0]!);
     } else if (coming) {
-      setComing(shape);
-      shapes.draw(shape);
-    } else {
-      const kept = shapes.find(shape.id);
-      if (kept) {
-        void shapes.put({ layerId: kept.layerId, shape });
-      }
+      setComing(changed[0]!);
+      shapes.draw(changed[0]!);
+    } else if (gone.length) {
+      const { layerId, shapes: all } = shapes.heldAll()!;
+      const byId = new Map(changed.map((shape) => [shape.id, shape]));
+      const ids = all.map(({ id }) => id);
+      void shapes.replace(layerId, ids, all.filter(({ id }) => !gone.includes(id)).map((shape) => byId.get(shape.id) ?? shape));
+    } else if (changed.length) {
+      void shapes.putChanged(changed);
     }
   }
 
@@ -775,13 +794,13 @@ type Cleaning = PickedPath & {
 type Gesture = PickedPath & { note?: Note; box?: readonly Point[]; fills?: CurveRef };
 
 /**
- * What is picked and where drawing goes on, for the shape and the number of points it had then: another change of the
+ * What is picked and where drawing goes on, for the shapes `of` that and the number of points they had then: another change of the
  * drawing, such as an undo, may give it other points, which nothing was picked of. `start` is a first point without a shape yet.
  */
-type Work = { shapeId?: string; counts?: string; picks: readonly Handhold[]; tail?: Tail; start?: VectorNode };
+type Work = { of?: string; counts?: string; picks: readonly Handhold[]; tail?: Tail; start?: VectorNode };
 
-/** The path being worked on. `fresh` is one that the drawing does not have. */
-type Current = PickedPath & { shape: VectorShape; close: (lines: readonly PathLine[]) => VectorShape; fresh?: true };
+/** The paths being worked on. `fresh` is one that the drawing does not have. */
+type Current = PickedPath & { shapes: readonly VectorShape[]; close: NonNullable<ReturnType<typeof openPaths>>['close']; fresh?: true };
 
 /** A press: where it was, where a point goes there, what it holds and what a drag has made of that. */
 type Contact = { from: Point; node: Point; at: Current | undefined; hit: Hit | undefined; adds: boolean; moved: boolean; change?: Gesture };
@@ -793,13 +812,13 @@ function looseOf({ loose, wipes }: Cleaning): Loose {
 const idle: Work = { picks: [] };
 const startTail: Tail = { line: 0, end: 'last' };
 
-function workWith({ id }: VectorShape, { lines, picks, tail }: PickedPath): Work {
-  return { shapeId: id, counts: countsOf(lines), picks, tail };
+function workWith(shapes: readonly VectorShape[], { lines, picks, tail }: PickedPath): Work {
+  return { of: idsOf(shapes), counts: countsOf(lines), picks, tail };
 }
 
-/** What of `work` still holds for `shape`. */
-function workOn(work: Work, { id }: VectorShape, lines: readonly PathLine[]): Omit<PickedPath, 'lines'> {
-  if (work.shapeId !== id) {
+/** What of `work` still holds for `shapes`. */
+function workOn(work: Work, shapes: readonly VectorShape[], lines: readonly PathLine[]): Omit<PickedPath, 'lines'> {
+  if (work.of !== idsOf(shapes)) {
     return { picks: [] };
   }
 
@@ -810,6 +829,10 @@ function workOn(work: Work, { id }: VectorShape, lines: readonly PathLine[]): Om
 /** Whether there is only the first point of a line, which is no shape yet. */
 function isStart({ lines }: PickedPath) {
   return lines.length === 1 && lines[0]!.nodes.length === 1;
+}
+
+function idsOf(shapes: readonly VectorShape[]) {
+  return shapes.map(({ id }) => id).join();
 }
 
 function countsOf(lines: readonly PathLine[]) {
@@ -869,7 +892,11 @@ function picked(picks: readonly Handhold[], pick: Handhold, adds: boolean): read
 
 /** The points that something is picked of, each once. */
 function nodesOf(picks: readonly Handhold[]): NodeRef[] {
-  return picks.filter((pick, index) => picks.findIndex((other) => samePoint(other, pick)) === index);
+  return [...new Map(picks.map((pick) => [keyOf(pick), pick])).values()];
+}
+
+function keyOf({ line, node }: NodeRef) {
+  return `${line} ${node}`;
 }
 
 function asPoint({ line, node }: NodeRef): Handhold {

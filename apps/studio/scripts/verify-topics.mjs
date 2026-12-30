@@ -85,7 +85,7 @@ export const topics = [
   { pattern: /\/features\/reshape\//, specs: ['reshape'] },
   { pattern: /\/features\/line-width\//, specs: ['line-width'] },
   { pattern: /\/features\/shape-gradient\//, specs: ['shape-gradient'] },
-  { pattern: /\/features\/stroke-layers\/|^packages\/paint-core\/src\/(?:lineStrokes|penTrace|brushImages|pressureWidths|vectorBrush|shownThrough|strokePrint|gpu\/strokePrints|runtime\/(?:strokeLayerService|strokeSketch|strokePrints|strokeRefinement|strokeSources|strokePicture))/, specs: ['stroke-layers'] },
+  { pattern: /\/features\/stroke-layers\/|^packages\/paint-core\/src\/(?:lineStrokes|penTrace|brushImages|pressureWidths|vectorBrush|shownThrough|strokePrint|gpu\/strokePrints|runtime\/(?:strokeLayerService|strokeSketch|strokePrints|strokeRefinement|strokeSources|strokePicture|strokeLines))/, specs: ['stroke-layers'] },
   { pattern: /\/features\/engine\/sharedShapes/, specs: ['stroke-layers', 'shapes'] },
   { pattern: /\/features\/svg\//, specs: ['svg-files'] },
   { pattern: /\/features\/pen\/|^packages\/paint-core\/src\/(?:bezier|vectorCorners)/, specs: ['pen-paths', 'shapes'] },
@@ -135,7 +135,7 @@ const rendering = [
   /^packages\/(?:abr-brush|abr-paint|paint-gpu|solid-gpu)\//,
   /^packages\/paint-core\/src\/(?:gpu|composition|assets)\//,
   /^packages\/paint-core\/src\/(?:adjustments|blend|brush|camera|canvasMarks|colorTable|document|effectCoverage|frame|layer|lineStrokes|mask|pageWork|pixelProvenance|selectionMask|stroke|symmetry|tile|vector|virtualPages)/,
-  /^packages\/paint-core\/src\/(?:runtime\/(?:editService|effectService|strokeLayerService|strokeSketch|strokePrints|strokeRefinement|strokeSources|strokePicture|strokeService|viewportService|paintKernel)|\w*Stroke)/,
+  /^packages\/paint-core\/src\/(?:runtime\/(?:editService|effectService|strokeLayerService|strokeSketch|strokePrints|strokeRefinement|strokeSources|strokePicture|strokeLines|strokeService|viewportService|paintKernel)|\w*Stroke)/,
   // Edits whose engine half paints.
   /^apps\/studio\/src\/features\/(?:fill|gradient|selection|shapes|trace|transform|local-undo)\/\w*Edit/,
   /^apps\/studio\/src\/(?:features\/engine\/|shared\/floodFill)/

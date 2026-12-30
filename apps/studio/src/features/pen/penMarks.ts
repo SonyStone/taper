@@ -14,8 +14,8 @@ import { cornerGrips, fullnessGrips, ghostHandles, shownHandles, tailNode, type 
  */
 export function penMarks(view: PenView, scale: number): CanvasMark[] {
   const { lines, picks, tail, hover, next, note, box, busy, fills, before, brush, comb } = view;
-  const isPicked = (line: number, node: number, part: Handhold['part']) =>
-    picks.some((pick) => pick.line === line && pick.node === node && pick.part === part);
+  const held = new Set(picks.map(({ line, node, part }) => `${line} ${node} ${part}`));
+  const isPicked = (line: number, node: number, part: Handhold['part']) => held.has(`${line} ${node} ${part}`);
   const points = lines.flatMap((own, line) => own.nodes.map((point, node) => ({
     point, round: kindOf(own, node) === 'smooth', picked: isPicked(line, node, 'point')
   })));

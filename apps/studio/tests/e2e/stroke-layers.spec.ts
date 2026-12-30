@@ -454,6 +454,56 @@ test('several strokes are moved, scaled and turned together as a picture, and pa
   expect(difference(await layerPixels(paint), drawn)).toBeLessThan(0.02);
 });
 
+test('points of several strokes move together as lines, and are painted once the pen rests and where they are put', async ({ paint }) => {
+  const { page } = paint;
+  await paint.goto();
+  await dispatch(paint, 'layer.addStrokes');
+  await twoColors(paint, 'builtin:mixer');
+  const drawn = await layerPixels(paint);
+  const before = await strokes(paint);
+  const layerId = await page.evaluate(() => window.__paintDebug!.getState().activeId);
+  const shown = async () => Buffer.from(await page.evaluate(async () => (
+    await window.__paintDebug!.readComposedPixels({ x: 380, y: 100, width: 400, height: 260 })
+  ).data), 'base64');
+  const start = await shown();
+  // As in a drawing that was just opened, nothing says that their brushes would keep up.
+  await page.waitForFunction(() => window.__paintDebug!.getState().saveState === 'saved');
+  await page.reload();
+  await paint.waitSettled();
+  await dispatch(paint, 'shape.configure', { kind: 'pen' });
+  await page.keyboard.press('u');
+  for (const { id } of before) {
+    await dispatch(paint, 'shape.select', { layerId, id, adds: true });
+  }
+
+  await paint.waitSettled();
+  // The right ends of the red and the blue stroke, in a box from beside them, and then dragged by one of them.
+  await drag(paint, [760, 100], [680, 250]);
+  const { mouse } = page;
+  await mouse.move(700, 170);
+  await mouse.down();
+  await mouse.move(700, 200, { steps: 6 });
+  await expect.poll(async () => difference(await shown(), start)).toBeGreaterThan(2);
+  await mouse.up();
+  await paint.waitSettled();
+  const changed = (await strokes(paint)).map(({ geometry }, index) => JSON.stringify(geometry) !== JSON.stringify(before[index]!.geometry));
+  expect(changed).toEqual([true, true, false]);
+
+  // As painted from the start.
+  const colors = await layerPixels(paint);
+  const [first] = await strokes(paint);
+  await dispatch(paint, 'shape.edit', { action: 'put', layerId, shapes: [{ ...first!, matrix: [...first!.matrix.slice(0, 5), first!.matrix[5] + 300] }] });
+  await dispatch(paint, 'shape.edit', { action: 'put', layerId, shapes: [first] });
+  await paint.waitSettled();
+  expect(difference(await layerPixels(paint), colors)).toBeLessThan(0.02);
+  for (let step = 0; step < 3; step++) {
+    await dispatch(paint, 'history.undo');
+  }
+
+  await paint.waitSettled();
+  expect(difference(await layerPixels(paint), drawn)).toBeLessThan(0.02);
+});
+
 test('a stroke of the Mixer Brush keeps the paint that was on the brush, picked up from the drawing', async ({ paint }) => {
   const { page } = paint;
   await paint.goto();

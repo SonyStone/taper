@@ -149,8 +149,8 @@ export type EditState = {
   editStates: Map<string, unknown>;
   lastEdit?: { edit: string; historyId: number };
   floating?: FloatingPixels;
-  /** What an edit shows in place of tiles, or of the shapes of a layer that is drawn from them. */
-  tilePreview?: { tiles: Map<string, PreviewTile>; shapes?: { layerId: string; shapes: readonly VectorShape[] }; revision: number };
+  /** What an edit shows in place of tiles, or of the shapes of a layer that is drawn from them, and `lines` over the pixels of one. */
+  tilePreview?: { tiles: Map<string, PreviewTile>; shapes?: ShownShapes; lines?: ShownShapes; revision: number };
   previewHidden: boolean;
   /** Settings of an adjustment being dragged; see `previewAdjustment`. `table` follows once it is made. */
   adjustmentPreview?: { id: string; revision: number; table?: ColorTable };
@@ -162,6 +162,7 @@ export type EditState = {
   };
   shown?: { layers: Layer[]; revision: number; preview: EditState['tilePreview']; result: Layer[] };
 };
+type ShownShapes = { layerId: string; shapes: readonly VectorShape[] };
 
 /**
  * Selection mask, gesture preview and the clipboard tile versions it keeps alive.

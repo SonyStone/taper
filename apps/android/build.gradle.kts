@@ -16,6 +16,9 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1"
+        // Where the installed app gets newer versions of the editor; `-PeditorSite=…` replaces it for a test.
+        val editorSite = providers.gradleProperty("editorSite").getOrElse("https://paint-xi-gilt.vercel.app")
+        buildConfigField("String", "EDITOR_SITE", "\"$editorSite\"")
     }
 
     buildFeatures {
@@ -60,4 +63,7 @@ dependencies {
     implementation("androidx.webkit:webkit:1.12.1")
     // FileProvider: gives other apps the pictures Paint shares.
     implementation("androidx.core:core:1.13.1")
+    testImplementation("junit:junit:4.13.2")
+    // The real thing: android.jar for unit tests has only stubs.
+    testImplementation("org.json:json:20240303")
 }

@@ -189,10 +189,10 @@ class ShellBridge(private val webView: WebView, origins: Collection<String>) {
         /** The name of the injected object: `globalThis.paintShell`. */
         const val JS_OBJECT = "paintShell"
 
-        /** Virtual HTTPS origin served from APK assets by `WebViewAssetLoader`. */
+        /** Virtual HTTPS origin of the editor on the device, served by [EditorFiles]. */
         const val BUNDLED_ORIGIN = "https://appassets.androidplatform.net"
 
-        /** Only APK assets have production access to the native file bridge. */
+        /** Only the editor on the device has production access to the native file bridge. */
         val DEPLOYED_ORIGINS = listOf(BUNDLED_ORIGIN)
 
         /**

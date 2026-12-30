@@ -7,14 +7,18 @@ import { defineConfig, type Plugin } from 'vite';
 import solid from 'vite-plugin-solid';
 import { VitePWA } from 'vite-plugin-pwa';
 import { devtoolsBridge } from './devtoolsBridge';
+import { editorManifest } from './editorManifest';
 import { recordingBridge } from '../../packages/vite-plugin-paint-recordings/src';
 import type { PaintBuild } from './src/features/pwa/buildInfo';
 
+const build = buildInfo();
+
 /** The standalone editor: its dev server with the debugging bridges, and the offline production build. */
 export default defineConfig(({ command }) => ({
-  define: { __PAINT_BUILD__: JSON.stringify(buildInfo(command === 'serve')) },
+  define: { __PAINT_BUILD__: JSON.stringify({ ...build, development: command === 'serve' }) },
   plugins: [
     notices(),
+    editorManifest(build),
     solid(), typegpu(),
     performanceBridge(),
     recordingBridge(),
@@ -171,13 +175,12 @@ function performanceBridge(): Plugin {
 }
 
 /** Embedded in the bundle so cached/offline clients identify their running build, not the latest deployment. */
-function buildInfo(development: boolean): PaintBuild {
+function buildInfo(): Omit<PaintBuild, 'development'> {
   const revision = process.env.VERCEL_GIT_COMMIT_SHA || git('rev-parse', 'HEAD');
   const changes = git('status', '--porcelain', '--untracked-files=normal');
   return {
     revision: revision && /^[a-f\d]{40,64}$/i.test(revision) ? revision : null,
     builtAt: new Date().toISOString(),
-    development,
     localChanges: !process.env.VERCEL && !!changes
   };
 }

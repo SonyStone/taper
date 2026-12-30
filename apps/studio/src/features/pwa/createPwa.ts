@@ -6,13 +6,14 @@ import { ResultAsync } from 'neverthrow';
 import { createEffect, createSignal, getOwner, isDisposed, onSettled } from 'solid-js';
 import type { registerSW } from 'virtual:pwa-register';
 import type { InstallError } from '../../shared/errors';
+import { nativeShell } from '../native-shell';
 import { createAppUpdate } from './createAppUpdate';
 
 /**
  * Tracks the browser's one-shot install prompt and the service worker's offline readiness for the standalone app.
  * A new version is downloaded in the background and brought by `createAppUpdate`, without a question. An installed app
  * may stay open for days without navigating, so a visible page also asks the server for a new version when it becomes
- * visible and every `updateCheckMs`.
+ * visible and every `updateCheckMs`. In the Android app the shell takes the place of the service worker.
  * Must be created within a Solid owner; registration starts after mount, in production builds only.
  */
 export function createPwa(register: typeof registerSW, page: Parameters<typeof createAppUpdate>[0]) {
@@ -22,6 +23,7 @@ export function createPwa(register: typeof registerSW, page: Parameters<typeof c
   const [installing, setInstalling] = createSignal(false);
   const [error, setError] = createSignal<InstallError>();
   const bundledOffline = isBundledAndroidApp();
+  const shell = bundledOffline ? nativeShell() : undefined;
   const [status, setStatus] = createSignal(
     bundledOffline
       ? 'Ready to work offline.'
@@ -29,7 +31,8 @@ export function createPwa(register: typeof registerSW, page: Parameters<typeof c
         ? 'Preparing offline access…'
         : 'Offline installation is available in the production build.'
   );
-  const [registration, setRegistration] = createSignal<ServiceWorkerRegistration>();
+  /** Asks for a new version; unset until there is something to ask. */
+  const [source, setSource] = createSignal<{ check: () => void } | undefined>(shell && { check: () => void askShell(shell) });
   const visible = createPageVisibility();
   /** Reports status changes only while the editor is mounted. */
   const report = (message: string) => {
@@ -48,14 +51,14 @@ export function createPwa(register: typeof registerSW, page: Parameters<typeof c
   });
   createEventListener(window, 'appinstalled', () => setPrompt(undefined));
   createEffect(
-    () => (visible() ? registration() : undefined),
+    () => (visible() ? source() : undefined),
     (current) => {
       if (!current) {
         return;
       }
 
-      checkForUpdate(current);
-      return makeTimer(() => checkForUpdate(current), updateCheckMs, setInterval);
+      current.check();
+      return makeTimer(current.check, updateCheckMs, setInterval);
     }
   );
   onSettled(() => {
@@ -75,14 +78,15 @@ export function createPwa(register: typeof registerSW, page: Parameters<typeof c
           return;
         }
 
-        setRegistration(registered);
+        // A found update is reported through `onNeedRefresh`. Offline is fine.
+        setSource({ check: () => void registered.update().catch(() => {}) });
         update.follow(registered);
         if (registered.active && !registered.waiting && !registered.installing) {
           report('Ready to work offline.');
         }
       },
       onOfflineReady: () => report('Ready to work offline.'),
-      onNeedRefresh: () => report('A new version is downloaded. Taper changes to it once you leave it for a moment.'),
+      onNeedRefresh: () => report(downloaded),
       // Without this the plugin reloads the page before the drawing is handed over.
       onNeedReload: () => void update.restart(),
       onRegisterError: () => report('Offline setup failed. Reopen Taper online to retry.')
@@ -140,17 +144,23 @@ export function createPwa(register: typeof registerSW, page: Parameters<typeof c
       }
     }
   };
+
+  /** Lets the Android app download a new version. Without a connection, or in an app that cannot, the page stays. */
+  async function askShell(client: NonNullable<typeof shell>) {
+    const answer = await client.request('updateEditor', {});
+    if (!isDisposed(owner) && answer.isOk() && answer.value.ready) {
+      report(downloaded);
+      update.bring();
+    }
+  }
 }
+
+const downloaded = 'A new version is downloaded. Taper changes to it once you leave it for a moment.';
 
 /** How often a visible app checks for a new version. */
 const updateCheckMs = 60 * 60 * 1000;
 
-/** Asks the server for a new service worker; a found update is reported through `onNeedRefresh`. Offline is fine. */
-function checkForUpdate(registration: ServiceWorkerRegistration) {
-  registration.update().catch(() => {});
-}
-
-/** Whether the page is served locally from the Android APK via `WebViewAssetLoader`. */
+/** Whether the page is served locally by the Android app via `WebViewAssetLoader`. */
 function isBundledAndroidApp() {
   return typeof window !== 'undefined' && window.location.hostname === 'appassets.androidplatform.net';
 }

@@ -61,6 +61,11 @@ export type ShellMethods = {
    * until Paint closes. The `shared` event tells that there are more. A shell with this method shares files out too.
    */
   takeShared: { params: Record<string, never>; result: { files: { url: string; name: string; mime: string }[] } };
+  /**
+   * Looks for a newer version of the editor on the site and downloads it. `ready` when the next load of the page brings
+   * a newer version than this page. Fails without a connection or a whole version; the next call goes on from there.
+   */
+  updateEditor: { params: Record<string, never>; result: { ready: boolean } };
 };
 
 /** A vertical stretch of a screen edge, in CSS pixels from the top; `bottom` is exclusive. */

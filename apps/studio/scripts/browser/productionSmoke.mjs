@@ -1,5 +1,6 @@
 import { chromium, expect } from '@playwright/test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { productionChromeArgs } from './productionChrome.mjs';
 import { startBrowserServer } from './server.mjs';
@@ -20,6 +21,18 @@ try {
     const response = await page.request.get(server.url + '/' + file);
     assert.ok(response.ok());
     assert.match(await response.text(), /MIT License/i);
+  }
+  // What the Android app downloads from the site to update itself.
+  const editor = await (await page.request.get(server.url + '/editor.json')).json();
+  assert.equal(editor.format, 1);
+  assert.ok(Date.parse(editor.builtAt));
+  for (const [file, { sha256, size }] of Object.entries(editor.files)) {
+    const body = await (await page.request.get(server.url + '/' + file)).body();
+    assert.deepEqual([createHash('sha256').update(body).digest('hex'), body.length], [sha256, size], file);
+  }
+  const loaded = await page.evaluate(() => performance.getEntriesByType('resource').map(entry => new URL(entry.name).pathname.slice(1)));
+  for (const file of ['index.html', 'pressure.html', ...loaded.filter(name => name.startsWith('assets/'))]) {
+    assert.ok(editor.files[file], `editor.json does not list ${file}`);
   }
   await page.locator('[data-part-kind="action:file"] button').first().click();
   await expect(page.getByRole('menuitem', { name: /Save drawing/ })).toBeEnabled().catch(async error => {

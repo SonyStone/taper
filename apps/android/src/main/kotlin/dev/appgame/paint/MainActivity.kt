@@ -36,24 +36,26 @@ import org.json.JSONObject
  * and otherwise goes to the page, and pen hover reaches the page even after Chromium stops reporting it.
  *
  * The page talks to the shell through [ShellBridge]; Paint's `features/native-shell` is its counterpart. Commands:
- * `info` (the shell's version and capabilities) and `setGestureExclusion` (see [setGestureExclusion]); events: `hover`
- * (see [PenHoverForwarder]) and `shared` (see [SharedFiles], with the images other apps hand to Paint); requests to the page: `back` (see [onBack]).
+ * `info` (the shell's version and capabilities), `setGestureExclusion` (see [setGestureExclusion]) and those of
+ * [FileSaver], [SharedFiles] and [EditorFiles]; events: `hover` (see [PenHoverForwarder]) and `shared` (see
+ * [SharedFiles], with the images other apps hand to Paint); requests to the page: `back` (see [onBack]).
  *
- * Opens the bundled offline Paint build ([DEFAULT_URL]) by default, or the URL given with `--es url URL` (or as the
- * intent's data) for local dev testing.
+ * Opens the editor on the device ([DEFAULT_URL], see [EditorFiles]) by default, or the URL given with
+ * `--es url URL` (or as the intent's data) for local dev testing.
  */
 class MainActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private val assetLoader by lazy {
         WebViewAssetLoader.Builder()
             .addPathHandler(SharedFiles.PATH) { path -> shared.handle(path) }
-            .addPathHandler("/", WebViewAssetLoader.AssetsPathHandler(this))
+            .addPathHandler("/", editor)
             .build()
     }
     private lateinit var webView: WebView
     private lateinit var bridge: ShellBridge
     private lateinit var hover: PenHoverForwarder
     private lateinit var shared: SharedFiles
+    private lateinit var editor: EditorFiles
     private lateinit var exclusion: GestureExclusion
     private val flight = createFlightRecorder()
     private val penHistory = PenHistoryUnroller()
@@ -76,6 +78,7 @@ class MainActivity : Activity() {
         bridge = ShellBridge(webView, ShellBridge.DEPLOYED_ORIGINS + listOfNotNull(ShellBridge.localOrigin(url)))
         flight.attach(this, bridge)
         shared = SharedFiles(this, bridge)
+        editor = EditorFiles(this, bridge)
         exclusion = GestureExclusion(webView)
         hover = PenHoverForwarder(webView, bridge) { event -> exclusion.followPen(event.y) }
         registerCommands()
@@ -271,8 +274,12 @@ class MainActivity : Activity() {
         }
         view.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                if (request.isForMainFrame && request.url.host == assetHost) {
+                    editor.openNewest()
+                }
+
                 val response = assetLoader.shouldInterceptRequest(request.url) ?: return null
-                // Correct MIME for ES modules and WebAssembly when Android's asset helper returns a generic type.
+                // Correct MIME for ES modules and WebAssembly when Android returns a generic type.
                 val path = request.url.path.orEmpty()
                 if (path.endsWith(".js") || path.endsWith(".mjs")) {
                     response.mimeType = "text/javascript"
@@ -327,5 +334,6 @@ class MainActivity : Activity() {
         const val BACK_TIMEOUT_MS = 500L
         const val EXIT_SAVE_MS = 1500L
         const val DEFAULT_URL = "${ShellBridge.BUNDLED_ORIGIN}/index.html"
+        val assetHost = Uri.parse(ShellBridge.BUNDLED_ORIGIN).host
     }
 }

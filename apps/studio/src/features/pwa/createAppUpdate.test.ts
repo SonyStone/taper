@@ -91,6 +91,18 @@ it('reloads although the drawing could not be handed over: it is saved already',
   expect(report).toHaveBeenCalledOnce();
 });
 
+it('reloads for a version that needs only that, once the page in use is hidden', async () => {
+  const { update, handOver, reload } = openTab();
+  window.dispatchEvent(new Event('pointerdown'));
+  update.bring();
+  await settle();
+  expect(handOver).not.toHaveBeenCalled();
+  hide();
+  await settle();
+  expect(handOver).toHaveBeenCalledOnce();
+  expect(reload).toHaveBeenCalledOnce();
+});
+
 it('does not take the first version ever installed for an update', async () => {
   const worker = createWorker();
   const tab = openTab();

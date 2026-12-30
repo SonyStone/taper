@@ -8,7 +8,7 @@
     "build": "pnpm --filter @taperpaint/studio build",
     "preview": "pnpm --filter @taperpaint/studio preview",
     "build:smoke": "pnpm --filter @taperpaint/studio build:smoke",
-    "build:android": "VITE_PAINT_DEBUG=1 pnpm build && apps/android/gradlew -p apps/android assembleDebug",
+    "build:android": "VITE_PAINT_DEBUG=1 pnpm build && apps/android/gradlew -p apps/android testDebugUnitTest assembleDebug",
     "build:all": "pnpm -r --filter \"./apps/*\" run build",
     "test": "pnpm -r --workspace-concurrency=2 run test",
     "typecheck": "pnpm -r --workspace-concurrency=3 run typecheck",

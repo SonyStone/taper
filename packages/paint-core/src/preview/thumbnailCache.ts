@@ -105,27 +105,21 @@ export async function readThumbnail(key: string): Promise<Blob | undefined> {
   }
 }
 
-/**
- * Encode a copy before the presentation canvas consumes the transferred bitmap. It is kept on the device, or with
- * `persist` false only in memory.
- */
-export function storeThumbnail(key: string, bitmap: ImageBitmap, persist = true) {
-  const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
-  canvas.getContext('2d')!.drawImage(bitmap, 0, 0);
-  void canvas
-    .convertToBlob({ type: 'image/png' })
-    .then(async (blob) => {
-      remember(key, blob);
-      const cache = persist ? await openCache() : undefined;
-      if (!cache) {
-        return;
-      }
-      await cache.put(cacheUrl(key), new Response(blob));
-      if (writes++ % trimEvery === 0) {
-        await trim(cache);
-      }
-    })
-    .catch(warn);
+/** Keeps `file` on the device, or with `persist` false only in memory. */
+export async function storeThumbnail(key: string, file: Blob, persist = true) {
+  remember(key, file);
+  try {
+    const cache = persist ? await openCache() : undefined;
+    if (!cache) {
+      return;
+    }
+    await cache.put(cacheUrl(key), new Response(file));
+    if (writes++ % trimEvery === 0) {
+      await trim(cache);
+    }
+  } catch (error) {
+    warn(error);
+  }
 }
 
 /** Thumbnails are disposable, unlike the user's brush library: past the limit the oldest go. */

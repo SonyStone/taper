@@ -168,6 +168,38 @@ test('opens with every sample there in its first frame, on a brush far down its 
   await paint.assertNoUnexpectedErrors();
 });
 
+test('samples drawn once come from the device later, with nothing drawn or made into files by the page', async ({ paint }) => {
+  const { page } = paint;
+  await page.addInitScript(() => {
+    // Of this page only: a worker has its own.
+    OffscreenCanvas.prototype.convertToBlob = () => Promise.reject(new Error('The page made a file.'));
+  });
+  await open(paint);
+  const samples = page.locator('[data-brush-panel] canvas[data-preview-state="ready"]');
+  const waiting = page.locator('[data-brush-panel] canvas[data-preview-state="pending"]');
+  await page.getByRole('button', { name: 'Brushes', exact: true }).click();
+  await expect(samples).not.toHaveCount(0);
+  await expect(waiting).toHaveCount(0);
+  const shown = await samples.count();
+  await expect.poll(() => page.evaluate(async () => (await (await caches.open('paint-engine-thumbnails-v2')).keys()).length)).toBeGreaterThanOrEqual(shown);
+
+  await page.addInitScript(() => {
+    window.Worker = class extends Worker {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        if (String(url).includes('preview.worker')) {
+          throw new Error('A sample was drawn again.');
+        }
+
+        super(url, options);
+      }
+    };
+  });
+  await paint.goto('worker');
+  await page.getByRole('button', { name: 'Brushes', exact: true }).click();
+  await expect(samples).toHaveCount(shown);
+  await paint.assertNoUnexpectedErrors();
+});
+
 async function open(paint: PaintPage) {
   await paint.page.addInitScript(() => {
     localStorage.setItem('paint:workspace.choice', JSON.stringify({ version: 1, active: 'photoshop' }));

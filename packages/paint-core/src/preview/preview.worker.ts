@@ -1,4 +1,4 @@
-import type { PreviewPacket } from './protocol';
+import type { PreviewPacket, PreviewReply } from './protocol';
 import { createPreviewRuntime } from './runtime';
 
 const runtime = createPreviewRuntime();
@@ -23,6 +23,22 @@ self.onmessage = (event: MessageEvent<PreviewPacket>) => {
       resident = used;
     }
     const reply = await runtime.run(job);
+    const copy = job.store && reply.type === 'image' ? copyOf(reply.bitmap) : undefined;
     self.postMessage(reply, { transfer: reply.type === 'image' ? [reply.bitmap] : [] });
+    if (job.store && copy) {
+      try {
+        // Here and not on the page, where browsers make files only in idle time: 4 seconds each on a tablet.
+        const file = await copy.convertToBlob({ type: 'image/png' });
+        self.postMessage({ type: 'file', ...job.store, file } satisfies PreviewReply);
+      } catch (error) {
+        console.warn('Could not make a file of a brush thumbnail:', error);
+      }
+    }
   });
 };
+
+function copyOf(bitmap: ImageBitmap) {
+  const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+  canvas.getContext('2d')!.drawImage(bitmap, 0, 0);
+  return canvas;
+}

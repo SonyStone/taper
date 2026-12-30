@@ -16,10 +16,8 @@ export function createStrokePreviewService(
 ) {
   type Request = PreviewJob & {
     priority: number;
-    cacheKey?: string;
     /** The sample is keyed by its settings alone; see `update`'s `load`. */
     sample?: string;
-    keep?: boolean;
     started?: number;
   };
   type Target = {
@@ -107,13 +105,11 @@ export function createStrokePreviewService(
   }
 
   async function render(job: Request) {
-    if (job.sample) {
-      job.keep = job.configuration?.thumbnail !== 'session';
-    } else if (job.action === 'sample' && job.configuration?.thumbnail) {
+    let key = job.sample;
+    if (!key && job.action === 'sample' && job.configuration?.thumbnail) {
       try {
-        job.cacheKey = await thumbnailKey(job.configuration);
-        job.keep = job.configuration.thumbnail !== 'session';
-        const blob = await readThumbnail(job.cacheKey);
+        key = await thumbnailKey(job.configuration);
+        const blob = await readThumbnail(key);
         if (active !== job) {
           return;
         }
@@ -123,7 +119,6 @@ export function createStrokePreviewService(
         }
         if (blob) {
           const bitmap = await createImageBitmap(blob);
-          job.cacheKey = undefined;
           receive({ type: 'image', id: job.id, bitmap, renderMs: 0 });
           return;
         }
@@ -133,6 +128,10 @@ export function createStrokePreviewService(
     }
     if (active !== job || disposed) {
       return;
+    }
+    // The settings sent are those the target has now, which only a job still valid is of.
+    if (key && valid(job)) {
+      job.store = { key, persist: job.configuration?.thumbnail !== 'session' };
     }
     try {
       const generation = (worker ??= createWorker());
@@ -144,6 +143,8 @@ export function createStrokePreviewService(
       generation.onmessage = (event: MessageEvent<PreviewReply>) => {
         if (event.data.type === 'error' && event.data.lost) {
           retire(event.data.message);
+        } else if (event.data.type === 'file') {
+          void storeThumbnail(event.data.key, event.data.file, event.data.persist);
         } else {
           receive(event.data);
         }
@@ -174,7 +175,7 @@ export function createStrokePreviewService(
     return targets.get(job.target)?.revision === job.revision;
   }
 
-  function receive(reply: PreviewReply) {
+  function receive(reply: Exclude<PreviewReply, { type: 'file' }>) {
     const job = active;
     if (!job || reply.id !== job.id) {
       if (reply.type === 'image') {
@@ -185,10 +186,6 @@ export function createStrokePreviewService(
     const target = targets.get(job.target);
     if (reply.type === 'image') {
       if (target && valid(job)) {
-        const stored = job.sample ?? job.cacheKey;
-        if (stored) {
-          storeThumbnail(stored, reply.bitmap, job.keep);
-        }
         if (job.sample) {
           settle(target.canvas, reply.bitmap);
           readySamples.put(job.sample, reply.bitmap);

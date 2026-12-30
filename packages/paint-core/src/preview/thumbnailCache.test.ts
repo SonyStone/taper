@@ -69,19 +69,12 @@ test('keeps a passing sample in memory only, under the key its settled twin has'
   const put = vi.fn(async () => {});
   vi.stubGlobal('caches', { open: async () => ({ put, keys: async () => [], match: async () => undefined }) });
   vi.stubGlobal('location', { origin: 'http://localhost' });
-  vi.stubGlobal(
-    'OffscreenCanvas',
-    class {
-      getContext = () => ({ drawImage: () => {} });
-      convertToBlob = async () => new Blob(['png']);
-    }
-  );
-  const bitmap = { width: 1, height: 1 } as ImageBitmap;
-  storeThumbnail('passing', bitmap, false);
-  await vi.waitFor(async () => expect(await readThumbnail('passing')).toBeDefined());
+  const file = new Blob(['png']);
+  await storeThumbnail('passing', file, false);
+  expect(await readThumbnail('passing')).toBe(file);
   expect(put).not.toHaveBeenCalled();
-  storeThumbnail('settled', bitmap);
-  await vi.waitFor(() => expect(put).toHaveBeenCalledOnce());
+  await storeThumbnail('settled', file);
+  expect(put).toHaveBeenCalledOnce();
 
   const sample = { kind: 'brush' as const, brush: { size: 24 }, width: 76, height: 76, dpr: 2, background: '#ffffff' };
   expect(await thumbnailKey({ ...sample, thumbnail: 'session' })).toBe(await thumbnailKey({ ...sample, thumbnail: true }));

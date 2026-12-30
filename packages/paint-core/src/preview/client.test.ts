@@ -172,20 +172,45 @@ test('replays the sample once after timeout and accepts fresh demand after retry
   expect(worker.postMessage).toHaveBeenCalledTimes(3);
 });
 
-test('presents a cached bitmap without encoding it again', async () => {
+test('presents a cached bitmap without drawing or storing it again', async () => {
   vi.spyOn(cache, 'thumbnailKey').mockResolvedValue('key');
   vi.spyOn(cache, 'readThumbnail').mockResolvedValue(new Blob());
-  const store = vi.spyOn(cache, 'storeThumbnail').mockImplementation(() => {});
+  const store = vi.spyOn(cache, 'storeThumbnail').mockResolvedValue();
   vi.stubGlobal('createImageBitmap', async () => bitmap());
-  const { connection, present } = setup();
+  const { worker, connection, present } = setup();
   connection.update({ ...configuration, thumbnail: true });
   await vi.advanceTimersByTimeAsync(16);
   expect(present).toHaveBeenCalledOnce();
+  expect(worker.postMessage).not.toHaveBeenCalled();
   expect(store).not.toHaveBeenCalled();
 });
 
+test('asks the worker for files of samples to keep, and stores one that comes after the next job began', async () => {
+  vi.spyOn(cache, 'thumbnailKey').mockImplementation(async ({ thumbnail }) => `key ${thumbnail}`);
+  vi.spyOn(cache, 'readThumbnail').mockResolvedValue(undefined);
+  const store = vi.spyOn(cache, 'storeThumbnail').mockResolvedValue();
+  const { worker, connection } = setup();
+  connection.update({ ...configuration, thumbnail: true });
+  await vi.advanceTimersByTimeAsync(16);
+  expect(worker.job().store).toEqual({ key: 'key true', persist: true });
+  image(worker);
+  expect(store).not.toHaveBeenCalled();
+
+  connection.update({ ...configuration, thumbnail: 'session' });
+  await vi.advanceTimersByTimeAsync(16);
+  expect(worker.job().store).toEqual({ key: 'key session', persist: false });
+  const file = new Blob(['png']);
+  worker.reply({ type: 'file', key: 'key true', persist: true, file });
+  expect(store).toHaveBeenCalledExactlyOnceWith('key true', file, true);
+  image(worker);
+
+  connection.update(configuration);
+  await vi.advanceTimersByTimeAsync(16);
+  expect(worker.job()).toMatchObject({ action: 'sample' });
+  expect(worker.job().store).toBeUndefined();
+});
+
 test('a sample drawn once shows again at once, without its images or the worker', async () => {
-  const store = vi.spyOn(cache, 'storeThumbnail').mockImplementation(() => {});
   vi.spyOn(cache, 'readThumbnail').mockResolvedValue(undefined);
   const { worker, service } = setup();
   const attach = () => {
@@ -207,7 +232,7 @@ test('a sample drawn once shows again at once, without its images or the worker'
   const drawn = image(worker);
   expect(first.draw).toHaveBeenCalledWith(drawn, 0, 0);
   expect(first.canvas.dataset.previewState).toBe('ready');
-  expect(store).toHaveBeenCalledWith(expect.stringMatching(/^paint-v4-/), drawn, true);
+  expect(worker.job().store).toEqual({ key: expect.stringMatching(/^paint-v4-/), persist: true });
 
   const second = attach();
   expect(second.connection.show(sample)).toBe(true);

@@ -46,11 +46,14 @@ export type PreviewJob = {
   points: PreviewPoint[];
   elapsedMs?: number;
   end?: boolean;
+  /** Asks for the image of a `sample` as a file too, to be kept under `key`, with `persist` on the device. */
+  store?: { key: string; persist: boolean };
 };
 
-/** Each transferred bitmap has exactly one UI owner. */
+/** Each transferred bitmap has exactly one UI owner. The `file` that a job asked for with `store` follows its image. */
 export type PreviewReply =
   | { type: 'image'; id: number; bitmap: ImageBitmap; reason?: string; renderMs: number; idle?: boolean }
+  | { type: 'file'; key: string; persist: boolean; file: Blob }
   | { type: 'done'; id: number }
   | { type: 'error'; id: number; message: string; lost?: boolean };
 

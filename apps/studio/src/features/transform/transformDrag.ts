@@ -11,7 +11,7 @@ import {
 } from './createTransform';
 import { applyProjective, isConvex } from '@taperpaint/core/resample/projective';
 import type { TransformBounds } from './transformEdit';
-import { bendWarp, moveWarp, warpSide } from '@taperpaint/core/resample/warp';
+import { bendWarp, moveWarp, moveWarpHandle } from '@taperpaint/core/resample/warp';
 
 /** A box handle: -1, 0 or 1 per axis, from the left/top edge through the middle to the right/bottom edge. */
 export type BoxHandle = { x: -1 | 0 | 1; y: -1 | 0 | 1 };
@@ -50,35 +50,9 @@ export function distortBox(
   return isConvex(corners) ? { ...box, corners } : box;
 }
 
-/**
- * A warped box after its control point `index` is dragged from `start` to `pointer`, in document pixels. An anchor,
- * where patches meet (every third point), takes the handle points next to it along, as Photoshop's Warp does, so the
- * curves through it keep their shape.
- */
+/** A warped box after its control point `index` is dragged from `start` to `pointer`, in document pixels; see `moveWarpHandle`. */
 export function moveWarpPoint(box: BoxState & { warp: readonly Point[] }, index: number, start: Point, pointer: Point) {
-  const dx = pointer.x - start.x,
-    dy = pointer.y - start.y;
-  const side = warpSide(box.warp);
-  const column = index % side,
-    row = Math.floor(index / side);
-  const moved = new Set([index]);
-  if (column % 3 === 0 && row % 3 === 0) {
-    for (const [x, y] of [
-      [column - 1, row],
-      [column + 1, row],
-      [column, row - 1],
-      [column, row + 1]
-    ] as const) {
-      if (x >= 0 && x < side && y >= 0 && y < side) {
-        moved.add(y * side + x);
-      }
-    }
-  }
-
-  return {
-    ...box,
-    warp: box.warp.map((point, at) => (moved.has(at) ? { x: point.x + dx, y: point.y + dy } : point))
-  };
+  return { ...box, warp: moveWarpHandle(box.warp, index, { x: pointer.x - start.x, y: pointer.y - start.y }) };
 }
 
 /**

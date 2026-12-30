@@ -2,7 +2,7 @@
 export { alignedAtLeast, alignments, movedBeside, orderSteps, type Alignment, type OrderStep } from './arrangeShapes';
 export { areaPath, areaShape, bandArea, combinations, evenOddArea, lineOf, openLineOf, withSmooth, type Combination } from './combineShapes';
 export * from './createShapes';
-export { outlinedParts, type Outlined } from './outlineShapes';
+export { outlined, outlinedParts, type Outlined } from './outlineShapes';
 export * from './ShapeBar';
 export * from './ShapeOverlay';
 export * from './ShapeSwatch';

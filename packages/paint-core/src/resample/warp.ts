@@ -187,6 +187,31 @@ export function bendWarp(warp: Warp, at: Point, delta: Point): Point[] {
   return result;
 }
 
+/**
+ * The warp with its control point `index` moved by `delta`. An anchor, where patches meet (every third point), takes the
+ * handle points next to it along, as Photoshop's Warp does, so the curves through it keep their shape.
+ */
+export function moveWarpHandle(warp: Warp, index: number, delta: Point): Point[] {
+  const side = warpSide(warp);
+  const column = index % side,
+    row = Math.floor(index / side);
+  const moved = new Set([index]);
+  if (column % 3 === 0 && row % 3 === 0) {
+    for (const [x, y] of [
+      [column - 1, row],
+      [column + 1, row],
+      [column, row - 1],
+      [column, row + 1]
+    ] as const) {
+      if (x >= 0 && x < side && y >= 0 && y < side) {
+        moved.add(y * side + x);
+      }
+    }
+  }
+
+  return warp.map((point, at) => (moved.has(at) ? { x: point.x + delta.x, y: point.y + delta.y } : point));
+}
+
 /** The warp's control points as `[x0, y0, x1, y1, …]`, as `FloatingPixels.warp` takes them. */
 export function warpNumbers(warp: Warp): number[] {
   return warp.flatMap(({ x, y }) => [x, y]);

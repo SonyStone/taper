@@ -16,8 +16,8 @@ import { z } from 'zod';
  * that keeps its id keeps its place. `insert` puts one at a place among the others, counted from the bottom.
  * `order` puts all shapes of a layer in the order of `ids`, bottom to top.
  * `split` puts several shapes in the place of each of some others.
- * `look` changes how a layer shows its shapes (see `ShapeLook`). `preview` shows shapes changed without changing the
- * drawing, until `put` keeps them or `cancel` drops them. Runs in the drawing engine's realm.
+ * `look` changes how a layer shows its shapes (see `ShapeLook`). `preview` shows shapes changed, or `parts` in place of
+ * some, without changing the drawing, until `put` or `split` keeps them or `cancel` drops them. Runs in the drawing engine's realm.
  *
  * A type layer of an opened Photoshop document is a vector layer whose one shape it does not have yet: `put` gives it
  * that, in place of the pixels Photoshop drew.
@@ -43,7 +43,7 @@ export const vectorEdit = defineDocumentEdit({
       }
       case 'preview': {
         const layer = shapedLayer(context, command.layerId);
-        const next = replaced(layer, command.shapes);
+        const next = divided(replaced(layer, command.shapes), command.parts ?? []);
         if (drawsShapes(layer) && !layer.original) {
           context.state.set({});
           context.preview.showShapes(layer.id, next);
@@ -160,8 +160,9 @@ export const vectorEdit = defineDocumentEdit({
       }
       case 'split': {
         const layer = shapedLayer(context, command.layerId);
-        const parts = new Map(command.parts.map(({ id, shapes }) => [id, shapes]));
-        const next = layer.shapes.flatMap((shape) => parts.get(shape.id) ?? [shape]);
+        const next = divided(layer.shapes, command.parts);
+        context.state.set(undefined);
+        context.preview.clear();
         if (next.length > maxShapes) {
           throw new Error('A layer has room for 5,000 shapes. Choose fewer at a time.');
         }
@@ -181,13 +182,15 @@ export const vectorEdit = defineDocumentEdit({
 export type VectorCommand = z.infer<typeof vectorCommandSchema>;
 
 const finite = z.number().finite();
+/** Shapes that take the place of the one called `id`. */
+const parts = z.array(z.object({ id: z.string(), shapes: z.array(vectorShapeSchema) })).min(1).max(maxShapes);
 const placement = z.tuple([finite, finite, finite, finite, finite, finite]);
 
 /** What {@link vectorEdit} takes. */
 export const vectorCommandSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('add'), shape: vectorShapeSchema, /** What a new layer is called. */ name: z.string().max(200) }),
   z.object({ action: z.literal('add-layer'), shapes: z.array(vectorShapeSchema).min(1).max(5_000), name: z.string().max(200) }),
-  z.object({ action: z.literal('preview'), layerId: z.string(), shapes: z.array(vectorShapeSchema) }),
+  z.object({ action: z.literal('preview'), layerId: z.string(), shapes: z.array(vectorShapeSchema), parts: parts.optional() }),
   /** Shows the strokes `ids` of a layer of them as `matrix` puts them together, or `place` keeps that. They get as thick as they get large. */
   z.object({ action: z.literal('show-placed'), layerId: z.string(), ids: z.array(z.string()).max(maxShapes), matrix: placement }),
   z.object({ action: z.literal('place'), layerId: z.string(), ids: z.array(z.string()).max(maxShapes), matrix: placement }),
@@ -198,10 +201,7 @@ export const vectorCommandSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('replace'), layerId: z.string(), ids: z.array(z.string()), shapes: z.array(vectorShapeSchema) }),
   z.object({ action: z.literal('insert'), layerId: z.string(), place: z.number().int().nonnegative(), shape: vectorShapeSchema }),
   z.object({ action: z.literal('order'), layerId: z.string(), ids: z.array(z.string()).max(5_000) }),
-  z.object({
-    action: z.literal('split'), layerId: z.string(),
-    parts: z.array(z.object({ id: z.string(), shapes: z.array(vectorShapeSchema) })).min(1).max(maxShapes)
-  }),
+  z.object({ action: z.literal('split'), layerId: z.string(), parts }),
   z.object({ action: z.literal('look'), layerId: z.string(), pixels: z.boolean(), hard: z.boolean() }),
   z.object({ action: z.literal('remove'), layerId: z.string(), ids: z.array(z.string()) })
 ]);
@@ -252,6 +252,12 @@ function replaced(layer: VectorLayer, shapes: readonly VectorShape[]) {
 
   const byId = new Map(shapes.map((shape) => [shape.id, shape]));
   return layer.shapes.map((shape) => byId.get(shape.id) ?? shape);
+}
+
+/** `shapes` with those of `parts` in the places of the ones these name. */
+function divided(shapes: readonly VectorShape[], parts: readonly { id: string; shapes: readonly VectorShape[] }[]) {
+  const byId = new Map(parts.map(({ id, shapes }) => [id, shapes]));
+  return parts.length ? shapes.flatMap((shape) => byId.get(shape.id) ?? [shape]) : shapes;
 }
 
 /** The shapes to keep and the tiles that showing `next` on `layer` changes, each with what draws it. */

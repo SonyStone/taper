@@ -364,7 +364,7 @@ function boxMarks({ corners, center, handles, pivot }: ReturnType<typeof boxPoin
 }
 
 /** The bent surface with its grid, and its control points on the stems that join them to the anchors. */
-function warpMarks(warp: readonly Point[]): CanvasMark[] {
+export function warpMarks(warp: readonly Point[]): CanvasMark[] {
   const { outline, lines } = warpOutline(warp);
   const side = warpSide(warp);
   // Stems from each anchor, where patches meet, to the handle points beside it.

@@ -2,4 +2,5 @@
 export * from './createReshape';
 export * from './ReshapeControls';
 export * from './ReshapeOverlay';
+export { remakeLine } from './remakeLine';
 export { reshapeKinds, type ReshapeKind } from './rubLines';

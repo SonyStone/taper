@@ -12,7 +12,9 @@ import { maxStabilizerLevel } from '@taperpaint/core/strokeSettings';
 import { cornerKinds } from '@taperpaint/core/vectorCorners';
 import { maxShare, type LineWidth } from '../line-width';
 import type { ShapeGradient } from '../shape-gradient';
+import type { Bend } from '../bend';
 import type { Parallel } from '../parallel';
+import { maxWarpCells } from '../transform';
 import type { Pen } from '../pen';
 import type { Trace } from '../trace';
 import type { Pencil } from '../pencil';
@@ -32,6 +34,7 @@ export type ToolOperatorContext = {
   fill: Pick<ReturnType<typeof createFill>, 'update'>;
   gradient: Pick<ReturnType<typeof createGradient>, 'fillSelection' | 'update'>;
   shapes: Pick<Shapes, 'active' | 'pick' | 'update' | 'chosen' | 'remove' | 'duplicate' | 'deselect' | 'combine' | 'canOrder' | 'order' | 'align' | 'canTurnBox' | 'turnBox' | 'setSeveral' | 'canOutline' | 'outline'>;
+  bend: Pick<Bend, 'start' | 'setGrid' | 'finish' | 'release'> & { view: () => ReturnType<Bend['view']> };
   parallel: Pick<Parallel, 'start' | 'update' | 'finish' | 'release'> & { view: () => ReturnType<Parallel['view']> };
   trace: Pick<Trace, 'update' | 'finish' | 'release'> & {
     start: (id?: string) => Promise<void>; view: () => ReturnType<Trace['view']>; canStart: (id?: string) => boolean;
@@ -433,6 +436,38 @@ export function createToolOperators(): readonly AnyOperator<ToolOperatorContext>
       label: 'Drop the parallel outline',
       when: (s) => s.parallel.view() !== undefined,
       run: (s) => s.parallel.release()
+    }),
+    localOperator({
+      id: 'bend.start',
+      label: 'Bend shapes',
+      description: 'Shows a grid over the selected shapes, whose points bend them, until bend.finish keeps that or bend.release drops it. Boxes and letters become paths.',
+      when: (s) => s.shapes.chosen().some(({ stroke }) => !stroke?.brush),
+      run: (s) => {
+        s.shapes.update({ kind: 'select' });
+        s.chooseTool('shape');
+        return s.bend.start();
+      }
+    }),
+    localOperator({
+      id: 'bend.setGrid',
+      label: 'Set the grid that bends shapes',
+      description: 'Puts the grid on so many patches per side, which keeps its shape. In a finer one a point bends less of the shapes.',
+      params: z.object({ cells: z.number().int().min(1).max(maxWarpCells) }),
+      when: (s) => s.bend.view() !== undefined,
+      run: (s, { cells }) => s.bend.setGrid(cells)
+    }),
+    localOperator({
+      id: 'bend.finish',
+      label: 'Keep the bend',
+      description: 'Puts the shapes into the drawing as the grid bends them.',
+      when: (s) => s.bend.view() !== undefined,
+      run: async (s) => { await s.bend.finish(); }
+    }),
+    localOperator({
+      id: 'bend.release',
+      label: 'Drop the bend',
+      when: (s) => s.bend.view() !== undefined,
+      run: (s) => s.bend.release()
     }),
     localOperator({
       id: 'trace.start',

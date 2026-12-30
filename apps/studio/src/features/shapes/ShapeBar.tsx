@@ -61,6 +61,8 @@ export function ShapeBar(props: {
   onOutline: (what: Outlined) => void;
   /** Shows an outline beside the selected shapes, in place of this bar. */
   onParallel: () => void;
+  /** Bends the selected shapes by a grid; that of strokes would have to paint them again and again. */
+  onBend: () => void;
   onDuplicate: () => void;
   onRemove: () => void;
   children?: JSX.Element;
@@ -290,6 +292,11 @@ export function ShapeBar(props: {
         <button type="button" aria-label="Parallel outline" title="Parallel outline: a line around the shape, inside of it or beside a line" onClick={() => props.onParallel()}>
           <SketchIcon name="parallel" size={20} />
         </button>
+        <Show when={!props.look.strokes}>
+          <button type="button" aria-label="Bend" title="Bend the selected shapes together by a grid of points" onClick={() => props.onBend()}>
+            <SketchIcon name="warp" size={20} />
+          </button>
+        </Show>
         <button type="button" aria-label="Duplicate the shape" title="Duplicate" onClick={() => props.onDuplicate()}>
           <SketchIcon name="copy" size={20} />
         </button>

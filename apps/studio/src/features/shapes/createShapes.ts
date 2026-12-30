@@ -76,7 +76,7 @@ export function createShapes(options: {
   let kept: PlacedShapes | undefined;
   /** A preview the engine has not shown yet, and the one to show after it. */
   let showing = false;
-  let next: PlacedShapes | undefined;
+  let next: PlacedShapes | PlacedParts | undefined;
   /** Until the pen has rested long enough for brushes to go along strokes that show as lines, and the change those are of. */
   let resting: ReturnType<typeof setTimeout> | undefined;
   let painting: PlacedShapes | undefined;
@@ -217,6 +217,23 @@ export function createShapes(options: {
     putChanged: (changed: readonly VectorShape[]) => putAll(withChanged(changed)),
     /** Keeps a change of a shape. */
     put: ({ layerId, shape }: PlacedShape) => putAll({ layerId, shapes: [shape] }),
+    /** The layer of the selected shapes. */
+    layerOfChosen: () => chosen()?.layerId,
+    /** Shows shapes in the places of others of a layer without keeping them, until `putParts` or `revert`. */
+    showParts: (layerId: string, parts: PlacedParts['parts']) => request({ layerId, parts }),
+    /** Keeps shapes in the places of others of a layer and selects them. */
+    async putParts(layerId: string, parts: PlacedParts['parts']): Promise<OperationSettlement> {
+      stopPainting();
+      next = undefined;
+      const settled = await options.commit({ action: 'split', layerId, parts });
+      if (settled.status === 'committed') {
+        setSelection({ layerId, ids: parts.flatMap(({ shapes }) => shapes.map(({ id }) => id)) });
+      } else {
+        await options.preview({ action: 'cancel' });
+      }
+
+      return settled;
+    },
     /** Shows a shape over the canvas that no layer has yet, or stops that. */
     draw: (shape: VectorShape | undefined) => setDrawing(shape),
     /** Puts a new shape on the active vector layer, or on a new one called `name`, and selects it. */
@@ -602,8 +619,13 @@ export function createShapes(options: {
 
   /** Shows a change on the canvas: the outline at once, the pixels as fast as the engine draws them. */
   function showAll(change: PlacedShapes & { box?: VectorShape }) {
-    stopPainting();
     setDraft(change);
+    request(change);
+  }
+
+  /** Has the engine show `change` once it has shown the one before, unless another comes until then. */
+  function request(change: PlacedShapes | PlacedParts) {
+    stopPainting();
     next = change;
     if (!showing) {
       void showNext();
@@ -612,18 +634,18 @@ export function createShapes(options: {
 
   async function showNext() {
     showing = true;
-    let change: PlacedShapes | undefined;
+    let change: PlacedShapes | PlacedParts | undefined;
     try {
       while (next) {
         change = next;
         next = undefined;
-        await options.preview(placedTogether(change) ? { action: 'show-placed', ...placement(change) } : { action: 'preview', layerId: change.layerId, shapes: altered(change) });
+        await options.preview('parts' in change ? { action: 'preview', layerId: change.layerId, shapes: [], parts: change.parts } : placedTogether(change) ? { action: 'show-placed', ...placement(change) } : { action: 'preview', layerId: change.layerId, shapes: altered(change) });
       }
     } finally {
       showing = false;
     }
 
-    if (change && change === draft() && onStrokes() && !placedTogether(change) && altered(change).length > 1) {
+    if (change && !('parts' in change) && change === draft() && onStrokes() && !placedTogether(change) && altered(change).length > 1) {
       resting = setTimeout(paintLines, restMs, change);
     }
   }
@@ -802,6 +824,8 @@ const keepsSelection: ReadonlySet<ShapeSettings['kind']> = new Set(['select', 'p
 
 /** A shape and the layer it is on. */
 export type PlacedShape = { layerId: string; shape: VectorShape };
+/** Shapes that take the places of others of a layer; see `split` of `vectorEdit`. */
+type PlacedParts = { layerId: string; parts: { id: string; shapes: VectorShape[] }[] };
 /** Some shapes of a layer, bottom to top. */
 type PlacedShapes = { layerId: string; shapes: readonly VectorShape[]; /** What put all of them elsewhere together, if that is all that changed. */ by?: ShapeMatrix };
 

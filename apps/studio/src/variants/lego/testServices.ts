@@ -261,6 +261,7 @@ export function createTestServices() {
     },
     strokeBrushes: { use: vi.fn() },
     trace: { view: () => undefined, canStart: () => false, start: vi.fn(), update: vi.fn(), finish: vi.fn(), release: vi.fn() },
+    bend: { view: () => undefined, start: vi.fn(), setGrid: vi.fn(), finish: vi.fn(), release: vi.fn() },
     parallel: { view: () => undefined, start: vi.fn(), update: vi.fn(), finish: vi.fn(), release: vi.fn() },
     pencil: { setCuts: vi.fn() },
     reshape: { setKind: vi.fn() },

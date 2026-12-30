@@ -46,6 +46,7 @@ import type { SessionTools } from './createSessionTools';
  * 10. `gradient` — Active gradient tool claims non-Alt pen/mouse contacts for gradient drags.
  * 11. `text` — Active text tool, or text being written with the shape tool, claims non-Alt pen/mouse contacts to write.
  * 12. `parallel` — An outline that shows beside shapes claims non-Alt pen/mouse contacts, which lead it.
+ *     So does a grid that bends shapes, `bend`, for its points.
  * 13. `pen` — The pen of the shape tool claims non-Alt pen/mouse contacts to place, pick and move points.
  * 14. `pencil` — The pencil of the shape tool claims non-Alt pen/mouse contacts to draw and cut lines.
  * 15. `line-width` — The widths of the shape tool claim non-Alt pen/mouse contacts to change a line's width.
@@ -68,6 +69,7 @@ export function createSessionCanvasRouter(actions: {
   fill: CanvasAction;
   gradient: CanvasAction;
   text: CanvasAction;
+  bend: CanvasAction;
   parallel: CanvasAction;
   pen: CanvasAction;
   pencil: CanvasAction;
@@ -134,6 +136,11 @@ export function createSessionCanvasRouter(actions: {
       action: admitted(actions.text, { modal: 'edit' })
     },
     {
+      id: 'bend',
+      priority: 'a grid over shapes is dragged by its points until the bend is kept or dropped',
+      action: admitted(actions.bend, { modal: 'edit' })
+    },
+    {
       id: 'parallel',
       priority: 'an outline beside shapes is led by drags until it is kept or dropped',
       action: admitted(actions.parallel, { modal: 'edit' })
@@ -198,6 +205,7 @@ export type SessionCanvasRouteId =
   | 'fill'
   | 'gradient'
   | 'text'
+  | 'bend'
   | 'parallel'
   | 'pen'
   | 'pencil'
@@ -222,7 +230,7 @@ export function createCanvasInput(options: {
   localUndo: Pick<LocalUndo, 'canvasAction'>;
   toolset: Pick<
     SessionTools,
-    'uploads' | 'colorPicker' | 'layerPicker' | 'hiddenLayer' | 'mixer' | 'fill' | 'gradient' | 'shapes' | 'trace' | 'parallel' | 'pen' | 'pencil' | 'lineWidth' | 'reshape' | 'shapeGradient' | 'areas' | 'text' | 'brushAdjust' | 'quickShape'
+    'uploads' | 'colorPicker' | 'layerPicker' | 'hiddenLayer' | 'mixer' | 'fill' | 'gradient' | 'shapes' | 'trace' | 'bend' | 'parallel' | 'pen' | 'pencil' | 'lineWidth' | 'reshape' | 'shapeGradient' | 'areas' | 'text' | 'brushAdjust' | 'quickShape'
   >;
   guards: Pick<DeviceGuards, 'warmup' | 'inkTrail'>;
   developer: Pick<ReturnType<typeof createDeveloperSettings>, 'showPenCursor' | 'markRawReceived' | 'predictStrokes'>;
@@ -315,6 +323,7 @@ export function createCanvasInput(options: {
         fill: toolset.fill.canvasAction,
         gradient: toolset.gradient.canvasAction,
         text: toolset.text.canvasAction,
+        bend: toolset.bend.canvasAction,
         parallel: toolset.parallel.canvasAction,
         pen: toolset.pen.canvasAction,
         pencil: toolset.pencil.canvasAction,

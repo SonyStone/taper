@@ -17,7 +17,7 @@ export function toolControls(
   toolset: SessionTools, operators: Dispatcher
 ) {
   const {
-    uploads, mixer, brushAdjust, colorPicker, layerPicker, fill, gradient, shapes, trace, parallel, pen, pencil, lineWidth, reshape, shapeGradient, areas, text, quickShape, recentPresets,
+    uploads, mixer, brushAdjust, colorPicker, layerPicker, fill, gradient, shapes, trace, bend, parallel, pen, pencil, lineWidth, reshape, shapeGradient, areas, text, quickShape, recentPresets,
     canChangeBrush, selectionTool, paintsWithBrush, supportsSymmetry, masksWithBrush
   } = toolset;
 
@@ -54,6 +54,7 @@ export function toolControls(
     /** Shapes made of a picture; its commands go through the session's. */
     trace: sessionView(trace, 'view', 'update', 'canStart'),
     /** Outlines beside the selected shapes; its commands go through the session's. */
+    bend: sessionView(bend, 'view'),
     parallel: sessionView(parallel, 'view', 'update'),
     /** The pen of the shape tool; its commands go through the session's. */
     pen: sessionView(pen, 'view', 'works', 'drawing', 'picked', 'slides', 'cleaning', 'setCleaning', 'corner', 'revert'),

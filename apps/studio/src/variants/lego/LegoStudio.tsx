@@ -20,6 +20,7 @@ import { path } from '../../features/properties';
 import { RecordingControls } from '../../features/recording';
 import { SelectionActions } from '../../features/selection';
 import { LineWidthControls } from '../../features/line-width';
+import { BendBar } from '../../features/bend';
 import { ParallelBar } from '../../features/parallel';
 import { TraceBar } from '../../features/trace';
 import { PencilControls } from '../../features/pencil';
@@ -661,6 +662,17 @@ export function LegoStudio(
                   />
                 )}
               </Show>
+              <Show when={!editing() && !session.tools.trace.view() && session.tools.bend.view()}>
+                {(view) => (
+                  <BendBar
+                    view={view()}
+                    area={actionArea()}
+                    onGrid={(cells) => void services.operators.dispatch('bend.setGrid', { cells }, { source: 'session' })}
+                    onKeep={() => void services.operators.dispatch('bend.finish', undefined, { source: 'session' })}
+                    onDrop={() => void services.operators.dispatch('bend.release', undefined, { source: 'session' })}
+                  />
+                )}
+              </Show>
               <Show when={!editing() && !session.tools.trace.view() && session.tools.parallel.view()}>
                 {(view) => (
                   <ParallelBar
@@ -674,7 +686,7 @@ export function LegoStudio(
                   />
                 )}
               </Show>
-              <Show when={placesShapes(session.tools.tool()) && !session.canvas.transform.active() && !editing() && !session.tools.parallel.view() && !session.tools.trace.view()}>
+              <Show when={placesShapes(session.tools.tool()) && !session.canvas.transform.active() && !editing() && !session.tools.parallel.view() && !session.tools.bend.view() && !session.tools.trace.view()}>
                 <ShapeBar
                   ref={setShapeBar}
                   label={session.tools.tool() === 'text' ? 'Text' : 'Shapes'}
@@ -713,6 +725,7 @@ export function LegoStudio(
                   canOutline={session.tools.shapes.canOutline}
                   onOutline={(of) => void services.operators.dispatch('shape.makePaths', { of }, { source: 'session' })}
                   onParallel={() => void services.operators.dispatch('parallel.start', undefined, { source: 'session' })}
+                  onBend={() => void services.operators.dispatch('bend.start', undefined, { source: 'session' })}
                   onDuplicate={() => void services.operators.dispatch('shape.duplicate', undefined, { source: 'session' })}
                   onRemove={() => void services.operators.dispatch('shape.delete', undefined, { source: 'session' })}
                 >

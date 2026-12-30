@@ -71,6 +71,7 @@ function mount(options: { layers: VectorLayerView[]; active: string; use?: AreaU
   const [chosen, setChosen] = createSignal<readonly string[]>([]);
   const [hovered, setHovered] = createSignal<Point>();
   const commit = vi.fn(async (_: VectorCommand) => ({ status: 'committed' as const }));
+  const divide = vi.fn(divideHere);
   const choose = vi.fn();
   const areas = createRoot((stop) => {
     dispose = stop;
@@ -82,13 +83,15 @@ function mount(options: { layers: VectorLayerView[]; active: string; use?: AreaU
         choose,
         canvasAction: { enabled: () => true }
       },
-      layers, activeLayer: () => options.active, color: () => '#112233', hovered, scale: () => 1, canEdit: () => true, commit, divide: divideHere,
+      layers, activeLayer: () => options.active, color: () => '#112233', hovered, scale: () => 1, canEdit: () => true, commit, divide,
       onError: (error) => { throw new Error(error.kind, { cause: error }); }
     });
   });
   flush();
+  /** Once the areas looked for are found, and all that waited for them has run. */
   const known = async () => {
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await Promise.all(divide.mock.results.map(({ value }) => value));
+    await new Promise((resolve) => setTimeout(resolve));
     flush();
   };
   const press = (...way: Point[]) => {

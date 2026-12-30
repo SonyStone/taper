@@ -1,10 +1,11 @@
-import { blendModes, isBasicBlend } from '@taperpaint/gpu/blendModes';
+import { blendModes } from '@taperpaint/gpu/blendModes';
 import type { RendererToolState } from '@taperpaint/abr-paint/gpu/toolState';
 import { z } from 'zod';
 import { adjustmentSettingsSchema } from './adjustments';
 import { layerEffectSchema } from './layerEffects';
 import { TILE_SIZE } from './brush';
 import type { Camera } from './camera';
+import { checkFormat, formatOf, namedVersion } from './drawingFormat';
 import { checkFrames, layerFrameSchema, MAX_FRAMES } from './frame';
 import {
   checkMasks,
@@ -26,7 +27,7 @@ import { packTile, unpackTile, type TileData, type TileReference } from './tileP
 import type { BrushImage } from './brushImages';
 import { pieceCount, type PictureFile, type SmartContents } from './smartObject';
 import { psdTextSchema } from './psdText';
-import { hasArt, hasDashes, hasGradient, hasOwnFinish, hasOwnFont, hasOwnWidths, isMixedText, isSpacedText, isTextOnLine, hasSoftEdges, vectorShapesSchema } from './vectorShapes';
+import { vectorShapesSchema } from './vectorShapes';
 
 /**
  * Versioned on-disk format. Tile pixels remain premultiplied; no lossy image conversion occurs. Versions 1 and 2 are
@@ -102,6 +103,9 @@ import { hasArt, hasDashes, hasGradient, hasOwnFinish, hasOwnFont, hasOwnWidths,
  *
  * Version 25 has the shape of version 24 with shapes that have soft edges, written only for a drawing with some, in
  * itself or in what smart objects hold.
+ *
+ * Version 26 has the shape of version 25 with `needs`, the names of everything in the drawing that came after it. What is
+ * new from now on gets a name there and no version of its own; see `formatOf`, which chooses the version.
  */
 export type SavedDocument = ReturnType<typeof snapshotDocument>;
 
@@ -125,44 +129,11 @@ export function snapshotDocument(
   /** The contents that are open, the outermost first, each in a smart object of the one before; the rest is the drawing. */
   opened: readonly { open: OpenContents; contents: SmartContents }[] = []
 ) {
-  const clipsToFolder = [...clipBases(nodes).values()].some((base) => base.kind === 'group');
   const masked = nodes.some((node) => node.mask);
-  const bases = [...clipBases(nodes).values()];
-  const blendsAnew =
-    !!psdSource ||
-    bases.some(blendsWithClipped) ||
-    nodes.some(
-      (node) =>
-        (node.fill ?? 1) < 1 ||
-        node.alphaFills ||
-        node.effects?.length ||
-        node.psd ||
-        (node.kind !== 'group' && node.adjustment) ||
-        (node.blend !== 'pass-through' && !isBasicBlend(blendModes.indexOf(node.blend)))
-    );
-  const framed = nodes.some((node) => node.kind === 'group' && node.frame);
-  const drawn = nodes.some((node) => node.kind !== 'group' && node.shapes);
-  const written = nodes.some((node) => node.kind !== 'group' && node.shapes?.some(({ geometry }) => geometry.kind === 'text'));
-  const spaced = nodes.some((node) => node.kind !== 'group' && node.shapes?.some(isSpacedText));
-  const mixed = nodes.some((node) => node.kind !== 'group' && node.shapes?.some(isMixedText));
-  const lettered = nodes.some((node) => node.kind !== 'group' && node.shapes?.some(hasOwnFont));
-  const finished = nodes.some((node) => node.kind !== 'group' && node.shapes?.some(hasOwnFinish));
-  const tapered = nodes.some((node) => node.kind !== 'group' && node.shapes?.some(hasOwnWidths));
-  const dashed = nodes.some((node) => node.kind !== 'group' && node.shapes?.some(hasDashes));
-  const bent = nodes.some((node) => node.kind !== 'group' && node.shapes?.some(isTextOnLine));
-  const looked = nodes.some((node) => node.kind !== 'group' && node.shapeLook);
-  const brushed = nodes.some((node) => node.kind !== 'group' && node.strokes);
   const images = [...brushImages].map(([id, image]) => ({ id, ...image }));
-  const smart = nodes.some((node) => node.kind !== 'group' && node.smartObject);
-  const linked = nodes.some((node) => node.kind !== 'group' && node.smartObject?.linked);
   const files = [...pictures].map(([id, { contents, ...picture }]) => ({ id, ...picture, ...(contents && { contents: savedContents(contents) }) }));
-  const layered = opened.length > 0 || files.some(({ contents }) => contents);
-  const every = [nodes, ...opened.map(({ contents }) => contents.nodes), ...[...pictures.values()].map(({ contents }) => contents?.nodes ?? [])];
-  const soft = every.flat().some((node) => node.kind !== 'group' && node.shapes?.some(hasSoftEdges));
-  const ornate = every.flat().some((node) => node.kind !== 'group' && node.shapes?.some(hasArt));
-  const shaded = nodes.some((node) => node.kind !== 'group' && node.shapes?.some(hasGradient));
   return {
-    version: (soft ? 25 : ornate ? 24 : layered ? 23 : bent ? 22 : linked ? 21 : smart || files.length ? 20 : dashed ? 19 : brushed ? 18 : shaded ? 17 : looked ? 16 : tapered ? 15 : finished ? 14 : spaced ? 13 : mixed ? 12 : lettered ? 11 : written ? 10 : drawn ? 9 : framed ? 8 : blendsAnew ? 7 : masked ? 6 : clipsToFolder ? 5 : 4) as 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25,
+    ...formatOf({ nodes, psdSource, pictures, opened }),
     ...(psdIdentity ? { psdIdentity: structuredClone(psdIdentity) } : {}),
     tileSize: TILE_SIZE,
     activeId,
@@ -318,6 +289,7 @@ export function restoreDocument(
   /** The contents that were open, the outermost first; see `snapshotDocument`. */
   opened?: { layerId: string; camera: Camera; changed?: true; contents: SmartContents }[];
 } {
+  checkFormat((value ?? {}) as { version?: unknown; needs?: unknown });
   const parsed = savedSchema.parse(value);
   if (
     new Set(parsed.layers.map((l) => l.id)).size !== parsed.layers.length ||
@@ -779,7 +751,8 @@ const savedSchema = z.union([
   }),
   z.object({
     ...savedFields,
-    version: z.union([z.literal(6), z.literal(7), z.literal(8), z.literal(9), z.literal(10), z.literal(11), z.literal(12), z.literal(13), z.literal(14), z.literal(15), z.literal(16), z.literal(17), z.literal(18), z.literal(19), z.literal(20), z.literal(21), z.literal(22), z.literal(23), z.literal(24), z.literal(25)]),
+    version: z.number().int().min(6).max(namedVersion),
+    needs: z.array(z.string()).optional(),
     activeMask: z.boolean().optional(),
     psdSource: psdSourceSchema.optional(),
     brushImages: z

@@ -1,6 +1,7 @@
 import type { PaintStorage } from '../composition/contracts';
 import { lockStorage, lockedStorage } from '../storageLock';
 import type { EngineHandoff, snapshotDocument } from '../storage';
+import { readPaintFile } from '../paintFile';
 import { readPsdFile } from '../psdFile';
 import type { TileData } from '../tilePixels';
 import { storeLayerPages } from '../virtualPages';
@@ -153,8 +154,17 @@ export function stagePsd(runtime: Pick<RuntimeState, 'allocateId' | 'save' | 'vi
   const { overviews } = requireStore(runtime);
   return readPsdFile(
     file, runtime.view.size, (pixels) => stage(runtime, pixels), runtime.allocateId,
-    (layer, pixels) => storeLayerPages(layer, pixels, overviews)
+    (layer, pixels) => storeLayerPages(layer, async (_tile, key) => pixels.get(key)!, overviews)
   );
+}
+
+/**
+ * Reads a Paint file into storage, with those pages too. They are made of the tiles of a layer right after these came in,
+ * while storage still has them in memory.
+ */
+export function stagePaint(runtime: Pick<RuntimeState, 'save'>, file: Blob) {
+  const { overviews, read } = requireStore(runtime);
+  return readPaintFile(file, (pixels) => stage(runtime, pixels), (layer) => storeLayerPages(layer, read, overviews));
 }
 
 /** Supplies a tile version's bytes from local memory or storage. */

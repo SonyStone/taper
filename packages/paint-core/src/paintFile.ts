@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { packMaskTile, unpackMaskTile } from './layerMask';
-import type { DocumentNode } from './document';
+import { drawsShapes, type DocumentNode, type Layer } from './document';
 import type { SmartContents } from './smartObject';
 import { bytesAsText, decodeDocument, restoreDocument, type SavedDocument } from './storage';
 import { compressTile, restoreTile } from './tileCodec';
@@ -137,11 +137,13 @@ export async function writePaintFile(
 /**
  * Reads a drawing of any version, one tile at a time, validating everything before the caller replaces the drawing.
  * `capture` may page validated pixels to disk; a tile shared by several layers is captured once and shared again.
+ * `onLayer` gets every layer that shows from its tiles once these are captured, before the next.
  * Older binary and JSON files remain readable.
  */
 export async function readPaintFile(
   file: Blob,
-  capture: (pixels: Uint8Array) => Promise<TileData> = async (pixels) => pixels
+  capture: (pixels: Uint8Array) => Promise<TileData> = async (pixels) => pixels,
+  onLayer?: (layer: Layer) => Promise<void>
 ): Promise<ReturnType<typeof restoreDocument>> {
   const prefix = new Uint8Array(await file.slice(0, 12).arrayBuffer());
   for (const [version, magic] of [
@@ -170,7 +172,7 @@ export async function readPaintFile(
     [26, MAGIC_V26]
   ] as const) {
     if (magic.every((byte, index) => prefix[index] === byte)) {
-      return readIndexed(file, version, capture);
+      return readIndexed(file, version, capture, onLayer);
     }
   }
 
@@ -206,7 +208,7 @@ export async function readPaintFile(
  * 4 metadata is a flat version 3 document, version 5 a version 4 one with folders, version 6 a version 5 one and
  * so on up to version 26, a version 25 one. A tile is validated as the plane that lists it, pixels or coverage.
  */
-async function readIndexed(file: Blob, version: 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26, capture: (pixels: Uint8Array) => Promise<TileData>) {
+async function readIndexed(file: Blob, version: 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26, capture: (pixels: Uint8Array) => Promise<TileData>, onLayer?: (layer: Layer) => Promise<void>) {
   if (file.size < MAGIC_V4.byteLength + TRAILER_BYTES) throw new Error('Truncated drawing.');
   const trailer = new DataView(await file.slice(file.size - TRAILER_BYTES).arrayBuffer());
   const end = new Uint8Array(trailer.buffer, 12, 4);
@@ -266,12 +268,16 @@ async function readIndexed(file: Blob, version: 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 
     return pixels;
   };
   /** Fills in `nodes`. Restoring puts them in canonical order, so the index is matched by id, which it has checked are unique. */
-  const loadNodes = async (nodes: readonly DocumentNode[], layers: readonly IndexedLayer[]) => {
+  const loadNodes = async (nodes: readonly DocumentNode[], layers: readonly IndexedLayer[], onLayer?: (layer: Layer) => Promise<void>) => {
     const tilesOf = new Map(layers.map((layer) => [layer.id, layer]));
     for (const node of nodes) {
       const listed = tilesOf.get(node.id)!;
       if (node.kind !== 'group') {
         for (const { key, tile } of listed.tiles ?? []) node.tiles.set(key, await load(tile, 'pixels'));
+        // What is drawn from its shapes is shown without its pixels.
+        if (node.tiles.size && !drawsShapes(node)) {
+          await onLayer?.(node);
+        }
       }
 
       if (node.mask) {
@@ -296,7 +302,7 @@ async function readIndexed(file: Blob, version: 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 
     await loadNodes(contents.nodes, listed.layers);
     return { ...contents, ...(contents.psdSource && { psdSource: await loadCut(contents.psdSource, listed.psdSource!.pieces) }) };
   };
-  await loadNodes(drawing.nodes, indexed.layers);
+  await loadNodes(drawing.nodes, indexed.layers, onLayer);
   if (drawing.psdSource) {
     drawing.psdSource = await loadCut(drawing.psdSource, psdSource!.pieces);
   }

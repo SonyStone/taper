@@ -5,7 +5,7 @@ import type { DocumentNode, Layer } from '../document';
 import { frameContents } from '../frame';
 import type { DocumentRect } from '../layersInView';
 import { shownLayers, subtreeIds } from '../layerTree';
-import { readPaintFile, writePaintFile } from '../paintFile';
+import { writePaintFile } from '../paintFile';
 import { artboardNodes, hasArtboards, isPsdFile, psdRecords, writePsdFile, type PsdOpened } from '../psdFile';
 import { emptySelection } from '../selectionMask';
 import { separateTexts } from '../psdTextLayers';
@@ -18,7 +18,7 @@ import { reset, withoutPreview } from './editService';
 import { finishOwnEffects, type CoverageRuntime } from './effectService';
 import { dirtyDocumentLayers } from './receiptDocument';
 import { changeSelection } from './selectionService';
-import { beginImport, endImport, liveTiles, stage, stagePsd } from './storageService';
+import { beginImport, endImport, liveTiles, stagePaint, stagePsd } from './storageService';
 import { requireStore, type RuntimeState } from './runtimeState';
 
 type DownloadRuntime = Pick<RuntimeState, 'document' | 'post' | 'save' | 'transactions' | 'view'>;
@@ -297,7 +297,7 @@ export async function importDrawing(runtime: ImportRuntime, command: Command<'im
       'file' in command
         ? (await isPsdFile(command.file))
           ? await stagePsd(runtime, command.file)
-          : await readPaintFile(command.file, (pixels) => stage(runtime, pixels))
+          : await stagePaint(runtime, command.file)
         : decodeDocument(command.text);
     await requireStore(runtime).flush();
     // The opened drawing is not the one kept in a folder, if any.

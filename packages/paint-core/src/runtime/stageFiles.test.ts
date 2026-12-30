@@ -1,14 +1,18 @@
 import 'fake-indexeddb/auto';
 import { expect, it } from 'vitest';
+import { defaultCamera } from '../camera';
 import type { Layer } from '../document';
+import { writePaintFile } from '../paintFile';
 import { writePsdFile } from '../psdFile';
+import { snapshotDocument } from '../storage';
+import type { TileData } from '../tilePixels';
 import { createTileStore } from '../tileStore';
 import { createVirtualPages } from '../virtualPages';
-import { stagePsd } from './storageService';
+import { stagePaint, stagePsd } from './storageService';
 
-it('makes the pages that show an opened Photoshop document small, so that no tile is read back for them', async () => {
-  // Nothing stays in RAM: whatever is not at hand is read, and counted.
-  const store = await createTileStore('stage-psd', 0);
+it.each(['psd', 'paint'])('makes the small pages of a %s file as it is opened, so that no tile is read back for them', async (kind) => {
+  // Without RAM whatever is not at hand is read, and counted. A Paint file has the tiles of a layer in it for a moment.
+  const store = await createTileStore(`stage-${kind}`, kind === 'psd' ? 0 : 16 * 1048576);
   const drawn = (id: string, seed: number): Layer => ({
     id, name: id, visible: true, opacity: 1, blend: 'normal',
     tiles: new Map(Array.from({ length: 12 }, (_, index) => {
@@ -16,9 +20,12 @@ it('makes the pages that show an opened Photoshop document small, so that no til
       return [`${index % 4},${Math.floor(index / 4)}`, tile];
     }))
   });
-  const file = await writePsdFile([drawn('a', 7), drawn('b', 13)], async (tile) => tile as Uint8Array);
+  const nodes = [drawn('a', 7), drawn('b', 13)];
+  const read = async (tile: TileData) => tile as Uint8Array;
   const runtime = { allocateId: () => crypto.randomUUID(), save: { tileStore: store }, view: { size: { width: 100, height: 100 } } };
-  const { layers } = await stagePsd(runtime as unknown as Parameters<typeof stagePsd>[0], file);
+  const { layers } = kind === 'psd'
+    ? await stagePsd(runtime as unknown as Parameters<typeof stagePsd>[0], await writePsdFile(nodes, read))
+    : await stagePaint(runtime as unknown as Parameters<typeof stagePaint>[0], await writePaintFile(snapshotDocument(nodes, 'a', defaultCamera()), read));
   await store.flush();
   expect(store.stats().reads).toBe(0);
 
@@ -34,10 +41,11 @@ it('makes the pages that show an opened Photoshop document small, so that no til
   }
 
   expect(store.stats().reads).toBe(0);
+  expect(shown.stats().builtPages).toBe(0);
   for (const [index, page] of pages.entries()) {
     expect(found[index]).toEqual(await anew.pagePixels(page));
   }
 
-  expect(store.stats().reads).toBeGreaterThan(0);
+  expect(anew.stats().builtPages).toBeGreaterThan(0);
   await store.close();
 });

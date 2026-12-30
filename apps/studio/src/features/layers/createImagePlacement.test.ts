@@ -28,17 +28,34 @@ it('places a pasted image and leaves text pastes and text fields alone', () => {
   expect(send).toHaveBeenCalledOnce();
 });
 
+it('opens a pasted Paint or Photoshop file, whatever type the system gives it', () => {
+  const { send, open } = setup(() => true);
+  const files = [
+    new File(['8BPS'], 'Poster.psd', { type: 'image/vnd.adobe.photoshop' }),
+    new File(['8BPS'], 'Poster.PSB'),
+    new File(['paint'], 'Sketch.paint')
+  ];
+  for (const file of files) {
+    expect(paste(window, [file]).defaultPrevented).toBe(true);
+    expect(open).toHaveBeenLastCalledWith(file);
+  }
+
+  expect(send).not.toHaveBeenCalled();
+});
+
 function setup(canPlace: () => boolean) {
   const send = vi.fn();
+  const open = vi.fn();
   createRoot((stop) => {
     dispose = stop;
     createImagePlacement({
       canPlace,
       place: send,
+      open,
       addFonts: () => undefined
     });
   });
-  return { send };
+  return { send, open };
 }
 
 /** Dispatches a paste of `files` at `target`; jsdom has no DataTransfer, so the clipboard data is a stand-in. */

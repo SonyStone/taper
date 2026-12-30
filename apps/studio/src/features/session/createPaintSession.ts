@@ -248,6 +248,7 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
       const id = (await pictures.viewIsEmpty()) ? 'file.openPicture' : 'file.placeImage';
       void operators.dispatch(id, { file }, { source: 'session' });
     },
+    open: (file) => void operators.dispatch('file.import', { file }, { source: 'session' }),
     // A font is brought to be written with.
     addFonts: async (files) => {
       try {

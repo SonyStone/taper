@@ -59,7 +59,7 @@ export function PaintEditor(props: {
 
 /**
  * The drawing workspace: the canvas filling it, with the session's input, and the overlays passed as children over
- * it. Its size is the view size. Dropped image files are placed on the drawing.
+ * it. Its size is the view size. Dropped image files are placed on the drawing; Paint and Photoshop files open.
  */
 export function PaintStage(props: {
   session: PaintSession;

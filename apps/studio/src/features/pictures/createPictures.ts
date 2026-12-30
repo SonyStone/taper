@@ -201,7 +201,12 @@ export type Pictures = ReturnType<typeof createPictures>;
 
 /** Whether `file` is a picture rather than a drawing: any image but a Photoshop document. */
 export function isPicture(file: File) {
-  return file.type.startsWith('image/') && !/photoshop/.test(file.type) && !/\.ps[db]$/i.test(file.name);
+  return file.type.startsWith('image/') && !isDrawing(file);
+}
+
+/** Whether `file` is a Paint file or a Photoshop document, which macOS calls an image and other systems may give no type. */
+export function isDrawing(file: File) {
+  return /photoshop/.test(file.type) || /\.(?:paint|ps[db])$/i.test(file.name);
 }
 
 /** Steps of half a picture to the right before one is laid over what is there. */

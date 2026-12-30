@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { dabTiles, defaultBrush, TILE_SIZE, type Dab } from '../brush';
 import type { BrushEngine } from '../composition/contracts';
 import type { BrushStroke } from '../lineStrokes';
-import { isRough, type TileData } from '../tilePixels';
+import { asRough, isRough, type TileData } from '../tilePixels';
 import type { VectorShape } from '../vectorShapes';
 import type { PrintJob } from '../gpu/strokePrints';
 import { createStrokeLayerState, paintStrokes } from './strokeLayerService';
-import { changeStrokes, refineStrokes, scheduleRefinement } from './strokeRefinement';
+import { changeStrokes, refineNear, refineStrokes, scheduleRefinement } from './strokeRefinement';
 import { prepareStrokes, setStrokesAtHand, sketchStrokes } from './strokeSketch';
 
 const { color: _color, size: _size, ...settings } = { ...defaultBrush(), mixing: 'classic' as const };
@@ -150,6 +150,7 @@ function mount(limit = 64, colors = false) {
       runtime.strokeLayers.refinement!.due = false;
       return { layer: { shapes: document.layers[0]!.shapes, tiles: document.layers[0]!.tiles }, taken, rough: runtime.strokeLayers.refinement!.rough };
     },
+    near: (at: { x: number; y: number }) => refineNear(runtime, at),
     paint: (before: Parameters<typeof paintStrokes>[1], next: readonly VectorShape[]) => paintStrokes(runtime, before, next),
     sketch: (before: Parameters<typeof paintStrokes>[1], next: readonly VectorShape[]) => sketchStrokes(runtime, before, next)
   };
@@ -387,6 +388,22 @@ describe('a layer of strokes', () => {
     expect(rough).toEqual([]);
     expect([...exact.tiles.values()].some(isRough)).toBe(false);
     expect(numbers(exact)).toEqual(numbers(changed(blank, await mount(64, true).paint(blank, exact.shapes))));
+  });
+
+  it('paints in full first what is around the pointer, without waiting for the strokes elsewhere', async () => {
+    const { refined, near } = mount(64, true);
+    // Two strokes over each other on each of the eight tiles that the view shows, all rough.
+    const shapes = Array.from({ length: 16 }, (_, index) => stroke(`${index}`, 'PbTl', [(index >> 2) - 2, (index >> 2) - 2], ((index >> 1) & 1) - 1, index + 1));
+    const { tiles } = changed(blank, await mount(64, true).paint(blank, shapes));
+    const rough = { shapes, tiles: new Map([...tiles].map(([key, tile]) => [key, asRough((tile as Uint8Array).slice())])) };
+    const exact = (layer: typeof rough) => [...layer.tiles].filter(([, tile]) => !isRough(tile)).map(([key]) => key).sort();
+    await refined(rough, 0);
+    near({ x: 250, y: 10 });
+    const { layer: some, taken } = await refined(rough, 9);
+    expect(taken).toBe(9);
+    expect(exact(some as typeof rough)).toEqual(['0,-1', '0,0', '1,-1', '1,0']);
+    const { layer: all } = await refined(some as typeof rough);
+    expect(exact(all as typeof rough)).toHaveLength(8);
   });
 
   it.each([1, 2, 3])('ends up as if painted from the start after any changes that did not wait for each other: %s', async (start) => {

@@ -167,6 +167,8 @@ export type PaintCommand =
    * named before; with none it lets go of what it painted for that.
    */
   | { type: 'strokes-at-hand'; layerId: string; ids: string[] }
+  /** Where the pointer is on the drawing, near which strokes that show only roughly are painted in full first. */
+  | { type: 'refine-near'; at: Point }
   /**
    * Replaces everything the current stroke painted with `samples`: the stroke's pixels so far are discarded and the
    * same layer, brush, engine, random seed and stroke decorations, such as symmetry, paint `samples` instead. They

@@ -98,6 +98,7 @@ const commandModalIntents = {
   'selection-view': 'view',
   marks: 'view',
   'strokes-at-hand': 'view',
+  'refine-near': 'view',
   debug: 'view',
   'live-tail': 'view',
   selection: documentOperations.selectionPixels.modal,

@@ -1,6 +1,7 @@
 import { errorMessage } from '@taperpaint/solid-gpu/errors';
 import { attempt, unwrapResult } from '../asyncResult';
 import { TILE_SIZE } from '../brush';
+import type { Point } from '../camera';
 import type { PaintStrokes } from '../composition/documentEdit';
 import type { Layer } from '../document';
 import { viewBounds } from '../layersInView';
@@ -26,6 +27,8 @@ export type Refinement = {
   of?: readonly VectorShape[]; tried: WeakSet<VectorShape>; failed: boolean;
   /** The strokes of it that were put elsewhere and followed since to know where they paint. */
   followed: Map<VectorShape, BrushStroke>;
+  /** Where the pointer was last. */
+  near?: Point;
 };
 
 type RefinementRuntime = StrokeLayerRuntime & Pick<RuntimeState, 'edit' | 'emit' | 'enqueue' | 'failure' | 'stroke' | 'view'>;
@@ -62,6 +65,13 @@ export async function changeStrokes(
   return { shapes, tiles: rough };
 }
 
+/** Has what is rough around `at` painted before the rest, from the next step on. */
+export function refineNear({ strokeLayers: { refinement } }: Pick<RefinementRuntime, 'strokeLayers'>, at: Point) {
+  if (refinement) {
+    refinement.near = at;
+  }
+}
+
 /** Has what is rough painted in full, in between other work. Called whenever that may have been held up or become needed. */
 export function scheduleRefinement({ document, enqueue, strokeLayers }: Pick<RefinementRuntime, 'document' | 'enqueue' | 'strokeLayers'>) {
   const own = strokeLayers.refinement ??= { revision: -1, rough: [], due: false, left: 0, most: 0, tried: new WeakSet(), failed: false, followed: new Map() };
@@ -79,7 +89,7 @@ export function scheduleRefinement({ document, enqueue, strokeLayers }: Pick<Ref
 
 /**
  * Takes one step towards painting in full what is rough, and enqueues itself for the next: it has the brush go along one
- * stroke, or lays those it needs on a few tiles, first where the view is. A pen, an undo or another change never waits for
+ * stroke, or lays those it needs on a few tiles, first where the pointer is and then in the rest of the view. A pen, an undo or another change never waits for
  * more than that; what became of the drawing is then what is painted.
  */
 export async function refineStrokes(runtime: RefinementRuntime) {
@@ -153,9 +163,16 @@ async function step(runtime: RefinementRuntime, own: Refinement): Promise<number
     const [x, y] = tileCoordinates(key).map((at) => at * TILE_SIZE) as [number, number];
     return x < left + width && x + TILE_SIZE > left && y < top + height && y + TILE_SIZE > top;
   });
+  const { x, y } = own.near && own.near.x >= left && own.near.x < left + width && own.near.y >= top && own.near.y < top + height ? own.near : view.camera;
+  const away = (key: string) => {
+    const [column, row] = tileCoordinates(key).map((at) => (at + 0.5) * TILE_SIZE) as [number, number];
+    return Math.hypot(column - x, row - y);
+  };
+  // Only the strokes that these few tiles need are waited for before they are done.
+  const batch = (seen.length ? seen : keys).toSorted((a, b) => away(a) - away(b)).slice(0, tilesAtOnce);
   const untried = (stroke: BrushStroke) => !own.tried.has(stroke);
   const all = (await unknownStrokes(runtime, strokes, keys)).filter(untried);
-  const next = seen.length ? (await unknownStrokes(runtime, strokes, seen)).find(untried) : all[0];
+  const next = (await unknownStrokes(runtime, strokes, batch)).find(untried);
   const leftNow = all.length + Math.ceil(keys.length / tilesAtOnce);
   if (next) {
     own.tried.add(next);
@@ -163,10 +180,9 @@ async function step(runtime: RefinementRuntime, own: Refinement): Promise<number
     return leftNow - 1;
   }
 
-  const batch = new Set((seen.length ? seen : keys).slice(0, tilesAtOnce));
   const exact = new Map([...layer.tiles].filter(([, tile]) => !isRough(tile)));
-  const tiles = await paintTiles(runtime, strokes, { altered: batch, affected: new Set(), before: { shapes, tiles: exact, known: exact } });
-  const settled = [...batch].map((key) => ({ key, from: layer.tiles.get(key)!, to: tiles.get(key) }));
+  const tiles = await paintTiles(runtime, strokes, { altered: new Set(batch), affected: new Set(), before: { shapes, tiles: exact, known: exact } });
+  const settled = batch.map((key) => ({ key, from: layer.tiles.get(key)!, to: tiles.get(key) }));
   document.settleTiles(layer.id, settled);
   runtime.emit({ captureCommit: true, statusChanged: true, saveDue: true, observersChanged: true });
   frame.renderer!.restore(settled.map(({ key, from, to }) => ({ layerId: layer.id, key, before: from, after: to })), document.layers);

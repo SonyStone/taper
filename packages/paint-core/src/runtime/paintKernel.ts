@@ -387,6 +387,7 @@ export function assemblePaintKernel(
         case 'selection-view': return selection.setView(runtime, command);
         case 'warm': return viewport.warmGpu(runtime);
         case 'strokes-at-hand': return strokeSketch.setStrokesAtHand(runtime, command);
+        case 'refine-near': return strokeRefinement.refineNear(runtime, command.at);
         case 'mask-overlay': return viewport.setMaskOverlay(runtime, command);
         case 'marks': return viewport.setMarks(runtime, command);
         case 'watch-regions': return viewport.watchRegions(runtime, command);
@@ -915,7 +916,7 @@ function layerActionTakesPixels({ type }: LayerAction): boolean {
 
 let nextRuntimeGeneration = 0;
 
-type ImmediateType = 'selection-view' | 'marks' | 'warm' | 'strokes-at-hand' | 'mask-overlay' | 'watch-regions' | 'diagnostics' | 'telemetry';
+type ImmediateType = 'selection-view' | 'marks' | 'warm' | 'strokes-at-hand' | 'refine-near' | 'mask-overlay' | 'watch-regions' | 'diagnostics' | 'telemetry';
 type QueuedType = Exclude<PaintRuntimeCommand, ObserverCommand>['type'];
 type QueuedHandlers = {
   [Type in Exclude<QueuedType, ImmediateType | 'debug-probe' | 'receipts'>]: (runtime: RuntimeState, command: Command<Type>, policy?: MutationPolicy) => void | Promise<void>;

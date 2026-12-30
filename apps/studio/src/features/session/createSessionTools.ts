@@ -37,7 +37,7 @@ import { createPencil } from '../pencil';
 import { createTrace, openTracer, traceEdit } from '../trace';
 import { createReshape } from '../reshape';
 import { createLineArt } from '../line-art';
-import { createStrokeBrushes, createStrokesAtHand, toolRefusal } from '../stroke-layers';
+import { createRefineNear, createStrokeBrushes, createStrokesAtHand, toolRefusal } from '../stroke-layers';
 import { createShapes, vectorEdit, vectorLayersOf, type VectorCommand } from '../shapes';
 import { createFonts } from '../fonts';
 import { createText, photoshopTexts } from '../text';
@@ -57,7 +57,7 @@ import type { createSessionWindows } from './createSessionWindows';
 export function createSessionTools(options: {
   engine: Pick<
     PaintEngine,
-    'ready' | 'send' | 'canEdit' | 'isDrawing' | 'isCommandBusy' | 'putResources' | 'runBrushCommand' | 'pickColor' | 'layersAt' | 'runEdit'
+    'ready' | 'refining' | 'send' | 'canEdit' | 'isDrawing' | 'isCommandBusy' | 'putResources' | 'runBrushCommand' | 'pickColor' | 'layersAt' | 'runEdit'
   > & { state: () => ReturnType<PaintEngine['state']> };
   camera: { camera: () => Camera; current: () => Camera };
   size: Accessor<ViewSize>;
@@ -219,6 +219,15 @@ export function createSessionTools(options: {
     scale: () => camera.camera().zoom,
     comb: () => shapes.settings().comb,
     canEdit: options.canStartEdit
+  });
+
+  createRefineNear({
+    refining: () => engine.refining() !== undefined,
+    pointer() {
+      const cursor = options.cursor();
+      return cursor && screenToWorld(cursor, camera.camera(), options.size());
+    },
+    send: (command) => void engine.send(command)
   });
 
   createStrokesAtHand({

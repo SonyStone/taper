@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { createDocument } from '@taperpaint/core/document';
 import { ok } from 'neverthrow';
-import { createRoot, createSignal, flush, untrack } from 'solid-js';
+import { createMemo, createRoot, createSignal, flush, untrack } from 'solid-js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { paintTools, toggleTools } from '../../shared/paintTools';
 import { createBrushTools } from '../brush';
@@ -44,6 +44,7 @@ function setup() {
     const sessionTools = createSessionTools({
       engine: {
         ready: () => true,
+        refining: createMemo(() => undefined),
         send: async () => ok(undefined),
         canEdit: () => true,
         isDrawing: () => false,

@@ -4,7 +4,7 @@ import type { Tagged } from './command';
 /** Ordered input and replaceable view updates. Observer subscriptions are registered streams. */
 export const inputStreamTags = {
   begin: true, samples: true, 'replace-stroke': true, end: true, cancel: true, view: true,
-  warm: true, 'selection-view': true, 'watch-regions': true, marks: true, 'strokes-at-hand': true
+  warm: true, 'selection-view': true, 'watch-regions': true, marks: true, 'strokes-at-hand': true, 'refine-near': true
 } as const satisfies Partial<Record<PaintRuntimeCommand['type'], true>>;
 
 export type ProtocolInputStream = Tagged<PaintRuntimeCommand, keyof typeof inputStreamTags> | ObserverCommand;

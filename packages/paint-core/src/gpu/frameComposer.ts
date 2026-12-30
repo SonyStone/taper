@@ -100,6 +100,8 @@ export function createFrameComposer(
     folderLevels: 0,
     /** Further composition textures the latest frame used, each a full view in rgba16float. */
     scratchTextures: 0,
+    /** Pixels the latest frame blended, those of every layer, folder and effect together. */
+    blendedPixels: 0,
     /** Lowest layers the latest frame took from the image an earlier one kept of them. */
     reusedLayers: 0,
     passTimings: undefined as PassTiming[] | undefined
@@ -259,6 +261,7 @@ export function createFrameComposer(
     stats.sourceTileDraws = 0;
     stats.folderLevels = 0;
     stats.scratchTextures = 0;
+    stats.blendedPixels = 0;
     stats.reusedLayers = 0;
     stats.viewportUpdate = { full: plan.full, pixels: region ? region.width * region.height : 0 };
 

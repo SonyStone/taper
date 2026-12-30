@@ -172,18 +172,39 @@ function takeFromExternrefTable0(idx) {
     wasm.__externref_table_dealloc(idx);
     return value;
 }
+
+function getArrayU8FromWasm0(ptr, len) {
+    ptr = ptr >>> 0;
+    return getUint8ArrayMemory0().subarray(ptr / 1, ptr / 1 + len);
+}
 /**
- * Resolves primary, secondary and pattern references in the Rust readable model.
- * @param {any} resources
- * @param {any} brush
- * @returns {any}
+ * Writes a selected, explicitly ordered library using Rust's composition rules.
+ * @param {any} input
+ * @returns {Uint8Array}
  */
-export function resolve_resources(resources, brush) {
-    const ret = wasm.resolve_resources(resources, brush);
-    if (ret[2]) {
-        throw takeFromExternrefTable0(ret[1]);
+export function compose_document(input) {
+    const ret = wasm.compose_document(input);
+    if (ret[3]) {
+        throw takeFromExternrefTable0(ret[2]);
     }
-    return takeFromExternrefTable0(ret[0]);
+    var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+    return v1;
+}
+
+/**
+ * Validates and writes a portable readable document entirely in Rust.
+ * @param {any} document
+ * @returns {Uint8Array}
+ */
+export function write_document(document) {
+    const ret = wasm.write_document(document);
+    if (ret[3]) {
+        throw takeFromExternrefTable0(ret[2]);
+    }
+    var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+    return v1;
 }
 
 function passArray8ToWasm0(arg, malloc) {
@@ -192,6 +213,21 @@ function passArray8ToWasm0(arg, malloc) {
     WASM_VECTOR_LEN = arg.length;
     return ptr;
 }
+/**
+ * Parses a source archive directly into the Rust-owned readable document model.
+ * @param {Uint8Array} bytes
+ * @returns {any}
+ */
+export function parse_document(bytes) {
+    const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.parse_document(ptr0, len0);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
 /**
  * Loads an editor library in one Rust operation, with shared primary images and lazy auxiliary sources.
  * @param {Uint8Array} bytes
@@ -209,23 +245,19 @@ export function read_library(bytes, max_bytes) {
 }
 
 /**
- * Decodes one independently transferable resource through the shared native decoder.
- * @param {any} source
- * @param {number} max_bytes
+ * Resolves primary, secondary and pattern references in the Rust readable model.
+ * @param {any} resources
+ * @param {any} brush
  * @returns {any}
  */
-export function decode_resource(source, max_bytes) {
-    const ret = wasm.decode_resource(source, max_bytes);
+export function resolve_resources(resources, brush) {
+    const ret = wasm.resolve_resources(resources, brush);
     if (ret[2]) {
         throw takeFromExternrefTable0(ret[1]);
     }
     return takeFromExternrefTable0(ret[0]);
 }
 
-function getArrayU8FromWasm0(ptr, len) {
-    ptr = ptr >>> 0;
-    return getUint8ArrayMemory0().subarray(ptr / 1, ptr / 1 + len);
-}
 /**
  * Constructs an independent set of computed brushes, using the checked Rust authoring interface.
  * @param {any} brushes
@@ -258,44 +290,13 @@ export function decode_sample(bytes, layout) {
 }
 
 /**
- * Writes a selected, explicitly ordered library using Rust's composition rules.
- * @param {any} input
- * @returns {Uint8Array}
- */
-export function compose_document(input) {
-    const ret = wasm.compose_document(input);
-    if (ret[3]) {
-        throw takeFromExternrefTable0(ret[2]);
-    }
-    var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
-    wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
-    return v1;
-}
-
-/**
- * Validates and writes a portable readable document entirely in Rust.
- * @param {any} document
- * @returns {Uint8Array}
- */
-export function write_document(document) {
-    const ret = wasm.write_document(document);
-    if (ret[3]) {
-        throw takeFromExternrefTable0(ret[2]);
-    }
-    var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
-    wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
-    return v1;
-}
-
-/**
- * Parses a source archive directly into the Rust-owned readable document model.
- * @param {Uint8Array} bytes
+ * Decodes one independently transferable resource through the shared native decoder.
+ * @param {any} source
+ * @param {number} max_bytes
  * @returns {any}
  */
-export function parse_document(bytes) {
-    const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_malloc);
-    const len0 = WASM_VECTOR_LEN;
-    const ret = wasm.parse_document(ptr0, len0);
+export function decode_resource(source, max_bytes) {
+    const ret = wasm.decode_resource(source, max_bytes);
     if (ret[2]) {
         throw takeFromExternrefTable0(ret[1]);
     }

@@ -385,7 +385,7 @@ export function createVirtualTexture(
       },
       /** Selects committed pages without waiting for reads and uploads their instances into this frame's next
        * range. `covered` is true only when every occupied part of the selection has resident coverage; empty
-       * branches need no texture. `draw` encodes the layer into an open pass; active output can then replace
+       * branches need no texture. `area` is where the draws are, in document pixels, or undefined without any. `draw` encodes the layer into an open pass; active output can then replace
        * covered pixels before layer compositing. The camera must stay fixed for the frame. When the frame's
        * instance range is exhausted, `flush` must submit every encoded draw before the range is reused.
        */
@@ -427,7 +427,7 @@ export function createVirtualTexture(
             batch.push(match);
           }
         }
-        if (!batch.length) return { covered, draw() {} };
+        if (!batch.length) return { covered, area: undefined, draw() {} };
         if (!cameraWritten) {
           cameraBuffer.write({
             size: d.vec2f(size.width, size.height),
@@ -446,6 +446,7 @@ export function createVirtualTexture(
         // One draw per bank, each over its own run of instances.
         batch.sort((a, b) => a.source.slot - b.source.slot);
         const runs: { bank: (typeof banks)[number]; first: number; count: number }[] = [];
+        const area = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
         batch.forEach(({ source, region }, i) => {
           const bank = banks[Math.floor(source.slot / bankPages)]!;
           const run = runs.at(-1);
@@ -456,6 +457,10 @@ export function createVirtualTexture(
           }
 
           const span = 256 * 2 ** region.level;
+          area.minX = Math.min(area.minX, region.x * span);
+          area.minY = Math.min(area.minY, region.y * span);
+          area.maxX = Math.max(area.maxX, (region.x + 1) * span);
+          area.maxY = Math.max(area.maxY, (region.y + 1) * span);
           const crop = pageCrop(source.page, region);
           const at = i * 8;
           instanceData[at] = region.x * span - camera.x;
@@ -472,6 +477,7 @@ export function createVirtualTexture(
         draws++;
         return {
           covered,
+          area,
           draw(pass: GPURenderPassEncoder) {
             for (const { bank, first, count } of runs) {
               pipeline.with(pass).with(bank.group).with(instanceLayout, instances).draw(6, count, 0, first);

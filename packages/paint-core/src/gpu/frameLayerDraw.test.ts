@@ -35,7 +35,7 @@ it('presents resident ink without promoting tiles in viewport order or waiting f
     size, 1, false, undefined, false
   );
 
-  expect(await frame().drawLayer(layer)).toBe(true);
+  expect(await frame().drawLayer(layer)).toEqual({});
   expect(stats.previewTileDraws).toBe(2);
   expect(pass.setPipeline).toHaveBeenCalledExactlyOnceWith(pipeline);
   expect(pass.setBindGroup.mock.calls).toEqual([[0, first.viewGroup], [0, second.viewGroup]]);

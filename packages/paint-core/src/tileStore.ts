@@ -13,6 +13,7 @@ import {
   type SavedDocument
 } from './storage';
 import { compressTile, restoreTile } from './tileCodec';
+import { createTileCompressor } from './tileCompressor';
 import { isRough, packTile, TILE_BYTES, type TileData, type TileReference } from './tilePixels';
 import { idbRequest } from './idbRequest';
 
@@ -127,14 +128,15 @@ export async function createTileStore(name: string, budget = 64 * 1048576) {
     remember(ref.storageId, pixels, true);
     return ref;
   };
+  const compressor = createTileCompressor();
   /** Writes staged tiles and overviews, and with a `checkpoint` the drawing, its view and its `handoff`, if any. */
   const flush = (checkpoint?: { camera: Camera }, handoff?: EngineHandoff) => {
     const task = queue.run(async () => {
       const dirty = [...cache].filter(([, entry]) => entry.dirty);
       const derived = [...overviewWrites];
       // Compressed before the transaction opens: one left waiting for other work commits early.
-      const storedTiles = await compressAll(dirty.map(([, entry]) => entry.pixels));
-      const storedOverviews = await compressAll(derived.map(([, { pixels }]) => pixels));
+      const storedTiles = await compressor.compress(dirty.map(([, entry]) => entry.pixels));
+      const storedOverviews = await compressor.compress(derived.map(([, { pixels }]) => pixels));
       await new Promise<void>((resolve, reject) => {
         if (paintDebugEnabled && checkpoint && failNextCheckpoint) {
           failNextCheckpoint = false;
@@ -558,6 +560,7 @@ export async function createTileStore(name: string, budget = 64 * 1048576) {
     /** Closes after queued work. Returns its final outcome so shutdown can report write failures. */
     async close() {
       const result = await queue.drain();
+      compressor.close();
       db.close();
       return result;
     }
@@ -670,19 +673,6 @@ function isDirectory(value: unknown): value is FileSystemDirectoryHandle {
 
 /** Folder files written at once while mirroring. */
 const folderBatch = 8;
-
-/** Compresses tiles for storage a few at a time, in order. */
-async function compressAll(tiles: Uint8Array[]): Promise<Uint8Array[]> {
-  const stored: Uint8Array[] = [];
-  for (let start = 0; start < tiles.length; start += compressBatch) {
-    stored.push(...(await Promise.all(tiles.slice(start, start + compressBatch).map(compressTile))));
-  }
-
-  return stored;
-}
-
-/** Tiles compressed at once while saving. */
-const compressBatch = 16;
 
 /** What a lost tile reads as: transparent. */
 const emptyTile = packTile(new Uint8Array(TILE_BYTES));

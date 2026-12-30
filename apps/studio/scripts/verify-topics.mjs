@@ -122,7 +122,7 @@ export const topics = [
   { pattern: /^packages\/paint-core\/(?:src|tests\/fixtures)\/(?:intentLog\/|maskUndo)/, specs: ['recording-replay'] },
   { pattern: /^packages\/paint-core\/src\/fuzz\//, specs: ['gremlin-fuzzer'] },
   { pattern: /^packages\/paint-core\/src\/(?:debug|pixelProvenance|presentedReadback|tileHash)/, specs: ['pixel-provenance', 'recording-replay'] },
-  { pattern: /^packages\/paint-core\/src\/(?:drawingFolder|idbRequest|paintFile|storage|tileCodec|tileStore|runtime\/storageService)/, specs: ['fault-injection', 'gallery', 'lego-vertical-slice', 'psd-layers'] },
+  { pattern: /^packages\/paint-core\/src\/(?:drawingFolder|idbRequest|paintFile|storage|tileCodec|tileCompress|tileStore|runtime\/storageService)/, specs: ['fault-injection', 'gallery', 'lego-vertical-slice', 'psd-layers'] },
   { pattern: /^packages\/paint-core\/src\/(?:frame|shiftTiles|imageTiles|runtime\/ioService)/, specs: ['pictures', 'psd-layers', 'session-features'] },
   { pattern: /^packages\/paint-core\/src\/(?:document|layer)/, specs: ['lego-vertical-slice', 'psd-layers', 'session-features', 'tool-edges'] },
   { pattern: /^packages\/paint-core\/src\/(?:operations|protocol|runtime)/, specs: ['fault-injection', 'operators', 'receipts', 'tool-edges'] },

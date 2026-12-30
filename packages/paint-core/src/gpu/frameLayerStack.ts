@@ -11,7 +11,7 @@ import type { LayerMask } from '../layerMask';
 import { stackItems, walkStack } from '../layerStack';
 import { isFlatStack, type CompositeGroup, type ShownLayer } from '../layerTree';
 import type { DirtyRegion as Region } from './dirtyRegion';
-import type { createFrameLayerDraw } from './frameLayerDraw';
+import { nowhere, type createFrameLayerDraw } from './frameLayerDraw';
 import * as shader from './shaders';
 import { compositionFormat, type ViewTexture, type ViewTextures } from './targetView';
 import { clearAttachment } from './tileTextures';
@@ -39,7 +39,7 @@ type Passes = Composition & { slot: () => number };
 export type PixelPlacement = { origin: Point; stepX: Point; stepY: Point };
 
 /** Composites layer, mask and folder textures inside the damaged viewport region. */
-export function createFrameLayerStack(root: TgpuRoot, stats: { folderLevels: number; scratchTextures: number }) {
+export function createFrameLayerStack(root: TgpuRoot, stats: { folderLevels: number; scratchTextures: number; blendedPixels: number }) {
   const pipelines = {
     composite: root.createRenderPipeline({
       vertex: shader.fullscreenVertex,
@@ -208,6 +208,8 @@ export function createFrameLayerStack(root: TgpuRoot, stats: { folderLevels: num
      * base is not drawn, so its clipped layers are not either, and ready once its pixels are in `view.clip`.
      */
     let clipBase: 'none' | 'hidden' | 'ready' = 'none';
+    /** Where the base in `view.clip` has pixels, if that is not the whole region. */
+    let clipBox: Region | undefined;
     for (const [index, layer] of layers.entries()) {
       // A clipped layer without a base below it is drawn as an ordinary layer.
       const clipped = !!layer.clipping && clipBase !== 'none';
@@ -223,7 +225,8 @@ export function createFrameLayerStack(root: TgpuRoot, stats: { folderLevels: num
         continue;
       }
 
-      if (!layer.adjustment && !(await drawLayer(layer))) {
+      const drawn = layer.adjustment ? {} : await drawLayer(layer, true);
+      if (!drawn) {
         if (!clipped) {
           clipBase = 'hidden';
         }
@@ -236,13 +239,33 @@ export function createFrameLayerStack(root: TgpuRoot, stats: { folderLevels: num
       if (!clipped) {
         clipBase = layer.adjustment ? 'hidden' : 'ready';
         if (layers[index + 1]?.clipping && !layer.adjustment) {
+          clipBox = drawn.box;
           // Layers clipped to a masked base see its masked shape.
           if (mask) {
-            applyMask(frame, view, slot(), view.entries.layer, maskTexture!, view.entries.clip, mask, region);
+            applyMask(frame, view, slot(), view.entries.layer, maskTexture!, view.entries.clip, mask, clipBox ?? region);
           } else {
-            copyRegion(frame, view.entries.layer, view.entries.clip, region);
+            copyRegion(frame, view.entries.layer, view.entries.clip, clipBox ?? region);
           }
         }
+      }
+
+      const box = clipped ? overlap(drawn.box, clipBox) : drawn.box;
+      if (box && !box.width) {
+        continue;
+      }
+
+      const bind = (base: ViewTexture) => bindBlend(
+        view,
+        slot(),
+        { base, source: view.entries.layer, clip: view.entries.clip, mask: maskTexture },
+        howOf(layer),
+        { clipped, inverted: !!mask?.inverted },
+        linear,
+        placement
+      );
+      if (box) {
+        blendWithin(frame, pool, read, box, bind);
+        continue;
       }
 
       const write = pool.take();
@@ -250,23 +273,33 @@ export function createFrameLayerStack(root: TgpuRoot, stats: { folderLevels: num
         colorAttachments: [{ view: write.render, loadOp: 'clear', storeOp: 'store' }]
       });
       pass.setScissorRect(region.x, region.y, region.width, region.height);
-      bindBlend(
-        view,
-        slot(),
-        { base: read, source: view.entries.layer, clip: view.entries.clip, mask: maskTexture },
-        howOf(layer),
-        { clipped, inverted: !!mask?.inverted },
-        linear,
-        placement
-      )
-        .with(pass)
-        .draw(3);
+      bind(read).with(pass).draw(3);
+      stats.blendedPixels += region.width * region.height;
       pass.end();
       pool.release(read);
       read = write;
     }
 
     return read;
+  }
+
+  /**
+   * Blends into `box` of `image` alone, whose other pixels stay: `bind` gives the pass that reads a copy of what the box
+   * held. A layer that covers little of a large view costs as little.
+   */
+  function blendWithin(
+    frame: Frame, pool: CompositionScope, image: ViewTexture, box: Region, bind: (base: ViewTexture) => ReturnType<typeof bindBlend>
+  ) {
+    const base = pool.take();
+    copyRegion(frame, image, base, box);
+    const pass = frame.encoder().beginRenderPass({
+      colorAttachments: [{ view: image.render, loadOp: 'load', storeOp: 'store' }]
+    });
+    pass.setScissorRect(box.x, box.y, box.width, box.height);
+    bind(base).with(pass).draw(3);
+    pass.end();
+    stats.blendedPixels += box.width * box.height;
+    pool.release(base);
   }
 
   /**
@@ -306,23 +339,47 @@ export function createFrameLayerStack(root: TgpuRoot, stats: { folderLevels: num
     image: ViewTexture,
     layers: readonly ShownLayer[]
   ): Promise<ViewTexture> {
-    const { drawLayer, drawMask, maskOf } = sources;
-    /** Each level's result so far, and the folder coverage it keeps for clipped layers right above that folder. */
-    const levels: { image: ViewTexture; kept?: ViewTexture }[] = [{ image }];
-    /** Draws `pipeline`'s pass into a new texture. */
-    const drawn = (pipeline: ReturnType<typeof bindBlend>) => {
+    const { drawLayer, drawMask, maskOf, coverageBox } = sources;
+    /**
+     * Each level's result so far, and the folder coverage it keeps for clipped layers right above that folder. Only the
+     * `box` of a level is its own, without one the whole region: what is around it is left from another use.
+     */
+    const levels: { image: ViewTexture; box?: Region; kept?: ViewTexture }[] = [{ image }];
+    /** Empties what a level needs beyond its box to hold `box` as well, or the whole region without one. */
+    const reach = (level: (typeof levels)[number], box: Region = region) => {
+      const own = level.box;
+      if (!own) {
+        return;
+      }
+
+      const next = box === region ? region : around(own, box);
+      const pass = frame.encoder().beginRenderPass({
+        colorAttachments: [{ view: level.image.render, loadOp: 'load', storeOp: 'store' }]
+      });
+      for (const { x, y, width, height } of beside(next, own)) {
+        pass.setScissorRect(x, y, width, height);
+        pipelines.clear.with(pass).draw(3);
+      }
+
+      pass.end();
+      level.box = box === region ? undefined : next;
+    };
+    /** Draws `pipeline`'s pass into `area` of a new texture. */
+    const drawn = (pipeline: ReturnType<typeof bindBlend>, area = region) => {
       const target = pool.take();
       const pass = frame.encoder().beginRenderPass({
         colorAttachments: [{ view: target.render, loadOp: 'clear', storeOp: 'store' }]
       });
-      pass.setScissorRect(region.x, region.y, region.width, region.height);
+      pass.setScissorRect(area.x, area.y, area.width, area.height);
       pipeline.with(pass).draw(3);
       pass.end();
+      stats.blendedPixels += area.width * area.height;
       return target;
     };
     /** Draws `bind`'s pass, which reads the top level's result, into a new texture that becomes the result. */
     const replaceTop = (bind: (base: ViewTexture) => ReturnType<typeof bindBlend>) => {
       const level = levels.at(-1)!;
+      reach(level);
       const target = drawn(bind(level.image));
       pool.release(level.image);
       level.image = target;
@@ -337,19 +394,25 @@ export function createFrameLayerStack(root: TgpuRoot, stats: { folderLevels: num
       clip?: ViewTexture,
       mask?: ViewTexture,
       inverted = false,
-      within = false
-    ) =>
-      replaceTop((base) =>
-        bindBlend(
-          view,
-          slot(),
-          { base, source, clip: clip ?? view.entries.clip, mask },
-          how,
-          { clipped: !!clip, within, inverted },
-          linear,
-          placement
-        )
+      within = false,
+      box?: Region
+    ) => {
+      const bind = (base: ViewTexture) => bindBlend(
+        view,
+        slot(),
+        { base, source, clip: clip ?? view.entries.clip, mask },
+        how,
+        { clipped: !!clip, within, inverted },
+        linear,
+        placement
       );
+      if (!box) {
+        replaceTop(bind);
+      } else if (box.width) {
+        reach(levels.at(-1)!, box);
+        blendWithin(frame, pool, levels.at(-1)!.image, box, bind);
+      }
+    };
     /** Fades the top level's result towards `source` by `opacity`, times a mask drawn into `mask` when given. */
     const fadeOnto = (source: ViewTexture, opacity: number, mask: ViewTexture | undefined, inverted: boolean) =>
       replaceTop((base) => {
@@ -371,27 +434,30 @@ export function createFrameLayerStack(root: TgpuRoot, stats: { folderLevels: num
       from: ViewTexture,
       to: ViewTexture,
       amount: number,
-      { shape, mask }: { shape?: ViewTexture; mask?: ViewTexture } = {}
+      { shape, mask }: { shape?: ViewTexture; mask?: ViewTexture } = {},
+      area = region
     ) => {
       const factor = shape ?? mask;
       const bound = factor
         ? view.bindMasked(slot(), 'fade', { base: from, source: to, mask: factor })
         : view.bindComposite(slot(), from, to, view.entries.clip, true);
       bound.settings.write(d.vec4f(amount, shape ? 1 : 0, 0, linear));
-      return drawn((factor ? pipelines.maskedFade : pipelines.fade).with(bound.binding));
+      return drawn((factor ? pipelines.maskedFade : pipelines.fade).with(bound.binding), area);
     };
     /**
      * Composites `content`, what `group` composites to on its own, onto the top level's result with the effects of
-     * `coats`, in the steps of `styledPixels` of `layerStack`.
+     * `coats`, in the steps of `styledPixels` of `layerStack`. Nothing changes beyond `area`, where neither has pixels.
      */
     const styleOnto = async (
       content: ViewTexture,
       group: CompositeGroup,
       coats: readonly EffectCoat[],
       clip: ViewTexture | undefined,
-      within: boolean
+      within: boolean,
+      area: Region
     ) => {
       const level = levels.at(-1)!;
+      reach(level, area);
       const base = level.image;
       const blended = (image: ViewTexture, how: Parameters<typeof bindBlend>[3], mask?: ViewTexture) =>
         drawn(
@@ -403,7 +469,8 @@ export function createFrameLayerStack(root: TgpuRoot, stats: { folderLevels: num
             { clipped: within, within, inverted: false },
             linear,
             placement
-          )
+          ),
+          area
         );
       /** `image` with `coat` painted onto it, in its place; `under` is what the coats that replace blend with. */
       const paint = async (image: ViewTexture, under: ViewTexture, { effect, replaces, coverage }: EffectCoat) => {
@@ -412,7 +479,7 @@ export function createFrameLayerStack(root: TgpuRoot, stats: { folderLevels: num
         let result: ViewTexture;
         if (replaces) {
           const stroke = blended(under, how);
-          result = mixed(image, stroke, 1, { mask });
+          result = mixed(image, stroke, 1, { mask }, area);
           pool.release(stroke);
         } else {
           result = blended(image, how, mask);
@@ -444,7 +511,7 @@ export function createFrameLayerStack(root: TgpuRoot, stats: { folderLevels: num
         }
       }
 
-      let result = mixed(outside, inside, 1, { shape: content });
+      let result = mixed(outside, inside, 1, { shape: content }, area);
       for (const image of [outside, inside, under]) {
         release(image);
       }
@@ -455,9 +522,15 @@ export function createFrameLayerStack(root: TgpuRoot, stats: { folderLevels: num
         }
       }
 
-      level.image = mixed(base, result, group.opacity, { shape: within ? undefined : clip });
+      const image = mixed(base, result, group.opacity, { shape: within ? undefined : clip }, area);
       pool.release(result);
-      pool.release(base);
+      if (area === region) {
+        pool.release(base);
+        level.image = image;
+      } else {
+        copyRegion(frame, image, base, area);
+        pool.release(image);
+      }
     };
     const dropKept = (level: (typeof levels)[number]) => {
       if (level.kept) {
@@ -466,6 +539,8 @@ export function createFrameLayerStack(root: TgpuRoot, stats: { folderLevels: num
       }
     };
 
+    /** Where the layer in `view.clip` has pixels, if that is not the whole region. */
+    let clipBox: Region | undefined;
     await walkStack(stackItems(layers), {
       async layer(layer, clip, base) {
         const level = levels.at(-1)!;
@@ -473,23 +548,26 @@ export function createFrameLayerStack(root: TgpuRoot, stats: { folderLevels: num
           dropKept(level);
         }
 
-        if (!layer.adjustment && !(await drawLayer(layer))) {
+        const drawnLayer = layer.adjustment ? {} : await drawLayer(layer, true);
+        if (!drawnLayer) {
           return false;
         }
 
         const mask = maskOf(layer);
         const masked = mask && (await drawMask(mask));
         if (!clip && base) {
+          clipBox = drawnLayer.box;
           // Layers clipped to a masked base see its masked shape.
           if (mask) {
-            applyMask(frame, view, slot(), view.entries.layer, masked!, view.entries.clip, mask, region);
+            applyMask(frame, view, slot(), view.entries.layer, masked!, view.entries.clip, mask, clipBox ?? region);
           } else {
-            copyRegion(frame, view.entries.layer, view.entries.clip, region);
+            copyRegion(frame, view.entries.layer, view.entries.clip, clipBox ?? region);
           }
         }
 
         const clipTexture = clip && (clip.type === 'group' ? level.kept! : view.entries.clip);
-        blendOnto(view.entries.layer, howOf(layer), clipTexture, masked, mask?.inverted, !!clip && !!layer.group?.clipRun);
+        const box = clip && clip.type !== 'group' ? overlap(drawnLayer.box, clipBox) : drawnLayer.box;
+        blendOnto(view.entries.layer, howOf(layer), clipTexture, masked, mask?.inverted, !!clip && !!layer.group?.clipRun, box);
         return true;
       },
       enter(_group, mode, clipped) {
@@ -500,29 +578,41 @@ export function createFrameLayerStack(root: TgpuRoot, stats: { folderLevels: num
 
         const image = pool.take();
         if (mode === 'fade') {
+          reach(level);
           copyRegion(frame, level.image, image, region);
-        } else {
-          const pass = frame.encoder().beginRenderPass({
-            colorAttachments: [{ view: image.render, loadOp: 'load', storeOp: 'store' }]
-          });
-          pass.setScissorRect(region.x, region.y, region.width, region.height);
-          pipelines.clear.with(pass).draw(3);
-          pass.end();
         }
 
-        levels.push({ image });
+        levels.push({ image, ...(mode !== 'fade' && { box: nowhere }) });
         stats.folderLevels = Math.max(stats.folderLevels, levels.length - 1);
       },
       async leave(group, mode, drew, keep, clip) {
-        const { image } = levels.pop()!;
+        const own = levels.pop()!;
+        const { image } = own;
+        const coats = mode === 'isolated' ? group.coats : undefined;
+        // What clipped layers or a mask read, they read all over the region.
+        if (keep || (coats && group.mask) || mode === 'coverage') {
+          reach(own);
+        }
+
         const mask = group.mask;
         // The folder's mask scales its composite, or how far its fade goes, and its coverage for clipped layers.
         const masked = mask && (drew || keep) ? await drawMask(mask) : undefined;
         const clipTexture = clip && (clip.type === 'group' ? levels.at(-1)!.kept! : view.entries.clip);
         const within = !!clip && !!group.parent?.clipRun;
-        if (group.coats && mode === 'isolated') {
+        if (coats) {
+          let area = own.box;
+          for (const { coverage } of coats) {
+            const box = area && coverageBox(coverage);
+            area = box && around(area!, box);
+          }
+
           const content = masked ? maskedCopy(image, masked, mask!) : image;
-          await styleOnto(content, group, group.coats, clipTexture, within);
+          if (!area || area.width) {
+            // The mask of an effect's shape reads the content all over the area.
+            reach(own, area);
+            await styleOnto(content, group, coats, clipTexture, within, area ?? region);
+          }
+
           if (keep) {
             levels.at(-1)!.kept = content;
           } else {
@@ -533,7 +623,7 @@ export function createFrameLayerStack(root: TgpuRoot, stats: { folderLevels: num
         }
 
         if (drew && mode === 'isolated') {
-          blendOnto(image, blendHow(group), clipTexture, masked, mask?.inverted, within);
+          blendOnto(image, blendHow(group), clipTexture, masked, mask?.inverted, within, own.box);
         } else if (drew && mode === 'fade') {
           fadeOnto(image, group.opacity, masked, !!mask?.inverted);
         }
@@ -560,6 +650,43 @@ export function createFrameLayerStack(root: TgpuRoot, stats: { folderLevels: num
         [region.width, region.height]
       );
   }
+}
+
+/** The smallest part of the view with `a` and `b` in it. */
+function around(a: Region, b: Region): Region {
+  if (!a.width || !b.width) {
+    return a.width ? a : b;
+  }
+
+  const [x, y] = [Math.min(a.x, b.x), Math.min(a.y, b.y)];
+  return { x, y, width: Math.max(a.x + a.width, b.x + b.width) - x, height: Math.max(a.y + a.height, b.y + b.height) - y };
+}
+
+/** The parts of `whole` that `part`, which lies in it, does not have. */
+function beside(whole: Region, part: Region): Region[] {
+  if (!part.width) {
+    return whole.width ? [whole] : [];
+  }
+
+  const right = part.x + part.width;
+  const bottom = part.y + part.height;
+  return [
+    { x: whole.x, y: whole.y, width: whole.width, height: part.y - whole.y },
+    { x: whole.x, y: bottom, width: whole.width, height: whole.y + whole.height - bottom },
+    { x: whole.x, y: part.y, width: part.x - whole.x, height: part.height },
+    { x: right, y: part.y, width: whole.x + whole.width - right, height: part.height }
+  ].filter(({ width, height }) => width > 0 && height > 0);
+}
+
+/** What `a` and `b` have in common, where undefined is everything; without a width when that is nothing. */
+function overlap(a: Region | undefined, b: Region | undefined): Region | undefined {
+  if (!a || !b) {
+    return a ?? b;
+  }
+
+  const [x, y] = [Math.max(a.x, b.x), Math.max(a.y, b.y)];
+  const [width, height] = [Math.min(a.x + a.width, b.x + b.width) - x, Math.min(a.y + a.height, b.y + b.height) - y];
+  return width > 0 && height > 0 ? { x, y, width, height } : { x, y, width: 0, height: 0 };
 }
 
 /**

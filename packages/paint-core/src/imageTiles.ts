@@ -61,36 +61,43 @@ export async function bitmapTiles(
  */
 export function imageTiles(pixels: Uint8ClampedArray, width: number, height: number, left: number, top: number) {
   const tiles = new Map<string, Uint8Array>();
+  // Whole pixels are read and written at once: a large document has hundreds of millions, most of them clear or opaque.
+  const aligned = pixels.byteOffset % 4 ? pixels.slice() : pixels;
+  const source = new Uint32Array(aligned.buffer, aligned.byteOffset, width * height);
   for (let ty = Math.floor(top / TILE_SIZE); ty * TILE_SIZE < top + height; ty++) {
     for (let tx = Math.floor(left / TILE_SIZE); tx * TILE_SIZE < left + width; tx++) {
-      const tile = new Uint8Array(TILE_BYTES);
-      let covered = false;
+      let tile: Uint32Array | undefined;
       const x0 = Math.max(left, tx * TILE_SIZE),
         x1 = Math.min(left + width, (tx + 1) * TILE_SIZE);
       const y0 = Math.max(top, ty * TILE_SIZE),
         y1 = Math.min(top + height, (ty + 1) * TILE_SIZE);
       for (let y = y0; y < y1; y++) {
+        const start = (y - top) * width - left;
+        const to = (y - ty * TILE_SIZE) * TILE_SIZE - tx * TILE_SIZE;
         for (let x = x0; x < x1; x++) {
-          const from = ((y - top) * width + (x - left)) * 4;
-          const alpha = pixels[from + 3]!;
-          if (!alpha) {
-            continue;
+          const pixel = source[start + x]!;
+          const alpha = pixel >>> 24;
+          if (alpha) {
+            tile ??= new Uint32Array(TILE_SIZE * TILE_SIZE);
+            tile[to + x] = alpha === 255 ? pixel : premultiplied(pixel, alpha);
           }
-
-          const to = ((y - ty * TILE_SIZE) * TILE_SIZE + (x - tx * TILE_SIZE)) * 4;
-          tile[to] = Math.round((pixels[from]! * alpha) / 255);
-          tile[to + 1] = Math.round((pixels[from + 1]! * alpha) / 255);
-          tile[to + 2] = Math.round((pixels[from + 2]! * alpha) / 255);
-          tile[to + 3] = alpha;
-          covered = true;
         }
       }
 
-      if (covered) {
-        tiles.set(`${tx},${ty}`, tile);
+      if (tile) {
+        tiles.set(`${tx},${ty}`, new Uint8Array(tile.buffer));
       }
     }
   }
 
   return tiles;
+}
+
+/** A straight pixel, its bytes in memory red first, with each color times `alpha`, rounded. */
+function premultiplied(pixel: number, alpha: number) {
+  const twice = 2 * alpha;
+  const red = (((pixel & 255) * twice + 255) / 510) | 0;
+  const green = ((((pixel >>> 8) & 255) * twice + 255) / 510) | 0;
+  const blue = ((((pixel >>> 16) & 255) * twice + 255) / 510) | 0;
+  return (alpha << 24) | (blue << 16) | (green << 8) | red;
 }

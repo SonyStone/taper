@@ -1,7 +1,7 @@
 import type { commandBatch } from '@taperpaint/gpu/commandBatch';
 import { d, type TgpuRoot } from 'typegpu';
 import { TILE_SIZE } from '../brush';
-import { screenToWorld, type Camera, type ViewSize } from '../camera';
+import { screenToWorld, worldToScreen, type Camera, type ViewSize } from '../camera';
 import { drawsShapes, type Layer } from '../document';
 import { maskCoverage, type LayerMask } from '../layerMask';
 import type { DocumentRect } from '../layersInView';
@@ -20,6 +20,9 @@ import { clearAttachment, MAX_RESIDENT_TILES, tileCoordinates, tileId, transmitt
 import { visibleTileKeys } from './visibleTileKeys';
 
 type Frame = ReturnType<typeof commandBatch>;
+
+/** A part of the view with nothing in it. */
+export const nowhere: Region = { x: 0, y: 0, width: 0, height: 0 };
 
 type TileDrawingOptions = {
   /** Resolve frequently used pipelines before an interactive stroke. */
@@ -52,6 +55,13 @@ export function createFrameLayerDraw(
   const tilePipeline = root.createRenderPipeline({
     vertex: shader.tileVertex,
     fragment: shader.tileFragment,
+    targets: { format: 'rgba8unorm' }
+  });
+
+  /** Empties a part of a texture of layer pixels. */
+  const clearPipeline = root.createRenderPipeline({
+    vertex: shader.fullscreenVertex,
+    fragment: shader.clearFragment,
     targets: { format: 'rgba8unorm' }
   });
 
@@ -97,7 +107,7 @@ export function createFrameLayerDraw(
       maxY: Math.max(...corners.map((p) => p.y))
     };
     const area = { width, height, region, bounds };
-    return { drawLayer, drawMask, maskOf, touch };
+    return { drawLayer, drawMask, maskOf, coverageBox, touch };
 
     /**
      * The mask that covers what `drawLayer` drew of `layer`, if any. Floating pixels that carry it, and a copy that it
@@ -117,15 +127,17 @@ export function createFrameLayerDraw(
 
     /**
      * Draws `layer`'s pixels in the damaged region into `view.layer`: its shapes, or else streamed pages, resident or display-cache
-     * tiles, the active stroke's output and floating pixels. Returns false when nothing needs compositing.
+     * tiles, the active stroke's output and floating pixels. Returns false when nothing needs compositing, or else in
+     * `box` the part of the region its pixels are in. Only `bounded` leaves something else around a box; without one the
+     * whole region holds the layer.
      */
-    async function drawLayer(layer: Layer) {
+    async function drawLayer(layer: Layer, bounded = false): Promise<{ box?: Region } | false> {
       const active = stroke.current?.layer.id === layer.id;
       const floats = deps.floating.layerId() === layer.id;
       if (floats && deps.floating.masked()) {
         clearAttachment(frame.encoder(), view.layerRender);
         await deps.floating.render(frame.encoder(), view.layerRender, region, camera, size, bounds, scale);
-        return true;
+        return {};
       }
 
       if (!exact && drawsShapes(layer)) {
@@ -133,21 +145,36 @@ export function createFrameLayerDraw(
         if (shapes) {
           return shapesDraw.draw(
             frame.encoder(), view.layerRender, view.shapes(), layer.id, shapes, !!layer.shapeLook?.hard, camera, size, region
-          );
+          ) && {};
         }
       }
 
       let streamed = false;
       if (stream && !exact && !drawsShapes(layer)) {
         const planned = pages!.plan(layer, camera, size, scale, frame.flush);
+        const alone = !active && !floats;
+        const box = planned.area && screenBox(planned.area);
+        if (alone && !box) {
+          return false;
+        }
+
+        const small = bounded && alone && box!.width * box!.height * 2 < region.width * region.height ? box : undefined;
+        const { x, y, width, height } = small ?? region;
         const pass = frame.encoder().beginRenderPass({
-          colorAttachments: [{ view: view.layerRender, loadOp: 'clear', storeOp: 'store' }]
+          colorAttachments: [{ view: view.layerRender, loadOp: small ? 'load' : 'clear', storeOp: 'store' }]
         });
-        pass.setScissorRect(region.x, region.y, region.width, region.height);
+        pass.setScissorRect(x, y, width, height);
+        if (small) {
+          clearPipeline.with(pass).draw(3);
+        }
+
         planned.draw(pass);
         // A cold layer keeps the original complete-tile path until background coverage is ready.
         streamed = !active || planned.covered;
         pass.end();
+        if (small) {
+          return { box: small };
+        }
       }
 
       if (!streamed || active) {
@@ -183,8 +210,45 @@ export function createFrameLayerDraw(
         await deps.floating.render(frame.encoder(), view.layerRender, region, camera, size, bounds, scale);
       }
 
-      return true;
+      return {};
     }
+
+    /**
+     * The part of the region where `coverage`, of a mask that hides everything beyond its tiles, may be more than
+     * nothing; undefined for the whole region. Without a width it is nowhere in the region.
+     */
+    function coverageBox({ outside, inverted, rect, tiles }: LayerMask): Region | undefined {
+      if (outside || inverted || rect) {
+        return undefined;
+      }
+
+      const area = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+      for (const key of tiles.keys()) {
+        const [x, y] = tileCoordinates(key);
+        area.minX = Math.min(area.minX, x * TILE_SIZE);
+        area.minY = Math.min(area.minY, y * TILE_SIZE);
+        area.maxX = Math.max(area.maxX, (x + 1) * TILE_SIZE);
+        area.maxY = Math.max(area.maxY, (y + 1) * TILE_SIZE);
+      }
+
+      return (tiles.size ? screenBox(area) : undefined) ?? nowhere;
+    }
+
+    /** The backing pixels of the region that a rectangle of the drawing reaches, with one more around it; undefined for none. */
+    function screenBox({ minX, minY, maxX, maxY }: typeof bounds): Region | undefined {
+      const points = [[minX, minY], [maxX, minY], [minX, maxY], [maxX, maxY]].map(([x, y]) => worldToScreen({ x: x!, y: y! }, camera, size));
+      const xs = points.map(({ x }) => (x * width) / size.width);
+      const ys = points.map(({ y }) => (y * height) / size.height);
+      const x = Math.max(region.x, Math.floor(Math.min(...xs)) - 1);
+      const y = Math.max(region.y, Math.floor(Math.min(...ys)) - 1);
+      const box = {
+        x, y,
+        width: Math.min(region.x + region.width, Math.ceil(Math.max(...xs)) + 1) - x,
+        height: Math.min(region.y + region.height, Math.ceil(Math.max(...ys)) + 1) - y
+      };
+      return box.width > 0 && box.height > 0 ? box : undefined;
+    }
+
     /**
      * Draws `mask`'s coverage in the damaged region into `view.mask()`: its tiles, including the active stroke's
      * output when the stroke paints the mask, over its `outside` coverage everywhere else; or its rectangle.

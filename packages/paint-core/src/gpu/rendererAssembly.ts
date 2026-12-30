@@ -485,6 +485,7 @@ async function assemblePaintRenderer(
         sourceTileDraws: frame.sourceTileDraws,
         folderLevels: frame.folderLevels,
         scratchTextures: frame.scratchTextures,
+        blendedPixels: frame.blendedPixels,
         reusedLayers: frame.reusedLayers,
         passTimings: frame.passTimings,
         virtual: virtualStats,

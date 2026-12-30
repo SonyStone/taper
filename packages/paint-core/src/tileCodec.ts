@@ -7,7 +7,7 @@ import { TILE_BYTES } from './tilePixels';
  * thread alike.
  */
 export async function compressTile(packed: Uint8Array): Promise<Uint8Array> {
-  if (packed.byteLength < minCompressedBytes) {
+  if (!isWorthCompressing(packed)) {
     return packed;
   }
 
@@ -23,6 +23,14 @@ export async function compressTile(packed: Uint8Array): Promise<Uint8Array> {
   stored.set(deflated, HEADER_BYTES);
   return stored;
 }
+
+/** Whether `compressTile` tries to compress `packed` rather than keep it as it is for being small. */
+export function isWorthCompressing(packed: Uint8Array) {
+  return packed.byteLength >= minCompressedBytes;
+}
+
+/** A tile as `compressTile` leaves it, and how many bytes it has packed. */
+export type StoredTile = { stored: Uint8Array; byteLength: number };
 
 /**
  * The packed tile stored by `compressTile`; tiles stored without compression, such as those written before it existed,

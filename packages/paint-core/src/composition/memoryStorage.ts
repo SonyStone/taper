@@ -7,6 +7,7 @@ import {
   snapshotView,
   type EngineHandoff
 } from '../storage';
+import { compressTile } from '../tileCodec';
 import type { TileData, TileReference } from '../tilePixels';
 import type { PaintStorage, StorageFactory } from './contracts';
 
@@ -36,16 +37,21 @@ export function createMemoryStorage(): StorageFactory {
       document.tiles.set(ref.storageId, data.slice());
       return ref;
     };
+    const read: PaintStorage['read'] = async (data) => {
+      check();
+      if (data instanceof Uint8Array) return data;
+      const pixels = document.tiles.get(data.storageId);
+      if (!pixels || pixels.byteLength !== data.byteLength) throw new Error('A memory tile could not be read.');
+      return pixels.slice();
+    };
     return {
       durability: 'memory',
       capture,
       captureStored: (pixels) => capture(pixels),
-      async read(data) {
-        check();
-        if (data instanceof Uint8Array) return data;
-        const pixels = document.tiles.get(data.storageId);
-        if (!pixels || pixels.byteLength !== data.byteLength) throw new Error('A memory tile could not be read.');
-        return pixels.slice();
+      read,
+      async readStored(data) {
+        const pixels = await read(data);
+        return { stored: await compressTile(pixels), byteLength: pixels.byteLength };
       },
       async load() {
         check();

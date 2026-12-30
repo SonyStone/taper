@@ -1,13 +1,15 @@
 import 'fake-indexeddb/auto';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { defaultCamera } from '../camera';
-import type { Layer } from '../document';
+import { createDocument, type Layer } from '../document';
 import { writePaintFile } from '../paintFile';
 import { writePsdFile } from '../psdFile';
 import { snapshotDocument } from '../storage';
-import type { TileData } from '../tilePixels';
+import { packTile, type TileData } from '../tilePixels';
 import { createTileStore } from '../tileStore';
 import { createVirtualPages } from '../virtualPages';
+import { snapshot } from './drawingState';
+import { download } from './ioService';
 import { stagePaint, stagePsd } from './storageService';
 
 it.each(['psd', 'paint'])('makes the small pages of a %s file as it is opened, so that no tile is read back for them', async (kind) => {
@@ -50,3 +52,42 @@ it.each(['psd', 'paint'])('makes the small pages of a %s file as it is opened, s
   expect(anew.stats().builtPages).toBeGreaterThan(0);
   await store.close();
 });
+
+it('saves a Paint file it has just opened without compressing a tile, and writes the same file', async () => {
+  const store = await createTileStore('save-opened', 0);
+  const pixels = (seed: number) => Uint8Array.from({ length: 256 * 256 * 4 }, (_, at) => (at % 4 === 3 ? 255 : (at * seed) % 251));
+  const shared = pixels(3);
+  const dot = new Uint8Array(256 * 256 * 4);
+  dot.fill(200, 0, 4);
+  // More tiles than are read at once, some of them shared, and one too small to be compressed at all.
+  const layers = ['a', 'b'].map((id, layer): Layer => ({
+    id, name: id, visible: true, opacity: 1, blend: 'normal',
+    tiles: new Map(Array.from({ length: 20 }, (_, index) => [`${index},0`, index === 1 ? packTile(dot) : index % 5 ? pixels(5 + layer * 20 + index) : shared]))
+  }));
+  const file = await writePaintFile(snapshotDocument(layers, 'a', defaultCamera()), async (tile) => tile as Uint8Array);
+  const document = createDocument({ paged: true });
+  const posted: { blob: Blob }[] = [];
+  const runtime = {
+    allocateId: () => crypto.randomUUID(), document, save: { tileStore: store }, transactions: { interrupt: async () => {} },
+    post: (event: { blob: Blob }) => posted.push(event), view: { camera: defaultCamera(), size: { width: 100, height: 100 } }
+  };
+  const opened = await stagePaint(runtime as unknown as Parameters<typeof stagePaint>[0], file);
+  await store.flush();
+  document.replace(opened.layers, opened.activeId);
+
+  // Counted here, for a file written without the storage's own bytes would not count what it compresses.
+  const compress = vi.spyOn(globalThis, 'CompressionStream');
+  await download(runtime as unknown as Parameters<typeof download>[0], { type: 'download' });
+
+  expect(compress).not.toHaveBeenCalled();
+  compress.mockRestore();
+  expect(store.stats()).toMatchObject({ compressions: 0, missingTiles: 0 });
+  // What reading and compressing every tile would write.
+  const plain = await writePaintFile(snapshot(runtime), store.read);
+  expect(Buffer.compare(await bytesOf(posted[0]!.blob), await bytesOf(plain))).toBe(0);
+  await store.close();
+});
+
+async function bytesOf(blob: Blob) {
+  return Buffer.from(await blob.arrayBuffer());
+}

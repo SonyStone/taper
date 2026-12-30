@@ -1,9 +1,11 @@
 import 'fake-indexeddb/auto';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { defaultCamera } from './camera';
-import { createDocument } from './document';
+import { createDocument, type Layer } from './document';
+import { readPaintFile, writePaintFile } from './paintFile';
 import { restoreDocument, snapshotDocument, type EngineHandoff } from './storage';
-import { asRough, isRough, packTile, TILE_BYTES, unpackTile, type TileData } from './tilePixels';
+import { asRough, isRough, packTile, TILE_BYTES, unpackTile, type TileData, type TileReference } from './tilePixels';
+import { compressTile } from './tileCodec';
 import { createTileStore, uselessOverviews } from './tileStore';
 import { createVirtualPages } from './virtualPages';
 
@@ -269,6 +271,63 @@ it('reads corrupt and truncated tile records as transparent instead of returning
 
   expect(reopened.stats().missingTiles).toBe(2);
   await reopened.close();
+});
+
+it('writes a damaged or lost tile into a file as it is read, transparent and counted, whether or not storage has it compressed', async () => {
+  const name = 'corrupt-tiles-saved';
+  const pixels = (seed: number) => Uint8Array.from({ length: TILE_BYTES }, (_, at) => (at * seed) % 251);
+  const store = await createTileStore(name, 0);
+  const refs = [3, 5, 7, 11, 13].map((seed) => store.capture(pixels(seed)) as TileReference);
+  await store.flush();
+  await store.close();
+  const [whole, flipped, cut, shorter, lost] = refs as [TileReference, TileReference, TileReference, TileReference, TileReference];
+  const records = await getRecords(name, 'tiles') as Map<string, Uint8Array>;
+  const damaged = records.get(flipped.storageId)!.slice();
+  damaged.fill(255, 8, 40);
+  await putRecords(name, 'tiles', [
+    [flipped.storageId, damaged],
+    [cut.storageId, records.get(cut.storageId)!.slice(0, 200)],
+    // Whole, but not of the size the drawing knows.
+    [shorter.storageId, await compressTile(pixels(11).slice(0, TILE_BYTES / 2))],
+    [lost.storageId, 'not pixels']
+  ]);
+
+  const layer: Layer = { id: 'a', name: 'a', visible: true, opacity: 1, blend: 'normal', tiles: new Map(refs.map((ref, index) => [`${index},0`, ref])) };
+  const snapshot = snapshotDocument([layer], 'a', defaultCamera());
+  const files = [];
+  for (const compressedByStorage of [false, true]) {
+    const reopened = await createTileStore(name, 0);
+    files.push(await writePaintFile(snapshot, reopened.read, compressedByStorage ? { readStored: reopened.readStored } : {}));
+    expect(reopened.stats().missingTiles).toBe(4);
+    await reopened.close();
+  }
+
+  const [plain, stored] = await Promise.all(files.map(async (file) => Buffer.from(await file.arrayBuffer())));
+  expect(Buffer.compare(stored!, plain!)).toBe(0);
+  const { layers } = await readPaintFile(files[1]!);
+  const saved = [...(layers[0] as Layer).tiles.values()].map((tile) => unpackTile(tile as Uint8Array));
+  expect(Buffer.compare(saved[0]!, pixels(3))).toBe(0);
+  expect(whole.byteLength).toBe(TILE_BYTES);
+  for (const tile of saved.slice(1)) {
+    expect(tile.every((byte) => byte === 0)).toBe(true);
+  }
+});
+
+it('gives a tile at hand for a file without waiting for a checkpoint that is being written, compressed once', async () => {
+  const store = await createTileStore('unsaved-for-file');
+  const pixels = new Uint8Array(TILE_BYTES).fill(9);
+  const tile = store.capture(pixels);
+  const transaction = vi.spyOn(IDBDatabase.prototype, 'transaction');
+  await expect(store.readStored(tile)).resolves.toEqual({ stored: await compressTile(pixels), byteLength: TILE_BYTES });
+  expect(transaction).not.toHaveBeenCalled();
+  await store.flush();
+  const { compressions } = store.stats();
+  transaction.mockClear();
+  await expect(store.readStored(tile)).resolves.toEqual({ stored: await compressTile(pixels), byteLength: TILE_BYTES });
+  expect(transaction).not.toHaveBeenCalled();
+  expect(store.stats().compressions).toBe(compressions);
+  transaction.mockRestore();
+  await store.close();
 });
 
 it('surfaces a corrupt checkpoint instead of opening an empty document', async () => {

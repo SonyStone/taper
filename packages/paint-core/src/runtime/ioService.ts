@@ -27,9 +27,10 @@ type DownloadRuntime = Pick<RuntimeState, 'document' | 'post' | 'save' | 'transa
 export async function download(runtime: DownloadRuntime, command: Command<'download'>) {
   const { post, transactions } = runtime;
   await transactions.interrupt('download');
+  const store = requireStore(runtime);
   post({
     type: 'download',
-    blob: await writePaintFile(snapshot(runtime), requireStore(runtime).read),
+    blob: await writePaintFile(snapshot(runtime), store.read, { readStored: store.readStored }),
     name: command.name ?? 'drawing.paint',
     requestId: command.requestId
   });

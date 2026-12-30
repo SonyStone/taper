@@ -3,6 +3,7 @@ import { expect, it } from 'vitest';
 import { defaultCamera } from './camera';
 import { createDocument } from './document';
 import { snapshotDocument } from './storage';
+import { compressTile } from './tileCodec';
 import { packTile, TILE_BYTES } from './tilePixels';
 import { createTileStore } from './tileStore';
 
@@ -27,6 +28,9 @@ it('keeps a drawing in a folder, opens it from there and removes versions nothin
   const other = await createTileStore('folder-open');
   const opened = await other.folder.open(directory as unknown as FileSystemDirectoryHandle);
   await expect(other.read(opened.layers[0]!.tiles.get('0,0')!)).resolves.toEqual(first);
+  // A file gets them as the folder has them.
+  await expect(other.readStored(opened.layers[0]!.tiles.get('0,0')!)).resolves.toEqual({ stored: await compressTile(first), byteLength: first.byteLength });
+  expect(other.stats().compressions).toBe(0);
 
   // Unlinked, the drawing opened from the folder copies the versions it needs into IndexedDB first.
   await other.folder.unlink(() => opened.layers[0]!.tiles.values());

@@ -103,7 +103,7 @@ export function createIntentCapture(clock: RuntimeClock, ingress: Header['ingres
   }) {
     try {
       // Charge metadata and resource bytes before cloning, hydration or base64 conversion.
-      const file = await writePaintFile(snapshot, read, Math.floor(remaining / 4) * 3);
+      const file = await writePaintFile(snapshot, read, { maxBytes: Math.floor(remaining / 4) * 3 });
       charge(Math.ceil(file.size / 3) * 4 + 128);
       const historyData = history && await materializeHistory(history, read, reserve);
       reserve(tools);

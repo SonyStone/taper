@@ -4,7 +4,7 @@ import { drawsShapes, type DocumentNode, type Layer } from './document';
 import type { SmartContents } from './smartObject';
 import { bytesAsText, decodeDocument, restoreDocument, type SavedDocument } from './storage';
 import { readAhead } from './readAhead';
-import { compressTile, isCompressedTile, restoreTile } from './tileCodec';
+import { compressTile, isCompressedTile, restoreTile, type StoredTile } from './tileCodec';
 import { packTile, TILE_BYTES, unpackTile, type TileData } from './tilePixels';
 
 /**
@@ -27,13 +27,25 @@ import { packTile, TILE_BYTES, unpackTile, type TileData } from './tilePixels';
  * and version 23 a version 22 one, for one with text on lines,
  * and version 24 a version 23 one, for one with smart objects that hold layers, whose `contents` list their tiles likewise,
  * version 25 a version 24 one, for one with lines made of a drawing,
- * and version 26 a version 25 one, for one with soft edges. Version 4 files had the same layout with a flat list of raster layers. Builds refuse the versions after their own. Tiles are read one at a
- * time through `read`; each Blob part holds one tile, so no whole-document buffer is built.
+ * and version 26 a version 25 one, for one with soft edges. Version 4 files had the same layout with a flat list of raster layers. Builds refuse the versions after their own. Tiles are read a few
+ * at a time; each Blob part holds one tile, so no whole-document
+ * buffer is built.
  */
 export async function writePaintFile(
   snapshot: SavedDocument,
   read: (data: TileData) => Promise<Uint8Array>,
-  maxBytes = Infinity
+  {
+    maxBytes = Infinity,
+    readStored = async (data) => {
+      const packed = await read(data);
+      return { stored: await compressTile(packed), byteLength: packed.byteLength };
+    }
+  }: {
+    /** Throws rather than write a larger file. Unlimited by default. */
+    maxBytes?: number;
+    /** A tile as `compressTile` leaves it, from storage that has it so. By default the tile is read and compressed. */
+    readStored?: (data: TileData) => Promise<StoredTile>;
+  } = {}
 ): Promise<Blob> {
   const version = (snapshot.version + 1) as 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26;
   const magic = { 5: MAGIC_V5, 6: MAGIC_V6, 7: MAGIC_V7, 8: MAGIC_V8, 9: MAGIC_V9, 10: MAGIC_V10, 11: MAGIC_V11, 12: MAGIC_V12, 13: MAGIC_V13, 14: MAGIC_V14, 15: MAGIC_V15, 16: MAGIC_V16, 17: MAGIC_V17, 18: MAGIC_V18, 19: MAGIC_V19, 20: MAGIC_V20, 21: MAGIC_V21, 22: MAGIC_V22, 23: MAGIC_V23, 24: MAGIC_V24, 25: MAGIC_V25, 26: MAGIC_V26 }[version];
@@ -45,18 +57,19 @@ export async function writePaintFile(
   /** `saved` tiles as index entries, storing each version the first time it appears. */
   const indexTiles = async (saved: readonly { key: string; pixels: TileData }[]) => {
     const tiles = [];
+    const fresh = new Map(saved.map(({ pixels }) => [identityOf(pixels), pixels] as const));
+    const next = readAhead([...fresh.keys()].filter((identity) => !entries.has(identity)), (identity) => readStored(fresh.get(identity)!));
     for (const tile of saved) {
-      const identity = tile.pixels instanceof Uint8Array ? tile.pixels : tile.pixels.storageId;
+      const identity = identityOf(tile.pixels);
       let entry = entries.get(identity);
       if (entry === undefined) {
-        const packed = await read(tile.pixels);
-        const stored = await compressTile(packed);
+        const { stored, byteLength } = await next(identity);
         if (offset + stored.byteLength > maxBytes) {
           throw new Error('The portable drawing exceeds the export budget.');
         }
         entry = index.length;
         entries.set(identity, entry);
-        index.push({ offset, length: stored.byteLength, byteLength: packed.byteLength });
+        index.push({ offset, length: stored.byteLength, byteLength });
         parts.push(new Blob([stored as Uint8Array<ArrayBuffer>]));
         offset += stored.byteLength;
       }
@@ -133,6 +146,11 @@ export async function writePaintFile(
   trailer.set(TRAILER_MAGIC, 12);
   parts.push(header, trailer);
   return new Blob(parts, { type: 'application/x-paint' });
+}
+
+/** What tells versions of tiles apart: a stored one's id, or the pixels themselves. */
+function identityOf(pixels: TileData) {
+  return pixels instanceof Uint8Array ? pixels : pixels.storageId;
 }
 
 /**

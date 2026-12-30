@@ -118,6 +118,45 @@ export async function verifyPageLoading(report: (message: string) => void) {
   }
 }
 
+/**
+ * Shows more layers than the atlas has room to keep sharp ahead of time. All of them must come from the atlas, not from
+ * their tiles read anew for each frame, and look as an exact render does as long as each has room for its few pages.
+ */
+export async function verifyManyLayers(report: (message: string) => void) {
+  const doc = createDocument();
+  const count = 400;
+  for (let index = 0; index < count; index++) {
+    if (index) {
+      doc.changeLayer({ type: 'add' });
+    }
+
+    paint(doc, doc.activeId, [index % 256, (index * 7) % 256, 90], (x, y) => ((x >> 5) + (y >> 5) + index) % 9 ? 0 : 120, [`${1 + (index % 3)},${1 + (index % 2)}`]);
+  }
+
+  const view = await open();
+  try {
+    let camera: Camera = { x: 520, y: 500, zoom: 1, angle: 0, mirrored: false };
+    await view.settle(doc.layers, camera);
+    camera = { ...camera, x: camera.x + 6 };
+    await view.render(doc.layers, camera);
+    const step = view.update().pixels / side ** 2;
+    // Look elsewhere and back at pixels that lie on those of the screen, where hundreds of layers add up no rounding.
+    await view.render(doc.layers, { ...camera, zoom: 1.01 });
+    await view.settle(doc.layers, camera);
+    const { sourceTileDraws, previewTileDraws } = view.stats();
+    const shown = await view.pixels();
+    await view.render(doc.layers, camera, true);
+    const difference = largest(shown, await view.pixels());
+    const message = `${count} layers: ${sourceTileDraws} tiles drawn of their own, a step to the side draws ${(step * 100).toFixed(1)}% of the view, ${difference} from an exact render`;
+    report(message);
+    if (sourceTileDraws || previewTileDraws || step > 0.1 || difference > 1) {
+      throw new Error(message);
+    }
+  } finally {
+    view.destroy();
+  }
+}
+
 const side = 256;
 const span = [-1, 0, 1, 2, 3];
 const everywhere = span.flatMap((x) => span.map((y) => `${x},${y}`));
@@ -172,8 +211,8 @@ async function open() {
   let refined = 0;
   const renderer = await createPaintRenderer(canvas, (message) => errors.push(message), { virtualTexture: true, onRefine: () => refined++ });
   type Layers = Parameters<typeof renderer.render>[0];
-  const render = async (layers: Layers, camera: Camera) => {
-    await renderer.render(layers, camera, { width: side, height: side }, 1);
+  const render = async (layers: Layers, camera: Camera, exact = false) => {
+    await renderer.render(layers, camera, { width: side, height: side }, 1, exact);
     await renderer.submitted();
     if (errors.length) {
       throw new Error(errors.join('\n'));
@@ -185,6 +224,7 @@ async function open() {
     destroy: () => renderer.destroy(),
     restore: renderer.restore,
     blended: () => renderer.stats().blendedPixels,
+    stats: () => renderer.stats(),
     /** What the latest frame drew anew. */
     update: () => renderer.stats().viewportUpdate,
     /** Draws a frame for the pages that came in since the last one, as the editor does, until all are there. */

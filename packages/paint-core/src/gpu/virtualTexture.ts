@@ -34,7 +34,8 @@ export function createVirtualTexture(
 ) {
   const bankPages = Math.min(256, root.device.limits.maxTextureArrayLayers);
   const maxBanks = Math.max(1, Math.floor(maxPages / bankPages));
-  const maxLayers = Math.floor((maxBanks * bankPages * 3) / 32);
+  /** Most pages kept at hand for a coarse view of every layer; the rest of the atlas is for what the views show. */
+  const coverageRoom = Math.floor((maxBanks * bankPages) / 2);
   const cameraBuffer = root.createBuffer(layout.entries.camera.uniform).$usage('uniform');
   // Each resident descendant adds at most three remainder quads per quadtree level.
   const instanceCapacity = maxBanks * bankPages * (3 * MAX_LEVEL + 1);
@@ -54,7 +55,9 @@ export function createVirtualTexture(
   });
   const pages = createVirtualPages(read, undefined, storage, work);
   const entries = new Map<string, { page: VirtualPage; token: string; slot: number; used: number }>();
-  let coverageLayers: Layer[] | undefined;
+  let coverageLayers: readonly Layer[] | undefined;
+  /** Whether that coverage has room; see `streams`. */
+  let streaming = true;
   let coverage: VirtualPage[] = [];
   let pinned = new Set<string>();
   const demand = createPageRequests<VirtualPage>();
@@ -224,21 +227,29 @@ export function createVirtualTexture(
     return written;
   }
 
-  const sync = (layers: Layer[]) => {
+  const sync = (layers: readonly Layer[]) => {
     pages.sync(layers);
     if (coverageLayers !== layers) {
       coverageLayers = layers;
       const visible = layers.filter(isShown);
       // The overviews do not follow the size of the atlas: they are stored, and a grown atlas must find the same ones.
-      const share = Math.max(leastOverview, Math.floor(bankPages / 4 / Math.max(1, visible.length)));
-      coverage = streams(layers) ? visible.flatMap((layer) => pages.overview(layer.id, share)) : [];
+      const count = Math.max(1, visible.length);
+      // Past some number of layers each has a coarser one, so that all of them have one.
+      const share = Math.max(1, Math.min(Math.max(leastOverview, Math.floor(bankPages / 4 / count)), Math.floor(coverageRoom / count)));
+      coverage = visible.flatMap((layer) => pages.overview(layer.id, share));
+      streaming = coverage.length <= coverageRoom;
+      if (!streaming) {
+        coverage = [];
+      }
+
       pinned = new Set(coverage.map(id));
     }
   };
 
-  /** Whether the atlas can hold a useful share of every visible layer; otherwise layers are drawn from their tiles. */
+  /** Whether the atlas has room for a coarse view of every visible layer; otherwise layers are drawn from their tiles. */
   function streams(layers: readonly Layer[]) {
-    return layers.filter(isShown).length <= maxLayers;
+    sync(layers);
+    return streaming;
   }
 
   /** The visible pages of every visible layer at the resolution of the screen, or coarser past `maxLayerPages`. */
@@ -321,7 +332,9 @@ export function createVirtualTexture(
     /** What this frame would show at the resolution of the screen, and how much of it each layer may. */
     let selections = new Map<string, VirtualPage[]>();
     let budget = 0;
-    let limited = false;
+    /** What this frame shows of them, coarser where there is no room, and at which level each layer is. */
+    let chosen = new Map<string, VirtualPage[]>();
+    let levels: ReadonlyMap<string, number> = new Map();
     /** Where a pan or zoom in progress heads, and what this frame planned, for loading ahead in `end`. */
     const motion = createCameraMotion();
     let planned: { layers: Layer[]; camera: Camera; size: ViewSize; scale: number } | undefined;
@@ -366,9 +379,9 @@ export function createVirtualTexture(
       get fallback() {
         return fallback;
       },
-      /** Whether some layer of the latest frame shows coarser than the screen could, for want of room. */
-      get limited() {
-        return limited;
+      /** How coarse the latest frame showed each layer in view; a layer may be finer once others need less. */
+      get levels() {
+        return levels;
       },
       /** Pages that show every layer of the latest frame at the resolution of the screen. */
       get needed() {
@@ -385,8 +398,8 @@ export function createVirtualTexture(
         selections = streams(layers) ? visiblePages(layers, camera, size, scale) : new Map();
         resizeAtlas(layers);
         budget = layerBudget(selections);
-        const lod = viewLod(camera.zoom, scale);
-        limited = !streams(layers) || [...selections.values()].some((pages) => pages.length > budget || (pages[0]?.level ?? lod) > lod);
+        chosen = new Map([...selections].map(([layer, whole]) => [layer, whole.length <= budget ? whole : pages.visible(layer, camera, size, scale, budget)]));
+        levels = new Map([...chosen].flatMap(([layer, [page]]) => (page ? [[layer, page.level] as const] : [])));
         frame++;
         pageDemand.begin(pinned);
         draws = 0;
@@ -405,9 +418,7 @@ export function createVirtualTexture(
        */
       plan(layer: Layer, camera: Camera, size: ViewSize, scale: number, flush: () => void) {
         planned = { layers: [...(planned?.layers ?? []), layer], camera, size, scale };
-        const whole = selections.get(layer.id);
-        const visible =
-          whole && whole.length <= budget ? whole : pages.visible(layer.id, camera, size, scale, budget);
+        const visible = chosen.get(layer.id) ?? pages.visible(layer.id, camera, size, scale, budget);
         const batch: { source: NonNullable<ReturnType<typeof entries.get>>; region: VirtualPage }[] = [];
         let resident: NonNullable<ReturnType<typeof entries.get>>[] | undefined;
         let covered = true;
@@ -652,7 +663,7 @@ export function atlasPages(memory: number | undefined) {
 
 /**
  * The largest share that `needs` can take of `slots` when each takes at most that much: small needs are met in full,
- * and what they leave goes to the large ones. At least 4, as the coarsest view of a layer takes a page or a few.
+ * and what they leave goes to the large ones. At least 1.
  */
 export function fairShare(needs: readonly number[], slots: number) {
   const ascending = [...needs].sort((a, b) => a - b);
@@ -660,7 +671,7 @@ export function fairShare(needs: readonly number[], slots: number) {
   for (const [index, need] of ascending.entries()) {
     const share = Math.floor(left / (ascending.length - index));
     if (need > share) {
-      return Math.max(4, share);
+      return Math.max(1, share);
     }
 
     left -= need;

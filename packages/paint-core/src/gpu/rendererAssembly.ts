@@ -309,6 +309,7 @@ async function assemblePaintRenderer(
       displayCache,
       ensureMipmaps,
       virtual,
+      redraw: () => options.onRefine?.(),
       floating,
       marks,
       surround,

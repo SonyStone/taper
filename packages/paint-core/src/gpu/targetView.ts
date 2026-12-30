@@ -160,9 +160,9 @@ function createTargetView(
     complete: undefined as { camera: Camera; size: ViewSize } | undefined,
     /**
      * How `view.composed` was drawn, while it is all that a frame drawn afresh there would show: `appearance` is what
-     * its signature has besides the camera.
+     * its signature has besides the camera, and `levels` how coarse its layers are.
      */
-    shown: undefined as { appearance: string; camera: Camera; size: ViewSize; pixels: ViewSize } | undefined,
+    shown: undefined as { appearance: string; camera: Camera; size: ViewSize; pixels: ViewSize; levels?: ReadonlyMap<string, number> } | undefined,
     /** Signature of the last presented camera and backing size. */
     presented: '',
     /** Presented signature whose brush preview stays on screen until its refreshed overview is resident. */

@@ -90,7 +90,10 @@ export async function storeLayerPages(
   }
 }
 
-/** How many pages the overview of a layer may take, however many layers share the atlas. */
+/**
+ * How many pages the overview of a layer may take, unless very many layers share the atlas. A layer around the origin
+ * takes as many at any level, as four pages meet there.
+ */
 export const leastOverview = 4;
 
 /** Sparse overview pyramid. Level n covers 2^n source tiles along each axis.
@@ -276,7 +279,10 @@ export function createVirtualPages(
     pending.set(id, task);
     return task;
   };
-  /** The finest pages from level 4 up that cover layer `layerId` with at most `maxPages`. */
+  /**
+   * The finest pages from level 4 up that cover layer `layerId` with at most `maxPages`, or with a few where fewer
+   * cannot: a layer around the origin has a page on each side of it at every level.
+   */
   function coarsePages(layerId: string, counts: ReadonlyMap<string, number>, maxPages: number): VirtualPage[] {
     const byLevel = Array.from({ length: maxLevel + 1 }, () => [] as VirtualPage[]);
     for (const key of counts.keys()) {
@@ -286,10 +292,8 @@ export function createVirtualPages(
       const [x, y] = coords!.split(',').map(Number);
       byLevel[level]!.push({ layerId, level, x: x!, y: y! });
     }
-    for (let level = 4; level <= maxLevel; level++) {
-      const candidates = byLevel[level]!;
-      if (candidates.length <= maxPages) return candidates;
-    }
+    const whole = byLevel.slice(4).find(({ length }) => length <= maxPages) ?? byLevel.slice(4).find(({ length }) => length <= leastOverview);
+    if (whole) return whole;
     // Extremely scattered drawings may not fit even at the coarsest supported level.
     return byLevel[maxLevel]!.slice(0, maxPages);
   }
@@ -348,7 +352,10 @@ export function createVirtualPages(
 
       return index.overview!.pages;
     },
-    /** Selects visible occupied pages without scanning every source tile. */
+    /**
+     * Selects visible occupied pages without scanning every source tile: at most `maxPages` of them, coarser than the
+     * screen if need be, or a few at the finest level that has no more where every level has more than `maxPages`.
+     */
     visible(layerId: string, camera: Camera, size: ViewSize, scale: number, maxPages = 128): VirtualPage[] {
       const corners = [
         [0, 0],
@@ -369,6 +376,8 @@ export function createVirtualPages(
       const index = layers.get(layerId);
       if (!index) return [];
       const roots = bounds(maxLevel);
+      const most = Math.max(maxPages, leastOverview);
+      let few: { level: number; pages: VirtualPage[] } | undefined;
       let result: VirtualPage[] = [];
       // Walk occupied branches instead of budgeting the empty rectangle around the drawing.
       // Stop at budget + 1; a dense view can immediately retry a coarser level.
@@ -376,7 +385,7 @@ export function createVirtualPages(
         result = [];
         const box = bounds(level);
         const visit = (nodeLevel: number, x: number, y: number) => {
-          if (result.length > maxPages || !index.counts.has(`${nodeLevel}/${x},${y}`)) return;
+          if (result.length > most || !index.counts.has(`${nodeLevel}/${x},${y}`)) return;
           const factor = 2 ** (nodeLevel - level);
           if (x * factor > box.x1 || (x + 1) * factor <= box.x0 || y * factor > box.y1 || (y + 1) * factor <= box.y0)
             return;
@@ -386,11 +395,16 @@ export function createVirtualPages(
           }
           for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) visit(nodeLevel - 1, x * 2 + dx, y * 2 + dy);
         };
-        for (let y = roots.y0; y <= roots.y1 && result.length <= maxPages; y++)
-          for (let x = roots.x0; x <= roots.x1 && result.length <= maxPages; x++) visit(maxLevel, x, y);
+        for (let y = roots.y0; y <= roots.y1 && result.length <= most; y++)
+          for (let x = roots.x0; x <= roots.x1 && result.length <= most; x++) visit(maxLevel, x, y);
         if (result.length <= maxPages) break;
+        if (result.length <= most) few ??= { level, pages: result };
       }
-      result = result.slice(0, maxPages);
+      if (level > maxLevel && few) {
+        level = few.level;
+        result = few.pages;
+      }
+      result = result.slice(0, most);
       const span = TILE_SIZE * 2 ** Math.min(level, maxLevel);
       return result.sort(
         (a, b) =>

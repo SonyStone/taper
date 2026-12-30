@@ -83,6 +83,8 @@ export function createFrameComposer(
   format: GPUTextureFormat,
   deps: LayerDrawDependencies & {
     virtual: ReturnType<typeof createVirtualTexture> | undefined;
+    /** Asks for another frame, which nothing else calls for. */
+    redraw: () => void;
     /** What the editor draws over the views that show it. */
     marks: Pick<ReturnType<typeof createMarksOverlay>, 'render'>;
     /** What the views with marks show under the drawing while the contents of a smart object are open. */
@@ -312,6 +314,7 @@ export function createFrameComposer(
       shifted: open.length > 0,
       lastPart: false
     };
+    const shownLevels = target.shown?.levels;
     target.shown = undefined;
     const viewport = { x: 0, y: 0, width, height };
     const observers = {
@@ -345,14 +348,19 @@ export function createFrameComposer(
       }
     }
 
-    if (!exact && !overlay && !inHand && !state.refining && !state.held && !pages?.limited && !view.refinesShapes()) {
-      target.shown = { appearance, camera: { ...camera }, size: { ...size }, pixels };
+    if (!exact && !overlay && !inHand && !state.refining && !state.held && !view.refinesShapes()) {
+      target.shown = { appearance, camera: { ...camera }, size: { ...size }, pixels, levels: pages?.levels };
     }
 
     if (state.swapchain) {
       // A held view shows what it did before, so everything stays due.
       if (!state.held) {
         target.damage.presented(plan);
+        if (state.shifted && shownLevels && [...(pages?.levels ?? [])].some(([layer, level]) => (shownLevels.get(layer) ?? level) !== level)) {
+          // Layers have room for another sharpness here than where most of the picture was drawn.
+          target.damage.recompose();
+          deps.redraw();
+        }
       }
 
       if (state.notifyPresent) {

@@ -175,7 +175,8 @@ it('keeps the atlas within its limit', () => {
 it('meets small needs in full and shares the rest among the large ones', () => {
   expect(fairShare([10, 20, 30], 60)).toBe(128);
   expect(fairShare([2, 100, 3, 100], 105)).toBe(50);
-  expect(fairShare([100, 100], 6)).toBe(4);
+  expect(fairShare([100, 100], 6)).toBe(3);
+  expect(fairShare([100, 100], 1)).toBe(1);
   expect(fairShare([], 256)).toBe(128);
 });
 

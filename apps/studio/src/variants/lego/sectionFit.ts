@@ -48,7 +48,7 @@ export function contentsIn(parts: readonly Part[], columns: number, stretch: Str
   const wide = trimmed(withWidth(own, columns, stretch), stretch);
 
   if (rows === undefined) {
-    return wide;
+    return proportioned(wide, own, stretch);
   }
 
   const high = withHeight(wide, rows, stretch);
@@ -93,6 +93,34 @@ function trimmed(parts: readonly Part[], stretch: StretchResolver): Part[] {
   const grows = growing(stretch);
   const most = mostRows(stretch);
   return fromOrigin(resizeParts(parts, { columns: 0, rows: -unlimited }, (part, axis) => grows(part, axis) && part.span.rows > most(part, axis), most));
+}
+
+/**
+ * `wide`, the parts of `own` in another width, with those as much higher that have use for it now that they are wider: a wheel
+ * grows both ways.
+ */
+function proportioned(wide: readonly Part[], own: readonly Part[], stretch: StretchResolver): Part[] {
+  const grows = growing(stretch);
+  const most = mostRows(stretch);
+  const before = new Map(own.map((part) => [part.id, part]));
+  const gain = (part: Part) => {
+    const was = before.get(part.id)!;
+    const factor = most(part, 'rows') / most(was, 'rows');
+    return grows(part, 'rows') && factor > 1 ? Math.max(0, was.span.rows * factor - part.span.rows) : 0;
+  };
+  const gains = new Map(wide.map((part) => [part, gain(part)]));
+
+  if ([...gains.values()].every((by) => by <= rounding)) {
+    return [...wide];
+  }
+
+  const inLine = (a: Part, b: Part) =>
+    a.cell.column < b.cell.column + b.span.columns - rounding && b.cell.column < a.cell.column + a.span.columns - rounding;
+  const moved = pushed(wide, { start: ({ cell }) => cell.row, length: ({ span }) => span.rows, inLine }, (part) => gains.get(part)!);
+  return wide.map((part) => {
+    const { shift, growth } = moved.get(part)!;
+    return { ...part, cell: { ...part.cell, row: part.cell.row + shift }, span: { ...part.span, rows: part.span.rows + growth } };
+  });
 }
 
 const widened = (parts: readonly Part[], columns: number, stretch: StretchResolver) =>

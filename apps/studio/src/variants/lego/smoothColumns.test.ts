@@ -67,6 +67,17 @@ describe('the edge of a column of groups', () => {
     }
   });
 
+  it('has the wheel as wide as the column and as high as wide, until the seam under it is moved', () => {
+    for (const x of [-90, -17, 14]) {
+      const board = pull(photoshopBoard, theEdge, x, 0);
+      const [wheel, section] = [box(board, 'ps-picker'), box(board, colours)];
+      expect([wheel.width, wheel.height]).toEqual([expect.closeTo(section.width), expect.closeTo(section.width)]);
+      expect(bottom(wheel)).toBeCloseTo(bottom(section));
+      const { height } = box(pull(board, theSeam, 0, 30), colours);
+      expect(box(pull(pull(board, theSeam, 0, 30), theEdge, -40, 0), colours).height).toBeCloseTo(height);
+    }
+  });
+
   it('comes to lie on a pixel of the device, and so do the seams', () => {
     const view = { ...screen, scale: 1.75 };
 
@@ -147,10 +158,10 @@ describe('a size that is not whole cells', () => {
 
   it('is kept as it is, beside the whole cells that everything else counts in', () => {
     const { part } = findPart(wide, colours)!;
-    expect(part.span).toEqual({ columns: 7, rows: 8 });
-    expect(part.size).toEqual({ columns: 7.1111, rows: expect.closeTo((floatingGripHeight + 7 * pitch + 25) / pitch, 3) });
+    expect(part.span).toEqual({ columns: 7, rows: 9 });
+    expect(part.size).toEqual({ columns: 7.1111, rows: expect.closeTo((floatingGripHeight + 7 * pitch + 40 + 25) / pitch, 3) });
     expect(boxes(reloaded(wide))).toEqual(boxes(wide));
-    expect(findPart(wide, layers)!.part.placement).toEqual({ corner: 'TR', column: 0, row: 8 });
+    expect(findPart(wide, layers)!.part.placement).toEqual({ corner: 'TR', column: 0, row: 9 });
   });
 
   it('gives way to one that an older version, which knows only whole cells, has made', () => {
@@ -191,7 +202,7 @@ describe('a size that is not whole cells', () => {
     expect(tiles.get(colours)!.height).toBe(8 * pitch - cellGap);
     expect([...tiles.values()].every(({ left, width }) => Number.isInteger((width + cellGap) / pitch) && Number.isInteger(left))).toBe(true);
     // Once its edge is moved, the section that has just the rows it needs is as high as what is in it.
-    expect(box(pull(plain, theEdge, -20, 0), colours).height).toBeCloseTo(box(photoshopBoard, colours).height);
+    expect(box(pull(plain, theEdge, -20, 0), colours).height).toBeCloseTo(box(photoshopBoard, colours).height + 20);
   });
 
   it('writes nothing for an edge that was not moved', () => {

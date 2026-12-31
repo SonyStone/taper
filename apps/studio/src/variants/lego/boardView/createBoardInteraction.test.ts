@@ -147,7 +147,8 @@ describe('createBoardInteraction', () => {
     expect(changed(before)).toEqual([]);
     expect(frame()).toBe(1);
     expect(visible().flatMap(({ panel }) => panel.parts)).toHaveLength(before.size);
-    expect(changed(before)).toEqual(['ps-blend', 'ps-clear', 'ps-color-section', 'ps-colors', 'ps-hex', 'ps-layers', 'ps-layers-section', 'ps-picker']);
+    // The wheel grows both ways, so that all under it moves.
+    expect(changed(before)).toEqual(['ps-adjust', 'ps-blend', 'ps-clear', 'ps-color-section', 'ps-colors', 'ps-hex', 'ps-layer-opacity', 'ps-layers', 'ps-layers-section', 'ps-picker']);
     // The bars at the other walls are the very objects they were.
     expect(others.every((entry) => visible().includes(entry))).toBe(true);
     expect(edges().map(({ rect }) => rect.left)).toEqual([edge.rect.left - 19]);

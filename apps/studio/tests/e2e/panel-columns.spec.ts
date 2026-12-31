@@ -83,9 +83,9 @@ for (const hand of ['mouse', 'finger'] as const) {
     const part = (id: string) => page.locator(`[data-part="${id}"]`);
     const [colours, layers] = [page.locator('[data-panel="ps-color-panel"]'), page.locator('[data-panel="ps-layers-panel"]')];
     const buttons = async () => Promise.all(['ps-colors', 'ps-clear', 'ps-adjust'].map(async (id) => size(part(id))));
-    const [kept, wheel, list, upper, lower] = [await buttons(), await box(part('ps-picker')), await box(part('ps-layers')), await box(colours), await box(layers)];
+    const [kept, list] = [await buttons(), await box(part('ps-layers'))];
     // Nothing is left empty between the wheel and the grip under it.
-    expect(bottom(wheel)).toBeCloseTo(bottom(upper));
+    expect(bottom(await box(part('ps-picker')))).toBeCloseTo(bottom(await box(colours)));
     const drag = hand === 'mouse' ? byMouse(page) : await byFinger(page);
 
     const edge = await middle(page.locator('[data-wall-edge^="right:edge:"]'));
@@ -94,7 +94,8 @@ for (const hand of ['mouse', 'finger'] as const) {
       const from = { x: (await middle(page.locator('[data-wall-edge^="right:edge:"]'))).x, y: 800 };
       await drag(from, { x: from.x + x, y: 800 }, async () => {
         await expect.poll(async () => (await box(part('ps-layers'))).width).toBeCloseTo(before.width - x);
-        await expect.poll(async () => (await box(part('ps-picker'))).width).toBeCloseTo(before.width - x);
+        const picker = await box(part('ps-picker'));
+        expect([picker.width, picker.height]).toEqual([expect.closeTo(before.width - x), expect.closeTo(before.width - x)]);
         expect((await middle(page.locator('[data-wall-edge^="right:edge:"]'))).x).toBeCloseTo(from.x + x);
         expect(await buttons()).toEqual(kept);
       });
@@ -103,9 +104,10 @@ for (const hand of ['mouse', 'finger'] as const) {
     expect((await middle(page.locator('[data-wall-edge^="right:edge:"]'))).x).toBeCloseTo(edge.x - 81);
     const seam = await box(page.locator('[data-wall-edge^="right:seam:"]'));
     const from = { x: seam.x + 30, y: seam.y + seam.height / 2 };
-    await drag(from, { x: from.x, y: from.y + 53 }, async () => {
-      await expect.poll(async () => (await box(layers)).y).toBeCloseTo(lower.y + 53);
-      expect((await box(part('ps-picker'))).height).toBeCloseTo(wheel.height + 53);
+    const [wheel, lower] = [await box(part('ps-picker')), await box(layers)];
+    await drag(from, { x: from.x, y: from.y - 53 }, async () => {
+      await expect.poll(async () => (await box(layers)).y).toBeCloseTo(lower.y - 53);
+      expect((await box(part('ps-picker'))).height).toBeCloseTo(wheel.height - 53);
       expect(bottom(await box(part('ps-layers')))).toBeCloseTo(bottom(list));
     });
 

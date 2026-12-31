@@ -10,6 +10,7 @@ import {
 import { BlendSettings, blendLayout, type createDissolveNoise } from '@taperpaint/gpu/layerBlend';
 import { TILE_SIZE } from '../brush';
 import type { Camera, ViewSize } from '../camera';
+import type { DrawingArea } from './dirtyRegion';
 import type { PaintBounds } from './paintBounds';
 import { createTransientPool } from './renderGraph';
 import { createShapesTarget, type ShapesTarget } from './shapesDraw';
@@ -32,6 +33,8 @@ export function createTargetViews(
   deps: {
     virtual: ReturnType<typeof createVirtualTexture> | undefined;
     selection: ReturnType<typeof createSelectionOverlay>;
+    /** Where a part of a layer shows; see `createCarriedState`. */
+    shownAt: (layerId: string, area: DrawingArea) => DrawingArea;
     /** Builds the error thrown when a canvas cannot provide a WebGPU context. */
     contextError: () => Error;
   }
@@ -79,10 +82,27 @@ export function createTargetViews(
       }
     },
 
+    /** Damages a part of the drawing on every target. */
+    markArea(area: DrawingArea) {
+      for (const target of targets.values()) {
+        target.damage.markArea(area);
+      }
+    },
+
     /** Forces a full rebuild of every target, keeping cached tiles. */
     invalidate() {
       for (const target of targets.values()) {
         target.damage.invalidate();
+      }
+    },
+
+    /** The same for those only that such a view covers, as something is about to move under it. */
+    uncover() {
+      for (const target of targets.values()) {
+        if (target.fallback?.active()) {
+          target.dropFallback();
+          target.damage.invalidate();
+        }
       }
     },
 
@@ -107,7 +127,7 @@ export function createTargetViews(
         if (pages?.showsBetter(page)) {
           const covered = target.fallback?.active();
           const span = TILE_SIZE * 2 ** page.level;
-          const area = { minX: page.x * span, minY: page.y * span, maxX: (page.x + 1) * span, maxY: (page.y + 1) * span };
+          const area = deps.shownAt(page.layerId, { minX: page.x * span, minY: page.y * span, maxX: (page.x + 1) * span, maxY: (page.y + 1) * span });
           if (covered && (!came || !pages.waits())) {
             target.damage.refresh();
           } else if (covered && target.picture && target.fallback!.hides(area, target.picture.camera, target.picture.size)) {

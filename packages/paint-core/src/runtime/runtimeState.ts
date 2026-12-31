@@ -10,6 +10,7 @@ import type { PreviewTile } from '../composition/documentEdit';
 import type { DocumentNode, Layer } from '../document';
 import type { createEffectCoverage } from '../effectCoverage';
 import type { EffectCoverage } from '../layerTree';
+import type { CarriedLayers } from '../carriedLayers';
 import type { FloatingPixels } from '../gpu/floatingPixels';
 import type { DocumentRect } from '../layersInView';
 import type { StateEvent } from '../protocol';
@@ -99,7 +100,7 @@ export type FrameState = {
   /** The camera of the latest frame. */
   drawnCamera?: Camera;
   /** Where the latest frame had the pixels in the hand. */
-  drawnFloating?: FloatingPixels;
+  drawnFloating?: FloatingPixels | CarriedLayers;
   /** How long the latest frame that drew them as sharp as the view is took until the GPU was done, in milliseconds. */
   floatingFrameMs?: number;
   /**
@@ -170,6 +171,8 @@ export type EditState = {
   editStates: Map<string, unknown>;
   lastEdit?: { edit: string; historyId: number };
   floating?: FloatingPixels;
+  /** Whole layers that an edit shows elsewhere; a new object for every step. */
+  carried?: CarriedLayers;
   /** What an edit shows in place of tiles, or of the shapes of a layer that is drawn from them, and `lines` over the pixels of one. */
   tilePreview?: { tiles: Map<string, PreviewTile>; shapes?: ShownShapes; lines?: ShownShapes; revision: number };
   previewHidden: boolean;

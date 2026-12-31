@@ -1,5 +1,6 @@
 import type { ShapeMatrix, VectorShape } from '../vectorShapes';
-import type { HistoryStep, Layer, LayerContent, LayerInfo, LayerMask, RasterInfo, TileChange } from '../document';
+import type { Point } from '../camera';
+import type { DocumentNode, HistoryStep, Layer, LayerContent, LayerInfo, LayerMask, RasterInfo, TileChange } from '../document';
 import type { FloatingPixels } from '../gpu/floatingPixels';
 import type { ResampleTiles } from '../gpu/resampleTiles';
 import type { ShownLayer } from '../layerTree';
@@ -87,6 +88,8 @@ export const smartObjectRefusal = 'This layer is a smart object. Turn it into pi
 export type DocumentEditContext = {
   /** Supplies the ID of a new layer created by this edit. */
   allocateId?: () => string;
+  /** The layer tree in canonical order, folders and hidden layers included, as the drawing keeps it. */
+  nodes: readonly DocumentNode[];
   /**
    * Current raster layers, bottom to top, as they show on the canvas (see `createDocument`'s `layers`), with the
    * folders around them that composite on their own; `composeStack` composites them. Tiles are immutable; replace
@@ -134,6 +137,11 @@ export type DocumentEditContext = {
   ) => ReturnType<PaintStrokes>;
   /** Unpacked premultiplied sRGB RGBA8 pixels of a tile, reading paged-out tiles from storage. */
   readTile: (pixels: TileData) => Promise<Uint8Array>;
+  /**
+   * Puts the pixels of a tile, or the coverage of a mask, into storage, so that an edit of many of them need not hold all:
+   * a change may have what this resolves to in their place. What the drawing does not take is collected later.
+   */
+  stageTile: (pixels: Uint8Array) => Promise<TileData>;
   /** Decodes the picture that a smart object shows; the caller closes it. */
   openPicture?: (smartObject: SmartObject) => Promise<ImageBitmap>;
   /** The stored coverage of `mask` at tile `key`, one byte per pixel, `outside` where it has no tile. */
@@ -176,6 +184,21 @@ export type DocumentEditContext = {
      * changes keeps that frame on screen until the changed pixels have loaded, so they replace the floating pixels
      * without a blurred interim.
      */
+    clear(): Promise<void>;
+  };
+  /**
+   * Whole layers shown away from their place while the edit is in progress, however large they are at once: views draw
+   * them from the pixels they have. They go with the masks linked to them and with their effects; see `CarriedLayers`.
+   * The edit commits their new place itself. An edit has either these or `floating` pixels in the hand.
+   */
+  carried: {
+    /**
+     * Takes up the layers and folders `ids`, still where they are. Throws for what `carriedNodes` does not accept.
+     */
+    show(ids: readonly string[]): void;
+    /** Shows them this many whole pixels from their place. The returned predicate stays true while they are there. */
+    move(by: Point): () => boolean;
+    /** Stops showing them there once this command's changes are committed, as `clear` of `floating` does. */
     clear(): Promise<void>;
   };
   /**
@@ -247,8 +270,8 @@ export type PreviewTile = { layerId: string; key: string; pixels: Uint8Array | u
  */
 export type DocumentEditResult = {
   changes: TileChange[];
-  /** Optional coarse image. The runtime checks every tile identity before using it. */
-  overview?: PreparedOverview;
+  /** Optional coarse images of layers. The runtime checks every tile identity before using them. */
+  overviews?: readonly PreparedOverview[];
   layer?: RasterInfo;
   /** Adds several layers and folders in place of `layer`, their masks included; see `commit` of the document. */
   layers?: readonly LayerInfo[];
@@ -257,7 +280,7 @@ export type DocumentEditResult = {
   /** Files for the smart objects this edit adds, by id; see the document's `pictures`. */
   pictures?: ReadonlyMap<string, PictureFile>;
   /** The next shapes of a vector layer or place of a smart object, with `changes` of the pixels they paint; see `commit` of the document. */
-  content?: LayerContent;
+  content?: LayerContent | readonly LayerContent[];
   amend?: boolean;
   /** A successful no-op, such as confirming an unchanged preview. Ignored if the edit actually changed anything. */
   noopReason?: string;

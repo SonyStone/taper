@@ -1539,6 +1539,66 @@ it('shows floating pixels of an edit and clears them after its result, keeping t
   expect(renderer.holdPresented).toHaveBeenCalledOnce();
 });
 
+it('shows whole layers elsewhere for an edit without a frame until they move, and puts them down as the drawing has them', async () => {
+  const carry = defineDocumentEdit({
+    id: 'carry',
+    modal: 'transform',
+    parse: (input: unknown) => input as number | 'drop' | 'gone',
+    async run({ active, carried, stageTile }, command) {
+      if (command === 0) {
+        carried.show([active!.id]);
+      } else if (typeof command === 'number') {
+        carried.move({ x: command, y: 0 });
+      } else if (command === 'gone') {
+        carried.show(['gone']);
+      } else {
+        await carried.clear();
+        const after = await stageTile(new Uint8Array(TILE_BYTES).fill(255));
+        return { changes: [{ layerId: active!.id, key: '3,0', before: undefined, after }] };
+      }
+
+      return { changes: [] };
+    }
+  });
+  const { runtime, renderer, document, events, waitFor } = await start({ edits: [carry] });
+  const run = async (command: number | 'drop' | 'gone', id = `${command}`) => {
+    runtime.send(carry.command(command, id));
+    await waitFor(() => events.some((event) => event.type === 'edited' && event.requestId === id));
+    await vi.advanceTimersByTimeAsync(50);
+  };
+  const paces = () => renderer.render.mock.calls.map((call) => call[7]);
+  await vi.advanceTimersByTimeAsync(1000);
+  renderer.render.mockClear();
+  renderer.render.mockResolvedValue({ whole: false, settled: true, complete: true });
+
+  await run(0);
+  expect(renderer.setCarried).toHaveBeenLastCalledWith({ planes: new Set([document.activeId]), area: undefined, by: { x: 0, y: 0 } });
+  expect(paces()).toEqual([]);
+  // Slow frames of them are drawn coarsely from the next step on.
+  renderer.submitted.mockImplementationOnce(() => new Promise((resolve) => setTimeout(resolve, 45)));
+  await run(5);
+  await run(9);
+  expect(paces()).toEqual(['rests', 'hurry']);
+  expect(renderer.setCarried).toHaveBeenLastCalledWith(expect.objectContaining({ by: { x: 9, y: 0 } }));
+  expect(document.state().canUndo).toBe(false);
+
+  await run('drop');
+  expect(document.active.tiles.has('3,0')).toBe(true);
+  expect(renderer.setCarried).toHaveBeenLastCalledWith(undefined);
+  expect(renderer.restore.mock.invocationCallOrder.at(-1)).toBeLessThan(renderer.setCarried.mock.invocationCallOrder.at(-1)!);
+  expect(renderer.holdPresented).toHaveBeenCalledOnce();
+
+  // Undo of a preview puts them back.
+  await run(0, 'again');
+  await run(4);
+  runtime.send({ type: 'undo' });
+  await vi.advanceTimersByTimeAsync(50);
+  expect(renderer.setCarried).toHaveBeenLastCalledWith(undefined);
+  expect(document.active.tiles.has('3,0')).toBe(true);
+  await run('gone');
+  expect(events).toContainEqual(expect.objectContaining({ type: 'edited', requestId: 'gone', result: { ok: false, error: 'The moved layer was deleted.' } }));
+});
+
 it('shows an edit preview in place of layer tiles without changing the document, and drops it when the document changes', async () => {
   const red = new Uint8Array(TILE_BYTES).fill(255);
   const blue = new Uint8Array(TILE_BYTES).fill(128);

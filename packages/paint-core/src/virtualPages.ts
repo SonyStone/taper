@@ -434,27 +434,22 @@ export function createVirtualPages(
     },
     pagePixels,
     /** Keeps the current coarse roots durable when older derived versions are pruned. */
-    async retain(pages: VirtualPage[], prepared?: PreparedOverview) {
-      const keys = storage && (storage.retain || prepared) ? await Promise.all(pages.map(contentKey)) : undefined;
+    async retain(pages: VirtualPage[], prepared: readonly PreparedOverview[] = []) {
+      const keys = storage && (storage.retain || prepared.length) ? await Promise.all(pages.map(contentKey)) : undefined;
       const stored = keys?.filter((key) => key !== undefined);
       // Those of a preview come and go, and the drawing keeps its own.
       if (stored && stored.length === keys!.length) {
         storage?.retain?.(stored);
       }
 
-      if (prepared) {
-        for (const [i, page] of pages.entries()) {
-          if (page.layerId !== prepared.layerId) {
-            continue;
-          }
-
-          const pixels = prepared.interiors.get(address(page));
-          if (pixels) {
-            remember(pixelToken(page), pixels);
-            const key = keys?.[i];
-            if (storage && key !== undefined) {
-              await store(page, key, await work.run(() => packTile(pixels)));
-            }
+      const byLayer = new Map(prepared.map(({ layerId, interiors }) => [layerId, interiors]));
+      for (const [i, page] of byLayer.size ? pages.entries() : []) {
+        const pixels = byLayer.get(page.layerId)?.get(address(page));
+        if (pixels) {
+          remember(pixelToken(page), pixels);
+          const key = keys?.[i];
+          if (storage && key !== undefined) {
+            await store(page, key, await work.run(() => packTile(pixels)));
           }
         }
       }

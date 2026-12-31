@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import type { Layer } from '../document';
+import { createCarriedState } from './carriedState';
 import { createFrameLayerDraw } from './frameLayerDraw';
 
 it('presents resident ink without promoting tiles in viewport order or waiting for older snapshots', async () => {
@@ -22,7 +23,7 @@ it('presents resident ink without promoting tiles in viewport order or waiting f
   type Inputs = Parameters<typeof createFrameLayerDraw>;
   const sources = createFrameLayerDraw(
     { createRenderPipeline: () => pipeline, unwrap: (value: unknown) => value } as unknown as Inputs[0],
-    { stroke, residency, floating: { layerId: () => undefined }, smoothPixels: () => smooth } as unknown as Inputs[1],
+    { stroke, residency, floating: { layerId: () => undefined }, carried: createCarriedState(() => {}), smoothPixels: () => smooth } as unknown as Inputs[1],
     {},
     stats
   );
@@ -87,7 +88,7 @@ it('reads the committed tiles of a layer ahead of drawing them, but for those th
         find: (id: string) => (id === held ? tile : undefined),
         get: (id: string) => (drawn.push(id), tile)
       },
-      floating: { layerId: () => undefined }, smoothPixels: () => true
+      floating: { layerId: () => undefined }, carried: createCarriedState(() => {}), smoothPixels: () => true
     } as unknown as Inputs[1],
     {}, { sourceTileDraws: 0, previewTileDraws: 0 }
   );

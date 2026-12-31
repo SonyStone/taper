@@ -30,6 +30,8 @@ export function createSelectTool(options: {
   layersAt: (point: Point) => Promise<Result<string[], PaintError>>;
   boundsOf: (layer: string) => Promise<LayerBounds | undefined>;
   selectLayer: (id: string) => Promise<unknown>;
+  /** Whether some of the canvas is selected, which a drag then moves of the layer. */
+  selected: () => boolean;
   transform: Pick<Transform, 'carry' | 'active' | 'carried'>;
   toScreen: (point: Point) => Point;
   /** CSS pixels a document pixel takes. */
@@ -156,7 +158,7 @@ export function createSelectTool(options: {
       pressed,
       ({ point }) => {
         if (pressed.moved) {
-          carried ??= transform.carry();
+          carried ??= transform.carry(options.selected() ? undefined : [id]);
           // Whole pixels: none is mixed with its neighbors.
           const by = { x: Math.round(point.x - pressed.start.x), y: Math.round(point.y - pressed.start.y) };
           if (carried) {

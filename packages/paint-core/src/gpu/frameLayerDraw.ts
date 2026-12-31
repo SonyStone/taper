@@ -6,7 +6,8 @@ import { drawsShapes, type Layer } from '../document';
 import { maskCoverage, type LayerMask } from '../layerMask';
 import type { DocumentRect } from '../layersInView';
 import { shownMask, type ShownLayer } from '../layerTree';
-import type { DirtyRegion as Region } from './dirtyRegion';
+import type { DirtyRegion as Region, DrawingArea } from './dirtyRegion';
+import type { CarriedState } from './carriedState';
 import type { createDisplayCache } from './displayCache';
 import type { FloatingPixelsState } from './floatingPixels';
 import { isMaskPlane, maskPlane } from './maskPlane';
@@ -45,6 +46,8 @@ export function createFrameLayerDraw(
     displayCache: ReturnType<typeof createDisplayCache>;
     ensureMipmaps: ReturnType<typeof createMipmapEnsurer>;
     floating: FloatingPixelsState;
+    /** The layers and masks that show away from their place. */
+    carried: CarriedState;
     /** Whether magnified pixels blend smoothly rather than show as flat squares; see `tileFragment`. */
     smoothPixels: () => boolean;
   },
@@ -98,19 +101,27 @@ export function createFrameLayerDraw(
       top = (region.y * size.height) / height;
     const right = ((region.x + region.width) * size.width) / width,
       bottom = ((region.y + region.height) * size.height) / height;
-    const corners = [
-      screenToWorld({ x: left, y: top }, camera, size),
-      screenToWorld({ x: right, y: top }, camera, size),
-      screenToWorld({ x: left, y: bottom }, camera, size),
-      screenToWorld({ x: right, y: bottom }, camera, size)
-    ];
-    const bounds = {
-      minX: Math.min(...corners.map((p) => p.x)),
-      maxX: Math.max(...corners.map((p) => p.x)),
-      minY: Math.min(...corners.map((p) => p.y)),
-      maxY: Math.max(...corners.map((p) => p.y))
+    /** What the region shows of what `camera` sees. */
+    const boundsOf = (camera: Camera) => {
+      const corners = [
+        screenToWorld({ x: left, y: top }, camera, size),
+        screenToWorld({ x: right, y: top }, camera, size),
+        screenToWorld({ x: left, y: bottom }, camera, size),
+        screenToWorld({ x: right, y: bottom }, camera, size)
+      ];
+      return {
+        minX: Math.min(...corners.map((p) => p.x)),
+        maxX: Math.max(...corners.map((p) => p.x)),
+        minY: Math.min(...corners.map((p) => p.y)),
+        maxY: Math.max(...corners.map((p) => p.y))
+      };
     };
-    const area = { width, height, region, bounds };
+    const own = { camera, area: { width, height, region, bounds: boundsOf(camera) } };
+    /** The view as a layer or a mask is seen by it, which may show away from its place. */
+    const seenBy = (id: string) => {
+      const seen = deps.carried.camera(id, camera);
+      return seen === camera ? own : { camera: seen, area: { ...own.area, bounds: boundsOf(seen) } };
+    };
     return { drawLayer, drawMask, maskOf, coverageBox, touch };
 
     /**
@@ -136,11 +147,12 @@ export function createFrameLayerDraw(
      * whole region holds the layer.
      */
     async function drawLayer(layer: ShownLayer, bounded = false): Promise<{ box?: Region } | false> {
+      const { camera: seen, area } = seenBy(layer.id);
       const active = stroke.current?.layer.id === layer.id;
       const floats = deps.floating.layerId() === layer.id;
       if (floats && deps.floating.masked()) {
         clearAttachment(frame.encoder(), view.layerRender);
-        await deps.floating.render(frame.encoder(), view.layerRender, region, camera, size, bounds, carriedScale);
+        await deps.floating.render(frame.encoder(), view.layerRender, region, camera, size, own.area.bounds, carriedScale);
         return {};
       }
 
@@ -148,7 +160,7 @@ export function createFrameLayerDraw(
         const shapes = floats ? deps.floating.shapes(layer.shapes) : layer.shapes;
         if (shapes) {
           return shapesDraw.draw(
-            frame.encoder(), view.layerRender, view.shapes(), layer.id, shapes, !!layer.shapeLook?.hard, camera, size, region
+            frame.encoder(), view.layerRender, view.shapes(), layer.id, shapes, !!layer.shapeLook?.hard, seen, size, region
           ) && {};
         }
       }
@@ -157,7 +169,7 @@ export function createFrameLayerDraw(
       if (stream && !exact && !drawsShapes(layer)) {
         const planned = pages!.plan(layer, camera, size, scale, frame.flush);
         const alone = !active && !floats && !layer.lines;
-        const box = planned.area && screenBox(planned.area);
+        const box = planned.area && screenBox(planned.area, seen);
         if (alone && !box) {
           return false;
         }
@@ -189,7 +201,7 @@ export function createFrameLayerDraw(
           active,
           streamed,
           exact,
-          camera,
+          seen,
           size,
           scale,
           area
@@ -205,7 +217,7 @@ export function createFrameLayerDraw(
       }
 
       if (layer.lines && !exact) {
-        shapesDraw.draw(frame.encoder(), view.layerRender, view.shapes(), layer.id, layer.lines, false, camera, size, region, true);
+        shapesDraw.draw(frame.encoder(), view.layerRender, view.shapes(), layer.id, layer.lines, false, seen, size, region, true);
       }
 
       if (floats) {
@@ -215,7 +227,7 @@ export function createFrameLayerDraw(
           (hiding ??= createHiding(root)).draw(frame.encoder(), view.layerRender, region, texture, mask.inverted);
         }
 
-        await deps.floating.render(frame.encoder(), view.layerRender, region, camera, size, bounds, carriedScale);
+        await deps.floating.render(frame.encoder(), view.layerRender, region, camera, size, own.area.bounds, carriedScale);
       }
 
       return {};
@@ -225,7 +237,7 @@ export function createFrameLayerDraw(
      * The part of the region where `coverage`, of a mask that hides everything beyond its tiles, may be more than
      * nothing; undefined for the whole region. Without a width it is nowhere in the region.
      */
-    function coverageBox({ outside, inverted, rect, tiles }: LayerMask): Region | undefined {
+    function coverageBox({ id, outside, inverted, rect, tiles }: LayerMask): Region | undefined {
       if (outside || inverted || rect) {
         return undefined;
       }
@@ -239,11 +251,11 @@ export function createFrameLayerDraw(
         area.maxY = Math.max(area.maxY, (y + 1) * TILE_SIZE);
       }
 
-      return (tiles.size ? screenBox(area) : undefined) ?? nowhere;
+      return (tiles.size ? screenBox(area, seenBy(id).camera) : undefined) ?? nowhere;
     }
 
-    /** The backing pixels of the region that a rectangle of the drawing reaches, with one more around it; undefined for none. */
-    function screenBox({ minX, minY, maxX, maxY }: typeof bounds): Region | undefined {
+    /** The backing pixels of the region that a rectangle of what `camera` sees reaches, with one more around it; undefined for none. */
+    function screenBox({ minX, minY, maxX, maxY }: DrawingArea, camera: Camera): Region | undefined {
       const points = [[minX, minY], [maxX, minY], [minX, maxY], [maxX, maxY]].map(([x, y]) => worldToScreen({ x: x!, y: y! }, camera, size));
       const xs = points.map(({ x }) => (x * width) / size.width);
       const ys = points.map(({ y }) => (y * height) / size.height);
@@ -269,6 +281,7 @@ export function createFrameLayerDraw(
       }
 
       const plane = maskPlane(mask);
+      const { camera: seen, area } = seenBy(mask.id);
       const outside = mask.outside / 255;
       const clearValue = { r: outside, g: outside, b: outside, a: 1 };
       const active = stroke.current?.layer.id === plane.id;
@@ -279,7 +292,7 @@ export function createFrameLayerDraw(
         active,
         false,
         exact,
-        camera,
+        seen,
         size,
         scale,
         area,

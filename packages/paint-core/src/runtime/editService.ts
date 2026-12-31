@@ -4,7 +4,8 @@ import { adjustmentNames, adjustmentTable, type AdjustmentSettings } from '../ad
 import { attempt } from '../asyncResult';
 import type { PaintRenderer } from '../composition/contracts';
 import type { PreviewTile } from '../composition/documentEdit';
-import { planes, type Layer, type TileChange } from '../document';
+import { carriedNodes, carriedPlanes } from '../carriedLayers';
+import { planes, type Layer, type LayerContent, type TileChange } from '../document';
 import { canonicalJson } from '../documentFeatures';
 import { frameContents } from '../frame';
 import { coverageReader } from '../layerMask';
@@ -31,10 +32,11 @@ import { publishCommit } from './drawingState';
 import { changeSelection } from './selectionService';
 import { requireStore, type RuntimeState } from './runtimeState';
 
-/** Reattaches floating pixels after renderer recovery. */
+/** Reattaches what is in the hand after renderer recovery. */
 export function attach(runtime: Pick<RuntimeState, 'edit'>, renderer: PaintRenderer) {
   const edits = runtime.edit;
   renderer.setFloating(edits.floating);
+  renderer.setCarried(edits.carried);
 }
 
 /** Discards interaction state from the previous drawing after a successful replacement. */
@@ -43,9 +45,24 @@ export function reset(runtime: Pick<RuntimeState, 'edit' | 'frame' | 'strokeLaye
   forgetStrokes(runtime);
   edits.editStates.clear();
   edits.lastEdit = undefined;
-  edits.floating = undefined;
-  runtime.frame.renderer?.setFloating(undefined);
+  putDown(runtime);
   edits.tilePreview = undefined;
+}
+
+/** Stops showing what an edit has in the hand: floating pixels or whole layers. Returns whether it had any. */
+function putDown({ edit, frame }: Pick<RuntimeState, 'edit' | 'frame'>) {
+  const had = !!(edit.floating ?? edit.carried);
+  if (edit.floating) {
+    edit.floating = undefined;
+    frame.renderer?.setFloating(undefined);
+  }
+
+  if (edit.carried) {
+    edit.carried = undefined;
+    frame.renderer?.setCarried(undefined);
+  }
+
+  return had;
 }
 
 /** A preview is readable only at the revision it was made for. */
@@ -363,17 +380,22 @@ async function runEdit(runtime: EditRuntime, command: Command<'edit'>, op: EditT
   const before = document.nodes;
   const revision = document.revision;
   const previousSelection = runtime.selection.selection;
-  /** The edit asked to stop showing its floating pixels once its changes are committed. */
+  /** The edit asked to stop showing what it has in the hand once its changes are committed. */
   let clearFloating = false;
+  const clearHand = async () => {
+    // The frame kept on screen until the result has loaded shows the latest move.
+    if ((edits.floating ?? edits.carried) && runtime.frame.redraw) {
+      await runtime.drawInline('preview-acceptance');
+    }
+    clearFloating = true;
+  };
   /** The edit showed a preview, or asked to stop showing it once its changes are committed. */
   let showedPreview = false,
     clearPreview = false;
   const hideFloating = (hold: boolean) => {
-    if (!clearFloating || !edits.floating) {
+    if (!clearFloating || !putDown(runtime)) {
       return;
     }
-    edits.floating = undefined;
-    runtime.frame.renderer?.setFloating(undefined);
     if (hold) {
       runtime.frame.renderer?.holdPresented();
     }
@@ -387,6 +409,7 @@ async function runEdit(runtime: EditRuntime, command: Command<'edit'>, op: EditT
     result = await edit.run(
       {
         allocateId,
+        nodes: document.nodes,
         layers: document.layers,
         active: document.activeLayer,
         mask: document.activeMask,
@@ -400,6 +423,7 @@ async function runEdit(runtime: EditRuntime, command: Command<'edit'>, op: EditT
         readTile: async (pixels) =>
           unpackTile(pixels instanceof Uint8Array ? pixels : await requireStore(runtime).read(pixels)),
         openPicture: (smartObject) => smartObjectFiles(document, (tile) => loadTile(runtime, tile)).open(smartObject),
+        stageTile: (pixels) => stageLayerTile(runtime, pixels),
         readCoverage: coverageReader((tile) => loadTile(runtime, tile)),
         linearBlending: document.linearBlending(),
         selection: previousSelection,
@@ -423,13 +447,28 @@ async function runEdit(runtime: EditRuntime, command: Command<'edit'>, op: EditT
             runtime.emit({ frameDirty: true });
             return () => edits.floating === placement && runtime.frame.renderer === renderer && !runtime.frame.lost;
           },
-          async clear() {
-            // The frame kept on screen until the result has loaded shows the latest move.
-            if (edits.floating && runtime.frame.redraw) {
-              await runtime.drawInline('preview-acceptance');
+          clear: clearHand
+        },
+        carried: {
+          show(ids) {
+            const nodes = carriedNodes(document.nodes, ids);
+            edits.carried = { ...carriedPlanes(document.nodes, document.effectCoverage, nodes), by: { x: 0, y: 0 } };
+            // They are where they were, so that there is nothing to draw yet.
+            runtime.frame.renderer?.setCarried(edits.carried);
+          },
+          move(by) {
+            if (!edits.carried) {
+              return () => false;
             }
-            clearFloating = true;
-          }
+
+            const { renderer } = runtime.frame;
+            const placement = { ...edits.carried, by };
+            edits.carried = placement;
+            renderer?.setCarried(placement);
+            runtime.emit({ frameDirty: true });
+            return () => edits.carried === placement && runtime.frame.renderer === renderer && !runtime.frame.lost;
+          },
+          clear: clearHand
         },
         history: document.undoSteps(),
         revision: document.layerRevision,
@@ -478,8 +517,11 @@ async function runEdit(runtime: EditRuntime, command: Command<'edit'>, op: EditT
       previewedTiles = previewedShapes(runtime);
     }
 
-    if (result.content && 'shapes' in result.content) {
-      keepBrushImages(runtime, result.content.shapes);
+    const contents: readonly LayerContent[] = !result.content ? [] : 'layerId' in result.content ? [result.content] : result.content;
+    for (const content of contents) {
+      if ('shapes' in content) {
+        keepBrushImages(runtime, content.shapes);
+      }
     }
 
     if (result.pictures) {
@@ -497,15 +539,15 @@ async function runEdit(runtime: EditRuntime, command: Command<'edit'>, op: EditT
     }
     edits.editStates.set(edit.id, editState);
   } catch (error) {
-    // A failed result leaves the document unchanged; floating pixels must not stay on screen for it.
+    // A failed result leaves the document unchanged; what was in the hand must not stay on screen for it.
     hideFloating(false);
     if (clearPreview) {
       dropPreview(runtime);
     }
-    if (!interaction && !keepsTransform && (edits.tilePreview || edits.floating)) {
+    if (!interaction && !keepsTransform && (edits.tilePreview || edits.floating || edits.carried)) {
       rollbackPreview(runtime, edit.id);
     }
-    if (interaction && !edits.tilePreview && !edits.floating) {
+    if (interaction && !edits.tilePreview && !edits.floating && !edits.carried) {
       interaction.complete('rolled-back', [], 'edit-failed');
     }
     throw error;
@@ -527,7 +569,7 @@ async function runEdit(runtime: EditRuntime, command: Command<'edit'>, op: EditT
 
   const restored = [...reverted, ...result.changes];
   const committed = document.revision !== revision;
-  const previewRemaining = !keepsTransform && ((edits.floating && !clearFloating) || edits.tilePreview);
+  const previewRemaining = !keepsTransform && (((edits.floating ?? edits.carried) && !clearFloating) || edits.tilePreview);
   // A commit can replace an existing preview. Bind its successor before publishing the predecessor's receipt.
   if (committed && interaction && previewRemaining) {
     activatePreview(transactions.start('edit', command.requestId, 'rollback'), interaction);
@@ -559,10 +601,10 @@ async function runEdit(runtime: EditRuntime, command: Command<'edit'>, op: EditT
 
   try {
     // Publication replaces arrays with storage references. Validate the exact committed layer first.
-    const prepared = result.overview;
-    const layer = prepared && document.layers.find((layer) => layer.id === prepared.layerId);
-    const overview = prepared && layer && layer.tiles.size === prepared.tiles.size &&
-      [...prepared.tiles].every(([key, pixels]) => layer.tiles.get(key) === pixels) ? prepared : undefined;
+    const overviews = result.overviews?.filter(({ layerId, tiles }) => {
+      const layer = document.layers.find(({ id }) => id === layerId);
+      return layer?.tiles.size === tiles.size && [...tiles].every(([key, pixels]) => layer.tiles.get(key) === pixels);
+    });
 
     if (committed) {
       publishCommit(runtime);
@@ -577,13 +619,18 @@ async function runEdit(runtime: EditRuntime, command: Command<'edit'>, op: EditT
     }
 
     if (committed) {
-      await runtime.frame.renderer.prepareOverview(document.layers, overview);
+      await runtime.frame.renderer.prepareOverview(document.layers, overviews);
     } else if (previewed.length || redrawn.length) {
       runtime.emit({ frameDirty: true });
     }
 
     // After `restore`, which drops held frames: the presented frame stays until the result has loaded.
     hideFloating(restored.length > 0);
+    if (!edits.floating && !edits.carried) {
+      // The drawing has them now, or nothing does.
+      edits.stagedLayerTiles.clear();
+    }
+
     // Floating pixels that stay over their own commit, as a stamped copy's do, wait for its pixels the same way.
     const stamped = committed && interaction !== undefined && edits.floating !== undefined;
     // Without a commit the drawing's own tiles load in place of the preview, which stays until they have too.
@@ -643,19 +690,19 @@ function rollbackPreview(runtime: PreviewRuntime, owner: string, reason?: EditIn
   const edits = runtime.edit;
   if (reason === 'terminate' || reason === 'dispose') {
     edits.floating = undefined;
+    edits.carried = undefined;
     edits.tilePreview = undefined;
     return;
   }
 
   // A stale preview's state already names an older revision; any other rollback must not leave state the edit
   // could later apply at the same revision.
-  if (edits.floating || reason !== 'stale-preview') {
+  if (edits.floating || edits.carried || reason !== 'stale-preview') {
     edits.editStates.delete(owner);
   }
 
-  if (edits.floating) {
-    edits.floating = undefined;
-    runtime.frame.renderer?.setFloating(undefined);
+  if (putDown(runtime)) {
+    edits.stagedLayerTiles.clear();
     runtime.emit({ frameDirty: true });
   }
 

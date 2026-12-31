@@ -234,7 +234,7 @@ it('prepares a whole replacement privately and reuses the same overview after st
   const pages = open();
   pages.sync([layer]);
   const roots = pages.overview(layer.id, 16);
-  await pages.retain(roots, prepared);
+  await pages.retain(roots, [prepared!]);
   expect(stored.size).toBe(2);
 
   const reference = createVirtualPages(async (data) => unpackTile(data));

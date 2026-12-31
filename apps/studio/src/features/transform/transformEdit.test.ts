@@ -1,5 +1,5 @@
 import type { DocumentEditContext } from '@taperpaint/core/composition/documentEdit';
-import type { Layer } from '@taperpaint/core/document';
+import type { DocumentNode, Layer } from '@taperpaint/core/document';
 import { coverageReader, coverageTile, maskCoverageAt, newMask, type LayerMask } from '@taperpaint/core/layerMask';
 import {
   coverageAt,
@@ -10,7 +10,7 @@ import {
   selectionBounds,
   type SelectionMask
 } from '@taperpaint/core/selectionMask';
-import { TILE_BYTES, packTile, unpackTile } from '@taperpaint/core/tilePixels';
+import { TILE_BYTES, packTile, unpackTile, type TileData } from '@taperpaint/core/tilePixels';
 import { expect, it, vi } from 'vitest';
 import { applyAffine, boxAffine, identity, invertAffine, multiplyAffine, type Affine } from '@taperpaint/core/resample/affine';
 import { fromAffine, rectToQuad } from '@taperpaint/core/resample/projective';
@@ -411,6 +411,41 @@ it('moves a linked mask with its layer, showing the pixels through it meanwhile'
   }
 });
 
+it('takes up whole layers without reading them, and puts all of them down in one step', async () => {
+  const nodes = [
+    { id: 'stays', name: 'Stays', visible: true, opacity: 1, blend: 'normal', tiles: square(0, 0, 9, 9) },
+    { id: 'low', name: 'Low', visible: true, opacity: 1, blend: 'normal', tiles: square(10, 20, 4, 6, [0, 0, 255, 255]), mask: maskOf((x, y) => (x < 12 && y < 100 ? false : undefined), { outside: 255, inverted: false }) },
+    { id: 'shapes', name: 'Shapes', visible: true, opacity: 1, blend: 'normal', tiles: square(0, 0, 2, 2), shapes: [{ id: 'round', geometry: { kind: 'ellipse', width: 2, height: 2 }, matrix: [1, 0, 0, 1, 1, 1], fill: '#102030' }], parentId: 'folder' },
+    { id: 'folder', name: 'Folder', kind: 'group', visible: true, opacity: 1, blend: 'pass-through' }
+  ] as DocumentNode[];
+  const half = polygonSelection([{ x: 0, y: 0 }, { x: 5, y: 0 }, { x: 5, y: 90 }]);
+  const { run, floating, carried, readTile } = setup(new Map(), half, {}, false, nodes);
+  expect(await run({ phase: 'begin', layers: ['low', 'folder'] })).toEqual({ changes: [], reply: { bounds: { left: 0, top: 0, right: 256, bottom: 256 } } });
+  expect(carried.show).toHaveBeenCalledExactlyOnceWith(['low', 'folder']);
+  await run({ phase: 'update', interpolation: 'smooth', matrix: [1, 0, 300, 0, 1, -7, 0, 0, 1] });
+  expect(carried.move).toHaveBeenLastCalledWith({ x: 300, y: -7 });
+  for (const unused of [readTile, floating.show, floating.move]) {
+    expect(unused).not.toHaveBeenCalled();
+  }
+
+  await expect(run({ phase: 'update', interpolation: 'smooth', matrix: [1, 0, 0.5, 0, 1, 0, 0, 0, 1] })).rejects.toThrow('whole pixels');
+
+  const { changes, content, selection } = await run({ phase: 'end' });
+  expect(carried.clear).toHaveBeenCalledOnce();
+  expect(new Set(changes.map(({ layerId }) => layerId))).toEqual(new Set(['low', 'm', 'shapes']));
+  expect(pixel({ changes: changes.filter(({ layerId }) => layerId === 'low') }, 310, 13)).toEqual([0, 0, 255, 255]);
+  expect(content).toEqual([{ layerId: 'shapes', shapes: [expect.objectContaining({ id: 'round', matrix: [1, 0, 0, 1, 301, -6] })] }]);
+  // What is selected is of the canvas, and stays when whole layers go.
+  expect(selection).toBeUndefined();
+
+  await run({ phase: 'begin', layers: ['low'] });
+  expect(await run({ phase: 'end' })).toEqual({ changes: [], noopReason: expect.any(String) });
+  await run({ phase: 'begin', layers: ['low'] });
+  await run({ phase: 'update', interpolation: 'smooth', matrix: [1, 0, 3, 0, 1, 0, 0, 0, 1] });
+  expect(await run({ phase: 'cancel' })).toEqual({ changes: [] });
+  await expect(run({ phase: 'begin', layers: ['none'] })).rejects.toThrow('was deleted');
+});
+
 it('turns, scales and bends a linked mask as it does the pixels', async () => {
   const pixels = () => square(100, 100, 80, 80, [0, 0, 255, 255]);
   const turned: TransformCommand = { phase: 'update', interpolation: 'smooth', matrix: [0, -2, 600, 2, 0, -100, 0, 0, 1] };
@@ -504,7 +539,8 @@ function setup(
   tiles: Map<string, Uint8Array>,
   selection: SelectionMask = emptySelection,
   extra: Partial<Layer> = {},
-  maskTarget = false
+  maskTarget = false,
+  nodes?: readonly DocumentNode[]
 ) {
   const layer: Layer = { id: 'layer', name: 'Layer', visible: true, opacity: 1, blend: 'normal', tiles, ...extra };
   let state: unknown;
@@ -514,25 +550,34 @@ function setup(
     move: vi.fn<DocumentEditContext['floating']['move']>(),
     clear: vi.fn(async () => {})
   };
+  const carried = {
+    show: vi.fn<DocumentEditContext['carried']['show']>(),
+    move: vi.fn<DocumentEditContext['carried']['move']>(() => () => true),
+    clear: vi.fn(async () => {})
+  };
+  const readTile = vi.fn(async (pixels: TileData) => unpackTile(pixels));
   const context: DocumentEditContext = {
     allocateId: () => `copy-${++copies}`,
+    nodes: nodes ?? [layer],
+    stageTile: async (pixels) => pixels,
     // The runtime adds a stamped copy's layer before the next command.
     get layers() {
       return [layer, ...Array.from({ length: copies }, (_, index) => ({ ...layer, id: `copy-${index + 1}` }))];
     },
     active: layer,
     ...(maskTarget && layer.mask ? { mask: layer.mask } : {}),
-    readTile: async (pixels) => unpackTile(pixels),
+    readTile,
     readCoverage: coverageReader((data) => data as Uint8Array),
     linearBlending: false,
     selection,
     state: { get: () => state, set: (value) => (state = value) },
     floating,
+    carried,
     history: [],
     revision: 0,
     preview: { show: () => {}, showShapes: () => {}, clear: () => {} }
   };
-  return { tiles, floating, run: (command: TransformCommand) => transformEdit.run(context, command) };
+  return { tiles, floating, carried, readTile, run: (command: TransformCommand) => transformEdit.run(context, command) };
 }
 
 it('moves the selected part with the selection, fading across a feathered edge, and keeps the selection on cancel', async () => {

@@ -205,6 +205,9 @@ function context(
   return {
     layers: document.layers,
     active: document.active,
+    nodes: [],
+    stageTile: async (pixels) => pixels,
+    carried: { show: () => {}, move: () => () => true, clear: async () => {} },
     readTile: async (pixels) => unpackTile(pixels),
     readCoverage: coverageReader((data) => data as Uint8Array),
     linearBlending: false,

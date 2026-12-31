@@ -7,7 +7,7 @@ import {
   type DocumentEditContext,
   type DocumentEditResult
 } from '@taperpaint/core/composition/documentEdit';
-import { MAX_DOCUMENT_BYTES, type PsdOrigin, type RasterInfo, type TileChange } from '@taperpaint/core/document';
+import type { DocumentNode, PsdOrigin, RasterInfo, TileChange } from '@taperpaint/core/document';
 import {
   coverageTile,
   effectiveCoverage,
@@ -18,6 +18,7 @@ import {
   type LayerMask
 } from '@taperpaint/core/layerMask';
 import { movePsdText } from '@taperpaint/core/psdText';
+import { carriedNodes, tilesArea } from '@taperpaint/core/carriedLayers';
 import { cornersOf, type SmartObject } from '@taperpaint/core/smartObject';
 import { replacedTiles, smartObjectTiles } from '@taperpaint/core/smartObjectPixels';
 import { captureSelection, editSelection } from '@taperpaint/core/selection';
@@ -28,7 +29,6 @@ import {
   translateSelection,
   type SelectionMask
 } from '@taperpaint/core/selectionMask';
-import { shiftTiles } from '@taperpaint/core/shiftTiles';
 import {
   TILE_BYTES,
   packTile,
@@ -41,10 +41,11 @@ import {
 import { transformShape, type ShapeMatrix, type VectorShape } from '@taperpaint/core/vectorShapes';
 import { redrawnTiles } from '@taperpaint/core/vectorTiles';
 import { z } from 'zod';
-import { invertProjective, multiplyProjective, type Projective } from '@taperpaint/core/resample/projective';
+import { invertProjective, type Projective } from '@taperpaint/core/resample/projective';
 import { placeRaster } from '@taperpaint/core/resample/transformPlacement';
-import { tileDecoder, transformRaster, workYield, type TransformBounds, type TransformRaster } from '@taperpaint/core/resample/transformRaster';
+import { transformRaster, workYield, type TransformBounds, type TransformRaster } from '@taperpaint/core/resample/transformRaster';
 import { maxWarpCells, warpNumbers, type Warp } from '@taperpaint/core/resample/warp';
+import { checkReach, movedLayers, placedAt, resultBudget, shiftedTiles, stagedBeyondBudget } from './movedLayers';
 
 /**
  * The engine half of the transform: moves, scales, rotates, flips, distorts in perspective and warps the pixels of the
@@ -68,13 +69,26 @@ import { maxWarpCells, warpNumbers, type Warp } from '@taperpaint/core/resample/
  * pixels carry it, and the end moves both in the one undo step. A mask that is not linked stays where it is, as either
  * does while selected pixels move, and cannot be moved by itself yet. A stamped copy is a layer without a mask, of the
  * pixels as the linked mask showed them.
+ *
+ * With `layers`, layers and folders of any size are taken up as they are, whatever is selected, and shown where they go
+ * without reading or lifting their pixels. They move by whole pixels only, and the end puts all of them there in one
+ * undo step, each with the mask linked to it.
  */
 export const transformEdit = defineDocumentEdit({
   id: 'transform',
   modal: 'transform',
   parse: (input: unknown) => transformCommandSchema.parse(input),
   async run(context, command) {
-    const session = context.state.get() as TransformSession | undefined;
+    const held = context.state.get() as TransformSession | CarrySession | undefined;
+    if (command.phase === 'begin' && command.layers) {
+      return takeUp(context, command.layers);
+    }
+
+    if (command.phase !== 'begin' && held && 'carried' in held) {
+      return carry(context, held, command);
+    }
+
+    const session = held as TransformSession | undefined;
     if (command.phase === 'begin') {
       const started = await begin(context);
       context.state.set(started);
@@ -115,7 +129,8 @@ export const transformEdit = defineDocumentEdit({
       );
       // Strokes are painted by the renderer, which nothing but the command under way may use.
       if (current && !unchanged(session) && !session.copyInfo.strokes) {
-        session.preparation = prepareTransform(context, { ...session }, current);
+        const snapshot = { ...session };
+        session.preparation = prepareTransform(context, (check) => materialize(context, sourceLayer(context, snapshot), snapshot, check), current);
       }
       return { changes: [] };
     }
@@ -164,8 +179,8 @@ export type { TransformBounds };
 
 const point = z.object({ x: z.number().finite(), y: z.number().finite() });
 const transformCommandSchema = z.discriminatedUnion('phase', [
-  /** Captures the pixels of the selection, or of the whole active layer without one. */
-  z.object({ phase: z.literal('begin') }),
+  /** Captures the pixels of the selection, or of the whole active layer without one; or takes up whole `layers`. */
+  z.object({ phase: z.literal('begin'), layers: z.array(z.string()).min(1).optional() }),
   z.object({
     phase: z.literal('update'),
     /** `smooth` resamples bicubically; `pixels` takes the nearest pixel, keeping hard edges for pixel art. */
@@ -225,6 +240,65 @@ type TransformSession = TransformRaster & {
   shown?: TransformRaster;
   preparation?: ReturnType<typeof prepareTransform>;
 };
+
+/** Whole layers in the hand, how far they are from their place, and their new pixels once these were made ahead of time. */
+type CarrySession = { carried: readonly string[]; by: Point; preparation?: ReturnType<typeof prepareTransform> };
+
+/** Takes up whole layers. Nothing of them is read before they are put down. */
+function takeUp(context: DocumentEditContext, layers: readonly string[]): DocumentEditResult {
+  const area = tilesArea(carriedNodes(context.nodes, layers).flatMap((node) => (node.kind === 'group' ? [] : [node.tiles])));
+  if (!area) {
+    throw new Error('There is nothing on this layer to move.');
+  }
+
+  context.carried.show(layers);
+  context.state.set({ carried: layers, by: { x: 0, y: 0 } } satisfies CarrySession);
+  const { minX: left, minY: top, maxX: right, maxY: bottom } = area;
+  return { changes: [], reply: { bounds: { left, top, right, bottom } satisfies TransformBounds } };
+}
+
+async function carry(
+  context: DocumentEditContext, session: CarrySession, command: Exclude<TransformCommand, { phase: 'begin' }>
+): Promise<DocumentEditResult> {
+  if (command.phase === 'stamp') {
+    throw new Error('Whole layers leave no copies as they move.');
+  }
+
+  if (command.phase === 'update') {
+    const by = integerOffset(command);
+    if (!by) {
+      throw new Error('Whole layers move by whole pixels only.');
+    }
+
+    session.preparation?.cancel();
+    const current = context.carried.move(by);
+    const nodes = carriedNodes(context.nodes, session.carried);
+    // Strokes are painted by the renderer, which nothing but the command under way may use.
+    const strokes = nodes.some((node) => node.kind !== 'group' && node.strokes);
+    context.state.set({
+      carried: session.carried, by,
+      ...((by.x || by.y) && !strokes && {
+        preparation: prepareTransform(context, (check) => {
+          // What does not fit in memory goes to storage as they are put down.
+          const retain = resultBudget(new Map());
+          return movedLayers(context, nodes, by, { stage: async (pixels) => retain(pixels), check });
+        }, current)
+      })
+    } satisfies CarrySession);
+    return { changes: [] };
+  }
+
+  context.state.set(undefined);
+  await context.carried.clear();
+  const { by, preparation } = session;
+  if (command.phase === 'cancel' || (!by.x && !by.y)) {
+    preparation?.cancel();
+    return command.phase === 'cancel' ? { changes: [] } : { changes: [], noopReason: 'The layers are where they were.' };
+  }
+
+  return (await preparation?.take(context.revision)) ??
+    movedLayers(context, carriedNodes(context.nodes, session.carried), by, { stage: stagedBeyondBudget(context) });
+}
 
 /** Captures the pixels of the selection, or the whole active layer, and their bounds. */
 async function begin(context: DocumentEditContext): Promise<TransformSession> {
@@ -383,7 +457,7 @@ function isAffine([, , , , , , g, h, i]: Projective) {
 }
 
 /** Only a whole-pixel move can bypass the resampling pass without changing the result. */
-function integerOffset({ matrix, warp }: TransformSession): Point | undefined {
+function integerOffset({ matrix, warp }: { matrix: Projective; warp?: unknown }): Point | undefined {
   const [a, b, x, d, e, y, g, h, i] = matrix;
   if (
     !warp &&
@@ -402,8 +476,8 @@ function integerOffset({ matrix, warp }: TransformSession): Point | undefined {
 }
 
 /**
- * Re-key immutable versions for a whole layer moved by full tiles. A selected portion uses cut/paste so it
- * composites feathered edges over the remaining pixels without interpolation.
+ * The pixels of the selection moved by whole ones. A selected portion uses cut/paste so it composites feathered edges
+ * over the remaining pixels without interpolation.
  */
 async function translated(
   context: DocumentEditContext,
@@ -413,32 +487,16 @@ async function translated(
   check?: () => void
 ): Promise<TileChange[]> {
   const { layerId, tiles, original, selection } = session;
-  const { left, top, right, bottom } = session.bounds;
-  if (![left + offset.x, right + offset.x, top + offset.y, bottom + offset.y].every(Number.isSafeInteger)) {
-    throw new Error('The pixels cannot move that far.');
-  }
-
-  if (!selection?.tiles.size && offset.x % TILE_SIZE === 0 && offset.y % TILE_SIZE === 0) {
-    const destination = new Map<string, TileData>();
-    for (const key of tiles.keys()) {
-      const [tx, ty] = tileCoordinates(key);
-      destination.set(`${tx + offset.x / TILE_SIZE},${ty + offset.y / TILE_SIZE}`, original.get(key)!);
-    }
-
-    return Array.from(new Set([...tiles.keys(), ...destination.keys()]), (key) => ({
-      layerId,
-      key,
-      before: original.get(key),
-      after: destination.get(key)
-    }));
-  }
-
+  const retain = resultBudget(original);
+  checkReach(tiles.keys(), offset);
   if (!selection?.tiles.size) {
-    return translateLayer(session, offset, check);
+    // What the drawing has of a tile serves for one moved whole. A copy has only what was lifted.
+    const own = new Map([...tiles].map(([key, pixels]) => [key, original.get(key) ?? pixels]));
+    const lifted = new Map([...own].map(([key, tile]) => [tile, tiles.get(key)!]));
+    return shiftedTiles(context, { layerId, original, tiles: own }, offset, { stage: async (pixels) => retain(pixels), lifted, check });
   }
 
   const layer = { ...current, tiles: new Map(original) };
-  const retain = resultBudget(session.original);
   return editSelection({
     selection: { mask: selection, tiles },
     source: layer,
@@ -454,69 +512,34 @@ async function translated(
   });
 }
 
-/** A whole layer has no background left to composite. Move contiguous byte ranges, including overlapping moves. */
-async function translateLayer(session: TransformSession, offset: Point, check?: () => void) {
-  const { tiles, original, layerId } = session;
-  const keys = new Set<string>(tiles.keys());
-  for (const area of session.areas) {
-    for (let y = Math.floor((area.top + offset.y) / TILE_SIZE); y * TILE_SIZE < area.bottom + offset.y; y++) {
-      for (let x = Math.floor((area.left + offset.x) / TILE_SIZE); x * TILE_SIZE < area.right + offset.x; x++) {
-        keys.add(`${x},${y}`);
-      }
-    }
-  }
-
-  const changes: TileChange[] = [];
-  const decode = tileDecoder();
-  const retain = resultBudget(session.original);
-  const pause = workYield(check);
-  const result = new Uint8Array(TILE_BYTES);
-  for (const key of keys) {
-    const [tx, ty] = tileCoordinates(key);
-    const left = tx * TILE_SIZE - offset.x,
-      top = ty * TILE_SIZE - offset.y;
-    result.fill(0);
-    for (let sy = Math.floor(top / TILE_SIZE); sy * TILE_SIZE < top + TILE_SIZE; sy++) {
-      for (let sx = Math.floor(left / TILE_SIZE); sx * TILE_SIZE < left + TILE_SIZE; sx++) {
-        const data = tiles.get(`${sx},${sy}`);
-        if (!data) {
-          continue;
-        }
-
-        const tile = decode(data);
-        const x = Math.max(left, sx * TILE_SIZE);
-        const length = (Math.min(left + TILE_SIZE, (sx + 1) * TILE_SIZE) - x) * 4;
-        const bottom = Math.min(top + TILE_SIZE, (sy + 1) * TILE_SIZE);
-        for (let y = Math.max(top, sy * TILE_SIZE); y < bottom; y++) {
-          const from = ((y - sy * TILE_SIZE) * TILE_SIZE + x - sx * TILE_SIZE) * 4;
-          result.set(tile.subarray(from, from + length), ((y - top) * TILE_SIZE + x - left) * 4);
-        }
-      }
-    }
-
-    const after = tileHasAlpha(result) ? retain(packTileCopy(result)) : undefined;
-    if (tiles.has(key) || after) {
-      changes.push({ layerId, key, before: original.get(key), after });
-    }
-
-    await pause();
-  }
-
-  return changes;
+/** The whole layer moved by whole pixels, from the pixels that were lifted off it. */
+function translatedLayer(context: DocumentEditContext, session: TransformSession, offset: Point, check?: () => void) {
+  const { layerId, tiles, original, mask } = session;
+  const node = context.nodes.find(({ id }) => id === layerId) as Exclude<DocumentNode, { kind: 'group' }>;
+  // Tiles that turned out to have nothing in them were not lifted and stay where they are.
+  const own = new Map([...tiles.keys()].map((key) => [key, original.get(key)!]));
+  const lifted = new Map([
+    ...[...own].map(([key, tile]) => [tile, tiles.get(key)!] as const),
+    ...[...(mask?.original ?? [])].map(([key, tile]) => [tile, mask!.tiles.get(key)!] as const)
+  ]);
+  const retain = resultBudget(original);
+  return movedLayers(context, [{ ...node, tiles: own }], offset, { stage: async (pixels) => retain(pixels), lifted, check });
 }
 
 /**
  * Wait out the stream of handle moves, then compute into private tiles. No edit is published until
  * end takes the matching result. A new placement can interrupt at a yield or the next GPU readback.
  */
-function prepareTransform(context: DocumentEditContext, snapshot: TransformSession, current: () => boolean) {
+function prepareTransform(
+  context: DocumentEditContext, work: (check: () => void) => Promise<DocumentEditResult>, current: () => boolean
+) {
   let canceled = false;
   const check = () => {
     if (canceled || !current()) {
       throw new Error('Transform preview superseded.');
     }
   };
-  const prepare = () => attempt(() => materialize(context, sourceLayer(context, snapshot), snapshot, check));
+  const prepare = () => attempt(() => work(check));
   let pending: ReturnType<typeof prepare> | undefined;
   const timer = setTimeout(() => {
     if (current()) {
@@ -551,11 +574,15 @@ async function materialize(
   session: TransformSession,
   check?: () => void
 ): Promise<DocumentEditResult> {
+  const offset = integerOffset(session);
+  if (offset && !session.stamped && !session.selection) {
+    return translatedLayer(context, session, offset, check);
+  }
+
   if (session.shapes) {
     return placedShapes(context, session, session.shapes, check);
   }
 
-  const offset = integerOffset(session);
   // A copy goes to an empty layer, where nothing was lifted from and nothing is selected.
   const copy = session.stamped && {
     ...session, ...session.shown, original: new Map<string, TileData>(), selection: undefined
@@ -563,12 +590,12 @@ async function materialize(
   // A copy shows what the linked mask leaves of its picture, which no picture file has.
   const smart = copy && session.shown ? undefined : session.smartObject;
   const drawn = offset
-    ? await (copy ? translateLayer(copy, offset, check) : translated(context, layer, session, offset, check))
+    ? await translated(context, layer, copy ?? session, offset, check)
     : smart
       ? await redrawnPicture(context, copy ?? session, smart, check)
       : await transformed(context, copy ?? session, check);
   const changes = copy ? drawn.filter(({ after }) => after) : drawn;
-  const moved = !copy && session.mask ? await movedMask(context, session, session.mask, offset, check) : [];
+  const moved = !copy && session.mask ? await resampledMask(context, session, session.mask, check) : [];
   check?.();
 
   if (session.selection) {
@@ -585,16 +612,8 @@ async function materialize(
     ? { content: { layerId: session.layerId, text: movePsdText(session.text, shapeMatrix(session.matrix)) } }
     : {};
   if (context.floating.prepareOverview && !copy && changes.length >= 16) {
-    // A tile-aligned move reuses storage references. Their pixels are still in the lifted raster.
-    const loaded =
-      offset && offset.x % TILE_SIZE === 0 && offset.y % TILE_SIZE === 0
-        ? (key: string) => {
-            const [x, y] = tileCoordinates(key);
-            return session.tiles.get(`${x - offset.x / TILE_SIZE},${y - offset.y / TILE_SIZE}`);
-          }
-        : undefined;
-    const overview = await context.floating.prepareOverview(session.layerId, changes, check, loaded);
-    return { changes: [...changes, ...moved], overview, ...content };
+    const overview = await context.floating.prepareOverview(session.layerId, changes, check);
+    return { changes: [...changes, ...moved], ...(overview && { overviews: [overview] }), ...content };
   }
 
   return { changes: [...changes, ...moved], ...content };
@@ -609,11 +628,6 @@ function pictureBounds(source: SmartObject): TransformBounds {
   const xs = corners.filter((_, index) => index % 2 === 0);
   const ys = corners.filter((_, index) => index % 2 === 1);
   return { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) };
-}
-
-/** `source` where `matrix` puts it. */
-function placedAt(source: SmartObject, matrix: Projective): SmartObject {
-  return { ...source, matrix: multiplyProjective(matrix, [...source.matrix]) };
 }
 
 /** The picture of a smart object drawn where the transform puts it, as changes of its layer. */
@@ -658,9 +672,7 @@ async function placedShapes(
     await pause();
   }
 
-  const moved = !stamped && session.mask
-    ? await movedMask(context, session, session.mask, integerOffset(session), check)
-    : [];
+  const moved = !stamped && session.mask ? await resampledMask(context, session, session.mask, check) : [];
   check?.();
   return { changes: [...changes, ...moved], content: { layerId, shapes: drawn.shapes } };
 }
@@ -670,55 +682,43 @@ async function placedShapes(
  * `outside`, which it has everywhere else and keeps: what hides more and what shows more, each a plane that is empty
  * there. A warp bends the part over the layer's pixels; beyond them there was nothing to cover.
  */
-async function movedMask(
+async function resampledMask(
   context: DocumentEditContext,
   session: TransformSession,
   { id, outside, original, tiles }: NonNullable<TransformSession['mask']>,
-  offset: Point | undefined,
   check?: () => void
 ): Promise<TileChange[]> {
-  let after: Map<string, TileData>;
-  if (offset) {
-    const aligned = offset.x % TILE_SIZE === 0 && offset.y % TILE_SIZE === 0;
-    after = await shiftTiles(
-      aligned ? original : tiles,
-      { dx: offset.x, dy: offset.y, outside },
-      async (data) => data as Uint8Array,
-      async (coverage) => coverage
-    );
-  } else {
-    const placed = new Map<string, Float32Array>();
-    for (const sign of [1, -1]) {
-      const plane = new Map<string, Uint8Array>();
-      for (const [key, tile] of tiles) {
-        plane.set(key, maskCoverage(tile, outside).map((value) => Math.max(0, sign * (value - outside))));
-      }
-
-      const raster = await transformRaster(plane, 1, check);
-      if (!raster) {
-        continue;
-      }
-
-      if (session.warp) {
-        raster.bent = session.bounds;
-      }
-
-      await resampledCoverage(context, session, raster, check, (key, part) => {
-        const sum = placed.get(key) ?? new Float32Array(MASK_TILE_PIXELS);
-        part.forEach((value, index) => { sum[index]! += sign * value; });
-        placed.set(key, sum);
-      });
+  const placed = new Map<string, Float32Array>();
+  for (const sign of [1, -1]) {
+    const plane = new Map<string, Uint8Array>();
+    for (const [key, tile] of tiles) {
+      plane.set(key, maskCoverage(tile, outside).map((value) => Math.max(0, sign * (value - outside))));
     }
 
-    after = new Map();
-    for (const [key, difference] of placed) {
-      const tile = coverageTile(
-        Uint8Array.from(difference, (value) => Math.min(255, Math.max(0, outside + value))),
-        outside
-      );
-      if (tile) {
-        after.set(key, tile);
-      }
+    const raster = await transformRaster(plane, 1, check);
+    if (!raster) {
+      continue;
+    }
+
+    if (session.warp) {
+      raster.bent = session.bounds;
+    }
+
+    await resampledCoverage(context, session, raster, check, (key, part) => {
+      const sum = placed.get(key) ?? new Float32Array(MASK_TILE_PIXELS);
+      part.forEach((value, index) => { sum[index]! += sign * value; });
+      placed.set(key, sum);
+    });
+  }
+
+  const after = new Map<string, TileData>();
+  for (const [key, difference] of placed) {
+    const tile = coverageTile(
+      Uint8Array.from(difference, (value) => Math.min(255, Math.max(0, outside + value))),
+      outside
+    );
+    if (tile) {
+      after.set(key, tile);
     }
   }
 
@@ -867,27 +867,6 @@ async function resampledCoverage(
 /** Small marks are cheaper on the CPU. Larger smooth placements amortize GPU upload and readback. */
 function gpuSampler(context: DocumentEditContext, session: TransformSession, count: number) {
   return count >= 16 && session.interpolation === 'smooth' ? context.floating.resampleTiles : undefined;
-}
-
-/**
- * The runtime commits a single atomic list. Allow one document budget of growth beyond the packed source so a
- * runaway zoom cannot exhaust memory before the document gets to check its own limits. Paged layers can already
- * exceed the in-memory document budget, so keep room for their existing size.
- */
-function resultBudget(source: ReadonlyMap<string, TileData>) {
-  let available = MAX_DOCUMENT_BYTES;
-  for (const tile of source.values()) {
-    available += tile.byteLength;
-  }
-
-  return (tile: Uint8Array) => {
-    available -= tile.byteLength;
-    if (available < 0) {
-      throw new Error('The transform needs too much memory. Reduce its scale.');
-    }
-
-    return tile;
-  };
 }
 
 /** The transform that changes nothing. */

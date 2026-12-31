@@ -309,7 +309,8 @@ export async function draw(runtime: DrawRuntime, exact = false) {
     ? { canvas: viewState.canvas!, revision, epoch }
     : undefined;
   const moved = !!frameState.drawnCamera && !sameView(frameState.drawnCamera, viewState.camera);
-  const { floating } = runtime.edit;
+  /** What the hand has: pixels lifted off a layer, or whole layers. */
+  const floating = runtime.edit.floating ?? runtime.edit.carried;
   const carried = !!floating && !!frameState.drawnFloating && floating !== frameState.drawnFloating;
   const frameMs = (floating ? frameState.floatingFrameMs : frameState.wholeFrameMs) ?? 0;
   const pace = exact || (!moved && !carried && frameState.restTimer === undefined) ? 'rests' : frameMs > continuousFrameMs ? 'hurry' : 'moving';

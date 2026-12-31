@@ -266,7 +266,7 @@ export function createTransform(options: {
   }
 
   /** Starts a session over the selection, or the whole active layer; reports why it cannot start. */
-  function start(requestId?: string, carried = false) {
+  function start(requestId?: string, carried = false, layers?: readonly string[]) {
     if (running || !options.canStart()) {
       return;
     }
@@ -274,17 +274,18 @@ export function createTransform(options: {
     const current: Preview = { engine: options.engineSession() };
     running = current;
     view.transact((s) => { s.starting = true; s.carried = carried; });
-    const opening = begin(current, requestId);
+    const opening = begin(current, requestId, layers);
     chain = opening.catch(() => {});
     return opening;
   }
 
   /**
    * Moves the selection or the active layer along with a drag, as one undo step at its end: a session without a box, which
-   * may be moved and ended before it is open. Undefined where none can start.
+   * may be moved and ended before it is open. With `layers` these move, whole and whatever is selected; that starts at
+   * once, however large they are, and goes by whole pixels. Undefined where none can start.
    */
-  function carry() {
-    const opening = start(undefined, true);
+  function carry(layers?: readonly string[]) {
+    const opening = start(undefined, true, layers);
     const preview = running;
     if (!opening || !preview) {
       return undefined;
@@ -314,9 +315,9 @@ export function createTransform(options: {
     };
   }
 
-  async function begin(current: Preview, requestId?: string) {
+  async function begin(current: Preview, requestId?: string, layers?: readonly string[]) {
     try {
-      const begun = await send({ phase: 'begin' }, requestId, undefined, (opId) => {
+      const begun = await send({ phase: 'begin', ...(layers && { layers: [...layers] }) }, requestId, undefined, (opId) => {
         if (owns(current)) {
           current.opId = opId;
         }

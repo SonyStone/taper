@@ -16,6 +16,7 @@ import { verifyLayerFolders } from '../gpu/layerFolderVerification';
 import { verifySmallLayers } from '../gpu/smallLayerVerification';
 import { verifyFrameBackgrounds } from '../gpu/frameBackgroundVerification';
 import { verifySavedPicture } from '../gpu/savedPictureVerification';
+import { verifyCarriedLayers } from '../gpu/carriedLayersVerification';
 import { verifyCarriedLayer, verifyManyLayers, verifyMovingBackground, verifyPageLoading, verifyPanReuse, verifyStandIn } from '../gpu/panReuseVerification';
 import { verifyStackReuse } from '../gpu/stackReuseVerification';
 import { verifyLayerMasks } from '../gpu/layerMaskVerification';
@@ -96,6 +97,7 @@ export const verifications = {
   'many-layers': verifyManyLayers,
   'stand-in': verifyStandIn,
   'carried-layer': verifyCarriedLayer,
+  'carried-layers': verifyCarriedLayers,
   'moving-background': verifyMovingBackground,
   'small-layers': verifySmallLayers,
   'saved-picture': verifySavedPicture,

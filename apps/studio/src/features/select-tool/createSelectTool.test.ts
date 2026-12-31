@@ -32,6 +32,7 @@ function mount(nodes: ReturnType<typeof pixels>[], { painted = [], under, holds 
     dispose = stop;
     return createSelectTool({
       chosen: () => true, shapes, nodes: () => nodes, activeLayer: active, revision, layersAt, selectLayer,
+      selected: () => false,
       boundsOf: async () => ({ left: 0, top: 0, right: 40, bottom: 20 }),
       transform: { carry, active: () => false, carried: () => false },
       toScreen: (point) => point, scale: () => 2, canEdit: () => true, onError: () => {}

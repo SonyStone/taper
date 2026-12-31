@@ -15,6 +15,7 @@
     "./camera": "./src/camera.ts",
     "./canvasMarks": "./src/canvasMarks.ts",
     "./colorSample": "./src/colorSample.ts",
+    "./carriedLayers": "./src/carriedLayers.ts",
     "./composition/abrBrushEngine": "./src/composition/abrBrushEngine.ts",
     "./composition/abrStrokeProcessor": "./src/composition/abrStrokeProcessor.ts",
     "./composition/contracts": "./src/composition/contracts.ts",

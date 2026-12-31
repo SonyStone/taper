@@ -1,11 +1,12 @@
 import { TILE_SIZE } from './brush';
 import { coverageTile, MASK_TILE_PIXELS, maskCoverage } from './layerMask';
+import { readAhead } from './readAhead';
 import { packTile, TILE_BYTES, tileCoordinates, tileHasAlpha, unpackTile, type TileData } from './tilePixels';
 
 /**
  * The tiles of a plane moved by `dx` and `dy` whole pixels: a layer's pixels, or with `outside` the coverage of a mask,
  * which has that value where it has no tile. `read` loads a tile version, and `stage` stores each new tile. A move by
- * whole tiles keeps the versions. Reads every tile once, and holds only the rows of tiles it is cutting.
+ * whole tiles keeps the versions. Reads every tile once, some ahead of time, and holds only those and the rows of tiles it is cutting.
  */
 export async function shiftTiles(
   tiles: ReadonlyMap<string, TileData>,
@@ -44,9 +45,11 @@ export async function shiftTiles(
     }
   };
 
+  // Storage answers many reads in about the time of one.
+  const readSource = readAhead(sources.map(({ data }) => data), read);
   for (const { at: [x, y], data } of sources) {
     await finish(y);
-    const loaded = await read(data);
+    const loaded = await readSource(data);
     const pixels = outside === undefined ? unpackTile(loaded) : maskCoverage(loaded, outside);
     for (const row of restY ? [0, 1] : [0]) {
       for (const column of restX ? [0, 1] : [0]) {

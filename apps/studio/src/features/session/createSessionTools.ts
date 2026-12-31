@@ -236,6 +236,7 @@ export function createSessionTools(options: {
       return read.isOk() ? (read.value as LayerBounds | undefined) : undefined;
     },
     selectLayer: options.selectLayer,
+    selected: selection.selected,
     transform,
     toScreen: (point) => worldToScreen(point, camera.current(), options.size()),
     scale: () => camera.current().zoom,

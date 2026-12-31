@@ -30,7 +30,9 @@ export function createVirtualTexture(
   /** Most pages the atlas may grow to, 260 KiB each. */
   maxPages = atlasPages((navigator as { deviceMemory?: number }).deviceMemory),
   /** Whether a stroke is being painted, whose frames loading leaves time for, as for those of a view on the move. */
-  painting: () => boolean = () => false
+  painting: () => boolean = () => false,
+  /** A camera as it sees a layer, which may show away from its place; see `createCarriedState`. */
+  cameraOf: (layerId: string, camera: Camera) => Camera = (_, camera) => camera
 ) {
   const bankPages = Math.min(256, root.device.limits.maxTextureArrayLayers);
   const maxBanks = Math.max(1, Math.floor(maxPages / bankPages));
@@ -281,7 +283,7 @@ export function createVirtualTexture(
   /** The visible pages of every visible layer at the resolution of the screen, or coarser past `maxLayerPages`. */
   function visiblePages(layers: readonly Layer[], camera: Camera, size: ViewSize, scale: number) {
     return new Map(
-      layers.filter(isShown).map((layer) => [layer.id, pages.visible(layer.id, camera, size, scale, maxLayerPages)])
+      layers.filter(isShown).map((layer) => [layer.id, pages.visible(layer.id, cameraOf(layer.id, camera), size, scale, maxLayerPages)])
     );
   }
 
@@ -388,7 +390,7 @@ export function createVirtualTexture(
 
       let requested = 0;
       for (const layer of planned.layers) {
-        for (const page of pages.visible(layer.id, ahead, planned.size, planned.scale, budget)) {
+        for (const page of pages.visible(layer.id, cameraOf(layer.id, ahead), planned.size, planned.scale, budget)) {
           const key = id(page);
           if (pageDemand.has(key) || entries.get(key)?.token === pages.token(page)) {
             continue;
@@ -429,7 +431,7 @@ export function createVirtualTexture(
         selections = streams(layers) ? visiblePages(layers, camera, size, scale) : new Map();
         resizeAtlas(layers);
         budget = pageDemand ? layerBudget(selections) : maxLayerPages;
-        chosen = new Map([...selections].map(([layer, whole]) => [layer, whole.length <= budget ? whole : pages.visible(layer, camera, size, scale, budget)]));
+        chosen = new Map([...selections].map(([layer, whole]) => [layer, whole.length <= budget ? whole : pages.visible(layer, cameraOf(layer, camera), size, scale, budget)]));
         levels = new Map([...chosen].flatMap(([layer, [page]]) => (page ? [[layer, page.level] as const] : [])));
         frame++;
         resident = undefined;
@@ -444,13 +446,14 @@ export function createVirtualTexture(
       },
       /** Selects committed pages without waiting for reads and uploads their instances into this frame's next
        * range. `covered` is true only when every occupied part of the selection has resident coverage; empty
-       * branches need no texture. `area` is where the draws are, in document pixels, or undefined without any. `draw` encodes the layer into an open pass; active output can then replace
+       * branches need no texture. `area` is where the draws are, in pixels of the layer, or undefined without any. `draw` encodes the layer into an open pass; active output can then replace
        * covered pixels before layer compositing. The camera must stay fixed for the frame. When the frame's
        * instance range is exhausted, `flush` must submit every encoded draw before the range is reused.
        */
       plan(layer: Layer, camera: Camera, size: ViewSize, scale: number, flush: () => void) {
         planned = { layers: [...(planned?.layers ?? []), layer], camera, size, scale };
-        const visible = chosen.get(layer.id) ?? pages.visible(layer.id, camera, size, scale, budget);
+        const seen = cameraOf(layer.id, camera);
+        const visible = chosen.get(layer.id) ?? pages.visible(layer.id, seen, size, scale, budget);
         const batch: { source: NonNullable<ReturnType<typeof entries.get>>; region: VirtualPage }[] = [];
         let covered = true;
         for (const page of visible) {
@@ -516,8 +519,8 @@ export function createVirtualTexture(
           area.maxY = Math.max(area.maxY, (region.y + 1) * span);
           const crop = pageCrop(source.page, region);
           const at = i * 8;
-          instanceData[at] = region.x * span - camera.x;
-          instanceData[at + 1] = region.y * span - camera.y;
+          instanceData[at] = region.x * span - seen.x;
+          instanceData[at + 1] = region.y * span - seen.y;
           instanceData[at + 2] = span;
           instanceData[at + 3] = source.slot % bankPages;
           instanceData[at + 4] = crop.x;
@@ -642,7 +645,7 @@ export function createVirtualTexture(
     /** Refreshes the last frame's detail and coarse coverage before another stroke can expose the edit.
      * Unchanged page tokens skip all work; refreshed resident pages reuse their existing atlas slots.
      */
-    prepare(layers: Layer[], prepared?: PreparedOverview) {
+    prepare(layers: Layer[], prepared?: readonly PreparedOverview[]) {
       // Stroke completion awaits this coverage before accepting the next contact.
       // Keep bounded cooperative chunks, but don't throttle them as background streaming.
       return work.blocking(async () => {

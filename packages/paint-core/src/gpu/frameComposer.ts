@@ -287,10 +287,11 @@ export function createFrameComposer(
     camera = shift?.camera ?? camera;
     const cameraSignature = viewSignature(camera, size, width, height);
     // An exact render, for an export or a capture, never shows the overlay, nor does a mask on the move.
-    const overlay = exact || deps.floating.masked() ? undefined : deps.overlay();
+    const overlay = exact || deps.floating.masked() ? undefined : maskInPlace(deps.overlay());
     const appearance = `${exact}|${compositionSignature(layers)}${overlay ? `|overlay${maskSignature(overlay.mask)}` : ''}`;
     const signature = `${cameraSignature}|${appearance}`;
-    const inHand = !!stroke.current || deps.floating.layerId() !== undefined;
+    const carries = deps.floating.layerId() !== undefined || deps.carried.active();
+    const inHand = !!stroke.current || carries;
     if (pace === 'rests' && !exact && !inHand && target.mixed) {
       target.damage.recompose();
     }
@@ -312,7 +313,7 @@ export function createFrameComposer(
       ? await takeWide(target, layers, camera, size, scale)
       : undefined;
     // Pixels in the hand go on; where they come and leave is drawn as it should be once they rest.
-    const coarse = streams && plan.region && !exact && !overlay && !capture && !stroke.current && !!target.fallback && deps.floating.layerId() !== undefined
+    const coarse = streams && plan.region && !exact && !overlay && !capture && !stroke.current && !!target.fallback && carries
       ? await takeWide(target, layers, camera, size, scale, 1)
       : undefined;
     const region = standsFor || coarse ? undefined : plan.region;
@@ -497,6 +498,11 @@ export function createFrameComposer(
     return { image: view.composed, camera, size, blended: stats.blendedPixels };
   }
 
+  /** What the overlay shows, unless its mask is in the hand. */
+  function maskInPlace(overlay: ReturnType<typeof deps.overlay>) {
+    return overlay && deps.carried.offset(overlay.mask.id) ? undefined : overlay;
+  }
+
   function setPassTiming(subscription?: TimingSubscription) {
     timing?.timer.destroy();
     timing = undefined;
@@ -582,8 +588,8 @@ export function createFrameComposer(
 
     state.refining ||= !exact && !!pages?.debug().some((page) => !page.resident || page.fallback);
     // The rest of a shifted view is drawn already, and what it left open an earlier image does not show either. A wide
-    // picture stays as coarse as the pages at hand are.
-    state.reproject = state.refining && !deps.stroke.current && !state.shifted && !target.passive;
+    // picture stays as coarse as the pages at hand are, and so do layers in the hand: an earlier image has them elsewhere.
+    state.reproject = state.refining && !deps.stroke.current && !state.shifted && !target.passive && !deps.carried.active();
     state.held = state.reproject && target.hold === cameraSignature;
   }
 
@@ -592,7 +598,7 @@ export function createFrameComposer(
    * that changes a part of the view, or shows pixels still in the hand, composites everything.
    */
   function stackMemory({ target, view, layers, plan, exact, cameraSignature }: FrameState, linear: number) {
-    if (!plan.full || exact || stroke.current || deps.floating.layerId() !== undefined) {
+    if (!plan.full || exact || stroke.current || deps.floating.layerId() !== undefined || deps.carried.active()) {
       return undefined;
     }
 
@@ -628,7 +634,7 @@ export function createFrameComposer(
       target.fallback?.draw(root.unwrap(view.composed), camera, size);
     }
 
-    if (state.shifted) {
+    if (state.shifted || (refining && deps.carried.active())) {
       target.complete = undefined;
     }
 

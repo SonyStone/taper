@@ -1297,7 +1297,7 @@ export function createDocument({ paged, allocateId = () => crypto.randomUUID(), 
      * A rejected replacement preserves the original pixels, selection, history and revision.
      */
     amendLatest(
-      id: number, tiles: TileChange[], layer?: RasterInfo, content?: LayerContent
+      id: number, tiles: TileChange[], layer?: RasterInfo, content?: LayerContent | readonly LayerContent[]
     ): readonly TileChange[] {
       const entry = undo.at(-1);
       if (!entry || entry.id !== id) {

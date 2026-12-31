@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest';
+import { createCarriedState } from './carriedState';
 import { createDocument, TILE_BYTES, type Layer } from '../document';
 import { mergeTilePixels } from '../layerMerge';
 import { unpackTile } from '../tilePixels';
@@ -293,6 +294,7 @@ function presentationFixture(virtual?: Parameters<typeof createFrameComposer>[2]
   const deps = {
     stroke: createStrokeData(),
     floating: { layerId: () => undefined, copy: () => false, masked: () => false },
+    carried: createCarriedState(() => {}),
     virtual,
     animateSelection: () => false,
     pixelGrid: () => false,

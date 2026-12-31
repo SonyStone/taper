@@ -88,6 +88,30 @@ test('it leaves hidden layers alone, moves one with locked empty pixels, and tak
   expect(await taken()).toBe(top);
 });
 
+test('a stroke that begins as a moved layer is put down is kept, and both are steps of their own', async ({ paint }) => {
+  const { page } = paint;
+  await paint.goto();
+  await twoLayers(paint);
+  await page.keyboard.press('v');
+  const [ink, free, beside] = [await colorAt(paint, low), { x: low.x, y: low.y + 200 }, { x: low.x + 120, y: low.y + 120 }];
+  const paper = await colorAt(paint, free);
+  await page.mouse.move(low.x, low.y);
+  await page.mouse.down();
+  await page.mouse.move(free.x, free.y, { steps: 4 });
+  await page.mouse.up();
+  await page.keyboard.press('b');
+  await page.mouse.move(beside.x - 30, beside.y);
+  await page.mouse.down();
+  await page.mouse.move(beside.x + 30, beside.y, { steps: 4 });
+  await page.mouse.up();
+  await paint.waitSettled();
+  expect([await colorAt(paint, low), await colorAt(paint, free), await colorAt(paint, beside)]).toEqual([paper, ink, ink]);
+  await undo(paint);
+  expect([await colorAt(paint, low), await colorAt(paint, free), await colorAt(paint, beside)]).toEqual([paper, ink, paper]);
+  await undo(paint);
+  expect([await colorAt(paint, low), await colorAt(paint, free)]).toEqual([ink, paper]);
+});
+
 test('a new start has the brush back, but no tool that would fill or draw over the drawing', async ({ paint }) => {
   const { page } = paint;
   await paint.goto();

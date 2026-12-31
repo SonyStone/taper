@@ -97,7 +97,7 @@ export async function refineStrokes(runtime: RefinementRuntime) {
   const own = strokeLayers.refinement!;
   own.due = false;
   // What is under way comes first, and calls for this again.
-  if (stroke.strokeSession || edit.tilePreview || edit.floating || !frame.renderer || frame.lost) {
+  if (stroke.strokeSession || edit.tilePreview || edit.floating || edit.carried || !frame.renderer || frame.lost) {
     return;
   }
 
@@ -116,7 +116,7 @@ export async function refineStrokes(runtime: RefinementRuntime) {
  * was, so it is left alone while there is one.
  */
 export async function finishRefinement(runtime: RefinementRuntime) {
-  if (runtime.edit.tilePreview || runtime.edit.floating || !runtime.frame.renderer || runtime.frame.lost) {
+  if (runtime.edit.tilePreview || runtime.edit.floating || runtime.edit.carried || !runtime.frame.renderer || runtime.frame.lost) {
     return;
   }
 

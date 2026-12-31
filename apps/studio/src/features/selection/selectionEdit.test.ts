@@ -109,6 +109,9 @@ function context(layer: Layer, selection: SelectionMask): DocumentEditContext {
   return {
     layers: [layer],
     active: layer,
+    nodes: [],
+    stageTile: async (pixels) => pixels,
+    carried: { show: () => {}, move: () => () => true, clear: async () => {} },
     readTile: async (pixels) => pixels as Uint8Array,
     readCoverage: coverageReader((data) => data as Uint8Array),
     linearBlending: false,

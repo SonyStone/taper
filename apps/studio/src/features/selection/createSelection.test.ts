@@ -277,6 +277,9 @@ function setup(tapDistance = 0) {
           {
             layers: [],
             active: { id: 'layer-1', name: 'Layer', visible: true, opacity: 1, blend: 'normal', tiles: new Map() },
+            nodes: [],
+            stageTile: async (pixels) => pixels,
+            carried: { show: () => {}, move: () => () => true, clear: async () => {} },
             readTile: async () => new Uint8Array(),
             readCoverage: coverageReader((data) => data as Uint8Array),
             linearBlending: false,

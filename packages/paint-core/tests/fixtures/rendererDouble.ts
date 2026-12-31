@@ -30,6 +30,7 @@ export function createRendererDouble<Overrides extends Partial<Record<keyof Pain
     previewSelection: vi.fn(),
     showsSelection: vi.fn(() => false),
     setFloating: vi.fn(),
+    setCarried: vi.fn(),
     setLinearBlending: vi.fn(),
     setMaskOverlay: vi.fn(),
     clipStroke: vi.fn(),

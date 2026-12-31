@@ -150,6 +150,7 @@ export const topics = [
   { pattern: /^packages\/paint-core\/src\/fuzz\//, specs: ['gremlin-fuzzer'] },
   { pattern: /^packages\/paint-core\/src\/(?:debug|pixelProvenance|presentedReadback|tileHash)/, specs: ['pixel-provenance', 'recording-replay'] },
   { pattern: /^packages\/paint-core\/src\/(?:drawingFolder|drawingFormat|idbRequest|paintFile|storage|tileCodec|tileCompress|tileStore|runtime\/storageService)/, specs: ['fault-injection', 'gallery', 'lego-vertical-slice', 'psd-layers'] },
+  { pattern: /^packages\/paint-core\/src\/(?:carriedLayers|gpu\/carriedState)/, specs: ['select-tool'] },
   { pattern: /^packages\/paint-core\/src\/(?:frame|shiftTiles|imageTiles|runtime\/ioService)/, specs: ['pictures', 'psd-layers', 'session-features'] },
   { pattern: /^packages\/paint-core\/src\/(?:document|layer)/, specs: ['lego-vertical-slice', 'psd-layers', 'session-features', 'tool-edges'] },
   { pattern: /^packages\/paint-core\/src\/(?:operations|protocol|runtime)/, specs: ['fault-injection', 'operators', 'receipts', 'tool-edges'] },
@@ -161,9 +162,9 @@ export const topics = [
 const rendering = [
   /^packages\/(?:abr-brush|abr-paint|paint-gpu|solid-gpu)\//,
   /^packages\/paint-core\/src\/(?:gpu|composition|assets)\//,
-  /^packages\/paint-core\/src\/(?:adjustments|blend|brush|camera|canvasMarks|colorTable|document|effectCoverage|frame|layer|lineStrokes|mask|pageWork|pixelProvenance|selectionMask|stroke|symmetry|tile|vector|virtualPages)/,
+  /^packages\/paint-core\/src\/(?:adjustments|blend|brush|camera|carriedLayers|canvasMarks|colorTable|document|effectCoverage|frame|layer|lineStrokes|mask|pageWork|pixelProvenance|selectionMask|stroke|symmetry|tile|vector|virtualPages)/,
   /^packages\/paint-core\/src\/(?:runtime\/(?:editService|effectService|strokeLayerService|strokeSketch|strokePrints|strokeRefinement|strokeSources|strokePicture|strokeLines|strokeService|viewportService|paintKernel)|\w*Stroke)/,
   // Edits whose engine half paints.
-  /^apps\/studio\/src\/features\/(?:fill|gradient|selection|shapes|trace|transform|local-undo)\/\w*Edit/,
+  /^apps\/studio\/src\/features\/(?:fill|gradient|selection|shapes|trace|transform|local-undo)\/(?:\w*Edit|movedLayers)/,
   /^apps\/studio\/src\/(?:features\/engine\/|shared\/floodFill)/
 ];

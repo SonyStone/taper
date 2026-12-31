@@ -470,7 +470,7 @@ async function showLayers(count: number, corner: 1 | -1, report: (message: strin
   }
 }
 
-const side = 256;
+export const side = 256;
 const span = [-1, 0, 1, 2, 3];
 const everywhere = span.flatMap((x) => span.map((y) => `${x},${y}`));
 
@@ -500,7 +500,7 @@ function drawing() {
 }
 
 /** Fills the tiles `keys` of layer `layerId` with `color` at the alpha `alpha(x, y)`. Returns the changes. */
-function paint(
+export function paint(
   doc: ReturnType<typeof createDocument>, layerId: string, color: [number, number, number],
   alpha: (x: number, y: number) => number, keys: readonly string[]
 ) {
@@ -518,7 +518,7 @@ function paint(
   return changes;
 }
 
-async function open() {
+export async function open() {
   const errors: string[] = [];
   const canvas = new OffscreenCanvas(side, side);
   let refined = 0;
@@ -587,7 +587,7 @@ async function open() {
 }
 
 /** The average difference between two images. */
-function apart(a: ArrayLike<number>, b: ArrayLike<number>) {
+export function apart(a: ArrayLike<number>, b: ArrayLike<number>) {
   let sum = 0;
   for (let index = 0; index < a.length; index++) {
     sum += Math.abs(a[index]! - b[index]!);
@@ -597,7 +597,7 @@ function apart(a: ArrayLike<number>, b: ArrayLike<number>) {
 }
 
 /** The largest difference between two images in any channel. */
-function largest(a: ArrayLike<number>, b: ArrayLike<number>) {
+export function largest(a: ArrayLike<number>, b: ArrayLike<number>) {
   let most = 0;
   for (let index = 0; index < a.length; index++) {
     most = Math.max(most, Math.abs(a[index]! - b[index]!));

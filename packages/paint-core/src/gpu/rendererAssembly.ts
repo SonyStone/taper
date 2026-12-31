@@ -11,11 +11,13 @@ import { TILE_SIZE, type Brush } from '../brush';
 import type { Camera, Point, ViewSize } from '../camera';
 import { maxPresentedReadbackBytes, presentedReadbackBytes, presentedReadbackFits, type PixelRect } from '../debugProtocol';
 import type { CanvasMarks } from '../canvasMarks';
+import { carriedArea, type CarriedLayers } from '../carriedLayers';
 import type { Layer, LayerMask, TileChange } from '../document';
 import type { HalfRounding } from '../layerStack';
 import type { ShownLayer } from '../layerTree';
 import { unpackTile } from '../tilePixels';
 import { viewLod } from '../virtualPages';
+import { createCarriedState } from './carriedState';
 import { createDisplayCache } from './displayCache';
 import { createFloatingPixels, type FloatingPixels } from './floatingPixels';
 import { createStrokeClip } from './strokeClip';
@@ -217,6 +219,7 @@ async function assemblePaintRenderer(
   let linearBlending = false;
   /** The mask shown as the red overlay; see `setMaskOverlay`. */
   let maskOverlay: { mask: LayerMask; strength: number } | undefined;
+  const carried = createCarriedState((area) => targets.markArea(area));
   const virtual = options.virtualTexture
     ? resources.keep(
         createVirtualTexture(
@@ -231,7 +234,8 @@ async function assemblePaintRenderer(
           options.overviewStorage,
           () => smoothPixels,
           undefined,
-          () => !!stroke.current
+          () => !!stroke.current,
+          carried.camera
         )
       )
     : undefined;
@@ -239,6 +243,7 @@ async function assemblePaintRenderer(
     createTargetViews(root, format, {
       virtual,
       selection,
+      shownAt: (layerId, area) => carriedArea(area, carried.offset(layerId)),
       contextError: () => rendererError(gpuError('canvas', 'The canvas target could not start WebGPU.'))
     })
   );
@@ -311,6 +316,7 @@ async function assemblePaintRenderer(
       virtual,
       wideOf: targets.wideOf,
       floating,
+      carried,
       marks,
       surround,
       animateSelection: () => animateSelection,
@@ -487,6 +493,17 @@ async function assemblePaintRenderer(
       floating.move(matrix, interpolation, warp);
     },
     /**
+     * Shows whole layers away from their place in the drawing, or all in their place with `undefined`; see
+     * `CarriedLayers`. It costs no more than a frame.
+     */
+    setCarried(next: CarriedLayers | undefined) {
+      if (next && (next.by.x || next.by.y)) {
+        targets.uncover();
+      }
+
+      carried.set(next);
+    },
+    /**
      * Keeps the presented frame of every target until the changed overview is resident at the same camera, as after
      * a stroke: committed pixels replacing a preview, such as floating pixels, appear without a blurred interim.
      * Call after `restore`, which drops held frames.
@@ -502,7 +519,7 @@ async function assemblePaintRenderer(
     /** Settles once the pages that views asked for in their latest frames are in; undefined when none are awaited. */
     loadingPages: () => virtual?.loading(),
     /** Makes the current low-resolution image resident, rebuilding only edited branches. */
-    prepareOverview: async (layers: Layer[], prepared?: PreparedOverview) => {
+    prepareOverview: async (layers: Layer[], prepared?: readonly PreparedOverview[]) => {
       await virtual?.prepare(layers, prepared);
     },
     /** Configures on-demand profiling of the primary viewport. */

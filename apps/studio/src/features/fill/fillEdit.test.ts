@@ -89,6 +89,9 @@ it('fills the active layer by the active layer or all visible layers, over its e
   const state = { get: () => undefined, set: () => {} };
   const floating = { show: () => {}, move: () => {}, clear: async () => {} };
   const edits = {
+    nodes: [],
+    stageTile: read,
+    carried: { show: () => {}, move: () => () => true, clear: async () => {} },
     history: [],
     revision: 0,
     preview: { show: () => {}, showShapes: () => {}, clear: () => {} },
@@ -153,6 +156,9 @@ it('stays inside the selection, also when it grows under edges, fades across a f
       {
         layers: [paint],
         active: paint,
+        nodes: [],
+        stageTile: async (pixels) => pixels,
+        carried: { show: () => {}, move: () => () => true, clear: async () => {} },
         readTile: async (pixels) => pixels as Uint8Array,
         readCoverage: coverageReader((data) => data as Uint8Array),
         linearBlending: false,
@@ -260,6 +266,9 @@ it('fills a mask with Reveal or Hide through the selection, whatever its colour,
         active: paint,
         mask: target,
         maskGoal,
+        nodes: [],
+        stageTile: async (pixels) => pixels,
+        carried: { show: () => {}, move: () => () => true, clear: async () => {} },
         readTile: async (pixels) => pixels as Uint8Array,
         readCoverage: coverageReader((data) => data as Uint8Array),
         linearBlending: false,

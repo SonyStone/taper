@@ -243,7 +243,7 @@ function createBoardJoin() {
       const own = withoutPenMenu(whole);
       const called = whole.panels.filter((panel) => !own.panels.includes(panel));
       const next = {
-        board: samePanels(own.panels, board.panels) ? board : own,
+        board: samePanels(own.panels, board.panels) && own.notices === board.notices ? board : own,
         menu: samePanels(called, menu.panels) ? menu : { ...menu, panels: called }
       };
       keep(next.board, next.menu, whole);

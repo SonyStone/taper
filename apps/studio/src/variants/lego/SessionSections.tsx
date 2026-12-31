@@ -9,6 +9,7 @@ import { FreshTabControls } from '../../features/fresh-tab';
 import { GalleryPage, type Gallery } from '../../features/gallery';
 import { HistorySourceControl } from '../../features/layers';
 import { LiveControls, watchLink } from '../../features/live';
+import { PastNotices } from '../../features/notifications';
 import { PalmRejectionControls } from '../../features/palm-rejection';
 import { PressureCalibrationControls } from '../../features/pressure-calibration';
 import { QuickShapeSettings } from '../../features/quickshape';
@@ -95,6 +96,17 @@ export function PenSection(props: { session: PaintSession; onCalibrate: () => vo
           void session.commands.operators.dispatch('quickShape.configure', patch, { source: 'menu' })
         }
       />
+    </div>
+  );
+}
+
+/** What the user was told since the page opened. */
+export function NotificationsSection(props: { session: PaintSession }) {
+  const { notifications } = untrack(() => props.session).host;
+
+  return (
+    <div class={styles.featureSection}>
+      <PastNotices past={notifications.past()} onForget={notifications.forget} />
     </div>
   );
 }

@@ -20,7 +20,8 @@ test('errors stack without hiding one another, open by their count or a mouse, a
   await settled(page);
   expect(await heights(page)).toBe(closed);
 
-  await page.mouse.move(x, y + 1);
+  await page.mouse.move(x - 40, y);
+  await page.mouse.move(x, y + 1, { steps: 4 });
   await expect.poll(() => heights(page)).toBeGreaterThan(closed + 40);
   await page.mouse.move(x, y + 500);
   await expect.poll(() => heights(page)).toBe(closed);
@@ -141,6 +142,69 @@ test('a deleted brush can be brought back for as long as that is offered, and is
   await page.locator('[data-part-kind="action:brushes"] button').first().click();
   await expect(panel.getByRole('option').first()).toBeVisible();
   await expect(listed).toHaveCount(0);
+});
+
+test('the layout editor moves the place of notifications, which stays on the screen and goes with the workspace', async ({ paint }) => {
+  const { page } = paint;
+  await paint.goto();
+  await dispatch(page, 'studio.editLayout');
+  const handle = page.getByRole('button', { name: 'Place of notifications' });
+  const from = await middle(handle);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  // Far beyond the corner.
+  await page.mouse.move(300, 500, { steps: 6 });
+  await page.mouse.move(-400, 2000, { steps: 4 });
+  await page.mouse.up();
+  const corner = (await handle.boundingBox())!;
+  const view = page.viewportSize()!;
+  expect(corner.x).toBeGreaterThanOrEqual(0);
+  expect(corner.y + corner.height).toBeLessThanOrEqual(view.height);
+  await page.keyboard.press('ArrowUp');
+  await expect.poll(async () => (await handle.boundingBox())!.y).toBeLessThan(corner.y);
+  await dispatch(page, 'studio.exitEdit');
+  await expect(handle).toHaveCount(0);
+
+  await page.reload();
+  await paint.waitSettled();
+  await fail(paint);
+  await settled(page);
+  const last = cards(page).last();
+  const box = (await last.boundingBox())!;
+  expect(box.x).toBe(corner.x);
+  expect(box.y).toBeGreaterThan(view.height / 2);
+
+  // Turned or made small, everything is still there, and the cards still grow away from the edge.
+  for (const size of [{ width: 720, height: 1100 }, { width: 380, height: 560 }]) {
+    await page.setViewportSize(size);
+    await page.getByRole('button', { name: 'Show all 2 notifications' }).click();
+    await settled(page);
+    for (const card of await cards(page).all()) {
+      const { x, y, width, height } = (await card.boundingBox())!;
+      expect(Math.min(x, y)).toBeGreaterThanOrEqual(0);
+      expect(x + width).toBeLessThanOrEqual(size.width);
+      expect(y + height).toBeLessThanOrEqual(size.height);
+    }
+
+    await page.getByRole('button', { name: 'Show the latest only' }).click();
+  }
+
+  await page.setViewportSize(view);
+  await dispatch(page, 'workspace.switch', { id: 'procreate' });
+  await expect.poll(async () => (await last.boundingBox())!.y).toBeLessThan(view.height / 2);
+});
+
+test('the Menu lists what was told', async ({ paint }) => {
+  const { page } = paint;
+  await paint.goto();
+  await dispatch(page, 'smoothness.mark');
+  await fail(paint);
+  await dispatch(page, 'studio.openCatalog', { target: 'interface' });
+  await page.getByRole('dialog', { name: 'Menu' }).locator('[data-item="notifications"]').click();
+  const list = page.getByRole('list', { name: 'Past notifications' });
+  await expect(list.getByRole('listitem')).toHaveText([/JSON|drawing/, /The active layer is empty\./, /Noted in the smoothness log/]);
+  await page.getByRole('region', { name: 'Notifications' }).getByRole('button', { name: 'Clear' }).click();
+  await expect(list).toHaveCount(0);
 });
 
 /** Two failures of different causes. */

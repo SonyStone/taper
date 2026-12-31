@@ -1,8 +1,13 @@
+import type { NoticePlace } from '../../features/notifications';
 import { cellGap, panelPadding } from './grid';
 export { cellGap, panelPadding } from './grid';
 
 /** Panel records retain v1–5 identities and metadata. Only folders and floating plates contain a local grid. */
-export type Board = { panels: Panel[] };
+export type Board = {
+  panels: Panel[];
+  /** Where notifications come up; without it in the place that `defaultNoticePlace` finds between the panels. */
+  notices?: NoticePlace;
+};
 export type StretchResolver = (kind: string) => 'rows' | undefined;
 export type View = { width: number; height: number };
 export type Rect = View & { left: number; top: number };

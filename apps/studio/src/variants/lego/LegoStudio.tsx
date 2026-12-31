@@ -60,7 +60,7 @@ import { penPressureKind, pressureCurveSpan } from './parts/pressureCurve';
 import { namedSliderSpan } from './parts/values';
 import type { SavingReport } from './partStorage';
 import { RegionBoundary } from './RegionBoundary';
-import { DeveloperSwitches, FileSessionRows, GallerySection, PenSection, ViewSection } from './SessionSections';
+import { DeveloperSwitches, FileSessionRows, GallerySection, NotificationsSection, PenSection, ViewSection } from './SessionSections';
 import { StudioSettingRow } from './StudioSettingRow';
 import { resolveLegoTheme } from './theme';
 import { createWorkspaces, type WorkspaceControls } from './workspaces';
@@ -389,6 +389,7 @@ export function LegoStudio(
       />
     ),
     view: () => <ViewSection session={session} />,
+    notifications: () => <NotificationsSection session={session} />,
     developer: () => <DeveloperSwitches session={session} onRecord={() => send({ type: 'closeCatalog' })} />
   };
 
@@ -456,8 +457,9 @@ export function LegoStudio(
     const bottom = Math.min(area.height, session.host.size().height - keyboard());
     return { ...area, height: Math.max(0, bottom) };
   });
+  /** Where notifications come up, which the layout editor changes; kept with the board. */
   const noticePlace = createMemo(() =>
-    defaultNoticePlace(grid.pitch(), board.board(), session.host.size(), partStretch)
+    board.board().notices ?? defaultNoticePlace(grid.pitch(), board.board(), session.host.size(), partStretch)
   );
   const [shapeBar, setShapeBar] = createSignal<HTMLElement>();
   const shapeBarSize = createElementSize(shapeBar);
@@ -847,7 +849,12 @@ export function LegoStudio(
                 </RegionBoundary>
               </div>
               <RegionBoundary name="The notifications">
-                <NotificationLayer notifications={session.host.notifications} place={noticePlace()} covered={keyboard()} />
+                <NotificationLayer
+                  notifications={session.host.notifications}
+                  place={noticePlace()}
+                  onPlace={editing() && !catalog() ? (notices) => board.set({ ...board.latest(), notices }) : undefined}
+                  covered={keyboard()}
+                />
               </RegionBoundary>
             </PaintEditor>
           </FileSessionControls>

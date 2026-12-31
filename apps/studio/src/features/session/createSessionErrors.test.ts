@@ -54,6 +54,8 @@ it('learns which command failed from its outcome, so that the next success takes
   errors.attribute('The active layer is empty.', commandSource('transform.toggle'));
   errors.attribute('Nothing says this.', commandSource('layer.add'));
   expect(messages()).toEqual(['The active layer is empty.']);
+  // It is still the same one, which is told once.
+  expect(errors.list()).toMatchObject([{ id: 1, source: 'transform.toggle' }]);
   errors.clear(commandSource('transform.toggle'));
   expect(messages()).toEqual([]);
 });

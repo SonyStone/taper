@@ -30,10 +30,10 @@ import { isSaved, type SavedWorkspaceId, type WorkspaceControls } from './worksp
 export type CatalogTarget = 'gallery' | 'interface' | 'parts';
 
 /**
- * What a drawing session adds to the Menu: its Pen section, the ends of Interface and Developer, and where it has a
+ * What a drawing session adds to the Menu: its Pen and Notifications sections, the ends of Interface and Developer, and where it has a
  * gallery, the section of this device's drawings.
  */
-export type MenuSessionSections = Record<'pen' | 'view' | 'developer', () => JSX.Element> & {
+export type MenuSessionSections = Record<'pen' | 'view' | 'notifications' | 'developer', () => JSX.Element> & {
   gallery?: () => JSX.Element;
 };
 
@@ -61,6 +61,8 @@ export function catalogName(target: CatalogTarget | undefined) {
  * closes the dialog once it ran or a file was picked, and waits for the engine as in the menu.
  *
  * `Pen`, offered where the host has a session, holds the pen's own settings, such as the hand that holds it.
+ *
+ * `Notifications`, offered with a session too, lists what the user was told since the page opened.
  *
  * `Developer`, offered where the host has such switches, holds what looks into the editor itself.
  *
@@ -137,6 +139,7 @@ export function PartsTray(props: {
     ...(props.workspaces ? [{ id: workspacesCategoryId, label: 'Workspaces', icon: 'workspace' as const }] : []),
     ...(props.session ? [{ id: penCategoryId, label: 'Pen', icon: 'pressure' as const }] : []),
     { id: interfaceCategoryId, label: 'Interface', icon: 'sliders' },
+    ...(props.session ? [{ id: notificationsCategoryId, label: 'Notifications', icon: 'bell' as const }] : []),
     ...(props.pointerSettings || faceBoard
       ? [{ id: developerCategoryId, label: 'Developer', icon: 'tools' as const }]
       : []),
@@ -489,6 +492,7 @@ export function PartsTray(props: {
                           {props.session?.developer()}
                         </Show>
                         <Show when={selectedItem().id === penCategoryId}>{props.session?.pen()}</Show>
+                        <Show when={selectedItem().id === notificationsCategoryId}>{props.session?.notifications()}</Show>
                         <Show
                           when={selectedItem().id !== fileCategoryId}
                           fallback={
@@ -602,6 +606,7 @@ const fileCategoryId = 'file';
 const workspacesCategoryId = 'workspaces';
 const interfaceCategoryId = 'interface';
 const penCategoryId = 'pen';
+const notificationsCategoryId = 'notifications';
 const developerCategoryId = 'developer';
 const kitsCategoryId = 'Kits';
 const addPartsId = 'add-parts';

@@ -136,7 +136,10 @@ function splitDock(panel: Panel, { pitch, view, stretch }: InitialGrid) {
   ];
 }
 
-const boardSchema = z.looseObject({ panels: z.array(storedPanel) });
+const boardSchema = z.looseObject({
+  panels: z.array(storedPanel),
+  notices: z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) }).optional().catch(undefined)
+});
 
 /** Loads every panel and part independently, drops legacy workbench panels and appends panels from shared migrations. */
 function read(data: unknown, version: number): Board {

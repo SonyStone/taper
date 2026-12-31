@@ -14,6 +14,7 @@ export function createSessionErrors() {
   const [published, publish] = createSignal<readonly SessionError[]>([]);
   /** The list with the changes of this turn, which `published` does not show yet. */
   let current: readonly SessionError[] = [];
+  let lastId = 0;
   const set = (next: readonly SessionError[]) => {
     current = next;
     publish(next);
@@ -31,7 +32,7 @@ export function createSessionErrors() {
       const replaced = source === undefined ? undefined : current.find((other) => other.source === source);
       set([
         ...current.filter((other) => other !== twin && other !== replaced),
-        { error, source: source ?? twin?.source }
+        { id: (twin ?? replaced)?.id ?? ++lastId, error, source: source ?? twin?.source }
       ]);
     },
     /** Says that `message`, reported without a source, is a failure of `source`; nothing if no such error stands. */
@@ -62,7 +63,12 @@ export function createSessionErrors() {
 /** See {@link createSessionErrors}. */
 export type SessionErrors = ReturnType<typeof createSessionErrors>;
 
-export type SessionError = { readonly error: PaintError; readonly source?: string };
+export type SessionError = {
+  /** Stays the same while the error is reported again, or another of the same source takes its place. */
+  readonly id: number;
+  readonly error: PaintError;
+  readonly source?: string;
+};
 
 /** The source of failures that stop the drawing: a paused renderer, a stopped engine, a browser that cannot run one. */
 export const drawingSource = 'drawing';

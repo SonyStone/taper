@@ -14,9 +14,9 @@ type ErrorNoticeContext = {
 
 /** What went wrong and still matters, each error on its own. One that ends the work on the drawing asks what to do. */
 export const errorNotices: NoticeFamily<ErrorNoticeContext> = {
-  now: ({ errors, restore, restart, openGallery }) => errors.list().map(({ error, source }): Notice => {
+  now: ({ errors, restore, restart, openGallery }) => errors.list().map(({ id, error, source }): Notice => {
     const about = {
-      id: `error ${source ?? error.message}`,
+      id: `error ${id}`,
       occasion: error,
       about: source && commandOf(source),
       onDismiss: () => errors.dismiss(error)

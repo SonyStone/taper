@@ -216,6 +216,38 @@ describe('storage', () => {
   });
 });
 
+describe('the place of notifications', () => {
+  it('is kept with each workspace, through changes of its panels, and goes with a reset', () => {
+    const workspaces = make(() => false);
+    const { board } = workspaces;
+    board.set({ ...board.latest(), notices: { x: 1, y: 0.8 } });
+    board.set({ ...board.latest(), panels: board.latest().panels.slice(1) });
+    workspaces.switchTo('procreate');
+    flush();
+    expect(board.board().notices).toBeUndefined();
+    workspaces.switchTo('photoshop');
+    flush();
+    expect(board.board().notices).toEqual({ x: 1, y: 0.8 });
+    expect(make(() => false).board.board().notices).toEqual({ x: 1, y: 0.8 });
+
+    const copy = workspaces.saveAs('Mine');
+    expect(workspaces.boardOf(copy).notices).toEqual({ x: 1, y: 0.8 });
+    workspaces.reset('photoshop');
+    flush();
+    expect(workspaces.boardOf('photoshop').notices).toBeUndefined();
+  });
+
+  it('is left out where what is stored makes no sense, without losing the board', () => {
+    const { board } = make(() => false);
+    board.set({ ...board.latest(), notices: { x: 0, y: 1 } });
+    const stored = JSON.parse(localStorage.getItem(settingsStorageName(workspaceKey('photoshop')))!);
+    localStorage.setItem(settingsStorageName(workspaceKey('photoshop')), JSON.stringify({ ...stored, board: { ...stored.board, notices: { x: 'left' } } }));
+    const again = make(() => false).board.board();
+    expect(again.notices).toBeUndefined();
+    expect(again.panels).toHaveLength(board.board().panels.length);
+  });
+});
+
 describe('saved workspaces', () => {
   it('copies the shown board under a name of its own, edits it apart from its source and keeps it across reloads', () => {
     const workspaces = make(() => false);

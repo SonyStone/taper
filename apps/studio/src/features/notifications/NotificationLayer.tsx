@@ -47,10 +47,19 @@ export function NotificationLayer(props: {
   const deciding = () => staying().some(({ entry }) => entry.notice.kind === 'decision');
 
   const cardAt = (target: EventTarget | null) => target instanceof Element && !!layer()?.contains(target.closest('[data-notice]'));
-  /** Whether a pointer is on the cards, which stops their time. Only a mouse also opens the stack. */
-  const point = (event: PointerEvent, on: boolean) => {
-    setPointed(on && event.pointerType === 'mouse' && untrack(stacked) > 0);
+  /** Whether a pointer is on the cards, which stops their time. */
+  const attend = (on: boolean) => {
+    if (!on) {
+      setPointed(false);
+    }
+
     notifications.setAttended(on || untrack(opened));
+  };
+  /** A mouse that moves over the stack opens it; a resting one under which a card came up does not, nor does a pen. */
+  const point = ({ pointerType, movementX, movementY }: PointerEvent) => {
+    if (pointerType === 'mouse' && (movementX || movementY)) {
+      setPointed(true);
+    }
   };
   const open = (on: boolean) => {
     setOpened(on);
@@ -63,7 +72,7 @@ export function NotificationLayer(props: {
   createEventListener(() => (stacked() > 0 ? window : undefined), ['pointerover', 'pointerup', 'pointercancel'], (event) => {
     // A card may go from under a pointer without word of it. A finger points only while it presses.
     if (!cardAt(event.target) || (event.type !== 'pointerover' && event.pointerType === 'touch')) {
-      point(event as PointerEvent, false);
+      attend(false);
     }
   }, { capture: true, passive: true });
   createEventListener(() => (opened() ? window : undefined), 'pointerdown', (event) => {
@@ -77,8 +86,9 @@ export function NotificationLayer(props: {
       ref={setLayer}
       class={styles.layer}
       data-still={cards().length > 0 && notifications.drawing() ? '' : undefined}
-      onPointerOver={(event) => cardAt(event.target) && point(event, true)}
-      onPointerOut={(event) => cardAt(event.relatedTarget) || point(event, false)}
+      onPointerOver={(event) => cardAt(event.target) && attend(true)}
+      onPointerMove={(event) => cardAt(event.target) && point(event)}
+      onPointerOut={(event) => cardAt(event.relatedTarget) || attend(false)}
     >
       <Show when={props.onPlace}>
         {(onPlace) => (

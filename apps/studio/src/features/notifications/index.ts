@@ -2,4 +2,5 @@
 export * from './createNotifications';
 export * from './notice';
 export * from './NotificationLayer';
+export * from './PastNotices';
 export { anchorOf, cardWidth, handleHeight, placeAt, type NoticePlace } from './arrangeCards';

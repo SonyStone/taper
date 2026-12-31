@@ -1,8 +1,8 @@
 import type { PsdNewDocumentContext } from '@taperpaint/psd';
 import { attempt, unwrapResult } from '../asyncResult';
 import type { PaintRenderer } from '../composition/contracts';
-import type { DocumentNode, Layer } from '../document';
-import { frameContents } from '../frame';
+import type { DocumentNode, Layer, LayerGroup } from '../document';
+import { frameBackground, frameContents } from '../frame';
 import type { DocumentRect } from '../layersInView';
 import { shownLayers, subtreeIds } from '../layerTree';
 import { writePaintFile } from '../paintFile';
@@ -105,11 +105,17 @@ function exportedPart(
   }
 
   const { left, top, width, height, psdCorner: corner } = node.frame;
-  const contents = frameContents(nodes, id);
+  const contents = [...paperOf(node), ...frameContents(nodes, id)];
   const rect = { left, top, width, height };
   return contents.some(({ kind }) => kind !== 'group')
     ? { nodes: contents, layers: shownLayers(contents, document.effectCoverage) as Layer[], region: rect, corner }
     : { nodes, layers, region: rect, corner };
+}
+
+/** The background of `frame` as a layer for a picture or a document that is the frame's rectangle, and has no frame. */
+function paperOf({ id, frame }: LayerGroup): Layer[] {
+  const tiles = frameBackground(frame);
+  return tiles ? [{ id: `${id}:background`, name: 'Background', visible: true, opacity: 1, blend: 'normal', tiles: new Map(tiles) }] : [];
 }
 
 /** The same for the frames `ids`, each an artboard of one document, on a canvas around all of them. */

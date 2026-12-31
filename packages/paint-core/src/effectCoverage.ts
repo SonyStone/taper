@@ -1,7 +1,7 @@
 import { psdEffectPainter, type PsdEffectPainter } from '@taperpaint/psd';
 import { TILE_SIZE } from './brush';
 import type { DocumentNode, TileChange } from './document';
-import { frameClip } from './frame';
+import { frameBackground, frameClip } from './frame';
 import { stageOf, toPsdEffect, type LayerEffect } from './layerEffects';
 import { coverageFactors, coverageTile, MASK_TILE_PIXELS, maskCoverage, type LayerMask } from './layerMask';
 import { composeStack, tileSources } from './layerStack';
@@ -141,7 +141,7 @@ export function createEffectCoverage(
       (mask) => mask !== undefined
     );
     const planes = contents.flatMap((node) => [
-      ...(node.kind === 'group' ? [] : [node.tiles]),
+      ...(node.kind === 'group' ? [frameBackground(node.frame) ?? new Map<string, TileData>()] : [node.tiles]),
       ...(node.mask ? [node.mask.tiles] : []),
       ...(styled.get(node.id)?.masks ?? []).map(({ tiles }) => tiles)
     ]);

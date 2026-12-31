@@ -54,17 +54,21 @@ export async function drawDrawingPicture(
 
 /**
  * The bounds, to whole tiles, of the paint that shows: of visible layers, and within a frame that clips only what lies
- * in it. Undefined for a drawing without any.
+ * in it, and of the backgrounds of frames. Undefined for a drawing without any.
  */
 export function paintedArea(nodes: readonly DocumentNode[]): DocumentRect | undefined {
   let area: DocumentRect | undefined;
   for (const node of nodes) {
-    if (node.kind === 'group' || !node.tiles.size || !nodeShows(nodes, node.id)) {
+    if (node.kind === 'group' ? !node.frame?.background : !node.tiles.size) {
+      continue;
+    }
+
+    if (!nodeShows(nodes, node.id)) {
       continue;
     }
 
     const frame = enclosingFrame(nodes, node.id)?.frame;
-    const own = thumbnailFrame([node]);
+    const own = node.kind === 'group' ? node.frame! : thumbnailFrame([node]);
     const shown = frame?.clips ? intersection(own, frame) : own;
     if (shown) {
       area = area ? union(area, shown) : shown;

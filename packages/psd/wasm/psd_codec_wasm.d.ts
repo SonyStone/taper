@@ -11,27 +11,15 @@ export function psdEffectReach(effect: PsdLayerEffect): number;
  */
 export function psdEffectCoverage(effect: PsdLayerEffect, shape: Uint8Array, width: number): Uint8Array;
 /**
+ * Formats one finite binary32 engine real. Values beyond the measured native magnitude throw.
+ */
+export function formatTypeEngineReal26(value: number): Uint8Array;
+/**
  * Converts modern horizontal cache origins through the native visual-origin addition before
  * projecting schema 13/14. This converts stored coordinates, never shapes glyphs. Remaining
  * import/layout dependencies still require comparison; no editor admission changes.
  */
 export function projectTypeEngineGeometry26(bytes: Uint8Array, fonts: TypeEngineFontVersion[]): Uint8Array;
-/**
- * Writes current engine values using the reference format binary32 decimals and canonical whitespace.
- * Does not import a layout, resolve fonts or authorize an edited PSD/PSB save. The original bytes
- * remain unchanged. Malformed packets and unsupported scalar/array encodings throw.
- */
-export function writeTypeEngineValues26(bytes: Uint8Array): Uint8Array;
-/**
- * Formats one finite binary32 engine real. Values beyond the measured native magnitude throw.
- */
-export function formatTypeEngineReal26(value: number): Uint8Array;
-/**
- * Converts measured horizontal SelectionPoints and positioned origins into legacy pen and mark
- * arrays, including a supplied uniform shadow scale for strike descent. This imports source
- * caches. It does not shape text, reconstruct missing font context, or authorize edited saves.
- */
-export function projectTypeEngineSelection26(bytes: Uint8Array, fonts: TypeEngineFontVersion[]): Uint8Array;
 /**
  * Converts measured modern major-axis caches and segment indices into schema 7.
  * Vertical caches require zero major origins and retain source layout and glyph IDs. Metric-box
@@ -48,6 +36,27 @@ export function projectTypeEngineLayoutCache26(bytes: Uint8Array, fonts: TypeEng
  * Unsupported versions, duplicate identities and nonhorizontal cached data throw.
  */
 export function projectTypeEngineSave26(bytes: Uint8Array, fonts: TypeEngineFontVersion[]): Uint8Array;
+/**
+ * Writes current engine values using the reference format binary32 decimals and canonical whitespace.
+ * Does not import a layout, resolve fonts or authorize an edited PSD/PSB save. The original bytes
+ * remain unchanged. Malformed packets and unsupported scalar/array encodings throw.
+ */
+export function writeTypeEngineValues26(bytes: Uint8Array): Uint8Array;
+/**
+ * Converts measured horizontal SelectionPoints and positioned origins into legacy pen and mark
+ * arrays, including a supplied uniform shadow scale for strike descent. This imports source
+ * caches. It does not shape text, reconstruct missing font context, or authorize edited saves.
+ */
+export function projectTypeEngineSelection26(bytes: Uint8Array, fonts: TypeEngineFontVersion[]): Uint8Array;
+/**
+ * Computes ordinary TrueType box/point baselines from supplied bytes and explicit manual leading.
+ * The caller establishes line breaks; `count` is at most 1,000,000 and `leading` is finite/positive.
+ * Size must be in 0.5..=32767 points.
+ * Box text starts at the normalized lowercase-d baseline; point text starts at zero. Returns local
+ * binary32 point coordinates. Invalid operands, missing markers and unsupported contexts throw.
+ * Does not choose automatic leading, shape text, query host fonts or authorize edited saves.
+ */
+export function computeTypeManualBaselines26(bytes: Uint8Array, face_index: number, size: number, leading: number, count: number, boxed: boolean): Float32Array;
 /**
  * Accumulates nominal hmtx advances with explicit shaped design adjustments and point spacing.
  * Supply glyph IDs, signed design-unit adjustments and point spacing with equal lengths, plus a
@@ -67,15 +76,6 @@ export function readTypeFontMetrics26(bytes: Uint8Array, face_index: number): an
  * source-dependent; a returned packet is not an editor admission certificate.
  */
 export function writeTypeLayerGlyphs26(bytes: Uint8Array, fonts: TypeGlyphFont26[], glyphs: TypePositionedGlyph26[], units_per_pixel: number): Uint8Array;
-/**
- * Computes ordinary TrueType box/point baselines from supplied bytes and explicit manual leading.
- * The caller establishes line breaks; `count` is at most 1,000,000 and `leading` is finite/positive.
- * Size must be in 0.5..=32767 points.
- * Box text starts at the normalized lowercase-d baseline; point text starts at zero. Returns local
- * binary32 point coordinates. Invalid operands, missing markers and unsupported contexts throw.
- * Does not choose automatic leading, shape text, query host fonts or authorize edited saves.
- */
-export function computeTypeManualBaselines26(bytes: Uint8Array, face_index: number, size: number, leading: number, count: number, boxed: boolean): Float32Array;
 /**
  * Computes local y-down ink from exact supplied font bytes and already positioned glyph IDs.
  * Standard TrueType hinting only. Missing fonts, variable/CFF faces, nonfinite values and
@@ -108,16 +108,16 @@ export function rasterizeCff2Strong(font_bytes: Uint8Array, design_coordinates: 
  */
 export function writeSavedHistory(xmp: Uint8Array, context: PsdPhotoshop26SaveContext, retained_instance_id?: string | null): Uint8Array;
 /**
+ * Check prepared native-layout bytes under the closed the reference format v1 contract.
+ * Throws on unsupported metadata layouts. A false result grants no save certificate.
+ */
+export function checkPhotoshop26Save(left: Uint8Array, right: Uint8Array): any;
+/**
  * Generate an independent baseline JPEG in the reference format resource-1036 envelope.
  * Complete sRGB8 RGBA canvas pixels and explicit resolution are required. Resizing
  * refuses. This proves thumbnail generation only, never editor-save equivalence.
  */
 export function generatePhotoshop26Thumbnail(width: number, height: number, resolution: number, rgba: Uint8Array): Uint8Array;
-/**
- * Check prepared native-layout bytes under the closed the reference format v1 contract.
- * Throws on unsupported metadata layouts. A false result grants no save certificate.
- */
-export function checkPhotoshop26Save(left: Uint8Array, right: Uint8Array): any;
 /**
  * Reads persisted styles, vectors, locks, labels, metadata and XMP without renderer admission.
  * Vector frame queries are separate from stored values and report malformed-name/rectangle refusals.
@@ -126,28 +126,32 @@ export function checkPhotoshop26Save(left: Uint8Array, right: Uint8Array): any;
  */
 export function readPsdSource(bytes: Uint8Array): PsdSourceSnapshot;
 /**
- * Compresses `pixels`, straight RGBA of whole rows of a layer `width` pixels wide, from (`left`, `top`) of the canvas on,
- * with their `shown` if asked for.
+ * Samples adjustment layer `record` of `source`; undefined for one the codec cannot render.
  */
-export function packPsdRows(pixels: Uint8Array, width: number, left: number, top: number, shown: boolean): PsdPackedRows;
-/**
- * Compresses rows of a mask, a byte per pixel, as `packPsdRows` does those of a layer.
- */
-export function packPsdMaskRows(pixels: Uint8Array, width: number, left: number, top: number, outside: number, shown: boolean): PsdPackedMaskRows;
+export function psdAdjustmentTable(source: Uint8Array, record: number): PsdAdjustmentTable | undefined;
 /**
  * The image resources of a file, without their length, telling how its layers blend; `instanceId` names the save where
  * the resources do not.
  */
 export function psdResourcesWithBlending(resources: Uint8Array, linear: boolean, instanceId: string): Uint8Array;
 /**
- * The straight RGBA of the flattened image that a PSD or PSB was saved with; undefined for a file without a real one, and
- * for one that is damaged or shows nothing.
+ * The straight RGBA of a PSD or PSB as its flattened image shows it.
  */
-export function psdSavedPicture(bytes: Uint8Array): { width: number; height: number; pixels: Uint8Array } | undefined;
+export function psdPicture(bytes: Uint8Array): { width: number; height: number; pixels: Uint8Array };
 /**
  * The file that smart objects of a `source` name `id`; undefined when it has none.
  */
 export function psdLinkedFile(source: Uint8Array, id: string): { name: string; bytes: Uint8Array } | undefined;
+/**
+ * Writes `file`, the output of `writePsd` for a document whose layers have no pixels, with `layers` in their place, and
+ * with `layering`, if any, as `decoratePsdLayers` does.
+ */
+export function assemblePsd(file: Uint8Array, layers: readonly (PsdPackedLayer | undefined)[], layering: PsdLayering | undefined): PsdPieces;
+/**
+ * The straight RGBA of the flattened image that a PSD or PSB was saved with; undefined for a file without a real one, and
+ * for one that is damaged or shows nothing.
+ */
+export function psdSavedPicture(bytes: Uint8Array): { width: number; height: number; pixels: Uint8Array } | undefined;
 /**
  * Turns the output of `writePsd` into a layered document: `decorations` holds one entry per record, folders and their
  * end markers being empty records of the flat one. With `source`, puts back what still applies to each record and
@@ -156,22 +160,18 @@ export function psdLinkedFile(source: Uint8Array, id: string): { name: string; b
  */
 export function decoratePsdLayers(bytes: Uint8Array, decorations: readonly PsdLayerDecoration[], source: Uint8Array | null | undefined, sameCanvas: boolean, files: readonly PsdEmbeddedFile[] | undefined): Uint8Array;
 /**
+ * Compresses rows of a mask, a byte per pixel, as `packPsdRows` does those of a layer.
+ */
+export function packPsdMaskRows(pixels: Uint8Array, width: number, left: number, top: number, outside: number, shown: boolean): PsdPackedMaskRows;
+/**
+ * Compresses `pixels`, straight RGBA of whole rows of a layer `width` pixels wide, from (`left`, `top`) of the canvas on,
+ * with their `shown` if asked for.
+ */
+export function packPsdRows(pixels: Uint8Array, width: number, left: number, top: number, shown: boolean): PsdPackedRows;
+/**
  * Samples an adjustment with `settings`. Throws for settings out of their ranges.
  */
 export function psdSettingsTable(settings: PsdAdjustmentSettings): PsdAdjustmentTable | undefined;
-/**
- * Samples adjustment layer `record` of `source`; undefined for one the codec cannot render.
- */
-export function psdAdjustmentTable(source: Uint8Array, record: number): PsdAdjustmentTable | undefined;
-/**
- * The straight RGBA of a PSD or PSB as its flattened image shows it.
- */
-export function psdPicture(bytes: Uint8Array): { width: number; height: number; pixels: Uint8Array };
-/**
- * Writes `file`, the output of `writePsd` for a document whose layers have no pixels, with `layers` in their place, and
- * with `layering`, if any, as `decoratePsdLayers` does.
- */
-export function assemblePsd(file: Uint8Array, layers: readonly (PsdPackedLayer | undefined)[], layering: PsdLayering | undefined): PsdPieces;
 /**
  * Reads the bounded J-metadata query model. Missing scalars use confirmed defaults 30 and 1.
  * Refused carriers return null plus an explicit reason. File Info may contain independently
@@ -1956,8 +1956,11 @@ export type PsdLayerDecoration = {
   text?: PsdText;
   /** Makes the record a smart object, whose picture its pixels show; the source's own one stays when it is the same. */
   smartObject?: PsdSmartObject;
-  /** Makes a folder at the root an artboard with these bounds, which hides what is outside of them. One in the source keeps its background; others have none. */
-  artboard?: { left: number; top: number; width: number; height: number };
+  /**
+   * Makes a folder at the root an artboard with these bounds, which hides what is outside of them, filled with the RGB
+   * `background`. Without one, an artboard of the source keeps its own, and others have none.
+   */
+  artboard?: { left: number; top: number; width: number; height: number; background?: readonly [number, number, number] };
   /** The pixels are the program's own even if they look as they were read: what made them in the source is left out. */
   rasterized?: boolean;
 };

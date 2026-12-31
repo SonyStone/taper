@@ -2,9 +2,29 @@
 /* tslint:disable */
 /* eslint-disable */
 /**
+ * Decodes one independently transferable resource through the shared native decoder.
+ */
+export function decode_resource(source: any, max_bytes: number): any;
+/**
+ * Decodes an independent sample to raw storage bytes.
+ */
+export function decode_sample(bytes: Uint8Array, layout: number): any;
+/**
  * Validates and writes a portable readable document entirely in Rust.
  */
 export function write_document(document: any): Uint8Array;
+/**
+ * Loads an editor library in one Rust operation, with shared primary images and lazy auxiliary sources.
+ */
+export function read_library(bytes: Uint8Array, max_bytes: number): any;
+/**
+ * Parses a source archive directly into the Rust-owned readable document model.
+ */
+export function parse_document(bytes: Uint8Array): any;
+/**
+ * Resolves primary, secondary and pattern references in the Rust readable model.
+ */
+export function resolve_resources(resources: any, brush: any): any;
 /**
  * Writes a selected, explicitly ordered library using Rust's composition rules.
  */
@@ -13,26 +33,6 @@ export function compose_document(input: any): Uint8Array;
  * Constructs an independent set of computed brushes, using the checked Rust authoring interface.
  */
 export function create_computed(brushes: any): Uint8Array;
-/**
- * Resolves primary, secondary and pattern references in the Rust readable model.
- */
-export function resolve_resources(resources: any, brush: any): any;
-/**
- * Loads an editor library in one Rust operation, with shared primary images and lazy auxiliary sources.
- */
-export function read_library(bytes: Uint8Array, max_bytes: number): any;
-/**
- * Decodes an independent sample to raw storage bytes.
- */
-export function decode_sample(bytes: Uint8Array, layout: number): any;
-/**
- * Decodes one independently transferable resource through the shared native decoder.
- */
-export function decode_resource(source: any, max_bytes: number): any;
-/**
- * Parses a source archive directly into the Rust-owned readable document model.
- */
-export function parse_document(bytes: Uint8Array): any;
 /**
  * Temporary native archive. Portable documents contain bytes rather than this handle.
  */

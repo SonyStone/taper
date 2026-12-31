@@ -153,45 +153,6 @@ export function psdEffectCoverage(effect, shape, width) {
 }
 
 /**
- * Converts modern horizontal cache origins through the native visual-origin addition before
- * projecting schema 13/14. This converts stored coordinates, never shapes glyphs. Remaining
- * import/layout dependencies still require comparison; no editor admission changes.
- * @param {Uint8Array} bytes
- * @param {TypeEngineFontVersion[]} fonts
- * @returns {Uint8Array}
- */
-export function projectTypeEngineGeometry26(bytes, fonts) {
-    const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_malloc);
-    const len0 = WASM_VECTOR_LEN;
-    const ret = wasm.projectTypeEngineGeometry26(ptr0, len0, fonts);
-    if (ret[3]) {
-        throw takeFromExternrefTable0(ret[2]);
-    }
-    var v2 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
-    wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
-    return v2;
-}
-
-/**
- * Writes current engine values using the reference format binary32 decimals and canonical whitespace.
- * Does not import a layout, resolve fonts or authorize an edited PSD/PSB save. The original bytes
- * remain unchanged. Malformed packets and unsupported scalar/array encodings throw.
- * @param {Uint8Array} bytes
- * @returns {Uint8Array}
- */
-export function writeTypeEngineValues26(bytes) {
-    const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_malloc);
-    const len0 = WASM_VECTOR_LEN;
-    const ret = wasm.writeTypeEngineValues26(ptr0, len0);
-    if (ret[3]) {
-        throw takeFromExternrefTable0(ret[2]);
-    }
-    var v2 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
-    wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
-    return v2;
-}
-
-/**
  * Formats one finite binary32 engine real. Values beyond the measured native magnitude throw.
  * @param {number} value
  * @returns {Uint8Array}
@@ -207,17 +168,17 @@ export function formatTypeEngineReal26(value) {
 }
 
 /**
- * Converts measured horizontal SelectionPoints and positioned origins into legacy pen and mark
- * arrays, including a supplied uniform shadow scale for strike descent. This imports source
- * caches. It does not shape text, reconstruct missing font context, or authorize edited saves.
+ * Converts modern horizontal cache origins through the native visual-origin addition before
+ * projecting schema 13/14. This converts stored coordinates, never shapes glyphs. Remaining
+ * import/layout dependencies still require comparison; no editor admission changes.
  * @param {Uint8Array} bytes
  * @param {TypeEngineFontVersion[]} fonts
  * @returns {Uint8Array}
  */
-export function projectTypeEngineSelection26(bytes, fonts) {
+export function projectTypeEngineGeometry26(bytes, fonts) {
     const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_malloc);
     const len0 = WASM_VECTOR_LEN;
-    const ret = wasm.projectTypeEngineSelection26(ptr0, len0, fonts);
+    const ret = wasm.projectTypeEngineGeometry26(ptr0, len0, fonts);
     if (ret[3]) {
         throw takeFromExternrefTable0(ret[2]);
     }
@@ -270,6 +231,85 @@ export function projectTypeEngineSave26(bytes, fonts) {
     return v2;
 }
 
+/**
+ * Writes current engine values using the reference format binary32 decimals and canonical whitespace.
+ * Does not import a layout, resolve fonts or authorize an edited PSD/PSB save. The original bytes
+ * remain unchanged. Malformed packets and unsupported scalar/array encodings throw.
+ * @param {Uint8Array} bytes
+ * @returns {Uint8Array}
+ */
+export function writeTypeEngineValues26(bytes) {
+    const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.writeTypeEngineValues26(ptr0, len0);
+    if (ret[3]) {
+        throw takeFromExternrefTable0(ret[2]);
+    }
+    var v2 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+    return v2;
+}
+
+/**
+ * Converts measured horizontal SelectionPoints and positioned origins into legacy pen and mark
+ * arrays, including a supplied uniform shadow scale for strike descent. This imports source
+ * caches. It does not shape text, reconstruct missing font context, or authorize edited saves.
+ * @param {Uint8Array} bytes
+ * @param {TypeEngineFontVersion[]} fonts
+ * @returns {Uint8Array}
+ */
+export function projectTypeEngineSelection26(bytes, fonts) {
+    const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.projectTypeEngineSelection26(ptr0, len0, fonts);
+    if (ret[3]) {
+        throw takeFromExternrefTable0(ret[2]);
+    }
+    var v2 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+    return v2;
+}
+
+let cachedFloat32ArrayMemory0 = null;
+
+function getFloat32ArrayMemory0() {
+    if (cachedFloat32ArrayMemory0 === null || cachedFloat32ArrayMemory0.byteLength === 0) {
+        cachedFloat32ArrayMemory0 = new Float32Array(wasm.memory.buffer);
+    }
+    return cachedFloat32ArrayMemory0;
+}
+
+function getArrayF32FromWasm0(ptr, len) {
+    ptr = ptr >>> 0;
+    return getFloat32ArrayMemory0().subarray(ptr / 4, ptr / 4 + len);
+}
+/**
+ * Computes ordinary TrueType box/point baselines from supplied bytes and explicit manual leading.
+ * The caller establishes line breaks; `count` is at most 1,000,000 and `leading` is finite/positive.
+ * Size must be in 0.5..=32767 points.
+ * Box text starts at the normalized lowercase-d baseline; point text starts at zero. Returns local
+ * binary32 point coordinates. Invalid operands, missing markers and unsupported contexts throw.
+ * Does not choose automatic leading, shape text, query host fonts or authorize edited saves.
+ * @param {Uint8Array} bytes
+ * @param {number} face_index
+ * @param {number} size
+ * @param {number} leading
+ * @param {number} count
+ * @param {boolean} boxed
+ * @returns {Float32Array}
+ */
+export function computeTypeManualBaselines26(bytes, face_index, size, leading, count, boxed) {
+    const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.computeTypeManualBaselines26(ptr0, len0, face_index, size, leading, count, boxed);
+    if (ret[3]) {
+        throw takeFromExternrefTable0(ret[2]);
+    }
+    var v2 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+    return v2;
+}
+
 let cachedUint16ArrayMemory0 = null;
 
 function getUint16ArrayMemory0() {
@@ -302,25 +342,11 @@ function passArray32ToWasm0(arg, malloc) {
     return ptr;
 }
 
-let cachedFloat32ArrayMemory0 = null;
-
-function getFloat32ArrayMemory0() {
-    if (cachedFloat32ArrayMemory0 === null || cachedFloat32ArrayMemory0.byteLength === 0) {
-        cachedFloat32ArrayMemory0 = new Float32Array(wasm.memory.buffer);
-    }
-    return cachedFloat32ArrayMemory0;
-}
-
 function passArrayF32ToWasm0(arg, malloc) {
     const ptr = malloc(arg.length * 4, 4) >>> 0;
     getFloat32ArrayMemory0().set(arg, ptr / 4);
     WASM_VECTOR_LEN = arg.length;
     return ptr;
-}
-
-function getArrayF32FromWasm0(ptr, len) {
-    ptr = ptr >>> 0;
-    return getFloat32ArrayMemory0().subarray(ptr / 4, ptr / 4 + len);
 }
 /**
  * Accumulates nominal hmtx advances with explicit shaped design adjustments and point spacing.
@@ -390,33 +416,6 @@ export function writeTypeLayerGlyphs26(bytes, fonts, glyphs, units_per_pixel) {
     }
     var v2 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
     wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
-    return v2;
-}
-
-/**
- * Computes ordinary TrueType box/point baselines from supplied bytes and explicit manual leading.
- * The caller establishes line breaks; `count` is at most 1,000,000 and `leading` is finite/positive.
- * Size must be in 0.5..=32767 points.
- * Box text starts at the normalized lowercase-d baseline; point text starts at zero. Returns local
- * binary32 point coordinates. Invalid operands, missing markers and unsupported contexts throw.
- * Does not choose automatic leading, shape text, query host fonts or authorize edited saves.
- * @param {Uint8Array} bytes
- * @param {number} face_index
- * @param {number} size
- * @param {number} leading
- * @param {number} count
- * @param {boolean} boxed
- * @returns {Float32Array}
- */
-export function computeTypeManualBaselines26(bytes, face_index, size, leading, count, boxed) {
-    const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_malloc);
-    const len0 = WASM_VECTOR_LEN;
-    const ret = wasm.computeTypeManualBaselines26(ptr0, len0, face_index, size, leading, count, boxed);
-    if (ret[3]) {
-        throw takeFromExternrefTable0(ret[2]);
-    }
-    var v2 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
-    wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
     return v2;
 }
 
@@ -535,6 +534,25 @@ export function writeSavedHistory(xmp, context, retained_instance_id) {
 }
 
 /**
+ * Check prepared native-layout bytes under the closed the reference format v1 contract.
+ * Throws on unsupported metadata layouts. A false result grants no save certificate.
+ * @param {Uint8Array} left
+ * @param {Uint8Array} right
+ * @returns {any}
+ */
+export function checkPhotoshop26Save(left, right) {
+    const ptr0 = passArray8ToWasm0(left, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passArray8ToWasm0(right, wasm.__wbindgen_malloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ret = wasm.checkPhotoshop26Save(ptr0, len0, ptr1, len1);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
  * Generate an independent baseline JPEG in the reference format resource-1036 envelope.
  * Complete sRGB8 RGBA canvas pixels and explicit resolution are required. Resizing
  * refuses. This proves thumbnail generation only, never editor-save equivalence.
@@ -557,25 +575,6 @@ export function generatePhotoshop26Thumbnail(width, height, resolution, rgba) {
 }
 
 /**
- * Check prepared native-layout bytes under the closed the reference format v1 contract.
- * Throws on unsupported metadata layouts. A false result grants no save certificate.
- * @param {Uint8Array} left
- * @param {Uint8Array} right
- * @returns {any}
- */
-export function checkPhotoshop26Save(left, right) {
-    const ptr0 = passArray8ToWasm0(left, wasm.__wbindgen_malloc);
-    const len0 = WASM_VECTOR_LEN;
-    const ptr1 = passArray8ToWasm0(right, wasm.__wbindgen_malloc);
-    const len1 = WASM_VECTOR_LEN;
-    const ret = wasm.checkPhotoshop26Save(ptr0, len0, ptr1, len1);
-    if (ret[2]) {
-        throw takeFromExternrefTable0(ret[1]);
-    }
-    return takeFromExternrefTable0(ret[0]);
-}
-
-/**
  * Reads persisted styles, vectors, locks, labels, metadata and XMP without renderer admission.
  * Vector frame queries are separate from stored values and report malformed-name/rectangle refusals.
  * Optional fields are null when absent or differently tagged. Unknown descriptor leaves stay in sourceBlock.
@@ -594,35 +593,15 @@ export function readPsdSource(bytes) {
 }
 
 /**
- * Compresses `pixels`, straight RGBA of whole rows of a layer `width` pixels wide, from (`left`, `top`) of the canvas on,
- * with their `shown` if asked for.
- * @param {Uint8Array} pixels
- * @param {number} width
- * @param {number} left
- * @param {number} top
- * @param {boolean} shown
- * @returns {PsdPackedRows}
+ * Samples adjustment layer `record` of `source`; undefined for one the codec cannot render.
+ * @param {Uint8Array} source
+ * @param {number} record
+ * @returns {PsdAdjustmentTable | undefined}
  */
-export function packPsdRows(pixels, width, left, top, shown) {
-    const ret = wasm.packPsdRows(pixels, width, left, top, shown);
-    if (ret[2]) {
-        throw takeFromExternrefTable0(ret[1]);
-    }
-    return takeFromExternrefTable0(ret[0]);
-}
-
-/**
- * Compresses rows of a mask, a byte per pixel, as `packPsdRows` does those of a layer.
- * @param {Uint8Array} pixels
- * @param {number} width
- * @param {number} left
- * @param {number} top
- * @param {number} outside
- * @param {boolean} shown
- * @returns {PsdPackedMaskRows}
- */
-export function packPsdMaskRows(pixels, width, left, top, outside, shown) {
-    const ret = wasm.packPsdMaskRows(pixels, width, left, top, outside, shown);
+export function psdAdjustmentTable(source, record) {
+    const ptr0 = passArray8ToWasm0(source, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.psdAdjustmentTable(ptr0, len0, record);
     if (ret[2]) {
         throw takeFromExternrefTable0(ret[1]);
     }
@@ -652,13 +631,14 @@ export function psdResourcesWithBlending(resources, linear, instanceId) {
 }
 
 /**
- * The straight RGBA of the flattened image that a PSD or PSB was saved with; undefined for a file without a real one, and
- * for one that is damaged or shows nothing.
+ * The straight RGBA of a PSD or PSB as its flattened image shows it.
  * @param {Uint8Array} bytes
- * @returns {{ width: number; height: number; pixels: Uint8Array } | undefined}
+ * @returns {{ width: number; height: number; pixels: Uint8Array }}
  */
-export function psdSavedPicture(bytes) {
-    const ret = wasm.psdSavedPicture(bytes);
+export function psdPicture(bytes) {
+    const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.psdPicture(ptr0, len0);
     if (ret[2]) {
         throw takeFromExternrefTable0(ret[1]);
     }
@@ -677,6 +657,36 @@ export function psdLinkedFile(source, id) {
     const ptr1 = passStringToWasm0(id, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
     const len1 = WASM_VECTOR_LEN;
     const ret = wasm.psdLinkedFile(ptr0, len0, ptr1, len1);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
+ * Writes `file`, the output of `writePsd` for a document whose layers have no pixels, with `layers` in their place, and
+ * with `layering`, if any, as `decoratePsdLayers` does.
+ * @param {Uint8Array} file
+ * @param {readonly (PsdPackedLayer | undefined)[]} layers
+ * @param {PsdLayering | undefined} layering
+ * @returns {PsdPieces}
+ */
+export function assemblePsd(file, layers, layering) {
+    const ret = wasm.assemblePsd(file, layers, layering);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
+ * The straight RGBA of the flattened image that a PSD or PSB was saved with; undefined for a file without a real one, and
+ * for one that is damaged or shows nothing.
+ * @param {Uint8Array} bytes
+ * @returns {{ width: number; height: number; pixels: Uint8Array } | undefined}
+ */
+export function psdSavedPicture(bytes) {
+    const ret = wasm.psdSavedPicture(bytes);
     if (ret[2]) {
         throw takeFromExternrefTable0(ret[1]);
     }
@@ -710,59 +720,48 @@ export function decoratePsdLayers(bytes, decorations, source, sameCanvas, files)
 }
 
 /**
+ * Compresses rows of a mask, a byte per pixel, as `packPsdRows` does those of a layer.
+ * @param {Uint8Array} pixels
+ * @param {number} width
+ * @param {number} left
+ * @param {number} top
+ * @param {number} outside
+ * @param {boolean} shown
+ * @returns {PsdPackedMaskRows}
+ */
+export function packPsdMaskRows(pixels, width, left, top, outside, shown) {
+    const ret = wasm.packPsdMaskRows(pixels, width, left, top, outside, shown);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
+ * Compresses `pixels`, straight RGBA of whole rows of a layer `width` pixels wide, from (`left`, `top`) of the canvas on,
+ * with their `shown` if asked for.
+ * @param {Uint8Array} pixels
+ * @param {number} width
+ * @param {number} left
+ * @param {number} top
+ * @param {boolean} shown
+ * @returns {PsdPackedRows}
+ */
+export function packPsdRows(pixels, width, left, top, shown) {
+    const ret = wasm.packPsdRows(pixels, width, left, top, shown);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
  * Samples an adjustment with `settings`. Throws for settings out of their ranges.
  * @param {PsdAdjustmentSettings} settings
  * @returns {PsdAdjustmentTable | undefined}
  */
 export function psdSettingsTable(settings) {
     const ret = wasm.psdSettingsTable(settings);
-    if (ret[2]) {
-        throw takeFromExternrefTable0(ret[1]);
-    }
-    return takeFromExternrefTable0(ret[0]);
-}
-
-/**
- * Samples adjustment layer `record` of `source`; undefined for one the codec cannot render.
- * @param {Uint8Array} source
- * @param {number} record
- * @returns {PsdAdjustmentTable | undefined}
- */
-export function psdAdjustmentTable(source, record) {
-    const ptr0 = passArray8ToWasm0(source, wasm.__wbindgen_malloc);
-    const len0 = WASM_VECTOR_LEN;
-    const ret = wasm.psdAdjustmentTable(ptr0, len0, record);
-    if (ret[2]) {
-        throw takeFromExternrefTable0(ret[1]);
-    }
-    return takeFromExternrefTable0(ret[0]);
-}
-
-/**
- * The straight RGBA of a PSD or PSB as its flattened image shows it.
- * @param {Uint8Array} bytes
- * @returns {{ width: number; height: number; pixels: Uint8Array }}
- */
-export function psdPicture(bytes) {
-    const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_malloc);
-    const len0 = WASM_VECTOR_LEN;
-    const ret = wasm.psdPicture(ptr0, len0);
-    if (ret[2]) {
-        throw takeFromExternrefTable0(ret[1]);
-    }
-    return takeFromExternrefTable0(ret[0]);
-}
-
-/**
- * Writes `file`, the output of `writePsd` for a document whose layers have no pixels, with `layers` in their place, and
- * with `layering`, if any, as `decoratePsdLayers` does.
- * @param {Uint8Array} file
- * @param {readonly (PsdPackedLayer | undefined)[]} layers
- * @param {PsdLayering | undefined} layering
- * @returns {PsdPieces}
- */
-export function assemblePsd(file, layers, layering) {
-    const ret = wasm.assemblePsd(file, layers, layering);
     if (ret[2]) {
         throw takeFromExternrefTable0(ret[1]);
     }

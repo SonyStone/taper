@@ -314,7 +314,7 @@ async function decoration(
   const packed = covered && (await packMask(covered, canvas, !!node.psd));
   const decoration = {
     ...(node.kind === 'group' ? { section: 'openFolder' as const, passThrough: node.blend === 'pass-through' } : {}),
-    ...(board ? { artboard: { left: board.left - canvas.left, top: board.top - canvas.top, width: board.width, height: board.height } } : {}),
+    ...(board ? { artboard: { left: board.left - canvas.left, top: board.top - canvas.top, width: board.width, height: board.height, ...(board.background && { background: board.background }) } } : {}),
     clipsApart: !!node.clipsApart,
     alphaFills: !!node.alphaFills,
     ...(packed ? { packedMask: packed.mask } : {}),
@@ -547,7 +547,9 @@ async function readDrawing(
     blend: 'normal',
     frame: { left: 0, top: 0, width, height, clips: true, psdCorner }
   };
-  const artboardFrame = ({ left, top, width, height }: NonNullable<PsdLayerNode['artboard']>): LayerFrame => ({ left, top, width, height, clips: true, psdCorner, artboard: true });
+  const artboardFrame = ({ left, top, width, height, background }: NonNullable<PsdLayerNode['artboard']>): LayerFrame => ({
+    left, top, width, height, clips: true, psdCorner, artboard: true, ...(background && { background })
+  });
   const contents: { mask?: LayerMask; tiles: Map<string, TileData> }[] = [];
   for (const [index, { group }] of psd.nodes.entries()) {
     const { left, top, width, height, pixels, mask: coverage } = reading.contents(index);
@@ -751,7 +753,7 @@ function psdOrigin(node: PsdLayersOutline['nodes'][number], unknownAdjustment: b
 
   const kebab = (name: string) => name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
   const hidden = [
-    ...node.hidden.map(kebab), ...(node.artboard?.background ? ['artboard-background'] : []), ...(unknownAdjustment ? ['adjustment'] : [])
+    ...node.hidden.map(kebab), ...(unknownAdjustment ? ['adjustment'] : [])
   ] as NonNullable<
     PsdOrigin['hidden']
   >;

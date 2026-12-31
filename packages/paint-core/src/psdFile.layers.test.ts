@@ -1,10 +1,10 @@
 import * as codec from '@taperpaint/psd';
-import { readPsdLayers } from '@taperpaint/psd';
+import { psdPicture, readPsdLayers } from '@taperpaint/psd';
 import { openPsd } from '@taperpaint/psd/viewer';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { defaultCamera } from './camera';
-import { createDocument, type DocumentNode, type Layer } from './document';
+import { createDocument, type DocumentNode, type Layer, type LayerGroup } from './document';
 import { frameContents, type LayerFrame } from './frame';
 import { composeStack, quantized, tileSources } from './layerStack';
 import { shownLayers } from './layerTree';
@@ -324,21 +324,29 @@ describe('Photoshop documents as drawings', () => {
     doc.replace(drawing.nodes, drawing.activeId, false, undefined, false, undefined, drawing.psdSource);
     const board = (name: string) => doc.nodes.find((node) => node.name === name && node.kind === 'group' && node.frame)!;
     expect(drawing.canvas).toEqual({ width: 900, height: 500 });
-    // What the canvas does not show is named.
-    expect([board('One').psd?.hidden, drawing.psdOpened.notShown]).toEqual([['artboard-background'], 2]);
+    // It looks as Photoshop saved it, white where nothing is painted.
+    const background = [255, 255, 255];
+    expect([board('One'), board('Two')].map((node) => [node.psd?.hidden, node.kind === 'group' && node.frame?.background])).toEqual([[undefined, background], [undefined, background]]);
+    expect(drawing.psdOpened.notShown).toBe(0);
+    const canvas = { left: 0, top: 0, ...drawing.canvas };
+    const unchanged = await writePsdFile(artboardNodes(doc.nodes), read, canvas, false, undefined, { source: doc.psdSource, keepsOutside: true, artboards: true });
+    const [before, after] = [await psdPicture(samples['artboards.psd']!), await psdPicture(await bytesOf(unchanged))];
+    expect(after.pixels.length).toBe(before.pixels.length);
+    expect(after.pixels.every((value, index) => Math.abs(value - before.pixels[index]!) <= 1)).toBe(true);
     // They are frames of a drawing that was saved in between.
     const portable = await writePaintFile(snapshotDocument(doc.nodes, drawing.activeId, defaultCamera(), {}, false, undefined, false, doc.psdSource), read);
     expect((await readPaintFile(portable, async (tile) => tile)).nodes.filter(({ kind }) => kind === 'group')).toEqual(doc.nodes.filter(({ kind }) => kind === 'group'));
 
     doc.moveFrame([{ id: board('Two').id, dx: 100, dy: 50 }], new Map());
     doc.changeLayer({ type: 'update', id: board('One').id, patch: { opacity: 0.5 } });
+    const [one, blue] = [board('One') as LayerGroup, [20, 120, 220] as [number, number, number]];
+    doc.changeLayer({ type: 'update', id: one.id, patch: { frame: { ...one.frame!, background: blue } } });
     const saved = await writePsdFile(artboardNodes(doc.nodes), read, { left: 0, top: 0, width: 1000, height: 550 }, false, undefined, {
       source: doc.psdSource, keepsOutside: true, artboards: true
     });
     const boards = (await readPsdLayers(await bytesOf(saved))).nodes.flatMap(({ name, artboard, opacity }) => (artboard ? [[name, artboard, opacity]] : []));
-    const background = [255, 255, 255];
     expect(boards).toEqual([
-      ['One', { left: 0, top: 0, width: 400, height: 300, background }, 1], ['Two', { left: 600, top: 50, width: 400, height: 500, background }, 1]
+      ['One', { left: 0, top: 0, width: 400, height: 300, background: blue }, 1], ['Two', { left: 600, top: 50, width: 400, height: 500, background }, 1]
     ]);
   });
 

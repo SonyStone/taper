@@ -213,6 +213,68 @@ export async function verifyStandIn(report: (message: string) => void) {
 }
 
 /**
+ * Moves the view over a frame whose background is all that it shows in most places. The background has to be there in every
+ * frame that the moving view presents, also where it has just come into view and where an earlier picture stands in.
+ */
+export async function verifyMovingBackground(report: (message: string) => void) {
+  const { doc } = drawing();
+  const color = [20, 120, 220] as const;
+  const frame = { left: 220, top: 200, width: 400, height: 140 };
+  doc.changeLayer({ type: 'add-frame', frame: { ...frame, clips: true, background: [...color] } });
+  const view = await open();
+  try {
+    let camera: Camera = { x: 300, y: 260, zoom: 1, angle: 0, mirrored: false };
+    // Where a page is not in yet its overview stands in, which has one pixel for 16 and so a blurred edge.
+    const inside = 32;
+    /** Compares the background at places all over the frame, as far as these are in view. */
+    const look = (what: string) => {
+      const picture = view.presented();
+      let seen = 0;
+      for (let y = frame.top + inside; y < frame.top + frame.height - inside; y += 10) {
+        for (let x = frame.left + inside; x < frame.left + frame.width - inside; x += 10) {
+          const [column, row] = [Math.round((x - camera.x) * camera.zoom + side / 2), Math.round((y - camera.y) * camera.zoom + side / 2)];
+          if (Math.min(column, row) < 0 || Math.max(column, row) >= side) {
+            continue;
+          }
+
+          seen++;
+          const found = [...picture.subarray((row * side + column) * 4, (row * side + column) * 4 + 3)];
+          if (found.some((value, channel) => Math.abs(value - color[channel]!) > 1)) {
+            throw new Error(`${what}: the background is ${found.join()} at ${x}, ${y}.`);
+          }
+        }
+      }
+
+      report(`${what}: the background shows at ${seen} places in view`);
+      if (!seen) {
+        throw new Error(`${what}: the frame is not in view.`);
+      }
+    };
+
+    await view.settle(doc.layers, camera);
+    look('at rest');
+    for (const x of [320, 360, 420]) {
+      camera = { ...camera, x };
+      await view.render(doc.layers, camera, false, 'moving');
+      look(`moved to ${x}`);
+    }
+
+    await view.settle(doc.layers, camera);
+    for (const zoom of [1.1, 1.3]) {
+      camera = { ...camera, zoom };
+      await view.render(doc.layers, camera, false, 'hurry');
+      if (view.blended()) {
+        throw new Error(`At ${zoom} no earlier picture stood in for the view.`);
+      }
+
+      look(`an earlier picture at zoom ${zoom}`);
+    }
+  } finally {
+    view.destroy();
+  }
+}
+
+/**
  * Shows more layers than the atlas has room to keep sharp ahead of time. All of them must come from the atlas, not from
  * their tiles read anew for each frame, and look as an exact render does as long as each has room for its few pages.
  */

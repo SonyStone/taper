@@ -6,6 +6,7 @@ import type { TileData } from './tilePixels';
 
 const coordinate = z.int().min(-1e9).max(1e9);
 const side = z.int().min(1).max(1e6);
+const channel = z.int().min(0).max(255);
 
 /** What makes a folder a frame; see {@link LayerFrame}. */
 export const layerFrameSchema = z.object({
@@ -20,7 +21,12 @@ export const layerFrameSchema = z.object({
   /** The Photoshop document of the drawing was opened in the frame, its canvas's top-left corner here. */
   psdCorner: z.object({ left: coordinate, top: coordinate }).optional(),
   /** It is an artboard of that document, and is saved as one. */
-  artboard: z.literal(true).optional()
+  artboard: z.literal(true).optional(),
+  /**
+   * The sRGB color of its paper, which lies opaque under everything in the frame: no layer, so that nothing paints on it,
+   * and nothing that the frame's opacity, blending, mask or effects change.
+   */
+  background: z.tuple([channel, channel, channel]).optional()
 });
 
 /**
@@ -32,7 +38,7 @@ export type LayerFrame = z.infer<typeof layerFrameSchema>;
 /** A drawing holds at most this many frames, beside its other folders. */
 export const MAX_FRAMES = 256;
 
-/** The most tiles a frame that clips may touch. */
+/** The most tiles a frame that clips, or has a background, may touch. */
 export const MAX_CLIP_TILES = 65_536;
 
 /** What the functions here read of a node: a document node, a saved one or one of the UI state's. */
@@ -87,8 +93,8 @@ export function checkFrames(nodes: readonly FrameNode[]) {
       throw new Error('A frame cannot be inside another frame.');
     }
 
-    if (node.frame!.clips && clipTiles(node.frame!) > MAX_CLIP_TILES) {
-      throw new Error('This frame is too large to hide what is outside of it.');
+    if ((node.frame!.clips || node.frame!.background) && clipTiles(node.frame!) > MAX_CLIP_TILES) {
+      throw new Error('This frame is too large to hide what is outside of it, or to have a background.');
     }
   }
 }
@@ -111,13 +117,48 @@ export function frameClip(frame: LayerFrame | undefined): LayerMask | undefined 
       enabled: true,
       linked: true,
       inverted: false,
-      tiles: rectTiles(frame),
+      tiles: rectTiles(frame, (rows) => {
+        const coverage = new Uint8Array(MASK_TILE_PIXELS);
+        for (const [from, to] of rows) {
+          coverage.fill(255, from, to);
+        }
+
+        return coverageTile(coverage, 0)!;
+      }),
       rect: { left, top, width, height }
     };
     clips.set(frame, clip);
   }
 
   return clip;
+}
+
+/**
+ * The tiles of the background of `frame`, premultiplied RGBA like those of a layer; undefined for one without. They are
+ * derived and never saved, and always the same for one frame object.
+ */
+export function frameBackground(frame: LayerFrame | undefined): ReadonlyMap<string, TileData> | undefined {
+  if (!frame?.background) {
+    return undefined;
+  }
+
+  let tiles = backgrounds.get(frame);
+  if (!tiles) {
+    const color = Uint8Array.of(...frame.background, 255);
+    tiles = rectTiles(frame, (rows) => {
+      const pixels = new Uint8Array(TILE_SIZE * TILE_SIZE * 4);
+      for (const [from, to] of rows) {
+        for (let index = from; index < to; index++) {
+          pixels.set(color, index * 4);
+        }
+      }
+
+      return pixels;
+    });
+    backgrounds.set(frame, tiles);
+  }
+
+  return tiles;
 }
 
 /** `Frame N` with the smallest N that no frame of `nodes` is named with. */
@@ -132,6 +173,7 @@ export function nextFrameName(nodes: readonly FrameNode[]) {
 }
 
 const clips = new WeakMap<LayerFrame, LayerMask>();
+const backgrounds = new WeakMap<LayerFrame, ReadonlyMap<string, TileData>>();
 
 function clipTiles({ left, top, width, height }: DocumentRect) {
   const columns = Math.floor((left + width - 1) / TILE_SIZE) - Math.floor(left / TILE_SIZE) + 1;
@@ -139,8 +181,8 @@ function clipTiles({ left, top, width, height }: DocumentRect) {
   return columns * rows;
 }
 
-/** Coverage tiles of a rectangle. Tiles covered alike share one version. */
-function rectTiles({ left, top, width, height }: DocumentRect): Map<string, TileData> {
+/** Tiles of a rectangle, which `make` makes of the pixels it covers, row by row. Tiles covered alike share one version. */
+function rectTiles({ left, top, width, height }: DocumentRect, make: (rows: (readonly [from: number, to: number])[]) => TileData): Map<string, TileData> {
   const tiles = new Map<string, TileData>();
   const versions = new Map<string, TileData>();
   for (let ty = Math.floor(top / TILE_SIZE); ty * TILE_SIZE < top + height; ty++) {
@@ -152,12 +194,7 @@ function rectTiles({ left, top, width, height }: DocumentRect): Map<string, Tile
       const part = `${x0},${x1},${y0},${y1}`;
       let version = versions.get(part);
       if (!version) {
-        const coverage = new Uint8Array(MASK_TILE_PIXELS);
-        for (let y = y0; y < y1; y++) {
-          coverage.fill(255, y * TILE_SIZE + x0, y * TILE_SIZE + x1);
-        }
-
-        version = coverageTile(coverage, 0)!;
+        version = make(Array.from({ length: y1 - y0 }, (_, row) => [(y0 + row) * TILE_SIZE + x0, (y0 + row) * TILE_SIZE + x1] as const));
         versions.set(part, version);
       }
 

@@ -12,6 +12,18 @@ const write = (nodes: LayerNode[], files = none, area?: Parameters<typeof writeS
   return { text: writeSvg(items(files), area), lacks: [...lacks] };
 };
 
+it('writes the background of a frame under what it holds, whatever the frame does to that', () => {
+  const frame = { left: 5, top: 5, width: 20, height: 10, clips: true, background: [255, 128, 0] as [number, number, number] };
+  const nodes = (more: object) => [layer('a', { parentId: 'frame', shapes: [box(0, 100)] }), folder('frame', { frame, ...more }), layer('c', { shapes: [box(50)] })];
+  const paper = '<rect x="5" y="5" width="20" height="10" fill="#ff8000"/>';
+  const plain = write(nodes({ blend: 'pass-through' })).text;
+  expect(plain).toMatch(new RegExp(`<g id="frame" clip-path="[^"]+"><g>${paper}</g><g id="a">`));
+  // Half of the layers shows, and all of the background.
+  expect(write(nodes({ blend: 'normal', opacity: 0.5 })).text).toMatch(new RegExp(`<g id="frame"><g>${paper}</g><g opacity="0.5" clip-path="[^"]+"><g id="a">`));
+  // A file of nothing else is not offered.
+  expect(writtenLayers([folder('frame', { frame })]).hasShapes()).toBe(false);
+});
+
 it('writes folders as groups, and what a frame shows', () => {
   const { text, lacks } = write([
     layer('a', { parentId: 'frame', shapes: [box(0, 100)] }), layer('b', { parentId: 'inner', blend: 'multiply' }), folder('inner', { parentId: 'frame', blend: 'normal', opacity: 0.5 }),

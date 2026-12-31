@@ -95,7 +95,8 @@ const drawingParts: readonly DrawingPart[] = [
   { since: 22, shape: isTextOnLine },
   { since: 23, drawing: ({ opened, pictures }) => opened?.length || [...(pictures?.values() ?? [])].some(({ contents }) => contents) },
   { since: 24, shape: hasArt },
-  { since: 25, shape: hasSoftEdges }
+  { since: 25, shape: hasSoftEdges },
+  { since: 'a frame with a background', node: (node) => node.kind === 'group' && node.frame?.background }
 ];
 
 function blendsAnew(node: DocumentNode) {

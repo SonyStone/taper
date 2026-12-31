@@ -1,12 +1,10 @@
 import { defaultCamera } from '@taperpaint/core/camera';
 import { TILE_BYTES, type DocumentNode, type Layer } from '@taperpaint/core/document';
-import { createOperationCommand, documentOperations } from '@taperpaint/core/operations/document';
 import type { LayerEffect } from '@taperpaint/core/layerEffects';
 import { snapshotDocument } from '@taperpaint/core/storage';
 import { writePaintFile } from '@taperpaint/core/testing/paintFile';
 import type { TileData } from '@taperpaint/core/tilePixels';
-import { openHarnessEngine } from '../browser/openHarnessEngine';
-import { createPaintEvents } from '../browser/paintEvents';
+import { openEmptyEngine } from '../browser/openEmptyEngine';
 
 /**
  * Opens a PSD of blended and clipped layers, a folder and a shadow in the worker, and looks at every frame that reaches
@@ -56,7 +54,7 @@ async function verifyOpening(psd: Blob, report: (message: string) => void) {
 
 /** Opens `file` in an engine of its own and gives every frame of the page until the drawing rests. */
 async function opened(file: Blob) {
-  const engine = await start();
+  const engine = await openEmptyEngine(view);
   const reader = new OffscreenCanvas(view.width, view.height).getContext('2d', { willReadFrequently: true })!;
   const frames: { pixels: Uint8ClampedArray; opening: boolean }[] = [];
   let watching = true;
@@ -93,7 +91,7 @@ async function opened(file: Blob) {
 
 /** The drawing as a PSD that the engine wrote, with its flattened image. */
 async function drawnPsd(linear: boolean) {
-  const engine = await start();
+  const engine = await openEmptyEngine(view);
   try {
     const nodes = drawing();
     const document = snapshotDocument(nodes, nodes.at(-1)!.id, defaultCamera(), {}, linear);
@@ -117,48 +115,6 @@ async function withoutPicture(psd: Blob) {
 
   bytes[at + 16] = 0;
   return new Blob([bytes]);
-}
-
-async function start() {
-  const events = createPaintEvents();
-  const ready = events.wait('ready');
-  const state = { opening: false };
-  const engine = openHarnessEngine('worker', { size: view, dpr: 1, debugBridge: true, storageName: `saved-picture-${crypto.randomUUID()}` }, (event) => {
-    if (event.type === 'opening') {
-      state.opening = event.shown;
-    }
-
-    events.receive(event);
-  });
-  await ready;
-  return {
-    canvas: engine.canvas,
-    events,
-    send: engine.send,
-    get opening() {
-      return state.opening;
-    },
-    async open(file: Blob) {
-      const done = events.wait('operated', ({ requestId }) => requestId === 'file');
-      engine.send(createOperationCommand({ id: documentOperations.import.id, params: { file } }, 'file'));
-      const { result } = await done;
-      if (!result.ok || result.value.status !== 'committed') {
-        throw new Error(`The file did not open: ${JSON.stringify(result)}.`);
-      }
-    },
-    async settle() {
-      const requestId = crypto.randomUUID();
-      const done = events.wait('debug-probed', (event) => event.requestId === requestId);
-      engine.send({ type: 'debug-probe', requestId, probe: { kind: 'settle', persisted: false } });
-      await done;
-    },
-    async close() {
-      const done = events.wait('disposed');
-      engine.send({ type: 'dispose' });
-      await done;
-      engine.close();
-    }
-  };
 }
 
 /** Paper, washes that blend, a layer clipped to one with a shadow, and a folder, over 2048 by 1536 pixels. */

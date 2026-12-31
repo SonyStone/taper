@@ -1,3 +1,4 @@
+import { paintedLayers } from '../layerTree';
 import { createLayerThumbnailer } from '../layerThumbnails';
 import type { DocumentObserver } from './contracts';
 
@@ -7,7 +8,7 @@ export const layerThumbnailObserver = {
   open({ document, storage, idle, post, onError, clock }) {
     const thumbnails = createLayerThumbnailer({
       clock,
-      layers: () => document.layers,
+      layers: () => paintedLayers(document.layers),
       masks: () => document.nodes.flatMap((node) => (node.mask ? [node.mask] : [])),
       read: (data) => storage().read(data),
       storage: {

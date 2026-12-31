@@ -263,6 +263,11 @@ async function composeSlices(
     shownLayers(nodes, effectCoverage),
     1,
     (layer) => {
+      if (layer.background) {
+        const tile = layer.tiles.get(`${point.tx},${point.ty}`) as Uint8Array | undefined;
+        return tile && Uint8Array.from(pixelAt(tile, point.ly * TILE_SIZE + point.lx));
+      }
+
       const slice = values.get(layer.id)!;
       return slice.hasTile ? Uint8Array.from(slice.rgba!) : undefined;
     },

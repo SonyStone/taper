@@ -26,7 +26,7 @@ export const affectedPaths = [
   { pattern: /^apps\/studio\/(?:scripts\/browser\/|playwright\.config\.ts$)/, targets: ['paint', 'e2e', 'gpu'] },
   { pattern: /^apps\/studio\/tests\/e2e\/support\//, targets: ['paint-typecheck', 'e2e'] },
   { pattern: /^apps\/studio\/tests\/e2e\//, targets: ['paint-typecheck'], browser: true },
-  { pattern: /^apps\/studio\/tests\/(?:gpu|browser\/(?:harness|verifications|main))/, targets: ['paint-typecheck', 'gpu'] },
+  { pattern: /^apps\/studio\/tests\/(?:gpu|browser\/(?:harness|verifications|main|open))/, targets: ['paint-typecheck', 'gpu'] },
   { pattern: /^apps\/studio\/tests\/browser\/live/, targets: ['live'] },
   { pattern: /^apps\/studio\/tests\/browser\//, targets: ['paint-typecheck', 'lego'] },
   { pattern: /^apps\/studio\//, targets: ['paint'], browser: true },

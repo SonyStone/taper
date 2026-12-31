@@ -1,29 +1,15 @@
 /* tslint:disable */
 /* eslint-disable */
 /**
- * How far from a pixel, in pixels along each axis, the layer's shape can change `effect` there.
- */
-export function psdEffectReach(effect: PsdLayerEffect): number;
-/**
  * The coverage of `effect`, before its opacity, in a window `width` pixels wide of a layer whose shape there, alpha
  * times mask, is `shape`. The shape counts as empty beyond the window, so only pixels farther than
  * `psdEffectReach` from its edges are the layer's own.
  */
 export function psdEffectCoverage(effect: PsdLayerEffect, shape: Uint8Array, width: number): Uint8Array;
 /**
- * Projects measured schema-13/14 horizontal cached engine data into save schema 7 for compatibility
- * comparison. This is a diagnostic candidate. It does not produce local TySh descriptors, validate
- * import/layout state, shape glyphs or authorize editor saves. Missing face-context entries retain
- * document identities. Supply actual face versions, never guesses based only on PostScript names.
- * Unsupported versions, duplicate identities and nonhorizontal cached data throw.
+ * How far from a pixel, in pixels along each axis, the layer's shape can change `effect` there.
  */
-export function projectTypeEngineSave26(bytes: Uint8Array, fonts: TypeEngineFontVersion[]): Uint8Array;
-/**
- * Converts measured horizontal SelectionPoints and positioned origins into legacy pen and mark
- * arrays, including a supplied uniform shadow scale for strike descent. This imports source
- * caches. It does not shape text, reconstruct missing font context, or authorize edited saves.
- */
-export function projectTypeEngineSelection26(bytes: Uint8Array, fonts: TypeEngineFontVersion[]): Uint8Array;
+export function psdEffectReach(effect: PsdLayerEffect): number;
 /**
  * Formats one finite binary32 engine real. Values beyond the measured native magnitude throw.
  */
@@ -34,6 +20,14 @@ export function formatTypeEngineReal26(value: number): Uint8Array;
  * remain unchanged. Malformed packets and unsupported scalar/array encodings throw.
  */
 export function writeTypeEngineValues26(bytes: Uint8Array): Uint8Array;
+/**
+ * Projects measured schema-13/14 horizontal cached engine data into save schema 7 for compatibility
+ * comparison. This is a diagnostic candidate. It does not produce local TySh descriptors, validate
+ * import/layout state, shape glyphs or authorize editor saves. Missing face-context entries retain
+ * document identities. Supply actual face versions, never guesses based only on PostScript names.
+ * Unsupported versions, duplicate identities and nonhorizontal cached data throw.
+ */
+export function projectTypeEngineSave26(bytes: Uint8Array, fonts: TypeEngineFontVersion[]): Uint8Array;
 /**
  * Converts modern horizontal cache origins through the native visual-origin addition before
  * projecting schema 13/14. This converts stored coordinates, never shapes glyphs. Remaining
@@ -49,30 +43,11 @@ export function projectTypeEngineGeometry26(bytes: Uint8Array, fonts: TypeEngine
  */
 export function projectTypeEngineLayoutCache26(bytes: Uint8Array, fonts: TypeEngineFontVersion[]): Uint8Array;
 /**
- * Reads native-normalized OS/2 metric words from explicit static TrueType bytes.
- * Returns typo ascent/descent/gap, cap and x-height, with absent fields represented as null.
+ * Converts measured horizontal SelectionPoints and positioned origins into legacy pen and mark
+ * arrays, including a supplied uniform shadow scale for strike descent. This imports source
+ * caches. It does not shape text, reconstruct missing font context, or authorize edited saves.
  */
-export function readTypeFontMetrics26(bytes: Uint8Array, face_index: number): any;
-/**
- * Accumulates nominal hmtx advances with explicit shaped design adjustments and point spacing.
- * Supply glyph IDs, signed design-unit adjustments and point spacing with equal lengths, plus a
- * size in 0.5..=32767 points. Returns one binary32 point pen per glyph and a terminal pen, starting
- * at zero. Base and spacing sums accumulate separately. Invalid operands or font programs throw.
- * Does not perform shaping, kerning, host font lookup or choose terminal tracking or save admission.
- */
-export function computeTypeHorizontalPens26(bytes: Uint8Array, face_index: number, glyphs: Uint16Array, size: number, adjustments: Int32Array, spacing: Float32Array): Float32Array;
-/**
- * Computes supplied-font ink and returns a complete diagnostic TySh candidate in explicit
- * points units. Supply `unitsPerPixel = 72 / resolution`. Other import/layout properties remain
- * source-dependent; a returned packet is not an editor admission certificate.
- */
-export function writeTypeLayerGlyphs26(bytes: Uint8Array, fonts: TypeGlyphFont26[], glyphs: TypePositionedGlyph26[], units_per_pixel: number): Uint8Array;
-/**
- * Computes local y-down ink from exact supplied font bytes and already positioned glyph IDs.
- * Standard TrueType hinting only. Missing fonts, variable/CFF faces, nonfinite values and
- * unsupported outline programs throw. Does not shape text or authorize a document save.
- */
-export function computeTypeGlyphInk26(fonts: TypeGlyphFont26[], glyphs: TypePositionedGlyph26[], tx: number, ty: number): Float32Array;
+export function projectTypeEngineSelection26(bytes: Uint8Array, fonts: TypeEngineFontVersion[]): Uint8Array;
 /**
  * Computes ordinary TrueType box/point baselines from supplied bytes and explicit manual leading.
  * The caller establishes line breaks; `count` is at most 1,000,000 and `leading` is finite/positive.
@@ -82,6 +57,31 @@ export function computeTypeGlyphInk26(fonts: TypeGlyphFont26[], glyphs: TypePosi
  * Does not choose automatic leading, shape text, query host fonts or authorize edited saves.
  */
 export function computeTypeManualBaselines26(bytes: Uint8Array, face_index: number, size: number, leading: number, count: number, boxed: boolean): Float32Array;
+/**
+ * Computes local y-down ink from exact supplied font bytes and already positioned glyph IDs.
+ * Standard TrueType hinting only. Missing fonts, variable/CFF faces, nonfinite values and
+ * unsupported outline programs throw. Does not shape text or authorize a document save.
+ */
+export function computeTypeGlyphInk26(fonts: TypeGlyphFont26[], glyphs: TypePositionedGlyph26[], tx: number, ty: number): Float32Array;
+/**
+ * Computes supplied-font ink and returns a complete diagnostic TySh candidate in explicit
+ * points units. Supply `unitsPerPixel = 72 / resolution`. Other import/layout properties remain
+ * source-dependent; a returned packet is not an editor admission certificate.
+ */
+export function writeTypeLayerGlyphs26(bytes: Uint8Array, fonts: TypeGlyphFont26[], glyphs: TypePositionedGlyph26[], units_per_pixel: number): Uint8Array;
+/**
+ * Accumulates nominal hmtx advances with explicit shaped design adjustments and point spacing.
+ * Supply glyph IDs, signed design-unit adjustments and point spacing with equal lengths, plus a
+ * size in 0.5..=32767 points. Returns one binary32 point pen per glyph and a terminal pen, starting
+ * at zero. Base and spacing sums accumulate separately. Invalid operands or font programs throw.
+ * Does not perform shaping, kerning, host font lookup or choose terminal tracking or save admission.
+ */
+export function computeTypeHorizontalPens26(bytes: Uint8Array, face_index: number, glyphs: Uint16Array, size: number, adjustments: Int32Array, spacing: Float32Array): Float32Array;
+/**
+ * Reads native-normalized OS/2 metric words from explicit static TrueType bytes.
+ * Returns typo ascent/descent/gap, cap and x-height, with absent fields represented as null.
+ */
+export function readTypeFontMetrics26(bytes: Uint8Array, face_index: number): any;
 /**
  * Reads the raster layers of an RGB, Grayscale or Bitmap PSD or PSB at any depth, groups flattened.
  */
@@ -103,34 +103,6 @@ export function rasterizeCff2Strong(font_bytes: Uint8Array, design_coordinates: 
  */
 export function readPsdSource(bytes: Uint8Array): PsdSourceSnapshot;
 /**
- * The file that smart objects of a `source` name `id`; undefined when it has none.
- */
-export function psdLinkedFile(source: Uint8Array, id: string): { name: string; bytes: Uint8Array } | undefined;
-/**
- * The straight RGBA of a PSD or PSB as its flattened image shows it.
- */
-export function psdPicture(bytes: Uint8Array): { width: number; height: number; pixels: Uint8Array };
-/**
- * Compresses `pixels`, straight RGBA of whole rows of a layer `width` pixels wide, from (`left`, `top`) of the canvas on,
- * with their `shown` if asked for.
- */
-export function packPsdRows(pixels: Uint8Array, width: number, left: number, top: number, shown: boolean): PsdPackedRows;
-/**
- * Writes `file`, the output of `writePsd` for a document whose layers have no pixels, with `layers` in their place, and
- * with `layering`, if any, as `decoratePsdLayers` does.
- */
-export function assemblePsd(file: Uint8Array, layers: readonly (PsdPackedLayer | undefined)[], layering: PsdLayering | undefined): PsdPieces;
-/**
- * The straight RGBA of the flattened image that a PSD or PSB was saved with; undefined for a file without a real one, and
- * for one that is damaged or shows nothing.
- */
-export function psdSavedPicture(bytes: Uint8Array): { width: number; height: number; pixels: Uint8Array } | undefined;
-/**
- * The image resources of a file, without their length, telling how its layers blend; `instanceId` names the save where
- * the resources do not.
- */
-export function psdResourcesWithBlending(resources: Uint8Array, linear: boolean, instanceId: string): Uint8Array;
-/**
  * Turns the output of `writePsd` into a layered document: `decorations` holds one entry per record, folders and their
  * end markers being empty records of the flat one. With `source`, puts back what still applies to each record and
  * the document; `sameCanvas` tells whether the canvas has the source's origin and size. `files` are those that smart
@@ -142,13 +114,41 @@ export function decoratePsdLayers(bytes: Uint8Array, decorations: readonly PsdLa
  */
 export function psdAdjustmentTable(source: Uint8Array, record: number): PsdAdjustmentTable | undefined;
 /**
+ * Compresses `pixels`, straight RGBA of whole rows of a layer `width` pixels wide, from (`left`, `top`) of the canvas on,
+ * with their `shown` if asked for.
+ */
+export function packPsdRows(pixels: Uint8Array, width: number, left: number, top: number, shown: boolean): PsdPackedRows;
+/**
+ * The file that smart objects of a `source` name `id`; undefined when it has none.
+ */
+export function psdLinkedFile(source: Uint8Array, id: string): { name: string; bytes: Uint8Array } | undefined;
+/**
  * Compresses rows of a mask, a byte per pixel, as `packPsdRows` does those of a layer.
  */
 export function packPsdMaskRows(pixels: Uint8Array, width: number, left: number, top: number, outside: number, shown: boolean): PsdPackedMaskRows;
 /**
+ * Writes `file`, the output of `writePsd` for a document whose layers have no pixels, with `layers` in their place, and
+ * with `layering`, if any, as `decoratePsdLayers` does.
+ */
+export function assemblePsd(file: Uint8Array, layers: readonly (PsdPackedLayer | undefined)[], layering: PsdLayering | undefined): PsdPieces;
+/**
+ * The straight RGBA of a PSD or PSB as its flattened image shows it.
+ */
+export function psdPicture(bytes: Uint8Array): { width: number; height: number; pixels: Uint8Array };
+/**
+ * The image resources of a file, without their length, telling how its layers blend; `instanceId` names the save where
+ * the resources do not.
+ */
+export function psdResourcesWithBlending(resources: Uint8Array, linear: boolean, instanceId: string): Uint8Array;
+/**
  * Samples an adjustment with `settings`. Throws for settings out of their ranges.
  */
 export function psdSettingsTable(settings: PsdAdjustmentSettings): PsdAdjustmentTable | undefined;
+/**
+ * The straight RGBA of the flattened image that a PSD or PSB was saved with; undefined for a file without a real one, and
+ * for one that is damaged or shows nothing.
+ */
+export function psdSavedPicture(bytes: Uint8Array): { width: number; height: number; pixels: Uint8Array } | undefined;
 /**
  * Reads the bounded J-metadata query model. Missing scalars use confirmed defaults 30 and 1.
  * Refused carriers return null plus an explicit reason. File Info may contain independently
@@ -1084,8 +1084,11 @@ export type PsdLayerDecoration = {
   text?: PsdText;
   /** Makes the record a smart object, whose picture its pixels show; the source's own one stays when it is the same. */
   smartObject?: PsdSmartObject;
-  /** Makes a folder at the root an artboard with these bounds, which hides what is outside of them. One in the source keeps its background; others have none. */
-  artboard?: { left: number; top: number; width: number; height: number };
+  /**
+   * Makes a folder at the root an artboard with these bounds, which hides what is outside of them, filled with the RGB
+   * `background`. Without one, an artboard of the source keeps its own, and others have none.
+   */
+  artboard?: { left: number; top: number; width: number; height: number; background?: readonly [number, number, number] };
   /** The pixels are the program's own even if they look as they were read: what made them in the source is left out. */
   rasterized?: boolean;
 };

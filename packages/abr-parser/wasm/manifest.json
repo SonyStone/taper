@@ -7,8 +7,8 @@
   "dist/index.js": "181a4852eb2a0aa4f57684d5de600bc84d8246a32951112559cab90db9b77eff",
   "dist/model.d.ts": "5210525371292514c895cc1da65c51f4862cab744fdf3f034d4b2056dcfb23ec",
   "dist/model.js": "8e609bb71c20b858c77f0e9f90bb1319db8477b13f9f965f1a1e18524bf50881",
-  "pkg/abr_codec_wasm.d.ts": "d03dc7032fa45f44af46944d55568f19d9e853fe0ab789b00810163aa237fe1a",
-  "pkg/abr_codec_wasm.js": "047ba6b64b8eab4bf129276e01be999c82dcc01db7155cc9a5418e01c67dd24f",
-  "pkg/abr_codec_wasm_bg.wasm": "7a3b536048c1c461c83740f107c26fcc7018ca7d7f67ddd5799bedfcb6afc049",
+  "pkg/abr_codec_wasm.d.ts": "38088c7bc31c9cca0c8650324136984df634f7d0d4e0d5e287040acff5cb1dcf",
+  "pkg/abr_codec_wasm.js": "b5fc8d47d495dae99d6b16a434f6d0669e2a34feee7d20efda5448d6ff5737bf",
+  "pkg/abr_codec_wasm_bg.wasm": "3b79d643372335df38a1883983b37c8c260b94bafede0f748c39138c4e3b2a43",
   "pkg/abr_codec_wasm_bg.wasm.d.ts": "fbe9d1cfffa00dddc82967c4b248b2cc9b8f2d20f4463e5de2e772bcf5519043"
 }

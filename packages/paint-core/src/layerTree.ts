@@ -1,7 +1,7 @@
 import type { LayerAction, LayerPlace } from './operations/layerAction';
 import type { DocumentNode, GroupBlendMode, Layer, LayerGroup } from './document';
 import { effectCoats, type EffectCoat } from './layerEffects';
-import { frameClip, type LayerFrame } from './frame';
+import { frameBackground, frameClip, type LayerFrame } from './frame';
 import type { LayerMask } from './layerMask';
 import type { VectorShape } from './vectorShapes';
 
@@ -125,6 +125,9 @@ export function parentKey(parentId: string | null | undefined): string {
  *
  * A frame that clips composites within its rectangle (`frameClip`), as with a mask. With a mask of its own too, its
  * layers are in a group with that mask inside of the one that is clipped.
+ *
+ * The background of a frame is a layer of its own right below what the frame holds, marked as `background`: it is in no
+ * document, so whoever lists or picks layers leaves it out ({@link paintedLayers}).
  *
  * A node with effects also blends as one, its effects around and over its pixels, once `coverage` has theirs.
  *
@@ -269,7 +272,18 @@ export function shownLayers(
     return composites.get(id);
   };
   const layers: ShownLayer[] = [];
+  const papers = framePapers(nodes);
   for (const node of nodes) {
+    for (const { id, name, frame, parentId } of papers.get(node.id) ?? []) {
+      // What the frame itself does to its layers leaves it as it is.
+      const { left, top, width, height, background } = frame!;
+      const group = compositeOf(parentId);
+      layers.push({
+        id: `${id}:background:${left},${top},${width},${height}:${background!.join()}`, name, visible: folderShown(id), opacity: 1, blend: 'normal',
+        tiles: frameBackground(frame) as Layer['tiles'], background: true, ...(parentId === undefined ? {} : { parentId }), ...(group ? { group } : {})
+      });
+    }
+
     if (node.kind === 'group') {
       continue;
     }
@@ -297,6 +311,24 @@ export function shownLayers(
   return layers;
 }
 
+/** The frames with a background, by the first node of what they hold, or by their own id when that is nothing. */
+function framePapers(nodes: readonly DocumentNode[]): Map<string, LayerGroup[]> {
+  const frames = nodes.filter((node): node is LayerGroup => node.kind === 'group' && !!node.frame?.background);
+  const papers = new Map<string, LayerGroup[]>();
+  for (const frame of frames) {
+    const inside = new Set(subtreeIds(nodes, frame.id));
+    const first = nodes.find(({ id }) => inside.has(id))!.id;
+    papers.set(first, [...(papers.get(first) ?? []), frame]);
+  }
+
+  return papers;
+}
+
+/** `layers`, as {@link shownLayers} returns them, that are layers of the drawing: without the backgrounds of frames. */
+export function paintedLayers<T extends { background?: true }>(layers: readonly T[]): T[] {
+  return layers.filter(({ background }) => !background);
+}
+
 /** Where the effects of nodes paint, by node id: a mask for each of the node's effects, in their order. */
 export type EffectCoverage = ReadonlyMap<string, readonly LayerMask[]>;
 
@@ -319,6 +351,8 @@ export type ShownLayer = Layer & {
    * itself never has them, so they are in no file.
    */
   lines?: readonly VectorShape[];
+  /** Not a layer of the drawing but the background of a frame; see `LayerFrame`. */
+  background?: true;
 };
 
 /**

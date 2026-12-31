@@ -8,7 +8,8 @@ import type { LayerEffect } from './layerEffects';
 import { layersAt } from './layersAt';
 import { newMask, packMaskTile, MASK_TILE_PIXELS } from './layerMask';
 import { composeStack, quantized, tileSources } from './layerStack';
-import { MAX_FOLDER_DEPTH, shownLayers } from './layerTree';
+import { MAX_FOLDER_DEPTH, paintedLayers, shownLayers } from './layerTree';
+import { paintedArea } from './runtime/drawingPicture';
 import { readPaintFile, writePaintFile } from './paintFile';
 import { inspectPixel } from './pixelProvenance';
 import { readPsdFile, writePsdFile } from './psdFile';
@@ -121,6 +122,89 @@ describe('a frame', () => {
     const before = hash();
     doc.changeLayer({ type: 'update', id: frame, patch: { frame: { ...rect, clips: false } } });
     expect(hash()).not.toBe(before);
+  });
+});
+
+describe('the background of a frame', () => {
+  const background: [number, number, number] = [255, 255, 255];
+  const white = [255, 255, 255, 255];
+  /** The frame with a background and, in place of its paint, a green layer that is empty beside 50. */
+  const papered = () => {
+    const { doc, frame, inner, loose } = framed();
+    doc.changeLayer({ type: 'update', id: frame, patch: { frame: { ...rect, clips: true, background } } });
+    const pixels = new Uint8Array(TILE_BYTES);
+    for (let index = 0; index < TILE_BYTES; index += 4) {
+      if ((index / 4) % 256 >= 50) pixels.set([0, 255, 0, 255], index);
+    }
+
+    doc.commit([
+      { layerId: inner, key: '0,0', before: (doc.node(inner) as Layer).tiles.get('0,0'), after: pixels },
+      { layerId: inner, key: '-1,0', before: (doc.node(inner) as Layer).tiles.get('-1,0'), after: undefined }
+    ]);
+    return { doc, frame, inner, loose };
+  };
+  const across = (doc: Doc) => Promise.all([[9, 30], [10, 20], [49, 69], [50, 30], [110, 30], [30, 70]].map(([x, y]) => shown(doc, x!, y!)));
+  const green = [0, 255, 0, 255];
+
+  it('shows under its layers to the pixel, over what is below the frame, and is no layer', async () => {
+    const { doc, frame, inner } = papered();
+    expect(await across(doc)).toEqual([blue, white, white, green, blue, blue]);
+    expect(doc.nodes.some((node) => node.name === 'Frame 1' && node.kind !== 'group')).toBe(false);
+    expect(paintedLayers(doc.layers).map(({ id }) => id)).toEqual(doc.state().layers.map(({ id }) => id));
+    expect(await layersAt(doc.nodes, { left: 20, top: 30, width: 1, height: 1 }, read)).not.toContain(frame);
+    const facts = { nodes: doc.nodes, linearBlending: false, halfRounding: 'nearest-even', revision: 0, documentHash: '', transient: null };
+    expect((await inspectPixel(facts as never, { x: 20, y: 30 }, read)).finalRgba).toEqual(white);
+
+    // Nor does it go with the last layer, or stay for a hidden frame.
+    doc.changeLayer({ type: 'delete', ids: [inner] });
+    expect(await across(doc)).toEqual([blue, white, white, white, blue, blue]);
+    expect(paintedArea(doc.nodes.filter(({ id }) => id === frame))).toEqual(rect);
+    doc.changeLayer({ type: 'update', id: frame, patch: { visible: false } });
+    expect(await across(doc)).toEqual([blue, blue, blue, blue, blue, blue]);
+    expect(paintedArea(doc.nodes.filter(({ id }) => id === frame))).toBeUndefined();
+  });
+
+  it('is not changed by what the frame does to its layers', async () => {
+    const { doc, frame } = papered();
+    for (const patch of [{ opacity: 0 }, { opacity: 1, blend: 'multiply' }, { blend: 'pass-through' }] as const) {
+      doc.changeLayer({ type: 'update', id: frame, patch });
+      expect((await across(doc)).slice(0, 3)).toEqual([blue, white, white]);
+    }
+
+    doc.changeLayer({ type: 'add-mask', id: frame });
+    doc.commit([{ layerId: doc.node(frame)!.mask!.id, key: '0,0', before: undefined, after: packMaskTile(new Uint8Array(MASK_TILE_PIXELS)) }]);
+    expect(await across(doc)).toEqual([blue, white, white, white, blue, blue]);
+  });
+
+  it('is part of the shape of a folder around the frame, which effects follow', async () => {
+    const { doc, frame, inner } = papered();
+    doc.changeLayer({ type: 'delete', ids: [inner] });
+    doc.changeLayer({ type: 'group', ids: [frame] });
+    const folder = doc.node(frame)!.parentId!;
+    // Hard, 20 pixels to the right of what casts it.
+    const shadow: LayerEffect = {
+      kind: 'dropShadow', blend: 'normal', opacity: 1, color: [0, 255, 0], angle: 180, globalLight: false, distance: 20, spread: 0, size: 0,
+      noise: 0, smoothContour: false, knockedOut: true
+    };
+    doc.changeLayer({ type: 'update', id: folder, patch: { effects: [shadow] } });
+    doc.setEffectCoverage((await createEffectCoverage(read).update(doc.nodes, false)).coverage);
+    expect(await Promise.all([[9, 30], [109, 30], [110, 30], [129, 69], [130, 30]].map(([x, y]) => shown(doc, x!, y!)))).toEqual([blue, white, green, green, blue]);
+  });
+
+  it('is kept in every file, which builds before it refuse, and moves with the frame', async () => {
+    const { doc, frame } = papered();
+    const saved = snapshotDocument(doc.nodes, doc.activeId, defaultCamera(), {}, false);
+    expect(saved).toMatchObject({ version: 26, needs: ['a frame with a background'] });
+    for (const kept of [restoreDocument(saved), await readPaintFile(await writePaintFile(saved, read), async (tile) => tile)]) {
+      expect((kept.nodes.find(({ id }) => id === frame) as LayerGroup).frame).toEqual({ ...rect, clips: true, background });
+    }
+
+    doc.moveFrame([{ id: frame, dx: 5, dy: 0 }], new Map());
+    expect((await across(doc)).slice(0, 2)).toEqual([blue, blue]);
+    expect(await shown(doc, 15, 30)).toEqual(white);
+    doc.undo();
+    expect(await shown(doc, 10, 30)).toEqual(white);
+    expect(() => doc.changeLayer({ type: 'update', id: frame, patch: { frame: { ...rect, clips: false, background, width: 1e6, height: 1e6 } } })).toThrow('too large');
   });
 });
 

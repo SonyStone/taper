@@ -11,7 +11,7 @@ import type { GpuError } from '@taperpaint/solid-gpu/errors';
 import type { Command } from './context';
 import { attach as attachEdit, dropStalePreview, shownLayers } from './editService';
 import { effectsDue } from './effectService';
-import { shownLayers as layersShown } from '../layerTree';
+import { paintedLayers, shownLayers as layersShown } from '../layerTree';
 import type { SavedPicture } from '../psdFile';
 import { attach as attachSelection, framePresented } from './selectionService';
 import { reportedFeatures } from './drawingState';
@@ -811,14 +811,14 @@ export function status(runtime: StatusRuntime) {
   }
   const viewSignature = `${document.layerRevision}|${viewState.camera.x},${viewState.camera.y},${viewState.camera.zoom},${viewState.camera.angle}|${viewState.size.width},${viewState.size.height}`;
   if (viewState.inView.signature !== viewSignature) {
-    viewState.inView = { signature: viewSignature, ids: layersInView(document.layers, viewState.camera, viewState.size) };
+    viewState.inView = { signature: viewSignature, ids: layersInView(paintedLayers(document.layers), viewState.camera, viewState.size) };
   }
   if (viewState.watched.revision !== document.layerRevision) {
     viewState.watched = {
       ...viewState.watched,
       revision: document.layerRevision,
       layers: Object.fromEntries(
-        Object.entries(viewState.watched.regions).map(([name, rect]) => [name, layersInRect(document.layers, rect)])
+        Object.entries(viewState.watched.regions).map(([name, rect]) => [name, layersInRect(paintedLayers(document.layers), rect)])
       )
     };
   }

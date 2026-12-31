@@ -1,3 +1,4 @@
+import { paintedLayers } from '../layerTree';
 import type { MutationPolicy } from './mutationPolicy';
 import type { PaintRenderer } from '../composition/contracts';
 import type { Layer } from '../document';
@@ -182,7 +183,7 @@ async function copiedPixels(
   storage: SelectionStorage,
   clock: RuntimeState['clock']
 ) {
-  const others = document.layers.filter((layer) => layer.visible && layer.id !== active.id).reverse();
+  const others = paintedLayers(document.layers).filter((layer) => layer.visible && layer.id !== active.id).reverse();
   for (const layer of [active, ...others]) {
     const selected = await selectedPixels(layer, mask, storage, clock);
     if (selected) {

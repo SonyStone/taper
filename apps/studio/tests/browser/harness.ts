@@ -14,8 +14,9 @@ import { verifyLayerEffects } from '../gpu/layerEffectVerification';
 import { verifyIsolatedFolders } from '../gpu/isolatedFolderVerification';
 import { verifyLayerFolders } from '../gpu/layerFolderVerification';
 import { verifySmallLayers } from '../gpu/smallLayerVerification';
+import { verifyFrameBackgrounds } from '../gpu/frameBackgroundVerification';
 import { verifySavedPicture } from '../gpu/savedPictureVerification';
-import { verifyManyLayers, verifyPageLoading, verifyPanReuse, verifyStandIn } from '../gpu/panReuseVerification';
+import { verifyManyLayers, verifyMovingBackground, verifyPageLoading, verifyPanReuse, verifyStandIn } from '../gpu/panReuseVerification';
 import { verifyStackReuse } from '../gpu/stackReuseVerification';
 import { verifyLayerMasks } from '../gpu/layerMaskVerification';
 import { verifyLayerMerge } from '../gpu/layerMergeVerification';
@@ -94,8 +95,10 @@ export const verifications = {
   'page-loading': verifyPageLoading,
   'many-layers': verifyManyLayers,
   'stand-in': verifyStandIn,
+  'moving-background': verifyMovingBackground,
   'small-layers': verifySmallLayers,
   'saved-picture': verifySavedPicture,
+  'frame-backgrounds': verifyFrameBackgrounds,
   'blend-modes': verifyBlendModes,
   'layer-effects': verifyLayerEffects,
   'isolated-folders': verifyIsolatedFolders,

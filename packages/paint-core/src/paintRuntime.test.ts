@@ -1876,6 +1876,47 @@ const shadowEffect: LayerEffect = {
   spread: 0, size: 0, noise: 0, smoothContour: false, knockedOut: true
 };
 
+it('takes the background of a frame for none of the layers: not in view, not to copy from, not for a thumbnail', async () => {
+  const select = defineDocumentEdit({
+    id: 'select-corner', parse: () => undefined, run: async () => ({
+      changes: [], reply: undefined, selection: polygonSelection([{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }])
+    })
+  });
+  const { runtime, document, renderer, events, waitFor } = await start({ edits: [select], observers: [layerThumbnailObserver] });
+  vi.stubGlobal(
+    'OffscreenCanvas',
+    class {
+      getContext() {
+        return { putImageData() {} };
+      }
+
+      async convertToBlob() {
+        return new Blob(['png']);
+      }
+    }
+  );
+  vi.stubGlobal('ImageData', class {});
+  document.changeLayer({ type: 'add-frame', frame: { left: -50, top: -50, width: 100, height: 100, clips: true, background: [255, 255, 255] } });
+  const ids = document.state().layers.map(({ id }) => id);
+  runtime.send({ type: 'layer-thumbnails', size: 48 });
+  runtime.send(select.command(undefined, 'select'));
+  await waitFor(() => events.some((event) => event.type === 'edited' && event.requestId === 'select'));
+  // The views draw it.
+  await waitFor(() => (renderer.render.mock.lastCall?.[0] as ShownLayer[]).some(({ background }) => background));
+  expect(events.findLast((event) => event.type === 'state')?.layersInView).toEqual([]);
+
+  runtime.send({ type: 'selection', action: 'copy', layerId: document.activeId, layerRevision: document.layerRevision });
+  await waitFor(() => events.some((event) => event.type === 'error' && event.message === 'The selection contains no pixels.'));
+  await waitFor(() => events.some((event) => event.type === 'layer-thumbnails'));
+  for (const event of events) {
+    if (event.type === 'layer-thumbnails') {
+      expect(ids).toEqual(expect.arrayContaining([...event.layerIds]));
+    }
+  }
+
+  await runtime.terminate();
+});
+
 describe('the flattened image of a Photoshop document', () => {
   const psd = (change?: (bytes: Buffer) => void) => {
     const bytes = readFileSync(new URL('../../../tests/fixtures/psd/type-with-layer-styles.psd', import.meta.url));

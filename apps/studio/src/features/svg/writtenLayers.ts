@@ -93,14 +93,28 @@ export function writtenLayers(nodes: readonly LayerNode[], inside?: string) {
     }
 
     // In modes that take it inside the blend it does more than opacity, which SVG has nothing for.
-    return { name, opacity: node.opacity * fill, blend, ...own, ...(mask?.enabled && { maskId: mask.id }) };
+    const item = { name, opacity: node.opacity * fill, blend, ...own, ...(mask?.enabled && { maskId: mask.id }) };
+    const { frame } = node;
+    return frame?.background ? onPaper(item, frame, frame.background) : item;
+  }
+
+  /** `item`, what a frame holds, on the background of the frame, which the look of the frame does not change. */
+  function onPaper(item: Pending, { left, top, width, height }: LayerFrame, color: NonNullable<LayerFrame['background']>): Pending {
+    const paper = {
+      name: '', opacity: 1, blend: 'normal', paper: true as const,
+      shapes: [{ id: `${item.name}:background`, geometry: { kind: 'rect' as const, width, height }, matrix: [1, 0, 0, 1, left, top] as ShapeMatrix, fill: hexColor(color) }]
+    };
+    const { name, opacity, blend, maskId, layers = [] } = item;
+    return opacity === 1 && blend === 'normal' && !maskId && !item.isolated
+      ? { ...item, layers: [paper, ...layers] }
+      : { name, opacity: 1, blend: 'normal', isolated: false, layers: [paper, { ...item, name: '' }] };
   }
 
   function contentOf(node: LayerNode): Partial<Pending> | undefined {
     if (node.kind === 'group') {
       const layers = level(node.id);
       const { frame } = node;
-      return layers.length ? { layers, isolated: node.blend !== 'pass-through', ...(frame?.clips && { clip: frame }) } : undefined;
+      return layers.length || frame?.background ? { layers, isolated: node.blend !== 'pass-through', ...(frame?.clips && { clip: frame }) } : undefined;
     }
 
     if (node.shapes?.length && !node.strokes) {
@@ -125,7 +139,7 @@ export function writtenLayers(nodes: readonly LayerNode[], inside?: string) {
   }
 
   /** `item` with the pictures it needs; nothing for a picture that could not be read. */
-  function filled({ place, maskId, layers, ...item }: Pending, files: WrittenFiles): SvgItem[] {
+  function filled({ place, maskId, layers, paper: _paper, ...item }: Pending, files: WrittenFiles): SvgItem[] {
     const mask = maskId === undefined ? undefined : files.masks.get(maskId);
     if (maskId !== undefined && !mask) {
       lacks.add('masks');
@@ -147,11 +161,18 @@ export function writtenLayers(nodes: readonly LayerNode[], inside?: string) {
 
 type Pending = {
   name: string; opacity: number; blend: string; shapes?: readonly VectorShape[]; layers?: Pending[]; isolated?: boolean; clip?: LayerFrame;
+  /** It is the background of a frame. */
+  paper?: true;
   base?: number | undefined; within?: number | undefined; maskId?: string; place?: { id: string; width: number; height: number; matrix: ShapeMatrix };
 };
 
-function hasShapes({ shapes, layers }: Pending): boolean {
-  return !!shapes?.length || !!layers?.some(hasShapes);
+/** Whether there are shapes in it that are worth a file; the background of a frame is not. */
+function hasShapes({ shapes, layers, paper }: Pending): boolean {
+  return (!paper && !!shapes?.length) || !!layers?.some(hasShapes);
+}
+
+function hexColor(channels: readonly number[]) {
+  return `#${channels.map((channel) => channel.toString(16).padStart(2, '0')).join('')}`;
 }
 
 /** Where a smart object lies, undefined for one seen in perspective, which SVG files do not have. */

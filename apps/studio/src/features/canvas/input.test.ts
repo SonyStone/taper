@@ -341,15 +341,18 @@ describe('input to worker contract', () => {
   it('hides the pen ring only during drawing and keeps mouse and hover feedback', () => {
     const { pointer, cursor } = setup();
     pointer('pointermove', 10, 20, { pointerType: 'pen', buttons: 0 });
-    expect(cursor).toHaveBeenLastCalledWith({ x: 10, y: 20 });
+    expect(cursor).toHaveBeenLastCalledWith({ x: 10, y: 20 }, 'pen');
     pointer('pointerdown', 10, 20, { pointerType: 'pen' });
-    expect(cursor).toHaveBeenLastCalledWith(undefined);
+    expect(cursor).toHaveBeenLastCalledWith(undefined, 'drawing-pen');
     pointer('pointermove', 20, 20, { pointerType: 'pen' });
-    expect(cursor).toHaveBeenLastCalledWith(undefined);
+    expect(cursor).toHaveBeenLastCalledWith(undefined, 'drawing-pen');
     pointer('pointerup', 20, 20, { pointerType: 'pen' });
-    expect(cursor).toHaveBeenLastCalledWith({ x: 20, y: 20 });
+    expect(cursor).toHaveBeenLastCalledWith({ x: 20, y: 20 }, 'pen');
+    pointer('pointerdown', 20, 20, { pointerType: 'pen' });
+    pointer('pointercancel', 20, 20, { pointerType: 'pen' });
+    expect(cursor).toHaveBeenLastCalledWith(undefined, undefined);
     pointer('pointerdown', 30, 20);
-    expect(cursor).toHaveBeenLastCalledWith({ x: 30, y: 20 });
+    expect(cursor).toHaveBeenLastCalledWith({ x: 30, y: 20 }, 'mouse');
   });
   it('does not feed a duplicate release into the filter for a stationary pen tap', () => {
     const { commands, pointer } = setup();
@@ -567,16 +570,18 @@ describe('input to worker contract', () => {
     expect(commands.map((c) => c.type)).toEqual(['begin', 'samples', 'end', 'begin', 'samples', 'samples', 'end']);
   });
   it('pans with the main button while Space is held, without drawing', () => {
-    const { pointer, commands, navigate, canvas } = setup();
+    const { pointer, commands, navigate, hand } = setup();
     window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' }));
-    expect(canvas.style.cursor).toBe('grab');
+    expect(hand).toHaveBeenLastCalledWith('open');
     pointer('pointerdown', 200, 200);
+    expect(hand).toHaveBeenLastCalledWith('closed');
     pointer('pointermove', 240, 230);
     pointer('pointerup', 240, 230);
+    expect(hand).toHaveBeenLastCalledWith('open');
     expect(navigate).toHaveBeenCalled();
     expect(commands).toHaveLength(0);
     window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space' }));
-    expect(canvas.style.cursor).toBe('');
+    expect(hand).toHaveBeenLastCalledWith(undefined);
     pointer('pointerdown', 20, 20);
     expect(commands.map((c) => c.type)).toEqual(['begin']);
   });
@@ -588,12 +593,21 @@ describe('input to worker contract', () => {
     expect(commands).toHaveLength(0);
     expect(navigate).not.toHaveBeenCalled();
   });
-  it('lets go of the hand on blur', () => {
-    const { canvas } = setup();
+  it('closes the hand while the middle button moves the view', () => {
+    const { pointer, hand } = setup();
+    pointer('pointerdown', 200, 200, { button: 1 });
+    expect(hand).toHaveBeenLastCalledWith('closed');
+    pointer('pointerup', 240, 230, { button: 1 });
+    expect(hand).toHaveBeenLastCalledWith(undefined);
+  });
+  it('lets go of the hand on blur, and leaves the pointer of the canvas to the host', () => {
+    const { canvas, hand } = setup();
+    canvas.style.cursor = 'crosshair';
     window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' }));
-    expect(canvas.style.cursor).toBe('grab');
+    expect(hand).toHaveBeenLastCalledWith('open');
     window.dispatchEvent(new Event('blur'));
-    expect(canvas.style.cursor).toBe('');
+    expect(hand).toHaveBeenLastCalledWith(undefined);
+    expect(canvas.style.cursor).toBe('crosshair');
   });
   it("erases with the pen's eraser end, even with the lasso, and ignores it without an eraser brush", () => {
     const eraser = { ...defaultBrush(), tool: 'eraser' as const, size: 40 };
@@ -708,6 +722,7 @@ function setup(
   const commands: PaintCommand[] = [],
     navigate = vi.fn();
   const cursor = vi.fn(),
+    hand = vi.fn(),
     rawUpdate = vi.fn();
   disposals.push(
     attachInput(canvas, {
@@ -720,6 +735,7 @@ function setup(
       navigate,
       send: (c) => commands.push(c),
       cursor,
+      hand,
       rawUpdate,
       canvasAction,
       selection,
@@ -737,7 +753,7 @@ function setup(
       Object.defineProperty(event, key, { value });
     canvas.dispatchEvent(event);
   };
-  return { canvas, commands, navigate, pointer, cursor, rawUpdate };
+  return { canvas, commands, navigate, pointer, cursor, hand, rawUpdate };
 }
 
 /** No eraser, drag adjustment or touch gestures, for `setup` calls that pass later options. */

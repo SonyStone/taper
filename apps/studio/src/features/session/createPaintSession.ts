@@ -27,6 +27,7 @@ import { createForeignText, createTextFiles } from '../text';
 import { createContentsPress } from '../smart-objects';
 import { createPerformanceMonitor } from '../performance';
 import { createPictures, isPhotoshopFile } from '../pictures';
+import { createCanvasPointer, createPointerTrack } from '../pointers';
 import { createPenPressureProbe, createPressureCalibration } from '../pressure-calibration';
 import { paintBuild } from '../pwa';
 import { createBrushStrength } from '../properties';
@@ -69,7 +70,9 @@ export type PaintSessionOptions = {
  * variant's shortcut handler to close its panel.
  */
 export function createPaintSession(options: PaintSessionOptions = {}) {
-  const { editor, setEditor, stage, setStage, canvas, setCanvas, cursor, setCursor } = createHostRefs();
+  const { editor, setEditor, stage, setStage, canvas, setCanvas } = createHostRefs();
+  const track = createPointerTrack();
+  const { cursor } = track;
   const { error, setError, restoreRenderer } = createAutoRestore(() => editGate.edit({ type: 'recover' }));
   const size = createViewSize(stage);
   const developer = createDeveloperSettings();
@@ -254,8 +257,14 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
   });
   const canvasInput = createCanvasInput({
     camera, size, tools, engine, selection, selectionGuard, transform, localUndo, toolset, guards, developer,
-    pressureCalibration, editGate, touchHistory, setCursor, painted: recentColors.paint, begun: strokeRedraw.begun,
+    pressureCalibration, editGate, touchHistory, pointer: track, painted: recentColors.paint, begun: strokeRedraw.begun,
     perspective: documentFeatures.perspective.perspective
+  });
+  const pointer = createCanvasPointer({
+    track,
+    busy: () => !engine.ready() || engine.opening() || !!engine.switchingContents(),
+    at: toolset.pointerAt,
+    tool: toolset.pointer
   });
 
   if (trace) {
@@ -434,8 +443,9 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
       marks,
       /** Position of the hovering or drawing pointer in canvas CSS pixels while it is over the canvas. */
       cursor,
+      /** What the canvas shows for that pointer; see `canvasPointer`. */
+      pointer,
       blockCursor: toolset.blockCursor,
-      cursorSize: toolset.cursorSize,
       /** Builds calibrated canvas input with optional touch gesture overrides. */
       input: canvasInput,
       /** Whether a two- or three-finger tap can undo, redo or close a modal preview. */
@@ -469,7 +479,7 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
     toolset.mixer.cancelPick();
     toolset.colorPicker.cancel();
     toolset.layerPicker.cancel();
-    setCursor(undefined);
+    track.track(undefined, undefined);
     return true;
   }
 }
@@ -482,9 +492,8 @@ function createHostRefs() {
   const [editor, setEditor] = createSignal<HTMLElement>();
   const [stage, setStage] = createSignal<HTMLElement>();
   const [canvas, setCanvas] = createSignal<HTMLCanvasElement>();
-  const [cursor, setCursor] = createSignal<Point>();
 
-  return { editor, setEditor, stage, setStage, canvas, setCanvas, cursor, setCursor };
+  return { editor, setEditor, stage, setStage, canvas, setCanvas };
 }
 
 function createSessionBrushes(onError: (error: PaintError) => void) {

@@ -775,7 +775,7 @@ async function mount(debug?: Parameters<typeof createPaintEngine>[0]['debug']) {
                 send: () => {},
                 cursor: () => {}
               }}
-              crosshair={false}
+              cursor="default"
             />
           )}
         </Show>

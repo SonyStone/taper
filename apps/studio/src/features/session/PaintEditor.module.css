@@ -46,12 +46,7 @@ html:has(.editor) {
     height: 100%;
     display: block;
     touch-action: none;
-    cursor: none;
   }
-}
-
-.stage[data-picking='true'] canvas {
-  cursor: crosshair;
 }
 
 .stage[data-dropping='true']::after {

@@ -11,8 +11,8 @@ export function PaintCanvas(props: {
   connect: (canvas: HTMLCanvasElement) => () => void;
   /** Input bindings; read when the canvas mounts. */
   input: CanvasInput;
-  /** Shows a crosshair, for the lasso, instead of hiding the pointer under the brush cursor overlay. */
-  crosshair: boolean;
+  /** The CSS `cursor` of the canvas; see `canvasPointer`. */
+  cursor: string;
   ref?: (canvas: HTMLCanvasElement) => void;
 }) {
   const [canvas, setCanvas] = createSignal<HTMLCanvasElement>();
@@ -55,7 +55,7 @@ export function PaintCanvas(props: {
         setCanvas(element);
         props.ref?.(element);
       }}
-      style={{ cursor: props.crosshair ? 'crosshair' : 'none' }}
+      style={{ cursor: props.cursor }}
       tabindex={0}
       aria-label="Drawing canvas. Draw with a pen or mouse; use touch or hold Space for navigation."
     />

@@ -9,6 +9,7 @@ import type { AnyOperator } from '../../shared/operators/defineOperator';
 import { defineOperatorsOf, type DefineOwnedOperator } from '../../shared/operators/defineOperatorsOf';
 import type { PaintTool } from '../../shared/paintTools';
 import type { SketchIconName } from '../../shared/ui/SketchIcon';
+import type { CursorName } from '../pointers';
 import type { Shapes, ShapeSettings, VectorLayerView } from './createShapes';
 import type { VectorCommand } from './vectorEdit';
 
@@ -32,6 +33,7 @@ export function defineShapeMode<Mode extends ShapeModeController>(spec: ShapeMod
     keys: spec.keys ?? {},
     choice,
     start,
+    pointer: spec.pointer,
     forStrokes,
     operators: [
       ...(choice ? defineOperatorsOf(({ shapes }: ShapeModeContext) => shapes, (operator) => [operator({
@@ -85,6 +87,8 @@ type ShapeModeSpec<Mode extends ShapeModeController> = {
   choice?: ShapeModeChoice;
   /** The mode is begun on the selected shapes, with a button of the bar of the shape tool. */
   start?: ShapeModeStart & { begin: (mode: Mode) => unknown };
+  /** The pointer over the canvas while the mode is the one chosen in the bar; a cross by default. */
+  pointer?: CursorName;
   /** Whether it works on strokes that brushes paint; true by default. */
   forStrokes?: boolean;
   /**
@@ -207,6 +211,7 @@ export type ShapeMode = {
   readonly keys: ShapeModeKeys;
   readonly choice?: ShapeModeChoice;
   readonly start?: ShapeModeStart;
+  readonly pointer?: CursorName;
   readonly forStrokes: boolean;
   readonly operators: readonly AnyOperator<ShapeModeContext>[];
   open: (host: ShapeModeHost) => OpenShapeMode;

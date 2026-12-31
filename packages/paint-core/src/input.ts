@@ -23,9 +23,12 @@ export function attachInput(
     ready: () => boolean;
     navigate: (camera: Camera) => void;
     send: (command: CanvasStrokeCommand) => void;
-    cursor: (point: Point | undefined) => void;
+    /** Receives where the pointer is over the canvas in CSS pixels, undefined for none to show, and whose it is; see `PointerKind`. */
+    cursor: (point: Point | undefined, kind: PointerKind | undefined) => void;
     /** Defaults to hiding the pen ring during contact, while preserving hover and mouse cursors. */
     showPenCursor?: () => boolean;
+    /** Receives `open` while the main button would pan, as Space is held, and `closed` while a button does. */
+    hand?: (hand: 'open' | 'closed' | undefined) => void;
     /** Called when real raw pen updates are received, rather than merely supported by the browser. */
     rawUpdate?: () => void;
     /**
@@ -168,12 +171,11 @@ export function attachInput(
   };
   /** Space is held, so that the main button pans. */
   let hand = false;
-  let cursorBefore = '';
+  const reportHand = () => options.hand?.(gesture?.kind === 'pan' ? 'closed' : hand ? 'open' : undefined);
   const holdHand = (on: boolean) => {
     if (on === hand) return;
     hand = on;
-    if (on) cursorBefore = canvas.style.cursor;
-    canvas.style.cursor = on ? 'grab' : cursorBefore;
+    reportHand();
   };
   window.addEventListener(
     'keydown',
@@ -309,14 +311,15 @@ export function attachInput(
       watchStrokeHold(local(event, rect));
     }
   };
-  const cursorAt = (event: PointerEvent, point: Point) =>
-    options.cursor(
-      event.pointerType === 'touch' ||
-        gesture?.kind === 'adjust' ||
-        (event.pointerType === 'pen' && gesture?.kind === 'draw' && !options.showPenCursor?.())
-        ? undefined
-        : point
-    );
+  const cursorAt = (event: PointerEvent, point: Point) => {
+    if (event.pointerType === 'touch') {
+      options.cursor(undefined, undefined);
+    } else if (event.pointerType === 'pen' && gesture?.kind === 'draw' && !options.showPenCursor?.()) {
+      options.cursor(undefined, 'drawing-pen');
+    } else {
+      options.cursor(gesture?.kind === 'adjust' ? undefined : point, event.pointerType === 'pen' ? 'pen' : 'mouse');
+    }
+  };
   if (supportsRawPointerUpdates())
     canvas.addEventListener(
       'pointerrawupdate',
@@ -360,6 +363,7 @@ export function attachInput(
     if (gesture?.kind === 'adjust') options.adjust?.end();
     if (gesture?.kind === 'action') options.canvasAction?.end?.(cancelled);
     gesture = undefined;
+    reportHand();
   };
   /** Synthetic pointer events have no active browser pointer to capture. */
   const capture = (event: PointerEvent) => {
@@ -379,13 +383,14 @@ export function attachInput(
     if (hand && !gesture && !touches.size && event.button === 0 && event.pointerType !== 'touch') {
       capture(event);
       gesture = { kind: 'pan', id: event.pointerId, previous: point };
+      reportHand();
       event.preventDefault();
       return;
     }
     if (!gesture && !touches.size && event.button === 0 && options.adjust?.enabled(event)) {
       capture(event);
       gesture = { kind: 'adjust', id: event.pointerId };
-      options.cursor(undefined);
+      cursorAt(event, point);
       options.adjust.begin(point);
       event.preventDefault();
       return;
@@ -453,6 +458,7 @@ export function attachInput(
     capture(event);
     if (event.button === 1) {
       gesture = { kind: 'pan', id: event.pointerId, previous: point };
+      reportHand();
       return;
     }
     if (event.button !== 0 && !eraser) return;
@@ -655,6 +661,7 @@ export function attachInput(
         options.selection?.cancel();
         gesture = undefined;
       } else finish(true);
+      options.cursor(undefined, undefined);
     }
   };
   canvas.addEventListener('pointercancel', interrupted, { signal });
@@ -666,7 +673,8 @@ export function attachInput(
     },
     { signal }
   );
-  canvas.addEventListener('pointerleave', () => options.cursor(undefined), { signal });
+  // A mouse comes back as what it was; a pen may next be a mouse.
+  canvas.addEventListener('pointerleave', ({ pointerType }) => options.cursor(undefined, pointerType === 'mouse' ? 'mouse' : undefined), { signal });
   canvas.addEventListener(
     'wheel',
     (event) => {
@@ -700,12 +708,12 @@ export function attachInput(
     () => {
       if (gesture?.kind === 'select') options.selection?.cancel();
       finish(true);
+      options.cursor(undefined, undefined);
       endHoldDrag(true);
       touches.clear();
       resetTouch();
       endTouchSession();
       holdHand(false);
-      canvas.style.cursor = '';
     },
     { signal }
   );
@@ -717,6 +725,9 @@ export function attachInput(
     abort.abort();
   };
 }
+
+/** Whose pointer is over the canvas: a mouse's, a pen's, or that of a pen that draws and shows none of its own. */
+export type PointerKind = 'mouse' | 'pen' | 'drawing-pen';
 
 /** A drag that continues a touch hold, such as sampling colors under the held finger. */
 export type TouchHoldDrag = { move: (point: Point) => void; end: (cancelled: boolean) => void };

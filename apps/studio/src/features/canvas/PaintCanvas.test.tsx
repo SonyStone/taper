@@ -20,7 +20,7 @@ it('connects after DOM insertion even when a sibling ref flushes effects, then d
   const dispose = render(
     () => (
       <>
-        <PaintCanvas connect={connect} input={{} as CanvasInput} crosshair={false} />
+        <PaintCanvas connect={connect} input={{} as CanvasInput} cursor="default" />
         <div ref={() => flush()} />
       </>
     ),
@@ -41,7 +41,7 @@ it('does not open a canvas disposed before the deferred connection', async () =>
   const dispose = render(
     () => (
       <>
-        <PaintCanvas connect={connect} input={{} as CanvasInput} crosshair={false} />
+        <PaintCanvas connect={connect} input={{} as CanvasInput} cursor="default" />
         <div ref={() => flush()} />
       </>
     ),

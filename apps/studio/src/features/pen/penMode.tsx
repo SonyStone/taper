@@ -10,6 +10,7 @@ import { penMarks } from './penMarks';
 
 export const penMode = defineShapeMode({
   id: 'pen',
+  pointer: 'pen',
   create: (host) => createPen({
     active: () => host.chosen('pen'), shapes: host.shapes, hovered: host.hovered, toScreen: host.toScreen, toDocument: host.toDocument,
     scale: host.scale, comb: () => host.shapes.settings().comb, canEdit: host.canEdit

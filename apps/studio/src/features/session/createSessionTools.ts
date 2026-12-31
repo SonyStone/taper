@@ -24,6 +24,7 @@ import { createGradient } from '../gradient';
 import { createHiddenLayerGuard, paintTarget } from '../hidden-layer';
 import { createLayerPicker } from '../layers';
 import type { LocalUndo } from '../local-undo';
+import type { BrushFootprint, CursorName } from '../pointers';
 import { createQuickShape } from '../quickshape';
 import type { Selection } from '../selection';
 import { createTrace, openTracer, traceEdit } from '../trace';
@@ -59,7 +60,7 @@ export function createSessionTools(options: {
   /** Whether a frame is worked in. */
   framed: () => boolean;
   selection: Pick<Selection, 'busy' | 'isBusy' | 'selected' | 'tool' | 'setTool' | 'cancel'>;
-  transform: Pick<Transform, 'active' | 'start' | 'end'>;
+  transform: Pick<Transform, 'active' | 'box' | 'start' | 'end'>;
   localUndo: { settings: () => ReturnType<LocalUndo['settings']> };
   windows: Pick<ReturnType<typeof createSessionWindows>, 'open'>;
   library: ReturnType<typeof createBrushLibrary>;
@@ -333,7 +334,8 @@ export function createSessionTools(options: {
     supportsSymmetry,
     masksWithBrush,
     blockCursor,
-    cursorSize
+    pointer,
+    pointerAt
   };
 
   /** Paints the selected strokes with the brush `preset`, at the size it has. */
@@ -558,14 +560,46 @@ export function createSessionTools(options: {
     return supportsPaintSymmetry(brush()) && paintsWithBrush();
   }
 
+  /** What the tool shows for a pointer over the canvas: one of the pointers, or the footprint of its brush. */
+  function pointer(): CursorName | BrushFootprint {
+    if (paintsWithBrush()) {
+      return blockCursor() ? { size: blockEraserSize, square: true } : footprint(brush().size);
+    }
+
+    if (masksWithBrush()) {
+      return footprint(localUndo.settings().size);
+    }
+
+    if (tool() === 'shape') {
+      const { kind } = shapes.settings();
+      return kind === 'select' ? 'arrow' : (shapeModes.find(({ choice }) => choice?.kind === kind)?.pointer ?? 'cross');
+    }
+
+    return 'cross';
+  }
+
   /** The brush is an ABR block eraser, which erases a fixed square in screen pixels. */
   function blockCursor() {
     return brush().engine?.id === 'abr' && isBlockEraser(record(record(brush().engine?.settings).values).tool);
   }
 
-  /** The brush cursor's diameter in screen pixels. */
-  function cursorSize() {
-    return blockCursor() ? blockEraserSize : Math.max(2, brush().size * camera.camera().zoom);
+  function footprint(size: number): BrushFootprint {
+    return { size: Math.max(2, size * camera.camera().zoom), square: false };
+  }
+
+  /** The pointer of what takes the contacts of the canvas in place of the tool, in the order of `createSessionCanvasRouter`. */
+  function pointerAt(): CursorName | undefined {
+    if (colorPicker.armed() || colorPicker.preview() || layerPicker.armed() || mixer.picking()) {
+      return 'cross';
+    }
+
+    if (transform.active()) {
+      // Beside a warp a drag moves it whole, and beside any other box a tap applies the transform.
+      return transform.box().warp ? 'move' : 'arrow';
+    }
+
+    // The brush's size shows beside the pointer while a drag changes it.
+    return trace.view() ? 'arrow' : brushAdjust.anchor() ? 'cross' : undefined;
   }
 }
 

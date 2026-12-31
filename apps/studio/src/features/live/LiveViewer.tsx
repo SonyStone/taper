@@ -5,6 +5,7 @@ import type { PaintError } from '../../shared/errors';
 import { createPaintCamera, createViewSize } from '../camera';
 import { type CanvasInput, PaintCanvas } from '../canvas';
 import { createPaintEngine } from '../engine';
+import { cursors } from '../pointers';
 import { createLiveWatch, followCamera } from './createLiveWatch';
 import styles from './Live.module.css';
 
@@ -73,7 +74,7 @@ export function LiveViewer(props: { room: string; url: string }) {
             <PaintCanvas
               connect={(element) => engine.connect(element, session.mode)}
               input={input}
-              crosshair={false}
+              cursor={cursors.arrow}
             />
           )}
         </Show>

@@ -16,6 +16,7 @@ import type { PaintEngine } from '../engine';
 import type { LocalUndo } from '../local-undo';
 import type { OperatorDispatcher, PaintOperatorSession } from '../operators';
 import { createStrokeGuide, type Perspective } from '../perspective';
+import type { createPointerTrack } from '../pointers';
 import type { createPressureCalibration } from '../pressure-calibration';
 import type { Selection, createSelectionGuard } from '../selection';
 import type { Transform } from '../transform';
@@ -169,7 +170,8 @@ export function createCanvasInput(options: {
   touchHistory: (fingers: number) => void;
   /** The drawing's perspective guide, which strokes follow; see `createStrokeGuide`. */
   perspective: () => Perspective;
-  setCursor: (point: Point | undefined) => void;
+  /** Follows the pointer; see `createPointerTrack`. */
+  pointer: Pick<ReturnType<typeof createPointerTrack>, 'track' | 'setHand'>;
   /** Receives the color of every stroke that lays one down, at its first contact. */
   painted?: (color: string) => void;
   /** Receives the brush of every stroke, at its first contact. */
@@ -189,7 +191,7 @@ export function createCanvasInput(options: {
     developer,
     pressureCalibration,
     editGate,
-    setCursor
+    pointer
   } = options;
 
   /**
@@ -232,7 +234,8 @@ export function createCanvasInput(options: {
             strokeGuide.guide(command);
         }
       },
-      cursor: setCursor,
+      cursor: pointer.track,
+      hand: pointer.setHand,
       showPenCursor: developer.showPenCursor,
       rawUpdate: developer.markRawReceived,
       mapPressure: pressureCalibration.mapPressure,

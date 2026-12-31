@@ -4,7 +4,7 @@ import { For, Show, untrack } from 'solid-js';
 import { placesShapes } from '../../shared/paintTools';
 import { placeAtBottom } from '../../shared/ui/placeBeside';
 import { BrushAdjustHud } from '../brush';
-import { BrushCursor, CanvasDebug, PaintCanvas } from '../canvas';
+import { CanvasDebug, PaintCanvas } from '../canvas';
 import type { DrawMarks } from '../canvas-marks';
 import { ColorPickerLoupe } from '../color';
 import { PointerIndicator } from '../developer';
@@ -19,6 +19,7 @@ import { ShapeOverlay } from '../shapes';
 import { SymmetryGuide } from '../symmetry';
 import { TextOverlay } from '../text';
 import { PerspectiveGuide } from '../perspective';
+import { BrushRing } from '../pointers';
 import { TransformOverlay } from '../transform';
 import type { PaintSession } from './createPaintSession';
 import styles from './PaintEditor.module.css';
@@ -53,8 +54,8 @@ export function PaintEditor(props: {
 }
 
 /**
- * The drawing workspace: the canvas filling it, with the session's input, and the overlays passed as children over
- * it. Its size is the view size. Files dropped on it are placed on the drawing or opened; see `createDroppedFiles`.
+ * The drawing workspace: the canvas filling it, with the session's input and the pointer over it, and the overlays
+ * passed as children on top. Its size is the view size. Files dropped on it are placed on the drawing or opened; see `createDroppedFiles`.
  */
 export function PaintStage(props: {
   session: PaintSession;
@@ -66,14 +67,13 @@ export function PaintStage(props: {
   const session = untrack(() => props.session);
   const input = session.canvas.input(untrack(() => props.input));
   const { engine, dropped } = session.document;
-  const { mixer, colorPicker, layerPicker, tool } = session.tools;
+  const { pointer, cursor } = session.canvas;
 
   return (
     <main
       ref={[session.host.setStage, dropped.ref]}
       class={`${styles.stage} ${props.class ?? ''}`}
       aria-label="Drawing workspace"
-      data-picking={mixer.picking() || colorPicker.armed() || layerPicker.armed()}
       data-dropping={dropped.isOver()}
     >
       <Show when={engine.session()} keyed>
@@ -81,16 +81,13 @@ export function PaintStage(props: {
           <PaintCanvas
             connect={(element) => session.document.connectCanvas(element, running.mode)}
             input={input}
-            crosshair={
-              tool() === 'lasso' ||
-              tool() === 'fill' ||
-              tool() === 'gradient' ||
-              placesShapes(tool()) ||
-              (tool() === 'local-undo' && !session.tools.masksWithBrush())
-            }
+            cursor={pointer().cursor}
             ref={session.host.setCanvas}
           />
         )}
+      </Show>
+      <Show when={pointer().ring}>
+        {(ring) => <Show when={cursor()}>{(point) => <BrushRing point={point()} ring={ring()} />}</Show>}
       </Show>
       {props.children}
     </main>
@@ -128,8 +125,7 @@ export function StageGuides(props: { session: PaintSession }) {
 
 /**
  * Overlays of work in progress on the canvas: the brush size and opacity HUD while adjusting, the transform box, the
- * brush cursor, the local undo's area and mask brush cursor, the color picker loupe, the gradient preview, the
- * handles of the selected shape, the points of its path with the bar next to them, the caret of text being written, the Mixer
+ * local undo's area, the color picker loupe, the gradient preview, the handles of the selected shape, the points of its path with the bar next to them, the caret of text being written, the Mixer
  * Brush pick hint and the name of the shape a held stroke became.
  */
 export function StageOverlays(props: {
@@ -138,8 +134,6 @@ export function StageOverlays(props: {
   /** CSS pixels the bar of shapes and text is high, at the bottom of that space. */
   shapeBarHeight?: number;
   session: PaintSession;
-  /** Shows the brush cursor where the pointer hovers; true by default. A variant hides it while a press would not draw. */
-  cursor?: boolean;
 }) {
   const session = untrack(() => props.session);
   const { camera, transform, selection, localUndo, marks } = session.canvas;
@@ -191,27 +185,6 @@ export function StageOverlays(props: {
             onDone={() => dispatch('transform.confirm')}
             onFingers={(presses) => presses.forEach((press) => pressDrawing(session.host.canvas(), press))}
             draw={marks}
-          />
-        )}
-      </Show>
-      <Show
-        when={
-          (props.cursor ?? true) &&
-          session.document.ready() &&
-          session.tools.paintsWithBrush() &&
-          !transform.active() &&
-          !colorPicker.preview() &&
-          session.canvas.cursor()
-        }
-      >
-        {(point) => <BrushCursor point={point()} size={session.canvas.cursorSize()} square={session.canvas.blockCursor()} />}
-      </Show>
-      <Show when={(props.cursor ?? true) && session.document.ready() && session.tools.masksWithBrush() && session.canvas.cursor()}>
-        {(point) => (
-          <BrushCursor
-            point={point()}
-            size={Math.max(2, localUndo.settings().size * camera.camera().zoom)}
-            square={false}
           />
         )}
       </Show>

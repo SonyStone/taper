@@ -1,12 +1,6 @@
 import type { CanvasMark } from '@taperpaint/core/canvasMarks';
-import { flat, markAccent, markEdge, markSnap, type DrawMarks } from '../canvas-marks';
+import { flat, markAccent, markEdge, markSnap } from '../canvas-marks';
 import type { WidthView } from './createLineWidth';
-
-/** Has the canvas show the widths of the selected line; it renders nothing itself. */
-export function LineWidthOverlay(props: { view: WidthView | undefined; draw: DrawMarks }) {
-  props.draw('line-width', () => (props.view ? widthMarks(props.view) : []));
-  return null;
-}
 
 /** The middle of the lines, and a bar across at each stop with a dot at either end. */
 export function widthMarks({ lines, stops, hover }: WidthView): CanvasMark[] {

@@ -6,8 +6,8 @@ import type { createLocalUndo } from '../local-undo';
 import type { createQuickShape } from '../quickshape';
 import type { createSelection } from '../selection';
 import type { createTransform } from '../transform';
-import { settleEdit } from './operatorSettlement';
-import { defineDocumentOperator, type OperationHost, type AnyOperator } from './defineOperator';
+import { settleEdit } from '../../shared/operators/operatorSettlement';
+import { defineDocumentOperator, type OperationHost, type AnyOperator } from '../../shared/operators/defineOperator';
 
 /** Dependencies of the session commands, shared by editor and catalogue hosts. */
 export type SessionOperatorContext = OperationHost & {

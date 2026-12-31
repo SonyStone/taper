@@ -24,7 +24,8 @@ export function describePaintFeatures() {
       provides: [
         'library', 'brushTools', 'settings', 'current', 'tool', 'loaded', 'uploads', 'recentPresets',
         'brushAdjust', 'colorWheel', 'recentColors', 'coolorus', 'mixer', 'colorPicker', 'layerPicker', 'fill', 'gradient',
-        'shapes', 'trace', 'twoLines', 'bend', 'parallel', 'pen', 'pencil', 'strokeBrushes', 'lineArt', 'toolRefusal', 'lineWidth', 'reshape', 'shapeGradient', 'areas', 'fonts', 'text', 'quickShape', 'rememberTools', 'canChangeBrush', 'paintsWithBrush', 'supportsSymmetry', 'masksWithBrush',
+        'shapes', 'trace', 'shapeModes', 'strokeBrushes', 'lineArt', 'toolRefusal', 'fonts', 'text', 'quickShape',
+        'rememberTools', 'canChangeBrush', 'paintsWithBrush', 'supportsSymmetry', 'masksWithBrush',
         'selectionTool', 'chooseTool', 'choosePreset', 'usePreset', 'toggleTool', 'setColor', 'loadColor'
       ]
     },

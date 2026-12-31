@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from 'node:fs';
+
 /**
  * Which checks a changed file asks for. `targets` are the workspace packages whose types and unit tests run, or single
  * steps by ID; `*` runs everything. The first match wins, and a path that nothing names runs everything too. With
@@ -44,14 +46,42 @@ export const affectedPaths = [
 ];
 
 /**
- * The end-to-end specs, by name without `.spec.ts`, that cover what `file` does: those of its first topic, or
- * {@link smokeSpecs} when it has none. They sample the editor while work goes on; the whole core suite runs before a
- * merge.
+ * The end-to-end specs, by name without `.spec.ts`, that cover what `file` does: those that say so themselves (see
+ * {@link specsCovering}), those of its first topic, or {@link smokeSpecs} when there are none. They sample the editor while
+ * work goes on; the whole core suite runs before a merge.
  */
 export function specsOf(file) {
   const spec = /^apps\/studio\/tests\/e2e\/([\w-]+)\.spec\.ts$/.exec(file)?.[1];
-  return spec ? [spec] : (topics.find(({ pattern }) => pattern.test(file))?.specs ?? smokeSpecs);
+  if (spec) {
+    return [spec];
+  }
+
+  const feature = /^apps\/studio\/src\/features\/([\w-]+)\//.exec(file)?.[1];
+  const own = feature ? specsCovering(feature) : [];
+  const { specs = [], features = [] } = (!own.length && topics.find(({ pattern }) => pattern.test(file))) || {};
+  const found = [...new Set([...own, ...specs, ...features.flatMap(specsCovering)])];
+  return found.length ? found : smokeSpecs;
 }
+
+/**
+ * The specs that begin with `// Covers: ` and name this feature of Studio, by its folder, among others. A new feature gets
+ * its checks so, with no line in {@link topics}.
+ */
+export function specsCovering(feature) {
+  return coverage().filter(({ features }) => features.includes(feature)).map(({ spec }) => spec);
+}
+
+let covered;
+/** The specs that say what they cover, each with the features it names. */
+export function coverage() {
+  covered ??= readdirSync(specsFolder).filter((name) => name.endsWith('.spec.ts')).flatMap((name) => {
+    const features = /^\/\/ Covers: (.+)\n/.exec(readFileSync(new URL(name, specsFolder), 'utf8'))?.[1].split(', ');
+    return features ? [{ spec: name.slice(0, -'.spec.ts'.length), features }] : [];
+  });
+  return covered;
+}
+
+const specsFolder = new URL('../tests/e2e/', import.meta.url);
 
 /** Draws, edits, undoes, masks and reloads: what a change of a shared part would break first. */
 export const smokeSpecs = ['lego-vertical-slice', 'operators', 'tool-edges'];
@@ -64,7 +94,10 @@ export function renders(file) {
   return rendering.some((pattern) => pattern.test(file));
 }
 
-/** Topics of the files the browser runs. The first match wins, so a narrow one goes before a wide one. */
+/**
+ * Topics of the files the browser runs that no spec names itself. The first match wins, so a narrow one goes before a
+ * wide one. `features` stands for the specs that cover those.
+ */
 export const topics = [
   // Studio's features
   { pattern: /^apps\/studio\/scripts\/paint-devtools/, specs: ['devtools-mcp'] },
@@ -77,23 +110,13 @@ export const topics = [
   { pattern: /\/features\/smart-objects\/|^packages\/paint-core\/src\/(?:gpu\/surround|runtime\/contentsService)/, specs: ['smart-contents'] },
   { pattern: /^packages\/paint-core\/src\/(?:smartObject|composition\/placeImageEdit)/, specs: ['dropped-files', 'pictures', 'smart-contents', 'smart-objects', 'trace-picture'] },
   { pattern: /^packages\/paint-core\/src\/gpu\/shape/, specs: ['line-width', 'shape-gradient', 'shapes', 'svg-files', 'vector-display'] },
-  { pattern: /\/features\/shapes\/|^packages\/paint-core\/src\/(?:vector|shapeMatrix)/, specs: ['line-art', 'line-width', 'parallel-outline', 'pen-paths', 'pencil-lines', 'reshape', 'shape-areas', 'shape-arrange', 'shape-bend', 'shape-combine', 'shape-gradient', 'shape-outlines', 'shape-rows', 'shape-soft', 'shape-two-lines', 'shapes', 'svg-files', 'text', 'vector-display', 'stroke-layers'] },
+  { pattern: /^packages\/paint-core\/src\/(?:vector|shapeMatrix)/, features: ['shapes'] },
   { pattern: /^packages\/geometry\//, specs: ['line-width', 'parallel-outline', 'pen-paths', 'pencil-lines', 'shape-areas', 'shape-combine', 'shape-outlines', 'svg-files', 'trace-picture'] },
-  { pattern: /\/features\/parallel\//, specs: ['parallel-outline'] },
-  { pattern: /\/features\/line-art\//, specs: ['line-art'] },
-  { pattern: /\/features\/trace\//, specs: ['trace-picture'] },
-  { pattern: /\/features\/pencil\/|^packages\/paint-core\/src\/pathFit/, specs: ['pencil-lines', 'reshape'] },
-  { pattern: /\/features\/areas\//, specs: ['shape-areas'] },
-  { pattern: /\/features\/reshape\//, specs: ['reshape', 'shape-bend'] },
-  { pattern: /\/features\/two-lines\//, specs: ['shape-two-lines'] },
-  { pattern: /\/features\/bend\/|^packages\/paint-core\/src\/resample\/warp/, specs: ['shape-bend'] },
-  { pattern: /\/features\/line-width\//, specs: ['line-width'] },
-  { pattern: /\/features\/shape-gradient\//, specs: ['shape-gradient'] },
-  { pattern: /\/features\/stroke-layers\/|^packages\/paint-core\/src\/(?:lineStrokes|penTrace|brushImages|pressureWidths|vectorBrush|shownThrough|strokePrint|gpu\/strokePrints|runtime\/(?:strokeLayerService|strokeSketch|strokePrints|strokeRefinement|strokeSources|strokePicture|strokeLines))/, specs: ['stroke-layers'] },
+  { pattern: /^packages\/paint-core\/src\/pathFit/, features: ['pencil'] },
+  { pattern: /^packages\/paint-core\/src\/resample\/warp/, features: ['bend'] },
+  { pattern: /^packages\/paint-core\/src\/(?:lineStrokes|penTrace|brushImages|pressureWidths|vectorBrush|shownThrough|strokePrint|gpu\/strokePrints|runtime\/(?:strokeLayerService|strokeSketch|strokePrints|strokeRefinement|strokeSources|strokePicture|strokeLines))/, features: ['stroke-layers'] },
   { pattern: /\/features\/engine\/sharedShapes/, specs: ['stroke-layers', 'shapes'] },
-  { pattern: /\/features\/svg\//, specs: ['svg-files'] },
-  { pattern: /\/features\/pen\/|^packages\/paint-core\/src\/(?:bezier|vectorCorners)/, specs: ['pen-paths', 'shapes'] },
-  { pattern: /\/features\/perspective\//, specs: ['pen-buttons', 'perspective', 'session-features'] },
+  { pattern: /^packages\/paint-core\/src\/(?:bezier|vectorCorners)/, features: ['pen'] },
   { pattern: /\/features\/transform\/|^packages\/paint-core\/src\/resample\//, specs: ['large-transform', 'pen-buttons', 'there-and-back', 'shapes', 'transform-mask', 'transform-stamp', 'smart-objects'] },
   { pattern: /\/features\/canvas-marks\/|^packages\/paint-core\/src\/(?:canvasMarks|gpu\/mark)/, specs: ['canvas-marks', 'perspective', 'session-features', 'shapes', 'text', 'there-and-back', 'transform-stamp'] },
   { pattern: /\/features\/frames\/|\/parts\/frames\./, specs: ['pictures', 'psd-layers', 'session-features'] },

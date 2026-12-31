@@ -30,15 +30,7 @@ describe('createSessionCanvasRouter', () => {
       fill: action(),
       gradient: action(),
       text: action(),
-      twoLines: action(),
-      bend: action(),
-      parallel: action(),
-      pen: action(),
-      pencil: action(),
-      lineWidth: action(),
-      shapeGradient: action(),
-      reshape: action(),
-      areas: action(),
+      shapeModes: [{ id: 'bend', canvasAction: action() }, { id: 'pen', canvasAction: action() }],
       shape: action()
     }, () => new Set());
 
@@ -54,15 +46,8 @@ describe('createSessionCanvasRouter', () => {
       'fill',
       'gradient',
       'text',
-      'two-lines',
       'bend',
-      'parallel',
       'pen',
-      'pencil',
-      'areas',
-      'line-width',
-      'reshape',
-      'shape-gradient',
       'shape'
     ]);
     expect(router.routes.every((route) => typeof route.priority === 'string' && route.priority.length > 0)).toBe(true);
@@ -85,15 +70,7 @@ describe('createSessionCanvasRouter', () => {
       fill: action(true),
       gradient: action(true),
       text: action(true),
-      twoLines: action(),
-      bend: action(),
-      parallel: action(),
-      pen: action(),
-      pencil: action(),
-      lineWidth: action(),
-      shapeGradient: action(),
-      reshape: action(),
-      areas: action(),
+      shapeModes: [],
       shape: action(true)
     }, () => active);
 
@@ -134,15 +111,7 @@ describe('createSessionCanvasRouter', () => {
       fill,
       gradient: action(true),
       text: action(true),
-      twoLines: action(),
-      bend: action(),
-      parallel: action(),
-      pen: action(),
-      pencil: action(),
-      lineWidth: action(),
-      shapeGradient: action(),
-      reshape: action(),
-      areas: action(),
+      shapeModes: [],
       shape: action(true)
     }, () => new Set());
 

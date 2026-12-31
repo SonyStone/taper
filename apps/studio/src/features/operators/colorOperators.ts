@@ -3,8 +3,8 @@ import { z } from 'zod';
 import type { createBrushTools, createMixerBrush } from '../brush';
 import type { createCanvasColorPicker, createRecentColors } from '../color';
 import { propertyOperations, type PaintPropertyOwners } from '../properties';
-import { settleEdit } from './operatorSettlement';
-import { defineDocumentOperator, defineLocalOperator, type AnyOperator } from './defineOperator';
+import { settleEdit } from '../../shared/operators/operatorSettlement';
+import { defineDocumentOperator, defineLocalOperator, type AnyOperator } from '../../shared/operators/defineOperator';
 
 /** Dependencies of the color commands, shared by editor and catalogue hosts. */
 export type ColorOperatorContext = {

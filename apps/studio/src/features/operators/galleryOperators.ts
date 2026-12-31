@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { Gallery } from '../gallery';
-import { defineDocumentOperator, type AnyOperator } from './defineOperator';
+import { defineDocumentOperator, type AnyOperator } from '../../shared/operators/defineOperator';
 
 /** Dependencies of the gallery commands; a host with one drawing, such as the catalogue, has no gallery. */
 export type GalleryOperatorContext = { gallery?: Gallery };

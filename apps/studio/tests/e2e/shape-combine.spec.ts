@@ -1,3 +1,4 @@
+// Covers: shapes
 import { expect, test, type PaintPage } from './support/fixtures';
 
 test('shapes selected with a box become one, as one undo step', async ({ paint }) => {

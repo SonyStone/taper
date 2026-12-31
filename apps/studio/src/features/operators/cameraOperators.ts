@@ -1,7 +1,7 @@
 import { standardGremlinOperators } from '@taperpaint/core/fuzz/standardOperators';
 import { z } from 'zod';
 import type { createPaintCamera } from '../camera';
-import { defineLocalOperator, type AnyOperator } from './defineOperator';
+import { defineLocalOperator, type AnyOperator } from '../../shared/operators/defineOperator';
 
 /** Dependencies of the camera commands, shared by editor and catalogue hosts. */
 export type CameraOperatorContext = {

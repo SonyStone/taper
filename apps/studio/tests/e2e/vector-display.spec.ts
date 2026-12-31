@@ -1,3 +1,4 @@
+// Covers: shapes
 import { expect, test, type PaintPage } from './support/fixtures';
 
 for (const pixels of [false, true]) {

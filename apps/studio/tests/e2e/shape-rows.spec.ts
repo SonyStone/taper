@@ -1,3 +1,4 @@
+// Covers: shapes
 import { expect, test, type PaintPage } from './support/fixtures';
 
 /** The shapes of a layer under it in the layers strip. */

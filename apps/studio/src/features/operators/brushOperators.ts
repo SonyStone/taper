@@ -24,8 +24,8 @@ import {
   propertyOperations,
   type PaintPropertyOwners
 } from '../properties';
-import { OperatorUnavailable, settleEdit } from './operatorSettlement';
-import { defineDocumentOperator, defineLocalOperator, type AnyOperator, type EditorSettlement } from './defineOperator';
+import { OperatorUnavailable, settleEdit } from '../../shared/operators/operatorSettlement';
+import { defineDocumentOperator, defineLocalOperator, type AnyOperator, type EditorSettlement } from '../../shared/operators/defineOperator';
 
 /** Dependencies of the brush commands, shared by editor and catalogue hosts. */
 export type BrushOperatorContext = Pick<PaintPropertyOwners, 'brushSettings' | 'tools'> & {

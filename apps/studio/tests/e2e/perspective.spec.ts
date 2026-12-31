@@ -1,3 +1,4 @@
+// Covers: perspective
 import { expect, test, type PaintPage } from './support/fixtures';
 
 test('strokes follow the perspective guide, which is set up on the canvas and kept with the drawing', async ({ paint }) => {

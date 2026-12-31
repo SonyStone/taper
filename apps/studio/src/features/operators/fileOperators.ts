@@ -6,7 +6,7 @@ import type { Gallery } from '../gallery';
 import type { Pictures } from '../pictures';
 import { isSvgFile, type SvgFiles } from '../svg';
 import type { TextFiles } from '../text';
-import { defineDocumentOperator, defineLocalOperator, type OperationHost, type AnyOperator } from './defineOperator';
+import { defineDocumentOperator, defineLocalOperator, type OperationHost, type AnyOperator } from '../../shared/operators/defineOperator';
 
 /** Dependencies of the file commands, shared by editor and catalogue hosts. */
 export type FileOperatorContext = OperationHost & {

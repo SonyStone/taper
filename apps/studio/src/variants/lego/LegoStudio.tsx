@@ -1,10 +1,10 @@
-import { screenToWorld, worldToScreen } from '@taperpaint/core/camera';
+import { screenToWorld, worldToScreen, type Point } from '@taperpaint/core/camera';
 import { documentOperations } from '@taperpaint/core/operations/document';
 import { paintDebugEnabled } from '@taperpaint/core/paintDebugEnabled';
 import { createEventListener } from '@solid-primitives/event-listener';
 import { createElementSize } from '@solid-primitives/resize-observer';
 import type { JSX } from '@solidjs/web';
-import { createEffect, createMemo, createSignal, Match, onCleanup, onSettled, Show, Switch, untrack, useContext } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, Match, onCleanup, onSettled, Show, Switch, untrack, useContext } from 'solid-js';
 import { isViewMeasured } from '../../features/camera';
 import type { BrushPreset } from '../../features/brush-library';
 import { createSideButtonMenu } from '../../features/canvas';
@@ -19,16 +19,9 @@ import { isPicture, PictureBar } from '../../features/pictures';
 import { path } from '../../features/properties';
 import { RecordingControls } from '../../features/recording';
 import { SelectionActions } from '../../features/selection';
-import { LineWidthControls } from '../../features/line-width';
-import { BendBar } from '../../features/bend';
-import { TwoLinesBar } from '../../features/two-lines';
-import { ParallelBar } from '../../features/parallel';
 import { TraceBar } from '../../features/trace';
 import { LineArtPicker } from '../../features/line-art';
-import { PencilControls } from '../../features/pencil';
-import { AreasControls } from '../../features/areas';
-import { ReshapeControls } from '../../features/reshape';
-import { ShapeGradientControls } from '../../features/shape-gradient';
+import { shapeModes } from '../../features/shape-modes';
 import { ShapeBar } from '../../features/shapes';
 import { RefiningNotice } from '../../features/stroke-layers';
 import { createKeyboardInset, isText, TextControls, TextLineControls } from '../../features/text';
@@ -43,7 +36,7 @@ import {
   StageOverlays
 } from '../../features/session';
 import { placesShapes } from '../../shared/paintTools';
-import { floatingBarPrimary, NoticeBar } from '../../shared/ui/FloatingBar';
+import { NoticeBar } from '../../shared/ui/FloatingBar';
 import { menuPopoverOpen } from '../../shared/ui/menuPopoverOpen';
 import { SketchIcon } from '../../shared/ui/SketchIcon';
 import { besideRect, clamp, findPart, placeBeside, type Board, type Rect, type Span } from './board';
@@ -574,6 +567,9 @@ export function LegoStudio(
     return rect && { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
   }
 
+  const toScreen = (point: Point) => worldToScreen(point, session.canvas.camera.camera(), session.host.size());
+  const dispatch = (operator: string, params?: unknown) => void services.operators.dispatch(operator, params, { source: 'session' });
+
   const renderStudio = () => (
     <GridContext value={grid}>
       <FaceBoardContext value={faceBoard}>
@@ -600,7 +596,7 @@ export function LegoStudio(
                 {(frames) => (
                   <FrameEditor
                     frames={frames()}
-                    toScreen={(point) => worldToScreen(point, session.canvas.camera.camera(), session.host.size())}
+                    toScreen={toScreen}
                     toDocument={(point) => screenToWorld(point, session.canvas.camera.current(), session.host.size())}
                     onChange={(rect) =>
                       services.operators.dispatch('frame.edit', { action: 'resize', id: frames()[0]!.id, rect }, { source: 'session' })
@@ -622,7 +618,7 @@ export function LegoStudio(
               >
                 <PerspectiveEditor
                   perspective={session.document.perspective.perspective()}
-                  toScreen={(point) => worldToScreen(point, session.canvas.camera.camera(), session.host.size())}
+                  toScreen={toScreen}
                   toDocument={(point) => screenToWorld(point, session.canvas.camera.current(), session.host.size())}
                   area={actionArea()}
                   onChange={(perspective) =>
@@ -645,7 +641,7 @@ export function LegoStudio(
                 {(frame) => (
                   <PictureBar
                     frame={frame()}
-                    toScreen={(point) => worldToScreen(point, session.canvas.camera.camera(), session.host.size())}
+                    toScreen={toScreen}
                     size={actionArea()}
                     onShare={pictureCommand('file.sharePicture')}
                     onCopy={pictureCommand('file.copyPicture')}
@@ -667,51 +663,24 @@ export function LegoStudio(
                   />
                 )}
               </Show>
-              <Show when={!editing() && !session.tools.trace.view() && session.tools.twoLines.view()}>
-                {(view) => (
-                  <TwoLinesBar
-                    view={view()}
-                    area={actionArea()}
-                    onKeepsSize={(keepsSize) => void services.operators.dispatch('twoLines.configure', { keepsSize }, { source: 'session' })}
-                    onDrop={() => void services.operators.dispatch('twoLines.release', undefined, { source: 'session' })}
-                  />
+              <For each={session.tools.shapeModes}>
+                {(mode) => (
+                  <Show when={!editing() && !session.tools.trace.view() && mode.hidesBar()}>
+                    <mode.Bar area={actionArea()} toScreen={toScreen} dispatch={dispatch} />
+                  </Show>
                 )}
-              </Show>
-              <Show when={!editing() && !session.tools.trace.view() && session.tools.bend.view()}>
-                {(view) => (
-                  <BendBar
-                    view={view()}
-                    area={actionArea()}
-                    onGrid={(cells) => void services.operators.dispatch('bend.setGrid', { cells }, { source: 'session' })}
-                    onKeep={() => void services.operators.dispatch('bend.finish', undefined, { source: 'session' })}
-                    onDrop={() => void services.operators.dispatch('bend.release', undefined, { source: 'session' })}
-                  />
-                )}
-              </Show>
-              <Show when={!editing() && !session.tools.trace.view() && session.tools.parallel.view()}>
-                {(view) => (
-                  <ParallelBar
-                    view={view()}
-                    area={actionArea()}
-                    onDistance={(distance) => session.tools.parallel.update({ distance })}
-                    onPointed={(pointed) => void services.operators.dispatch('parallel.configure', { pointed }, { source: 'session' })}
-                    onAround={(around) => void services.operators.dispatch('parallel.configure', { around }, { source: 'session' })}
-                    onKeep={() => void services.operators.dispatch('parallel.finish', undefined, { source: 'session' })}
-                    onDrop={() => void services.operators.dispatch('parallel.release', undefined, { source: 'session' })}
-                  />
-                )}
-              </Show>
-              <Show when={placesShapes(session.tools.tool()) && !session.canvas.transform.active() && !editing() && !session.tools.parallel.view() && !session.tools.bend.view() && !session.tools.twoLines.view() && !session.tools.trace.view()}>
+              </For>
+              <Show when={placesShapes(session.tools.tool()) && !session.canvas.transform.active() && !editing() && !session.tools.trace.view() && !session.tools.shapeModes.some((mode) => mode.hidesBar())}>
                 <ShapeBar
                   ref={setShapeBar}
                   label={session.tools.tool() === 'text' ? 'Text' : 'Shapes'}
                   kind={session.tools.tool() === 'shape' && !writing() ? session.tools.shapes.settings().kind : undefined}
                   look={session.tools.shapes.look(writtenShape())}
                   color={session.tools.current().color}
-                  paints={(session.tools.tool() === 'shape' && !session.tools.areas.view()) || !!writing() || session.tools.shapes.chosen().length > 0}
+                  paints={(session.tools.tool() === 'shape' && !session.tools.shapeModes.some((mode) => mode.hidesPaint())) || !!writing() || session.tools.shapes.chosen().length > 0}
                   selected={writing() ? 0 : session.tools.shapes.chosen().length}
                   several={
-                    session.tools.shapes.settings().kind === 'select' || (session.tools.pen.works() && !session.tools.pen.drawing())
+                    session.tools.shapes.settings().kind === 'select' || session.tools.shapeModes.some((mode) => mode.picksSeveral())
                       ? session.tools.shapes.several()
                       : undefined
                   }
@@ -721,7 +690,8 @@ export function LegoStudio(
                   onOrder={(step) => void services.operators.dispatch('shape.order', { step }, { source: 'session' })}
                   turned={session.tools.shapes.hasTurnedBox()}
                   canTurn={session.tools.shapes.canTurnBox}
-                  onTwoLines={() => void services.operators.dispatch('twoLines.start', undefined, { source: 'session' })}
+                  modes={shapeModes}
+                  onStart={dispatch}
                   onTurn={() => void services.operators.dispatch('shape.turnBox', undefined, { source: 'session' })}
                   snaps={session.tools.shapes.settings().snaps}
                   onSnaps={(snaps) => void services.operators.dispatch('shape.configure', { snaps }, { source: 'session' })}
@@ -756,79 +726,12 @@ export function LegoStudio(
                   }}
                   canOutline={session.tools.shapes.canOutline}
                   onOutline={(of) => void services.operators.dispatch('shape.makePaths', { of }, { source: 'session' })}
-                  onParallel={() => void services.operators.dispatch('parallel.start', undefined, { source: 'session' })}
-                  onBend={() => void services.operators.dispatch('bend.start', undefined, { source: 'session' })}
                   onDuplicate={() => void services.operators.dispatch('shape.duplicate', undefined, { source: 'session' })}
                   onRemove={() => void services.operators.dispatch('shape.delete', undefined, { source: 'session' })}
                 >
-                  <Show when={session.tools.pencil.view()}>
-                    <PencilControls
-                      cuts={session.tools.pencil.cuts()}
-                      smoothing={session.tools.shapes.settings().smoothing}
-                      pressure={session.tools.shapes.settings().pressure}
-                      onPressure={(pressure) => void services.operators.dispatch('shape.configure', { pressure }, { source: 'session' })}
-                      onCuts={(on) => void services.operators.dispatch('pencil.setCuts', { on }, { source: 'session' })}
-                      onSmoothing={(smoothing) => void services.operators.dispatch('shape.configure', { smoothing }, { source: 'session' })}
-                    />
-                  </Show>
-                  <Show when={session.tools.tool() === 'shape' && session.tools.shapes.settings().kind === 'width'}>
-                    <LineWidthControls
-                      works={session.tools.lineWidth.works()}
-                      varies={session.tools.lineWidth.varies()}
-                      oneSided={session.tools.lineWidth.oneSided()}
-                      picked={session.tools.lineWidth.picked()}
-                      onOneSided={(on) => void services.operators.dispatch('width.setOneSided', { on }, { source: 'session' })}
-                      onTaper={() => void services.operators.dispatch('width.shape', { taper: true }, { source: 'session' })}
-                      onEven={() => void services.operators.dispatch('width.shape', { taper: false }, { source: 'session' })}
-                      onWidth={(share) => void services.operators.dispatch('width.set', { share }, { source: 'session' })}
-                      onPreview={(share) => void (share === undefined ? session.tools.lineWidth.revert() : session.tools.lineWidth.setWidth(share, false))}
-                      onRemove={() => void services.operators.dispatch('width.delete', undefined, { source: 'session' })}
-                    />
-                  </Show>
-                  <Show when={session.tools.tool() === 'shape' && session.tools.shapes.settings().kind === 'gradient'}>
-                    <ShapeGradientControls
-                      works={session.tools.shapeGradient.works()}
-                      both={session.tools.shapeGradient.both()}
-                      part={session.tools.shapeGradient.part()}
-                      kind={session.tools.shapeGradient.kind()}
-                      picked={session.tools.shapeGradient.picked()}
-                      canRemove={session.tools.shapeGradient.canRemove()}
-                      color={session.tools.current().color}
-                      onPart={(part) => void services.operators.dispatch('shapeGradient.setPart', { part }, { source: 'session' })}
-                      onKind={(kind) => void services.operators.dispatch('shapeGradient.setKind', { kind }, { source: 'session' })}
-                      onReverse={() => void services.operators.dispatch('shapeGradient.reverse', undefined, { source: 'session' })}
-                      onStop={(patch) => void services.operators.dispatch('shapeGradient.setStop', patch, { source: 'session' })}
-                      onPreview={(alpha) => void (alpha === undefined ? session.tools.shapeGradient.revert() : session.tools.shapeGradient.setStop({ alpha }, false))}
-                      onRemove={() => void services.operators.dispatch('shapeGradient.delete', undefined, { source: 'session' })}
-                    />
-                  </Show>
-                  <Show when={session.tools.areas.view()}>
-                    <AreasControls
-                      use={session.tools.shapes.settings().areas}
-                      gap={session.tools.shapes.settings().gap}
-                      onUse={(areas) => void services.operators.dispatch('shape.configure', { areas }, { source: 'session' })}
-                      onGap={(gap) => void services.operators.dispatch('shape.configure', { gap }, { source: 'session' })}
-                    />
-                  </Show>
-                  <Show when={session.tools.reshape.view()}>
-                    <ReshapeControls
-                      kind={session.tools.reshape.kind()}
-                      onKind={(kind) => void services.operators.dispatch('reshape.setKind', { kind }, { source: 'session' })}
-                      reach={session.tools.shapes.settings().reach}
-                      onReach={(reach) => void services.operators.dispatch('shape.configure', { reach }, { source: 'session' })}
-                    />
-                  </Show>
-                  <Show when={session.tools.pen.drawing()}>
-                    <button
-                      type="button"
-                      class={floatingBarPrimary}
-                      aria-label="End the line"
-                      title="End the line here · Enter"
-                      onClick={() => void services.operators.dispatch('pen.finish', undefined, { source: 'session' })}
-                    >
-                      <SketchIcon name="check" size={20} />
-                    </button>
-                  </Show>
+                  <For each={session.tools.shapeModes}>
+                    {(mode) => <mode.Controls area={actionArea()} toScreen={toScreen} dispatch={dispatch} />}
+                  </For>
                   <Show when={writing() || session.tools.tool() === 'text' || session.tools.text.line() || session.tools.text.lineOffer() === 'put'}>
                     <TextLineControls
                       line={session.tools.text.line()}

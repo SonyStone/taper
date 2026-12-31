@@ -1,12 +1,6 @@
 import type { CanvasMark } from '@taperpaint/core/canvasMarks';
-import { flat, markAccent, markEdge, markSnap, type DrawMarks } from '../canvas-marks';
+import { flat, markAccent, markEdge, markSnap } from '../canvas-marks';
 import type { ReshapeView } from './createReshape';
-
-/** Has the canvas show what a push takes; it renders nothing itself. */
-export function ReshapeOverlay(props: { view: ReshapeView | undefined; draw: DrawMarks }) {
-  props.draw('reshape', () => (props.view ? reshapeMarks(props.view) : []));
-  return null;
-}
 
 /** The outline, brighter where the push would take it, and the circle of the push with its middle. */
 export function reshapeMarks({ circle, reach, stretches, outline = [] }: ReshapeView): CanvasMark[] {

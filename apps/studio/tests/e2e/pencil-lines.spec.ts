@@ -1,3 +1,4 @@
+// Covers: pencil, shapes
 import { expect, test, type PaintPage } from './support/fixtures';
 
 test('lines drawn by hand are clean paths, none lost when one follows another at once, and their tails are cut', async ({ paint }) => {

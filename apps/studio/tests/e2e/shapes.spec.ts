@@ -1,3 +1,4 @@
+// Covers: pen, shape-modes, shapes
 import { expect, test, type PaintPage } from './support/fixtures';
 
 /** Shapes stay shapes: they are drawn, changed and moved as such, and only painting asks for their pixels. */

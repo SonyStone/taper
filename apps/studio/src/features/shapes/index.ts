@@ -4,6 +4,7 @@ export { areaPath, areaShape, bandArea, combinations, evenOddArea, lineOf, openL
 export * from './createShapes';
 export { outlined, outlinedParts, type Outlined } from './outlineShapes';
 export * from './ShapeBar';
+export { defineShapeMode, type OpenShapeMode, type ShapeMode, type ShapeModeContext, type ShapeModeHost, type ShapeModePlace } from './shapeMode';
 export * from './ShapeOverlay';
 export * from './ShapeSwatch';
 export * from './vectorEdit';

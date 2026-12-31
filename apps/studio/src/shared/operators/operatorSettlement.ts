@@ -1,6 +1,6 @@
 import { settleOperationFailure, type OperationSettlement } from '@taperpaint/core/operations/document';
 import type { Result } from 'neverthrow';
-import type { PaintError } from '../../shared/errors';
+import type { PaintError } from '../errors';
 
 /** An existing controller guard declined a local action before it could run. */
 export class OperatorUnavailable {

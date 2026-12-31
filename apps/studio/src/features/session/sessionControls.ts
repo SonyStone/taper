@@ -17,7 +17,7 @@ export function toolControls(
   toolset: SessionTools, operators: Dispatcher
 ) {
   const {
-    uploads, mixer, brushAdjust, colorPicker, layerPicker, fill, gradient, shapes, trace, twoLines, bend, parallel, pen, pencil, lineWidth, reshape, shapeGradient, areas, text, quickShape, recentPresets,
+    uploads, mixer, brushAdjust, colorPicker, layerPicker, fill, gradient, shapes, trace, text, quickShape, recentPresets,
     canChangeBrush, selectionTool, paintsWithBrush, supportsSymmetry, masksWithBrush
   } = toolset;
 
@@ -54,21 +54,10 @@ export function toolControls(
     toolRefusal: toolset.toolRefusal,
     /** Shapes made of a picture; its commands go through the session's. */
     trace: sessionView(trace, 'view', 'update', 'canStart'),
-    /** Outlines beside the selected shapes; its commands go through the session's. */
-    twoLines: sessionView(twoLines, 'view'),
-    bend: sessionView(bend, 'view'),
-    parallel: sessionView(parallel, 'view', 'update'),
-    /** The pen of the shape tool; its commands go through the session's. */
-    pen: sessionView(pen, 'view', 'works', 'drawing', 'picked', 'slides', 'cleaning', 'setCleaning', 'corner', 'revert'),
-    /** The pencil of the shape tool. */
-    pencil: sessionView(pencil, 'view', 'cuts'),
-    /** The line widths of the shape tool. */
-    shapeGradient: sessionView(shapeGradient, 'view', 'works', 'part', 'both', 'kind', 'picked', 'canRemove', 'setStop', 'revert'),
-    lineWidth: sessionView(lineWidth, 'view', 'works', 'picked', 'oneSided', 'varies', 'setWidth', 'revert'),
-    /** The reshaping of the shape tool. */
-    reshape: sessionView(reshape, 'view', 'kind'),
-    /** The areas of the shape tool. */
-    areas: sessionView(areas, 'view'),
+    /** The modes of the shape tool as the screen shows them; what they do goes through the session's commands. */
+    shapeModes: toolset.shapeModes.map((mode) =>
+      sessionView(mode, 'id', 'marks', 'holdsHandles', 'picksSeveral', 'hidesPaint', 'hidesBar', 'Overlay', 'Bar', 'Controls')
+    ),
     /** The fonts of this device, of the computer and of the free catalogue. */
     fonts: toolset.fonts,
     /** The text tool; see `createText`. */

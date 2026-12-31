@@ -3,7 +3,7 @@ import type { createDeveloperSettings } from '../developer';
 import type { createPressureCalibration } from '../pressure-calibration';
 import { propertyOperations } from '../properties';
 import type { createViewOptions } from '../view-options';
-import { defineLocalOperator, type AnyOperator } from './defineOperator';
+import { defineLocalOperator, type AnyOperator } from '../../shared/operators/defineOperator';
 
 /** Dependencies of the preference commands, shared by editor and catalogue hosts. */
 export type PreferenceOperatorContext = {

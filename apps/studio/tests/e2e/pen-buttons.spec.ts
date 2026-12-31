@@ -1,3 +1,4 @@
+// Covers: perspective
 import type { Locator } from '@playwright/test';
 import { expect, test } from './support/fixtures';
 

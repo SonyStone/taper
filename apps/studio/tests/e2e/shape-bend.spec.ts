@@ -1,3 +1,4 @@
+// Covers: bend, reshape, shape-modes, shapes
 import { expect, test, type PaintPage } from './support/fixtures';
 
 /** Selected shapes bend together by a grid, and are shapes still. */

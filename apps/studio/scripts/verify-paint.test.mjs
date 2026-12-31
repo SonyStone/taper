@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { test } from 'node:test';
 import { createPlan, executeStep, gitChanges, verify } from './verify-paint.mjs';
-import { smokeSpecs, topics } from './verify-topics.mjs';
+import { coverage, smokeSpecs, specsCovering, topics } from './verify-topics.mjs';
 
 const ids = plan => plan.map(step => step.id);
 const planned = (...files) => createPlan(['all'], files);
@@ -33,6 +33,9 @@ test('changed files run their topic in the browser, and the GPU only where they 
     'transform-mask.spec.ts', 'transform-stamp.spec.ts'
   ]);
   assert.deepEqual(e2eOf(planned('apps/studio/tests/e2e/pictures.spec.ts')), ['pictures.spec.ts']);
+  // Specs that name the feature themselves, for its folder and for what of the core it is made of.
+  assert.deepEqual(e2eOf(planned('apps/studio/src/features/bend/createBend.ts')), ['shape-bend.spec.ts']);
+  assert.deepEqual(e2eOf(planned('packages/paint-core/src/pathFit.ts')), ['pencil-lines.spec.ts', 'reshape.spec.ts']);
   assert.deepEqual(e2eOf(planned('apps/studio/src/unnamed.ts')), smokeSpecs.map(name => `${name}.spec.ts`));
   // Two topics together, each spec once.
   assert.deepEqual(e2eOf(planned('apps/studio/src/features/frames/createFrames.ts', 'packages/psd/src/index.ts')), [
@@ -84,13 +87,16 @@ test('scripts and documents stay narrow, and a path nothing names runs everythin
 test('topics name specs that exist, and every feature of Studio has one', () => {
   const studio = join(import.meta.dirname, '..');
   const specs = new Set(readdirSync(join(studio, 'tests/e2e')).filter(name => name.endsWith('.spec.ts')).map(name => name.slice(0, -8)));
-  for (const name of [...smokeSpecs, ...topics.flatMap(topic => topic.specs)]) {
+  for (const name of [...smokeSpecs, ...topics.flatMap(topic => topic.specs ?? [])]) {
     assert.ok(specs.has(name), name);
   }
 
   const untested = ['live', 'pwa'];
   const features = readdirSync(join(studio, 'src/features'), { withFileTypes: true }).filter(entry => entry.isDirectory()).map(({ name }) => name);
-  assert.deepEqual(features.filter(name => !topics.some(({ pattern }) => pattern.test(`apps/studio/src/features/${name}/x.ts`))), untested);
+  assert.deepEqual(features.filter(name =>
+    !specsCovering(name).length && !topics.some(({ pattern }) => pattern.test(`apps/studio/src/features/${name}/x.ts`))), untested);
+  // A name that is no feature would silently leave its checks out.
+  assert.deepEqual([...new Set([...coverage(), ...topics].flatMap(({ features = [] }) => features))].filter(name => !features.includes(name)), []);
 });
 
 test('an occasion chooses the checks: the topics of an edit, a branch before main, or everything', async () => {

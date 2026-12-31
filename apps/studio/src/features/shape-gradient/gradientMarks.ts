@@ -1,12 +1,6 @@
 import type { CanvasMark, MarkColor } from '@taperpaint/core/canvasMarks';
-import { flat, handles, markAccent, markEdge, markSnap, type DrawMarks } from '../canvas-marks';
+import { flat, handles, markAccent, markEdge, markSnap } from '../canvas-marks';
 import type { GradientView } from './createShapeGradient';
-
-/** Has the canvas show the gradient of the selected shape; it renders nothing itself. */
-export function ShapeGradientOverlay(props: { view: GradientView | undefined; draw: DrawMarks }) {
-  props.draw('shape-gradient', () => (props.view ? gradientMarks(props.view) : []));
-  return null;
-}
 
 /** The outline of the shape and what of its gradient can be dragged. */
 export function gradientMarks({ outline, gradient, hover }: GradientView): CanvasMark[] {

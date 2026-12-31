@@ -1,3 +1,4 @@
+// Covers: perspective
 import { readFile } from 'node:fs/promises';
 import { PNG } from 'pngjs';
 import { expect, test, type PaintPage } from './support/fixtures';

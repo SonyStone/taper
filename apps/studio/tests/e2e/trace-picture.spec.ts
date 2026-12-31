@@ -1,3 +1,4 @@
+// Covers: trace
 import { expect, test, type PaintPage } from './support/fixtures';
 
 test('a picture turns into shapes on a layer of their own, which stands in for it', async ({ paint }) => {

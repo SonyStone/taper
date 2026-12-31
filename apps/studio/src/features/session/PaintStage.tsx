@@ -1,10 +1,11 @@
 import { panCamera, screenToWorld, worldToScreen } from '@taperpaint/core/camera';
 import type { JSX } from '@solidjs/web';
-import { Show, untrack } from 'solid-js';
+import { For, Show, untrack } from 'solid-js';
 import { placesShapes } from '../../shared/paintTools';
 import { placeAtBottom } from '../../shared/ui/placeBeside';
 import { BrushAdjustHud } from '../brush';
 import { BrushCursor, CanvasDebug, PaintCanvas } from '../canvas';
+import type { DrawMarks } from '../canvas-marks';
 import { ColorPickerLoupe } from '../color';
 import { PointerIndicator } from '../developer';
 import { FrameGuides } from '../frames';
@@ -14,14 +15,6 @@ import { PalmRejectionDebug } from '../palm-rejection';
 import { PerformancePanel } from '../performance';
 import { QuickShapeHint } from '../quickshape';
 import { selectionClipPath } from '../selection';
-import { LineWidthOverlay } from '../line-width';
-import { CleanBar, PenBar, PenOverlay } from '../pen';
-import { PencilOverlay } from '../pencil';
-import { BendOverlay } from '../bend';
-import { TwoLinesOverlay } from '../two-lines';
-import { AreasOverlay } from '../areas';
-import { ReshapeOverlay } from '../reshape';
-import { ShapeGradientOverlay } from '../shape-gradient';
 import { ShapeOverlay } from '../shapes';
 import { SymmetryGuide } from '../symmetry';
 import { TextOverlay } from '../text';
@@ -151,7 +144,7 @@ export function StageOverlays(props: {
   const session = untrack(() => props.session);
   const { camera, transform, selection, localUndo, marks } = session.canvas;
   const { size } = session.host;
-  const { areas, bend, current: brush, colorPicker, gradient, lineWidth, mixer, pen, pencil, quickShape, reshape, shapeGradient, shapes, text, twoLines } = session.tools;
+  const { current: brush, colorPicker, gradient, mixer, quickShape, shapeModes, shapes, text } = session.tools;
   const toScreen = (point: { x: number; y: number }) => worldToScreen(point, camera.camera(), size());
   const toDocument = (point: { x: number; y: number }) => screenToWorld(point, camera.current(), size());
   /** What the bar of the text tool leaves free. */
@@ -246,7 +239,7 @@ export function StageOverlays(props: {
       <Show when={placesShapes(session.tools.tool()) && !transform.active()}>
         <ShapeOverlay
           // With the text tool a shape is there to be written on, and its handles would be in the way.
-          shape={text.view() || text.lineOffer() === 'write' || bend.view() || twoLines.view() || pen.works() || pencil.view() || lineWidth.works() || reshape.view() || shapeGradient.works() || areas.view() ? undefined : shapes.framed()}
+          shape={text.view() || text.lineOffer() === 'write' || shapeModes.some((mode) => mode.holdsHandles()) ? undefined : shapes.framed()}
           members={shapes.chosen()}
           box={shapes.box()}
           guides={shapes.guides()}
@@ -257,52 +250,10 @@ export function StageOverlays(props: {
           onDrag={shapes.dragHandle}
           draw={marks}
         />
-        <TwoLinesOverlay view={twoLines.view()} draw={marks} />
-        <BendOverlay view={bend.view()} draw={marks} />
-        <ReshapeOverlay view={reshape.view()} draw={marks} />
-        <AreasOverlay view={areas.view()} draw={marks} />
-        <ShapeGradientOverlay view={shapeGradient.view()} draw={marks} />
-        <LineWidthOverlay view={lineWidth.view()} draw={marks} />
-        <PencilOverlay view={pencil.view()} draw={marks} />
-        <PenOverlay view={pen.view()} scale={camera.camera().zoom} draw={marks} />
-        <Show when={pen.picked()}>
-          {(picked) => (
-            <PenBar
-              picked={picked()}
-              slides={pen.slides()}
-              comb={shapes.settings().comb}
-              toScreen={toScreen}
-              area={writingArea()}
-              onKind={(kind) => dispatch('pen.setKind', { kind })}
-              onSlides={(on) => dispatch('pen.setSlides', { on })}
-              onComb={(comb) => dispatch('shape.configure', { comb })}
-              onCorner={(patch, keep) => {
-                if (keep) {
-                  dispatch('pen.setCorner', patch);
-                } else if (patch) {
-                  pen.corner(patch, false);
-                } else {
-                  void pen.revert();
-                }
-              }}
-              onClean={() => dispatch('pen.clean')}
-              onRemove={() => dispatch('pen.delete')}
-            />
-          )}
-        </Show>
-        <Show when={pen.cleaning()}>
-          {(cleaning) => (
-            <CleanBar
-              cleaning={cleaning()}
-              toScreen={toScreen}
-              area={writingArea()}
-              onStrength={(strength) => pen.setCleaning(strength)}
-              onBrush={(on) => dispatch('pen.setCleanBrush', { on })}
-              onKeep={() => dispatch('pen.finish')}
-              onDrop={() => dispatch('pen.release')}
-            />
-          )}
-        </Show>
+        <ShapeModeMarks modes={shapeModes} scale={camera.camera().zoom} draw={marks} />
+        <For each={shapeModes}>
+          {(mode) => <mode.Overlay area={writingArea()} toScreen={toScreen} dispatch={dispatch} />}
+        </For>
         <TextOverlay
           view={text.view()}
           target={text.target()}
@@ -320,6 +271,12 @@ export function StageOverlays(props: {
       <Show when={quickShape.hint()}>{(hint) => <QuickShapeHint hint={hint()} />}</Show>
     </>
   );
+}
+
+/** Has the canvas show the marks of the modes of the shape tool; it renders nothing itself. */
+function ShapeModeMarks(props: { modes: PaintSession['tools']['shapeModes']; scale: number; draw: DrawMarks }) {
+  props.draw('shape-modes', () => props.modes.flatMap((mode) => mode.marks(props.scale)));
+  return null;
 }
 
 /**

@@ -3,8 +3,8 @@ import { modalEditPolicy, type ActiveModal, type ModalOperation } from '@taperpa
 import { errorMessage } from '@taperpaint/solid-gpu/errors';
 import { createSignal, getOwner, onCleanup, untrack } from 'solid-js';
 import { z } from 'zod';
-import type { AnyOperator } from './defineOperator';
-import { OperatorUnavailable } from './operatorSettlement';
+import type { AnyOperator } from '../../shared/operators/defineOperator';
+import { OperatorUnavailable } from '../../shared/operators/operatorSettlement';
 
 /** Where a dispatch originated, for trace logs and observers. */
 export type OperatorSource = 'shortcut' | 'part' | 'menu' | 'debug' | 'session' | (string & {});

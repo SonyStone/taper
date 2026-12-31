@@ -45,5 +45,5 @@ export function createCanvasMarks(options: {
 export type DrawMarks = (part: MarkPart, marks: Accessor<readonly CanvasMark[]>) => void;
 
 /** Everything that draws marks, from the lowest to what lies over all others. */
-const markParts = ['frames', 'perspective', 'symmetry', 'frame-handles', 'perspective-points', 'local-undo', 'shape', 'pen', 'pencil', 'line-width', 'reshape', 'bend', 'two-lines', 'shape-gradient', 'areas', 'text', 'transform'] as const;
+const markParts = ['frames', 'perspective', 'symmetry', 'frame-handles', 'perspective-points', 'local-undo', 'shape', 'shape-modes', 'text', 'transform'] as const;
 export type MarkPart = (typeof markParts)[number];

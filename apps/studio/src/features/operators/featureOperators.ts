@@ -7,7 +7,7 @@ import type { createFrames } from '../frames';
 import { perspectiveSchema, type createPerspective } from '../perspective';
 import { propertyOperations, type PaintPropertyOwners } from '../properties';
 import type { createSymmetry } from '../symmetry';
-import { defineDocumentOperator, defineLocalOperator, type OperationHost, type AnyOperator } from './defineOperator';
+import { defineDocumentOperator, defineLocalOperator, type OperationHost, type AnyOperator } from '../../shared/operators/defineOperator';
 
 /** Dependencies of the feature commands, shared by editor and catalogue hosts. */
 export type FeatureOperatorContext = OperationHost & Pick<PaintPropertyOwners, 'camera' | 'symmetry' | 'canUpdateSymmetry'> & {

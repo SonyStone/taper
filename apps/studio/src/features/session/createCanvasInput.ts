@@ -45,14 +45,9 @@ import type { SessionTools } from './createSessionTools';
  * 9. `fill` — Active fill tool claims non-Alt pen/mouse contacts for bucket fills.
  * 10. `gradient` — Active gradient tool claims non-Alt pen/mouse contacts for gradient drags.
  * 11. `text` — Active text tool, or text being written with the shape tool, claims non-Alt pen/mouse contacts to write.
- * 12. `parallel` — An outline that shows beside shapes claims non-Alt pen/mouse contacts, which lead it.
- *     So do a grid that bends shapes, `bend`, for its points, and `two-lines` for the lines that put shapes in place.
- * 13. `pen` — The pen of the shape tool claims non-Alt pen/mouse contacts to place, pick and move points.
- * 14. `pencil` — The pencil of the shape tool claims non-Alt pen/mouse contacts to draw and cut lines.
- * 15. `line-width` — The widths of the shape tool claim non-Alt pen/mouse contacts to change a line's width.
- * 16. `reshape` — The reshaping of the shape tool claims non-Alt pen/mouse contacts to push outlines.
- * 17. `areas` — The areas of the shape tool claim non-Alt pen/mouse contacts to fill, join and cut what lies between outlines.
- * 18. `shape` — Active shape tool claims non-Alt pen/mouse contacts to draw, select and move shapes.
+ * 12. The modes of the shape tool, such as its pen or a grid that bends shapes, claim non-Alt pen/mouse contacts while they
+ *     are on, in the order of `shapeModes`.
+ * 13. `shape` — Active shape tool claims non-Alt pen/mouse contacts to draw, select and move shapes.
  *
  * Unmatched contacts fall through in `attachInput` to selection gestures (when `lasso` is active), touch navigation,
  * or standard brush/eraser painting. Brush drag-adjustment (`adjust`) runs ahead of `canvasAction` inside `attachInput`.
@@ -69,18 +64,10 @@ export function createSessionCanvasRouter(actions: {
   fill: CanvasAction;
   gradient: CanvasAction;
   text: CanvasAction;
-  twoLines: CanvasAction;
-  bend: CanvasAction;
-  parallel: CanvasAction;
-  pen: CanvasAction;
-  pencil: CanvasAction;
-  lineWidth: CanvasAction;
-  shapeGradient: CanvasAction;
-  reshape: CanvasAction;
-  areas: CanvasAction;
+  shapeModes: readonly { id: string; canvasAction: CanvasAction }[];
   shape: CanvasAction;
 }, active: () => ReadonlySet<ActiveModal>) {
-  const routes: readonly CanvasInteractionRoute<SessionCanvasRouteId>[] = [
+  const routes: readonly CanvasInteractionRoute[] = [
     {
       id: 'contents',
       priority: 'contents and files that are being opened hold every contact that would change a drawing',
@@ -136,51 +123,11 @@ export function createSessionCanvasRouter(actions: {
       priority: 'text being written takes the contacts of the shape tool, which would move it',
       action: admitted(actions.text, { modal: 'edit' })
     },
-    {
-      id: 'two-lines',
-      priority: 'the lines that put shapes in place are drawn where the tool would move the shapes',
-      action: admitted(actions.twoLines, { modal: 'edit' })
-    },
-    {
-      id: 'bend',
-      priority: 'a grid over shapes is dragged by its points until the bend is kept or dropped',
-      action: admitted(actions.bend, { modal: 'edit' })
-    },
-    {
-      id: 'parallel',
-      priority: 'an outline beside shapes is led by drags until it is kept or dropped',
-      action: admitted(actions.parallel, { modal: 'edit' })
-    },
-    {
-      id: 'pen',
-      priority: 'the pen of the shape tool works on points where the tool would move and draw shapes',
-      action: admitted(actions.pen, { modal: 'edit' })
-    },
-    {
-      id: 'pencil',
-      priority: 'the pencil of the shape tool draws and cuts lines where the tool would move and draw shapes',
-      action: admitted(actions.pencil, { modal: 'edit' })
-    },
-    {
-      id: 'areas',
-      priority: 'the areas of the shape tool take what lies between outlines where the tool would move and draw shapes',
-      action: admitted(actions.areas, { modal: 'edit' })
-    },
-    {
-      id: 'line-width',
-      priority: 'the widths of the shape tool change lines where the tool would move and draw shapes',
-      action: admitted(actions.lineWidth, { modal: 'edit' })
-    },
-    {
-      id: 'reshape',
-      priority: 'the reshaping of the shape tool pushes outlines where the tool would move and draw shapes',
-      action: admitted(actions.reshape, { modal: 'edit' })
-    },
-    {
-      id: 'shape-gradient',
-      priority: 'the gradients of the shape tool paint shapes where the tool would move and draw them',
-      action: admitted(actions.shapeGradient, { modal: 'edit' })
-    },
+    ...actions.shapeModes.map(({ id, canvasAction }) => ({
+      id,
+      priority: 'a mode of the shape tool works where the tool would move and draw shapes',
+      action: admitted(canvasAction, { modal: 'edit' })
+    })),
     {
       id: 'shape',
       priority: 'shape drags and taps claim non-Alt pen/mouse contacts while the shape tool is active',
@@ -198,30 +145,6 @@ export function createSessionCanvasRouter(actions: {
   }
 }
 
-/** Named canvas interaction routes handled by {@link createSessionCanvasRouter}. */
-export type SessionCanvasRouteId =
-  | 'contents'
-  | 'color-picker'
-  | 'layer-picker'
-  | 'transform'
-  | 'trace'
-  | 'hidden-layer'
-  | 'mixer'
-  | 'local-undo'
-  | 'fill'
-  | 'gradient'
-  | 'text'
-  | 'two-lines'
-  | 'bend'
-  | 'parallel'
-  | 'pen'
-  | 'pencil'
-  | 'line-width'
-  | 'reshape'
-  | 'shape-gradient'
-  | 'areas'
-  | 'shape';
-
 /**
  * Builds the `canvasInput` factory for `PaintStage` / `PaintCanvas`, applying developer latency switches, device
  * pressure calibration, the declarative interaction router, and default two-/three-finger undo/redo touch gestures.
@@ -237,7 +160,7 @@ export function createCanvasInput(options: {
   localUndo: Pick<LocalUndo, 'canvasAction'>;
   toolset: Pick<
     SessionTools,
-    'uploads' | 'colorPicker' | 'layerPicker' | 'hiddenLayer' | 'mixer' | 'fill' | 'gradient' | 'shapes' | 'trace' | 'twoLines' | 'bend' | 'parallel' | 'pen' | 'pencil' | 'lineWidth' | 'reshape' | 'shapeGradient' | 'areas' | 'text' | 'brushAdjust' | 'quickShape'
+    'uploads' | 'colorPicker' | 'layerPicker' | 'hiddenLayer' | 'mixer' | 'fill' | 'gradient' | 'shapes' | 'trace' | 'shapeModes' | 'text' | 'brushAdjust' | 'quickShape'
   >;
   guards: Pick<DeviceGuards, 'warmup' | 'inkTrail'>;
   developer: Pick<ReturnType<typeof createDeveloperSettings>, 'showPenCursor' | 'markRawReceived' | 'predictStrokes'>;
@@ -330,15 +253,7 @@ export function createCanvasInput(options: {
         fill: toolset.fill.canvasAction,
         gradient: toolset.gradient.canvasAction,
         text: toolset.text.canvasAction,
-        twoLines: toolset.twoLines.canvasAction,
-        bend: toolset.bend.canvasAction,
-        parallel: toolset.parallel.canvasAction,
-        pen: toolset.pen.canvasAction,
-        pencil: toolset.pencil.canvasAction,
-        lineWidth: toolset.lineWidth.canvasAction,
-        shapeGradient: toolset.shapeGradient.canvasAction,
-        reshape: toolset.reshape.canvasAction,
-        areas: toolset.areas.canvasAction,
+        shapeModes: toolset.shapeModes,
         shape: toolset.shapes.canvasAction
       }, editGate.active),
       adjust: toolset.brushAdjust.adjust,

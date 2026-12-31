@@ -1,3 +1,4 @@
+// Covers: shapes
 import { expect, test, type PaintPage } from './support/fixtures';
 
 test('letters and lines become paths that look the same, each in one undo step', async ({ paint }) => {

@@ -1,3 +1,4 @@
+// Covers: shape-gradient, shapes
 import { expect, test, type PaintPage } from './support/fixtures';
 
 test('a drag over a shape paints it with a gradient that goes along with it, and its colors are changed on the canvas', async ({ paint }) => {

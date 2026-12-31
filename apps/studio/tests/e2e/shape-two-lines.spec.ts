@@ -1,3 +1,4 @@
+// Covers: shapes, two-lines
 import { expect, test, type PaintPage } from './support/fixtures';
 
 test('a shape is put on the side of another one by two lines that snap to both, in one undo step', async ({ paint }) => {

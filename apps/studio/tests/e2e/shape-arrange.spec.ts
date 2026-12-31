@@ -1,3 +1,4 @@
+// Covers: shapes
 import { expect, test, type PaintPage } from './support/fixtures';
 
 test('a shape goes under another one on the canvas and in the pixels, and back with undo', async ({ paint }) => {

@@ -262,22 +262,6 @@ export function createTestServices() {
     strokeBrushes: { use: vi.fn() },
     lineArt: { canMake: () => false, make: vi.fn(), find: () => undefined, use: vi.fn(), remove: vi.fn() },
     trace: { view: () => undefined, canStart: () => false, start: vi.fn(), update: vi.fn(), finish: vi.fn(), release: vi.fn() },
-    twoLines: { view: () => undefined, start: vi.fn(), setKeepsSize: vi.fn(), back: vi.fn(), release: vi.fn() },
-    bend: { view: () => undefined, start: vi.fn(), setGrid: vi.fn(), finish: vi.fn(), release: vi.fn() },
-    parallel: { view: () => undefined, start: vi.fn(), update: vi.fn(), finish: vi.fn(), release: vi.fn() },
-    pencil: { setCuts: vi.fn() },
-    reshape: { setKind: vi.fn() },
-    shapeGradient: {
-      works: () => false, kind: () => undefined, picked: () => undefined, canRemove: () => false, setPart: vi.fn(), setKind: vi.fn(),
-      reverse: vi.fn(), setStop: vi.fn(), remove: vi.fn(), release: vi.fn()
-    },
-    lineWidth: {
-      works: () => false, picked: () => undefined, setOneSided: vi.fn(), setWidth: vi.fn(), remove: vi.fn(), release: vi.fn(), shape: vi.fn()
-    },
-    pen: {
-      view: () => undefined, picked: () => undefined, drawing: () => false, cleaning: () => undefined,
-      setKind: vi.fn(), setSlides: vi.fn(), corner: vi.fn(), remove: vi.fn(), clean: vi.fn(), setCleanBrush: vi.fn(), finish: vi.fn(), release: vi.fn()
-    },
     text: { style: vi.fn(), line: () => undefined, setLine: vi.fn(), leaveLine: vi.fn(), lineOffer: () => undefined, takeLine: vi.fn() },
     runEdit: vi.fn(async () => ({ status: 'committed' as const })),
     textFiles: { place: vi.fn() },

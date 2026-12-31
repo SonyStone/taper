@@ -18,7 +18,7 @@ Run the checks an occasion asks for. Add `--list` to see them first.
 
 After changing rendering, also run its GPU verification by name: `pnpm --filter @taperpaint/studio test:browser layer-masks`. Do not edit files while browser tests run: the dev server reloads the page under them.
 
-- Give new code its topic in `apps/studio/scripts/verify-topics.mjs`. A browser test that searches at random, takes minutes or covers developer tools belongs to the `extended` project of `playwright.config.ts`.
+- Begin a browser test with `// Covers: ` and the features it covers, by their folders in `apps/studio/src/features`. Give other new code its topic in `apps/studio/scripts/verify-topics.mjs`. A browser test that searches at random, takes minutes or covers developer tools belongs to the `extended` project of `playwright.config.ts`.
 - Test behavior a user or caller relies on. Find a layer by its exact name, and count what the test is about: folders and frames are nodes too.
 - Prefer a unit test. Add a browser test for what needs the page, and a GPU verification for what needs the device.
 - A check must fail when what it guards breaks. Do not add measurements that assert nothing; guard speed through a cause that can be counted, such as tiles drawn.
@@ -36,6 +36,13 @@ After changing rendering, also run its GPU verification by name: `pnpm --filter 
 ## Package boundaries
 
 Keep the drawing engine and reusable packages independent of Studio. Compose features in the app and consume packages through their public exports. A brush preview should work without loading the editor.
+
+## Adding features
+
+Say everything about a feature in its own folder, and keep one line for it in the list that the rest reads. Do not name it in shared code.
+
+- What the shape tool does: `defineShapeMode`, listed in `features/shape-modes`.
+- What a saved drawing holds that older builds do not know: a named entry of `drawingParts` in `packages/paint-core/src/drawingFormat.ts`. Do not raise a format version.
 
 ## PSD and ABR
 

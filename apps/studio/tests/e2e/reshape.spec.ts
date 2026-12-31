@@ -1,3 +1,4 @@
+// Covers: pencil, reshape, shapes
 import { expect, test, type PaintPage } from './support/fixtures';
 
 test('the outline of a circle is pushed out and in by hand, each push a step of its own', async ({ paint }) => {

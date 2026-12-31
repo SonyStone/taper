@@ -1,13 +1,7 @@
 import type { Point } from '@taperpaint/core/camera';
 import type { CanvasMark } from '@taperpaint/core/canvasMarks';
-import { flat, handles, markSnap, type DrawMarks } from '../canvas-marks';
+import { flat, handles, markSnap } from '../canvas-marks';
 import type { PencilView } from './createPencil';
-
-/** Has the canvas show where the pencil goes on, closes and cuts; it renders nothing itself. */
-export function PencilOverlay(props: { view: PencilView | undefined; draw: DrawMarks }) {
-  props.draw('pencil', () => (props.view ? pencilMarks(props.view) : []));
-  return null;
-}
 
 /** What the pencil shows over the drawing. */
 export function pencilMarks({ ends, goesOn, closing, sweep }: PencilView): CanvasMark[] {

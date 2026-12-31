@@ -11,6 +11,7 @@ import { alignedAtLeast, alignments, orderSteps, type Alignment, type OrderStep 
 import { outlinedParts, type Outlined } from './outlineShapes';
 import { combinations, type Combination } from './combineShapes';
 import { LineStyle } from './LineStyle';
+import type { ShapeMode } from './shapeMode';
 import { maxLineWidth, shapeKinds, type ShapeLook, type ShapeSettings, type ShapeStyle } from './createShapes';
 import styles from './Shapes.module.css';
 
@@ -49,6 +50,10 @@ export function ShapeBar(props: {
   canMakeDrawing: boolean;
   /** Resolves to what it is called, or to nothing where that failed. */
   onMakeDrawing: () => Promise<string | undefined>;
+  /** The modes of the shape tool, which are chosen and begun here. */
+  modes: readonly Pick<ShapeMode, 'choice' | 'start' | 'forStrokes'>[];
+  /** Begins a mode with its command. */
+  onStart: (operator: string) => void;
   onSeveral: (on: boolean) => void;
   onCombine: (how: Combination) => void;
   /** Whether the selected shapes have others of their layer to go over or under. */
@@ -59,18 +64,12 @@ export function ShapeBar(props: {
   turned: boolean;
   canTurn: () => boolean;
   onTurn: () => void;
-  /** Puts the selected shapes in place by two lines. */
-  onTwoLines: () => void;
   /** Whether shapes snap to others. */
   snaps: boolean;
   onSnaps: (on: boolean) => void;
   /** Whether the selected shapes have letters or lines to make paths of. */
   canOutline: (what: Outlined) => boolean;
   onOutline: (what: Outlined) => void;
-  /** Shows an outline beside the selected shapes, in place of this bar. */
-  onParallel: () => void;
-  /** Bends the selected shapes by a grid; that of strokes would have to paint them again and again. */
-  onBend: () => void;
   onDuplicate: () => void;
   onRemove: () => void;
   children?: JSX.Element;
@@ -83,23 +82,31 @@ export function ShapeBar(props: {
   /** The shape a drag draws, or drew last. */
   const drawn = createMemo<DrawnKind>((before) => drawnKinds.find((kind) => kind === props.kind) ?? before ?? 'rect');
 
+  /** What else a drag does, in the order of `shapeKinds`. */
+  const choices = () => [
+    { kind: 'select', ...kinds.select, forStrokes: true } as const,
+    ...props.modes.flatMap(({ choice, forStrokes }) => (choice ? [{ ...choice, forStrokes }] : []))
+  ].sort((a, b) => shapeKinds.indexOf(a.kind) - shapeKinds.indexOf(b.kind));
+  const starts = (arranges: boolean) => props.modes.flatMap(({ start, forStrokes }) =>
+    (start && !!start.arranges === arranges && (forStrokes || !props.look.strokes) ? [start] : []));
+
   /** Colors of a gradient have an opacity of their own, which is easily taken for that of the shape. */
   const shades = () => props.kind === 'gradient';
 
   return (
     <FloatingBar ref={props.ref} label={props.label ?? 'Shapes'} wrap placement={placeAtBottom(props.area)}>
       <Show when={props.kind !== undefined}>
-        <For each={shapeKinds.filter((kind) => !drawnKinds.some((drawn) => drawn === kind))}>
-          {(kind) => (
+        <For each={choices()}>
+          {({ kind, label, title, icon, forStrokes }) => (
             <button
               type="button"
-              aria-label={kinds[kind].label}
-              title={kinds[kind].title}
+              aria-label={label}
+              title={title}
               aria-pressed={props.kind === kind ? 'true' : 'false'}
-              disabled={(kind === 'gradient' || kind === 'areas') && props.look.strokes}
+              disabled={!forStrokes && props.look.strokes}
               onClick={() => props.onKind(kind)}
             >
-              <SketchIcon name={kinds[kind].icon} size={20} />
+              <SketchIcon name={icon} size={20} />
             </button>
           )}
         </For>
@@ -316,27 +323,30 @@ export function ShapeBar(props: {
                   )}
                 </For>
               </Show>
-              <FlyoutItem
-                icon="twoLines"
-                label="Place by two lines"
-                onClick={() => {
-                  props.onTwoLines();
-                  close();
-                }}
-              />
+              <For each={starts(true)}>
+                {({ operator, label, icon }) => (
+                  <FlyoutItem
+                    icon={icon}
+                    label={label}
+                    onClick={() => {
+                      props.onStart(operator);
+                      close();
+                    }}
+                  />
+                )}
+              </For>
               <FlyoutItem icon="boxTurned" label="Box along the shape" switches checked={props.turned} disabled={!props.canTurn()} onClick={() => props.onTurn()} />
               <FlyoutItem icon="snap" label="Snap to others" switches checked={props.snaps} onClick={() => props.onSnaps(!props.snaps)} />
             </>
           )}
         </Flyout>
-        <button type="button" aria-label="Parallel outline" title="Parallel outline: a line around the shape, inside of it or beside a line" onClick={() => props.onParallel()}>
-          <SketchIcon name="parallel" size={20} />
-        </button>
-        <Show when={!props.look.strokes}>
-          <button type="button" aria-label="Bend" title="Bend the selected shapes together by a grid of points" onClick={() => props.onBend()}>
-            <SketchIcon name="warp" size={20} />
-          </button>
-        </Show>
+        <For each={starts(false)}>
+          {({ operator, label, title, icon }) => (
+            <button type="button" aria-label={label} title={title} onClick={() => props.onStart(operator)}>
+              <SketchIcon name={icon} size={20} />
+            </button>
+          )}
+        </For>
         <button type="button" aria-label="Duplicate the shape" title="Duplicate" onClick={() => props.onDuplicate()}>
           <SketchIcon name="copy" size={20} />
         </button>
@@ -470,14 +480,8 @@ const paths: Record<Outlined, { label: string; shortcut?: string; icon: SketchIc
 const drawnKinds = ['rect', 'ellipse', 'line'] as const satisfies readonly ShapeSettings['kind'][];
 type DrawnKind = (typeof drawnKinds)[number];
 
-const kinds: Record<ShapeSettings['kind'], { label: string; title: string; icon: SketchIconName }> = {
+const kinds: Record<'select' | DrawnKind, { label: string; title: string; icon: SketchIconName }> = {
   select: { label: 'Select shapes', title: 'Select: press a shape to move it, drag beside shapes to select those in a box', icon: 'select' },
-  pen: { label: 'Pen', title: 'Pen: draw point by point, or change the points of the selected shape · P', icon: 'penCurve' },
-  pencil: { label: 'Pencil', title: 'Pencil: draw a line by hand, which becomes a clean one · N', icon: 'pencil' },
-  width: { label: 'Line widths', title: 'Line widths: drag away from the line to make it wider there · Shift+W', icon: 'widthLine' },
-  reshape: { label: 'Reshape', title: 'Reshape: push, twirl, smooth or thicken the outline of a shape with a brush · R', icon: 'reshape' },
-  gradient: { label: 'Gradient', title: 'Gradient: drag over a shape to paint it with colors that run into each other · Shift+G', icon: 'gradientHandles' },
-  areas: { label: 'Areas', title: 'Areas: fill what lies between lines, and join or cut parts of shapes · K', icon: 'areas' },
   rect: { label: 'Rectangle', title: 'Rectangle: drag to draw, Shift for a square', icon: 'shapeRect' },
   ellipse: { label: 'Ellipse', title: 'Ellipse: drag to draw, Shift for a circle', icon: 'shapeEllipse' },
   line: { label: 'Line', title: 'Line: drag to draw, Shift for straight ones', icon: 'shapeLine' }

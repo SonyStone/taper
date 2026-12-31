@@ -3,6 +3,7 @@ import { editable, keyboardFocused } from '@taperpaint/core/input';
 import { createEventListener } from '@solid-primitives/event-listener';
 import { untrack } from 'solid-js';
 import { menuPopoverOpen } from '../../shared/ui/menuPopoverOpen';
+import { shapeModes } from '../shape-modes';
 import type { ToolLoan } from '../tool-loan';
 import type { OperatorDispatcher } from './createOperatorRegistry';
 
@@ -109,28 +110,9 @@ export const paintKeymap: readonly ShortcutBinding[] = [
     requireEnabled: true
   },
   { match: ({ event }) => event.key === 'Enter', operator: 'trace.finish', requireEnabled: true },
-  { match: ({ event }) => event.key === 'Enter', operator: 'bend.finish', requireEnabled: true },
-  { match: ({ event }) => event.key === 'Enter', operator: 'parallel.finish', requireEnabled: true },
-  { match: ({ event }) => event.key === 'Enter', operator: 'pen.finish', requireEnabled: true },
+  ...shapeModeKeys('enter', ({ event }) => event.key === 'Enter'),
   { match: ({ event }) => event.key === 'Enter', operator: 'session.confirm' },
-  {
-    match: ({ key }) => key === 'delete' || key === 'backspace',
-    operator: 'shapeGradient.delete',
-    preventDefault: true,
-    requireEnabled: true
-  },
-  {
-    match: ({ key }) => key === 'delete' || key === 'backspace',
-    operator: 'width.delete',
-    preventDefault: true,
-    requireEnabled: true
-  },
-  {
-    match: ({ key }) => key === 'delete' || key === 'backspace',
-    operator: 'pen.delete',
-    preventDefault: true,
-    requireEnabled: true
-  },
+  ...shapeModeKeys('delete', ({ key }) => key === 'delete' || key === 'backspace'),
   {
     match: ({ key }) => key === 'delete' || key === 'backspace',
     operator: 'shape.delete',
@@ -173,22 +155,20 @@ export const paintKeymap: readonly ShortcutBinding[] = [
     preventDefault: true
   },
   { match: ({ modifier, key }) => modifier && key === '0', operator: 'camera.resetZoom', preventDefault: true },
+  // Not lent: a path is more than one stroke. Those with Shift go before the tools on the same letters.
+  ...shapeModes.flatMap(({ choice }): ShortcutBinding[] => (choice?.key ? [{
+    match: ({ plain, event, key }) => plain && (event.shiftKey || !choice.key!.shift) && key === choice.key!.letter,
+    operator: choice.operator
+  }] : [])),
   { match: ({ plain, key }) => plain && key === 'b', operator: 'tool.choose', params: { tool: 'brush' }, lends: true },
   { match: ({ plain, key }) => plain && key === 'e', operator: 'tool.choose', params: { tool: 'eraser' }, lends: true },
   { match: ({ plain, key }) => plain && key === 'l', operator: 'tool.choose', params: { tool: 'lasso' }, lends: true },
-  { match: ({ plain, event, key }) => plain && event.shiftKey && key === 'g', operator: 'tool.chooseShapeGradient' },
   { match: ({ plain, key }) => plain && key === 'g', operator: 'tool.choose', params: { tool: 'fill' }, lends: true },
   { match: ({ plain, key }) => plain && key === 'u', operator: 'tool.choose', params: { tool: 'shape' }, lends: true },
-  // Nor lent: a path is more than one stroke.
-  { match: ({ plain, key }) => plain && key === 'p', operator: 'tool.choosePen' },
-  { match: ({ plain, key }) => plain && key === 'n', operator: 'tool.choosePencil' },
-  { match: ({ plain, key }) => plain && key === 'r', operator: 'tool.chooseReshape' },
-  { match: ({ plain, key }) => plain && key === 'k', operator: 'tool.chooseAreas' },
   // Not lent for as long as it is held: writing takes the keys.
   { match: ({ plain, key }) => plain && key === 't', operator: 'tool.choose', params: { tool: 'text' } },
   // Y is Photoshop's History Brush, the nearest relative of the local undo.
   { match: ({ plain, key }) => plain && key === 'y', operator: 'tool.choose', params: { tool: 'local-undo' } },
-  { match: ({ plain, event, key }) => plain && event.shiftKey && key === 'w', operator: 'tool.chooseWidths' },
   { match: ({ plain, key }) => plain && key === 'w', operator: 'tool.chooseWand', lends: true },
   { match: ({ plain, event, key }) => plain && !event.repeat && event.shiftKey && key === 'x', operator: 'color.back' },
   { match: ({ plain, event, key }) => plain && !event.repeat && key === 'x', operator: 'color.swap' },
@@ -209,12 +189,7 @@ export const paintKeymap: readonly ShortcutBinding[] = [
   // As Clip Studio's transparent color.
   { match: ({ plain, event, key }) => plain && !event.repeat && key === 'c', operator: 'color.setClear', lends: true },
   { match: ({ event }) => event.key === 'Escape', operator: 'trace.release', requireEnabled: true },
-  { match: ({ event }) => event.key === 'Escape', operator: 'twoLines.back', requireEnabled: true },
-  { match: ({ event }) => event.key === 'Escape', operator: 'bend.release', requireEnabled: true },
-  { match: ({ event }) => event.key === 'Escape', operator: 'parallel.release', requireEnabled: true },
-  { match: ({ event }) => event.key === 'Escape', operator: 'shapeGradient.release', requireEnabled: true },
-  { match: ({ event }) => event.key === 'Escape', operator: 'width.release', requireEnabled: true },
-  { match: ({ event }) => event.key === 'Escape', operator: 'pen.release', requireEnabled: true },
+  ...shapeModeKeys('escape', ({ event }) => event.key === 'Escape'),
   { match: ({ event }) => event.key === 'Escape', operator: 'shape.deselect', requireEnabled: true },
   { match: ({ event }) => event.key === 'Escape', operator: 'session.cancel' },
   // As in Illustrator: the selected shapes past the next one, or with Shift past all.
@@ -228,6 +203,11 @@ export const paintKeymap: readonly ShortcutBinding[] = [
   { match: ({ plain, key }) => plain && key === '[', operator: 'brush.scaleSize', params: { factor: 0.8 } },
   { match: ({ plain, key }) => plain && key === ']', operator: 'brush.scaleSize', params: { factor: 1.25 } }
 ];
+
+/** What `key` does in the modes of the shape tool, the first that has something to do before the others. */
+function shapeModeKeys(key: 'enter' | 'escape' | 'delete', match: ShortcutBinding['match']): ShortcutBinding[] {
+  return shapeModes.flatMap(({ keys }) => (keys[key] ? [{ match, operator: keys[key], requireEnabled: true, ...(key === 'delete' && { preventDefault: true }) }] : []));
+}
 
 /**
  * Editor keyboard shortcuts on `window`, backed by the operator dispatcher. Escape closes an open menu or panel, even

@@ -1,3 +1,4 @@
+// Covers: line-art, shapes
 import { readFile } from 'node:fs/promises';
 import { expect, test, type PaintPage } from './support/fixtures';
 

@@ -2,8 +2,8 @@ import { z } from 'zod';
 import type { createLocalUndo } from '../local-undo';
 import type { createQuickShape } from '../quickshape';
 import { maxWarpCells, warpCells, type createTransform } from '../transform';
-import { settleEdit } from './operatorSettlement';
-import { defineDocumentOperator, defineLocalOperator, type AnyOperator } from './defineOperator';
+import { settleEdit } from '../../shared/operators/operatorSettlement';
+import { defineDocumentOperator, defineLocalOperator, type AnyOperator } from '../../shared/operators/defineOperator';
 
 /** Dependencies of the preview commands, shared by editor and catalogue hosts. */
 export type PreviewOperatorContext = {

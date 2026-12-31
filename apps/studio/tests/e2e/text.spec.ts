@@ -1,3 +1,4 @@
+// Covers: shapes
 import { expect, test, type PaintPage } from './support/fixtures';
 
 /** Text is written on the canvas, stays text through a reload, and never gets lost to what is done next. */

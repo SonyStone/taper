@@ -26,19 +26,11 @@ import { createLayerPicker } from '../layers';
 import type { LocalUndo } from '../local-undo';
 import { createQuickShape } from '../quickshape';
 import type { Selection } from '../selection';
-import { createAreas, createDivider } from '../areas';
-import { createLineWidth } from '../line-width';
-import { createShapeGradient } from '../shape-gradient';
-import { createBend } from '../bend';
-import { createTwoLines } from '../two-lines';
-import { createParallel } from '../parallel';
-import { createPen } from '../pen';
-import { createPencil } from '../pencil';
 import { createTrace, openTracer, traceEdit } from '../trace';
-import { createReshape } from '../reshape';
 import { createLineArt } from '../line-art';
 import { createRefineNear, createStrokeBrushes, createStrokesAtHand, toolRefusal } from '../stroke-layers';
-import { createShapes, vectorEdit, vectorLayersOf, type VectorCommand } from '../shapes';
+import { shapeModes } from '../shape-modes';
+import { createShapes, vectorEdit, vectorLayersOf, type ShapeModeHost, type VectorCommand } from '../shapes';
 import { createFonts } from '../fonts';
 import { createText, photoshopTexts } from '../text';
 import type { Transform } from '../transform';
@@ -210,16 +202,23 @@ export function createSessionTools(options: {
     const cursor = options.cursor();
     return cursor && !engine.isDrawing() ? screenToWorld(cursor, camera.camera(), options.size()) : undefined;
   };
-  const pen = createPen({
-    active: () => tool() === 'shape' && shapes.settings().kind === 'pen',
+  const host: ShapeModeHost = {
     shapes,
+    chosen: (kind) => tool() === 'shape' && shapes.settings().kind === kind,
+    takesHold: () => host.chosen('select') && !transform.active(),
+    layers: () => vectorLayersOf(latest(engine.state)),
+    activeLayer: () => latest(engine.state).activeId,
+    colors: () => ({ foreground: brush().color, background: brush().backgroundColor ?? '#ffffff' }),
     hovered,
     toScreen: (point) => worldToScreen(point, camera.current(), options.size()),
     toDocument: (point) => screenToWorld(point, camera.current(), options.size()),
     scale: () => camera.camera().zoom,
-    comb: () => shapes.settings().comb,
-    canEdit: options.canStartEdit
-  });
+    latestScale: () => camera.current().zoom,
+    canEdit: options.canStartEdit,
+    commit: options.changeShapes,
+    onError: options.onError
+  };
+  const openModes = shapeModes.map((mode) => mode.open(host));
 
   createRefineNear({
     refining: () => engine.refining() !== undefined,
@@ -232,30 +231,9 @@ export function createSessionTools(options: {
 
   createStrokesAtHand({
     layer: () => (shapes.active() ? vectorLayersOf(latest(engine.state)).find(({ id }) => id === latest(engine.state).activeId) : undefined),
-    chosen: () => (pen.works() ? pen.atHand() : shapes.chosen()),
+    chosen: () => openModes.map((mode) => mode.atHand()).find((shapes) => shapes) ?? shapes.chosen(),
     ready: engine.ready,
     send: (command) => void engine.send(command)
-  });
-
-  const twoLines = createTwoLines({
-    active: () => tool() === 'shape' && shapes.settings().kind === 'select' && !transform.active(),
-    shapes,
-    scale: () => camera.current().zoom,
-    canEdit: options.canStartEdit
-  });
-
-  const bend = createBend({
-    active: () => tool() === 'shape' && shapes.settings().kind === 'select' && !transform.active(),
-    shapes,
-    scale: () => camera.current().zoom,
-    canEdit: options.canStartEdit
-  });
-
-  const parallel = createParallel({
-    active: () => tool() === 'shape' && shapes.settings().kind === 'select' && !transform.active(),
-    shapes,
-    colors: () => ({ foreground: brush().color, background: brush().backgroundColor ?? '#ffffff' }),
-    scale: () => camera.current().zoom
   });
 
   const trace = createTrace({
@@ -263,56 +241,6 @@ export function createSessionTools(options: {
     send: (command, requestId) => options.runEdit(traceEdit.command(command), requestId),
     open: openTracer,
     drawing: () => engine.state().layerRevision,
-    onError: options.onError
-  });
-
-  const pencil = createPencil({
-    active: () => tool() === 'shape' && shapes.settings().kind === 'pencil',
-    shapes,
-    layers: () => vectorLayersOf(latest(engine.state)),
-    activeLayer: () => latest(engine.state).activeId,
-    hovered,
-    scale: () => camera.camera().zoom,
-    canEdit: options.canStartEdit
-  });
-
-  const lineWidth = createLineWidth({
-    active: () => tool() === 'shape' && shapes.settings().kind === 'width',
-    shapes,
-    hovered,
-    scale: () => camera.camera().zoom,
-    canEdit: options.canStartEdit
-  });
-
-  const reshape = createReshape({
-    active: () => tool() === 'shape' && shapes.settings().kind === 'reshape',
-    shapes,
-    hovered,
-    toScreen: (point) => worldToScreen(point, camera.current(), options.size()),
-    scale: () => camera.camera().zoom,
-    canEdit: options.canStartEdit
-  });
-
-  const shapeGradient = createShapeGradient({
-    active: () => tool() === 'shape' && shapes.settings().kind === 'gradient' && !shapes.onStrokes(),
-    shapes,
-    colors: () => ({ foreground: brush().color, background: brush().backgroundColor ?? '#ffffff' }),
-    hovered,
-    scale: () => camera.camera().zoom,
-    canEdit: options.canStartEdit
-  });
-
-  const areas = createAreas({
-    active: () => tool() === 'shape' && shapes.settings().kind === 'areas' && !shapes.onStrokes(),
-    shapes,
-    layers: () => vectorLayersOf(latest(engine.state)).filter(({ strokes }) => !strokes),
-    activeLayer: () => latest(engine.state).activeId,
-    color: () => brush().color,
-    hovered,
-    scale: () => camera.camera().zoom,
-    canEdit: options.canStartEdit,
-    commit: options.changeShapes,
-    divide: createDivider(),
     onError: options.onError
   });
 
@@ -379,15 +307,8 @@ export function createSessionTools(options: {
         await trace.start();
       }
     },
-    twoLines,
-    bend,
-    parallel,
-    pen,
-    pencil,
-    lineWidth,
-    shapeGradient,
-    reshape,
-    areas,
+    /** What the shape tool does besides, the first to take a contact, a key or an undo before the others. */
+    shapeModes: openModes,
     fonts,
     text,
     hiddenLayer,

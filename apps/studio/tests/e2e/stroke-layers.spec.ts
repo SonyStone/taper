@@ -1,3 +1,4 @@
+// Covers: shapes, stroke-layers
 import { expect, test, type PaintPage } from './support/fixtures';
 import { sampledBrushArchive } from './support/sampledBrush';
 

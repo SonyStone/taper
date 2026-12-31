@@ -1,3 +1,4 @@
+// Covers: parallel, shapes
 import { expect, test, type PaintPage } from './support/fixtures';
 
 test('an outline beside a shape follows the pen, and is kept as a shape of its own', async ({ paint }) => {

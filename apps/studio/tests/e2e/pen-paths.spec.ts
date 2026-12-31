@@ -1,3 +1,4 @@
+// Covers: pen, shape-modes, shapes
 import { expect, test, type PaintPage } from './support/fixtures';
 
 /** The pen draws paths point by point, and changes the points of any shape. */

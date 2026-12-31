@@ -10,22 +10,12 @@ import type { createFill } from '../fill';
 import type { createGradient } from '../gradient';
 import type { createSelection } from '../selection';
 import { maxStabilizerLevel } from '@taperpaint/core/strokeSettings';
-import { cornerKinds } from '@taperpaint/core/vectorCorners';
-import { maxShare, type LineWidth } from '../line-width';
-import type { ShapeGradient } from '../shape-gradient';
-import type { Bend } from '../bend';
-import type { TwoLines } from '../two-lines';
-import type { Parallel } from '../parallel';
-import { maxWarpCells } from '../transform';
-import type { Pen } from '../pen';
 import type { Trace } from '../trace';
-import type { Pencil } from '../pencil';
-import { reshapeKinds, type Reshape } from '../reshape';
 import type { LineArtLibrary } from '../line-art';
 import { alignedAtLeast, alignments, areaUses, combinations, maxGap, orderSteps, outlinedParts, reaches, shapeKinds, vectorCommandSchema, vectorEdit, type Shapes } from '../shapes';
 import { lineHeights, textAligns, textSizes, trackings, type Text } from '../text';
-import { settleEdit } from './operatorSettlement';
-import { defineDocumentOperator, defineLocalOperator, type AnyOperator } from './defineOperator';
+import { settleEdit } from '../../shared/operators/operatorSettlement';
+import { defineDocumentOperator, defineLocalOperator, type AnyOperator } from '../../shared/operators/defineOperator';
 
 /** Dependencies of the tool commands, shared by editor and catalogue hosts. */
 export type ToolOperatorContext = {
@@ -37,21 +27,11 @@ export type ToolOperatorContext = {
   fill: Pick<ReturnType<typeof createFill>, 'update'>;
   gradient: Pick<ReturnType<typeof createGradient>, 'fillSelection' | 'update'>;
   shapes: Pick<Shapes, 'active' | 'pick' | 'update' | 'chosen' | 'remove' | 'duplicate' | 'deselect' | 'combine' | 'canOrder' | 'order' | 'align' | 'canTurnBox' | 'turnBox' | 'setSeveral' | 'canOutline' | 'outline'>;
-  twoLines: Pick<TwoLines, 'start' | 'setKeepsSize' | 'back' | 'release'> & { view: () => ReturnType<TwoLines['view']> };
-  bend: Pick<Bend, 'start' | 'setGrid' | 'finish' | 'release'> & { view: () => ReturnType<Bend['view']> };
-  parallel: Pick<Parallel, 'start' | 'update' | 'finish' | 'release'> & { view: () => ReturnType<Parallel['view']> };
   trace: Pick<Trace, 'update' | 'finish' | 'release'> & {
     start: (id?: string) => Promise<void>; view: () => ReturnType<Trace['view']>; canStart: (id?: string) => boolean;
   };
-  pen: Pick<Pen, 'drawing' | 'setKind' | 'setSlides' | 'corner' | 'remove' | 'clean' | 'setCleanBrush' | 'finish' | 'release'> & {
-    view: () => ReturnType<Pen['view']>; picked: () => ReturnType<Pen['picked']>; cleaning: () => ReturnType<Pen['cleaning']>;
-  };
   strokeBrushes: { use: (preset: string) => Promise<unknown> };
   lineArt: Pick<LineArtLibrary, 'canMake' | 'make' | 'find' | 'use' | 'remove'>;
-  pencil: Pick<Pencil, 'setCuts'>;
-  reshape: Pick<Reshape, 'setKind'>;
-  shapeGradient: Pick<ShapeGradient, 'works' | 'kind' | 'picked' | 'canRemove' | 'setPart' | 'setKind' | 'reverse' | 'setStop' | 'remove' | 'release'>;
-  lineWidth: Pick<LineWidth, 'works' | 'picked' | 'setOneSided' | 'setWidth' | 'remove' | 'release' | 'shape'>;
   text: Pick<Text, 'style' | 'line' | 'setLine' | 'leaveLine' | 'lineOffer' | 'takeLine'>;
   runEdit: (command: Extract<PaintCommand, { type: 'edit' }>, requestId: string) => Promise<OperationSettlement>;
   chooseTool: (next: PaintTool) => void;
@@ -103,161 +83,6 @@ export function createToolOperators(): readonly AnyOperator<ToolOperatorContext>
         s.selection.setTool('wand');
         s.chooseTool('lasso');
       }
-    }),
-
-    localOperator({
-      id: 'tool.choosePen',
-      label: 'Pen',
-      category: 'tool',
-      description: 'Switches to the shape tool with its pen, which draws paths and changes the points of the selected shape.',
-      run: (s) => {
-        s.shapes.update({ kind: 'pen' });
-        s.chooseTool('shape');
-      }
-    }),
-
-    localOperator({
-      id: 'tool.choosePencil',
-      label: 'Pencil',
-      category: 'tool',
-      description: 'Switches to the shape tool with its pencil, which makes clean paths of lines drawn by hand and cuts lines where they cross.',
-      run: (s) => {
-        s.shapes.update({ kind: 'pencil' });
-        s.chooseTool('shape');
-      }
-    }),
-    localOperator({
-      id: 'tool.chooseAreas',
-      label: 'Areas',
-      category: 'tool',
-      description: 'Switches to the shape tool with its areas, which fills what lies between lines and joins or cuts parts of shapes.',
-      run: (s) => {
-        s.shapes.update({ kind: 'areas' });
-        s.chooseTool('shape');
-      }
-    }),
-    localOperator({
-      id: 'pencil.setCuts',
-      label: 'Cut lines',
-      description: 'Has a sweep of the pencil take away the pieces of lines it goes over, each as far as the next crossing.',
-      params: z.object({ on: z.boolean() }),
-      run: (s, { on }) => s.pencil.setCuts(on)
-    }),
-
-    localOperator({
-      id: 'tool.chooseWidths',
-      label: 'Line widths',
-      category: 'tool',
-      description: 'Switches to the shape tool with its line widths, which make the line of the selected shape wider and thinner on its way.',
-      run: (s) => {
-        s.shapes.update({ kind: 'width' });
-        s.chooseTool('shape');
-      }
-    }),
-    localOperator({
-      id: 'width.setOneSided',
-      label: 'One side only',
-      description: 'Has a drag of a line width change only the side it is on.',
-      params: z.object({ on: z.boolean() }),
-      run: (s, { on }) => s.lineWidth.setOneSided(on)
-    }),
-    localOperator({
-      id: 'width.shape',
-      label: 'Shape the line',
-      description: 'Brings the selected line to a point at its ends, or makes it as wide all along.',
-      params: z.object({ taper: z.boolean() }),
-      when: (s) => s.lineWidth.works(),
-      run: (s, { taper }) => s.lineWidth.shape(taper)
-    }),
-    localOperator({
-      id: 'width.set',
-      label: 'Set the width here',
-      description: 'Makes the line at the picked place this share of its width.',
-      params: z.object({ share: z.number().min(0).max(maxShare) }),
-      when: (s) => s.lineWidth.picked() !== undefined,
-      run: (s, { share }) => s.lineWidth.setWidth(share)
-    }),
-    localOperator({
-      id: 'width.delete',
-      label: 'Delete the width here',
-      when: (s) => s.lineWidth.picked() !== undefined,
-      run: (s) => s.lineWidth.remove()
-    }),
-    localOperator({
-      id: 'width.release',
-      label: 'Let go of the width',
-      when: (s) => s.lineWidth.picked() !== undefined,
-      run: (s) => s.lineWidth.release()
-    }),
-
-    localOperator({
-      id: 'tool.chooseReshape',
-      label: 'Reshape',
-      category: 'tool',
-      description: 'Switches to the shape tool with its reshaping, which pushes, smooths and thickens the outline of the selected shape by hand.',
-      run: (s) => {
-        s.shapes.update({ kind: 'reshape' });
-        s.chooseTool('shape');
-      }
-    }),
-
-    localOperator({
-      id: 'reshape.setKind',
-      label: 'What the reshaping brush does',
-      description: 'Has the brush of the reshaping push outlines along, twirl or pinch them around the press, smooth them, or make lines thicker or thinner where it rubs them.',
-      params: z.object({ kind: z.enum(reshapeKinds) }),
-      run: (s, { kind }) => s.reshape.setKind(kind)
-    }),
-    localOperator({
-      id: 'tool.chooseShapeGradient',
-      label: 'Gradient on a shape',
-      category: 'tool',
-      description: 'Switches to the shape tool with its gradients, which paint the selected shape with colors that run into each other.',
-      run: (s) => {
-        s.shapes.update({ kind: 'gradient' });
-        s.chooseTool('shape');
-      }
-    }),
-    localOperator({
-      id: 'shapeGradient.setPart',
-      label: 'Gradient on fill or line',
-      description: 'Has the gradient tool of shapes work on the fill or on the line of a shape that has both.',
-      params: z.object({ part: z.enum(['fill', 'line']) }),
-      run: (s, { part }) => s.shapeGradient.setPart(part)
-    }),
-    localOperator({
-      id: 'shapeGradient.setKind',
-      label: 'Give the shape a gradient',
-      description: 'Paints the selected shape with a gradient from one side to the other, or from the middle outwards, or changes the one it has to that.',
-      params: z.object({ kind: z.enum(['linear', 'radial']) }),
-      when: (s) => s.shapeGradient.works(),
-      run: (s, { kind }) => s.shapeGradient.setKind(kind)
-    }),
-    localOperator({
-      id: 'shapeGradient.reverse',
-      label: 'Reverse the gradient',
-      when: (s) => s.shapeGradient.kind() !== undefined,
-      run: (s) => s.shapeGradient.reverse()
-    }),
-    localOperator({
-      id: 'shapeGradient.setStop',
-      label: 'Set the color here',
-      description: 'Gives the picked color of the gradient another color or opacity.',
-      params: z.object({ color: z.string().regex(/^#[0-9a-f]{6}$/i).optional(), alpha: z.number().min(0).max(1).optional() }),
-      when: (s) => s.shapeGradient.picked() !== undefined,
-      run: (s, patch) => s.shapeGradient.setStop(patch)
-    }),
-    localOperator({
-      id: 'shapeGradient.delete',
-      label: 'Delete the color here',
-      when: (s) => s.shapeGradient.canRemove(),
-      run: (s) => s.shapeGradient.remove()
-    }),
-    localOperator({
-      id: 'shapeGradient.release',
-      label: 'Let go of the color',
-      when: (s) => s.shapeGradient.picked() !== undefined,
-      run: (s) => s.shapeGradient.release()
     }),
 
     // Selection
@@ -438,101 +263,6 @@ export function createToolOperators(): readonly AnyOperator<ToolOperatorContext>
       run: async (s, { name }) => { await s.lineArt.remove(name); }
     }),
     localOperator({
-      id: 'parallel.start',
-      label: 'Parallel outline',
-      description: 'Shows an outline beside the selected shapes, which parallel.configure moves, until parallel.finish keeps it or parallel.release drops it.',
-      when: (s) => s.shapes.chosen().length > 0,
-      run: (s) => {
-        // Shapes are what it is about, wherever they were chosen.
-        s.shapes.update({ kind: 'select' });
-        s.chooseTool('shape');
-        return s.parallel.start();
-      }
-    }),
-    localOperator({
-      id: 'parallel.configure',
-      label: 'Configure the parallel outline',
-      description: 'Sets how far the outline that shows is from the shapes, in pixels, less than nothing being inwards or the right side of a line; whether its corners stay pointed; and whether it goes all around open lines.',
-      params: z.object({ distance: z.number().min(-5000).max(5000), pointed: z.boolean(), around: z.boolean() }).partial(),
-      when: (s) => s.parallel.view() !== undefined,
-      run: (s, patch) => s.parallel.update(patch)
-    }),
-    localOperator({
-      id: 'parallel.finish',
-      label: 'Keep the parallel outline',
-      description: 'Puts the outline that shows beside the shapes on their layer, as a path of its own.',
-      when: (s) => s.parallel.view()?.problem === undefined && s.parallel.view() !== undefined,
-      run: async (s) => { await s.parallel.finish(); }
-    }),
-    localOperator({
-      id: 'parallel.release',
-      label: 'Drop the parallel outline',
-      when: (s) => s.parallel.view() !== undefined,
-      run: (s) => s.parallel.release()
-    }),
-    localOperator({
-      id: 'twoLines.start',
-      label: 'Place by two lines',
-      description: 'Has the next line drawn on the selected shapes come to where the one after it is drawn: they move, turn and grow with it.',
-      when: (s) => s.shapes.chosen().length > 0,
-      run: (s) => {
-        s.shapes.update({ kind: 'select' });
-        s.chooseTool('shape');
-        s.twoLines.start();
-      }
-    }),
-    localOperator({
-      id: 'twoLines.configure',
-      label: 'Configure placing by two lines',
-      description: 'Chooses whether shapes placed by two lines keep their size and are only moved and turned.',
-      params: z.object({ keepsSize: z.boolean() }),
-      run: (s, { keepsSize }) => s.twoLines.setKeepsSize(keepsSize)
-    }),
-    localOperator({
-      id: 'twoLines.back',
-      label: 'Take back the first line',
-      when: (s) => s.twoLines.view() !== undefined,
-      run: (s) => s.twoLines.back()
-    }),
-    localOperator({
-      id: 'twoLines.release',
-      label: 'Leave the shapes where they are',
-      when: (s) => s.twoLines.view() !== undefined,
-      run: (s) => s.twoLines.release()
-    }),
-    localOperator({
-      id: 'bend.start',
-      label: 'Bend shapes',
-      description: 'Shows a grid over the selected shapes, whose points bend them, until bend.finish keeps that or bend.release drops it. Boxes and letters become paths.',
-      when: (s) => s.shapes.chosen().some(({ stroke }) => !stroke?.brush),
-      run: (s) => {
-        s.shapes.update({ kind: 'select' });
-        s.chooseTool('shape');
-        return s.bend.start();
-      }
-    }),
-    localOperator({
-      id: 'bend.setGrid',
-      label: 'Set the grid that bends shapes',
-      description: 'Puts the grid on so many patches per side, which keeps its shape. In a finer one a point bends less of the shapes.',
-      params: z.object({ cells: z.number().int().min(1).max(maxWarpCells) }),
-      when: (s) => s.bend.view() !== undefined,
-      run: (s, { cells }) => s.bend.setGrid(cells)
-    }),
-    localOperator({
-      id: 'bend.finish',
-      label: 'Keep the bend',
-      description: 'Puts the shapes into the drawing as the grid bends them.',
-      when: (s) => s.bend.view() !== undefined,
-      run: async (s) => { await s.bend.finish(); }
-    }),
-    localOperator({
-      id: 'bend.release',
-      label: 'Drop the bend',
-      when: (s) => s.bend.view() !== undefined,
-      run: (s) => s.bend.release()
-    }),
-    localOperator({
       id: 'trace.start',
       label: 'Turn into shapes',
       modal: 'edit',
@@ -568,67 +298,6 @@ export function createToolOperators(): readonly AnyOperator<ToolOperatorContext>
       description: 'Has taps and boxes add to the selected shapes and points instead of replacing them, as Shift does.',
       params: z.object({ on: z.boolean() }),
       run: (s, { on }) => s.shapes.setSeveral(on)
-    }),
-
-    // Pen
-    localOperator({
-      id: 'pen.setKind',
-      label: 'Set the kind of points',
-      description: 'Makes the picked points sharp corners, corners with handles or smooth.',
-      params: z.object({ kind: z.enum(['sharp', 'corner', 'smooth']) }),
-      when: (s) => s.pen.picked() !== undefined,
-      run: (s, { kind }) => s.pen.setKind(kind)
-    }),
-    localOperator({
-      id: 'pen.setSlides',
-      label: 'Slide points along the line',
-      description: 'Has a drag of a point move it along the line, which keeps its shape.',
-      params: z.object({ on: z.boolean() }),
-      run: (s, { on }) => s.pen.setSlides(on)
-    }),
-    localOperator({
-      id: 'pen.setCorner',
-      label: 'Round corners',
-      description: 'Rounds or cuts the picked bends of a path; the points stay, and a radius of 0 brings the corner back.',
-      params: z.object({ radius: z.number().min(0).max(1_000_000), kind: z.enum(cornerKinds) }).partial(),
-      when: (s) => s.pen.picked()?.corner !== undefined,
-      run: (s, patch) => s.pen.corner(patch)
-    }),
-    localOperator({
-      id: 'pen.delete',
-      label: 'Delete points',
-      description: 'Takes the picked points or handles away; the line keeps its shape as far as it can.',
-      when: (s) => !!s.pen.view()?.picks.length,
-      run: (s) => s.pen.remove()
-    }),
-    localOperator({
-      id: 'pen.clean',
-      label: 'Clean up points',
-      description: 'Shows the line without points it can do without, between the picked ones or all along it, until pen.finish keeps that or pen.release drops it.',
-      when: (s) => s.pen.picked() !== undefined,
-      run: (s) => s.pen.clean()
-    }),
-    localOperator({
-      id: 'pen.setCleanBrush',
-      label: 'Clean with a brush',
-      description: 'While points are cleaned, has only those go that the pen passes.',
-      params: z.object({ on: z.boolean() }),
-      when: (s) => s.pen.cleaning() !== undefined,
-      run: (s, { on }) => s.pen.setCleanBrush(on)
-    }),
-    localOperator({
-      id: 'pen.finish',
-      label: 'End the line',
-      description: 'Ends the line the pen draws where it is, or keeps the cleaned points.',
-      when: (s) => s.pen.drawing() || s.pen.cleaning() !== undefined,
-      run: (s) => s.pen.finish()
-    }),
-    localOperator({
-      id: 'pen.release',
-      label: 'Let go of points',
-      description: 'Ends the line the pen draws, brings cleaned points back, or lets go of the picked points.',
-      when: (s) => s.pen.drawing() || s.pen.cleaning() !== undefined || !!s.pen.view()?.picks.length,
-      run: (s) => s.pen.release()
     }),
 
     // Text

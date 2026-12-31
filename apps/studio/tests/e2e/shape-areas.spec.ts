@@ -1,3 +1,4 @@
+// Covers: areas, shape-modes, shapes
 import { expect, test, type PaintPage } from './support/fixtures';
 
 /** What lies between outlines is filled, joined and cut away. */

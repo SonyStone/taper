@@ -6,8 +6,8 @@ import { z } from 'zod';
 import type { PaintEngine } from '../engine';
 import { layerCommand, type createLayerPicker } from '../layers';
 import { propertyOperations } from '../properties';
-import { OperatorUnavailable } from './operatorSettlement';
-import { defineDocumentOperator, defineLocalOperator, type OperationHost, type AnyOperator } from './defineOperator';
+import { OperatorUnavailable } from '../../shared/operators/operatorSettlement';
+import { defineDocumentOperator, defineLocalOperator, type OperationHost, type AnyOperator } from '../../shared/operators/defineOperator';
 
 /** Dependencies of the layer commands, shared by editor and catalogue hosts. */
 export type LayerOperatorContext = OperationHost & {

@@ -92,12 +92,12 @@ it('ends a drag that was over before the layer was found, and forgets one that w
   expect(cancelled.carry).not.toHaveBeenCalled();
 });
 
-it('leaves a locked layer alone and takes what is under it', async () => {
+it('takes a layer whose empty pixels are locked, as a transform does', async () => {
   const { tool, active, answered } = mount([pixels('low'), pixels('locked', { alphaLock: true })], { painted: ['locked', 'low'] });
   tool.canvasAction.run({ x: 10, y: 10 }, press);
   tool.canvasAction.end();
   await answered();
-  expect(active()).toBe('low');
+  expect(active()).toBe('locked');
 });
 
 it.each([

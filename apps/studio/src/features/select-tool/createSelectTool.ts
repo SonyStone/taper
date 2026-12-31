@@ -12,7 +12,8 @@ import type { LayerBounds } from './layerBoundsEdit';
  * The tool that points at things: a press of a pen or a mouse selects what shows on top there, a shape of a vector layer
  * or a layer of pixels, and a drag moves it. Beside everything a drag picks shapes with a box and a tap lets go of all.
  * Shapes are taken hold of as `createShapes` does; this adds the layers of pixels, which move with a transform, as one
- * undo step. A press that does not move changes nothing in the drawing. Hidden and locked layers are left alone.
+ * undo step. A press that does not move changes nothing in the drawing. Hidden layers are left alone. The lock of a layer's
+ * empty pixels is for painting: moved it has the same pixels, as with a transform.
  *
  * Which layers are painted at a point is asked of the engine. A press on shapes that no pixels can lie over does not wait
  * for that, and any other follows the hand from where it was once the answer is there. Must be created within a Solid
@@ -123,7 +124,7 @@ export function createSelectTool(options: {
     }
 
     const nodes = new Map(options.nodes().map((node) => [node.id, node]));
-    const top = found.value.map((id) => nodes.get(id)).find((node) => node && !isLocked(node));
+    const top = found.value.map((id) => nodes.get(id)).find(Boolean);
     if (top && holdsPixels(top)) {
       await takeLayer(pressed, top.id);
     } else {
@@ -191,7 +192,7 @@ export function createSelectTool(options: {
 
 export type SelectTool = ReturnType<typeof createSelectTool>;
 
-type LayerNode = Pick<DocumentNode, 'id' | 'kind' | 'visible'> & { shapes?: unknown; alphaLock?: boolean; tileCount?: number; isAdjustment?: boolean };
+type LayerNode = Pick<DocumentNode, 'id' | 'kind' | 'visible'> & { shapes?: unknown; tileCount?: number; isAdjustment?: boolean };
 
 /** One press, with what the hand did until it is known what it holds. */
 type Contact = {
@@ -212,11 +213,6 @@ function pixelsOver(nodes: readonly LayerNode[], layer: string | undefined): boo
 
 function holdsPixels(node: LayerNode) {
   return node.kind === 'raster' && !node.shapes && !node.isAdjustment;
-}
-
-/** The lock of a layer keeps its empty pixels empty, which moving it would not. */
-function isLocked(node: LayerNode) {
-  return !!node.alphaLock;
 }
 
 /** How far a contact moves before it is a drag, in CSS pixels. */

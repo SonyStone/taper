@@ -46,7 +46,7 @@ test('a new editor begins with the tool that selects, which takes and moves the 
   await expect(page.getByLabel('Transform box')).toHaveCount(0);
 });
 
-test('it leaves hidden and locked layers alone, and takes a shape where that is on top', async ({ paint }) => {
+test('it leaves hidden layers alone, moves one with locked empty pixels, and takes a shape where that is on top', async ({ paint }) => {
   const { page } = paint;
   await paint.goto();
   await twoLayers(paint);
@@ -65,7 +65,12 @@ test('it leaves hidden and locked layers alone, and takes a shape where that is 
   expect(await taken()).toBe(bottom);
   await dispatch(paint, 'layer.setVisibility', { id: top, visible: true });
   await dispatch(paint, 'layer.action', { type: 'update', id: top, patch: { alphaLock: true } });
-  expect(await taken()).toBe(bottom);
+  expect(await taken()).toBe(top);
+  const free = { x: high.x, y: high.y + 200 };
+  const paper = await colorAt(paint, free);
+  await drag(paint, high, free);
+  await expect.poll(() => colorAt(paint, free)).not.toEqual(paper);
+  await undo(paint);
   await dispatch(paint, 'layer.action', { type: 'update', id: top, patch: { alphaLock: false } });
 
   await dispatch(paint, 'shape.configure', { kind: 'rect', filled: true });

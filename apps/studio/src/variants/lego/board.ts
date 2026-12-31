@@ -10,9 +10,9 @@ export type Board = {
 };
 /**
  * How a part stretches: along `columns` and `rows` with the panel or the column it lies in, and at a side wall over all the
- * rows left under it where it `fills`.
+ * rows left under it where it `fills`. One that is `square` has no use for more rows than columns.
  */
-export type Stretch = { columns: boolean; rows: boolean; fills: boolean };
+export type Stretch = { columns: boolean; rows: boolean; fills: boolean; square?: boolean };
 /** Tells how a part stretches; nothing for one that keeps its size. */
 export type StretchResolver = (part: Pick<Part, 'kind' | 'span' | 'fills'>) => Stretch | undefined;
 export type View = { width: number; height: number };

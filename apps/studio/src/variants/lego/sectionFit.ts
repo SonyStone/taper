@@ -17,7 +17,7 @@ import {
 } from './board';
 import { fitParts } from './fitParts';
 import { cellGap } from './grid';
-import { growing, resizeParts, smallest, type Least } from './panelSize';
+import { growing, resizeParts, smallest, type Limit } from './panelSize';
 
 /*
  * How sections and what lies in them fit the room there is. A section is a tile of the board whose first row is the header
@@ -26,8 +26,9 @@ import { growing, resizeParts, smallest, type Least } from './panelSize';
 
 /**
  * `parts` of a panel as they lie in a section of `columns`, and with `rows` in that many rows under its header. The parts
- * that can stretch do; a panel of nothing but buttons is laid out again in rows of that width. What cannot get as small as
- * the room is fitted as a panel is to a small screen.
+ * that can stretch do, but nothing leaves room empty in itself that others can use, or that is better left under them all;
+ * a panel of nothing but buttons is laid out again in rows of that width. What cannot get as small as the room is fitted as
+ * a panel is to a small screen.
  */
 export function contentsIn(parts: readonly Part[], columns: number, stretch: StretchResolver, rows?: number): Part[] {
   const own = fromOrigin(parts);
@@ -47,7 +48,12 @@ export function contentsIn(parts: readonly Part[], columns: number, stretch: Str
     return within;
   }
 
-  const high = fromOrigin(resizeParts(within, { columns: 0, rows: rows - partsBounds(within).rows }, grows));
+  const square = (part: Part) => !!stretch(part)?.square;
+  const most: Limit = (part) => (square(part) ? part.span.columns : Infinity);
+  const squared = fromOrigin(resizeParts(within, { columns: 0, rows: rows - partsBounds(within).rows }, grows, undefined, most));
+  // What a square one leaves over goes to the others.
+  const left = Math.max(0, rows - partsBounds(squared).rows);
+  const high = resizeParts(squared, { columns: 0, rows: left }, (part, axis) => grows(part, axis) && !square(part));
   return partsBounds(high).rows > rows ? fitParts(high, columns, rows) : high;
 }
 
@@ -79,7 +85,7 @@ export function isSection({ kind }: Pick<Part, 'kind'>) {
 }
 
 /** How small a tile gets as its column is resized: a section keeps the room its panels need. */
-export function leastOf(board: Board, stretch: StretchResolver): Least {
+export function leastOf(board: Board, stretch: StretchResolver): Limit {
   return (part, axis) => {
     if (!isSection(part)) {
       return smallest;

@@ -101,6 +101,7 @@ export const colorParts = [
     takesPoint: true,
     defaultSpan: { columns: 5, rows: 5 },
     grows: 'both',
+    square: true,
     looks: { looks: wheelLooks, auto: autoWheelLook },
     needs: (s, f) =>
       merge(colorInput(s, f), {

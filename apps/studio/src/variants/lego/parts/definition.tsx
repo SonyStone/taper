@@ -119,6 +119,8 @@ export function definePart<N extends object, P extends object = N>(spec: {
    * as a slider. Without it the part keeps its size, as a button does.
    */
   grows?: 'both' | 'length';
+  /** What it shows is as high as wide, so that more rows than columns would leave the rest of it empty. */
+  square?: true;
   /** The property the part edits; absent for a part over no single property. */
   property?: PartProperty;
   /** Whether a press on the part ends the pen menu: it is a choice after which the pen draws, not an adjustment. */
@@ -180,6 +182,7 @@ export type PartDefinition = Pick<
   | 'defaultSpan'
   | 'stretch'
   | 'grows'
+  | 'square'
   | 'looks'
   | 'owned'
   | 'property'

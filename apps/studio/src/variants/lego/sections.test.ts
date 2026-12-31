@@ -370,6 +370,16 @@ it('lays a panel out in any width without one part over another, and with room t
   }
 });
 
+it('lays what is in a high section out from the top, with a wheel no higher than it is wide', () => {
+  const wheel = { id: 'wheel', kind: 'color:wheel', cell: { column: 0, row: 0 }, span: { columns: 5, rows: 5 } };
+  const hue = { id: 'hue', kind: 'value:hue', cell: { column: 0, row: 5 }, span: { columns: 5, rows: 1 } };
+  const list = { id: 'list', kind: 'layers:strip', cell: { column: 0, row: 6 }, span: { columns: 5, rows: 4 } };
+  const heights = (parts: Part[]) => contentsIn(parts, 6, partStretch, 20).map(({ cell, span }) => [cell.row, span.rows]);
+  expect(heights([wheel, hue])).toEqual([[0, 6], [6, 1]]);
+  // What can use the rest has it.
+  expect(heights([wheel, hue, list])).toEqual([[0, 6], [6, 1], [7, 13]]);
+});
+
 it('copies a section with the panels in it', () => {
   const board = drop(start, 'colors', overTile(start, 'ps-layers'));
   const section = findPart(board, sectionId(board, 'colors'))!.part;

@@ -334,6 +334,27 @@
     opacity: 1;
   }
 
+  /* A finger points at nothing before it presses, so the edge shows it where to. */
+  @media (any-pointer: coarse) {
+    &[data-axis='x'][data-wall-edge*=':edge:']::before {
+      content: '';
+      position: absolute;
+      inset-block: max(25%, calc(50% - 23px));
+      /* In the middle of the rim, beside the part of the edge that lies over the drawing. */
+      left: 5.5px;
+      width: 3px;
+      border-radius: 2px;
+      corner-shape: round;
+      background: var(--lego-plate-ink);
+      opacity: 0.4;
+      pointer-events: none;
+    }
+
+    &[data-axis='x'][data-wall-edge^='left:edge:']::before {
+      left: 1.5px;
+    }
+  }
+
   @media (hover: hover) {
     &:hover::after {
       opacity: 1;

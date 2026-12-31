@@ -22,7 +22,7 @@ import { useGrid } from '../grid';
 import { nameKit } from '../kitNames';
 import { kitOf, unpackKit, type createKits, type Kit } from '../kits';
 import { boundsOf, safeArea } from '../layout';
-import { leftInPlace } from '../panelPlaces';
+import { leftInPlace, platesOf } from '../panelPlaces';
 import { closePanel, keepFolder, keptPanel, showTab, stackOf, tabShown, withoutTab } from '../panelStacks';
 import { currentKind, kindLabel, panelTitle, partDefaultSpan, partDefinition, partGrows, partLooks, partStretch } from '../parts';
 import type { CatalogTarget } from '../PartsTray';
@@ -233,6 +233,10 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
   });
   /** How far panel `id` shows from its place while it is dragged. */
   const panelMove = (id: string) => (carriedPanels()?.ids.has(id) ? carriedBy() : undefined);
+  /** What is drawn as one plate; see `platesOf`. */
+  const plates = createMemo(() => platesOf(visible(), carriedPanels()?.ids));
+  /** What panel `id` draws the plate of: itself, those that have grown together with it, or nothing where another does. */
+  const plateOf = (id: string) => plates().slice(1).find(([first]) => first!.panel.id === id);
   /** What the tiles at the walls are resized by. */
   const edges = createMemo((): WallEdge[] =>
     options.editing() || options.session.host.size().width === 0
@@ -907,6 +911,8 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
     isCarried,
     isPanelReplaced,
     panelMove,
+    boardPlate: () => plates()[0],
+    plateOf,
     edges,
     heldEdge,
     isPointOverDiscard,
@@ -994,7 +1000,7 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
 const leaveDistance = 40;
 
 /** How far beside the edge of the tiles at a wall, in CSS pixels, a finger still takes it. */
-const fingerReach = 10;
+const fingerReach = 22;
 
 /** Whether the edit mode's hint was learned on this device. */
 const editHintSeen = textSetting(

@@ -7,21 +7,21 @@
   display: grid;
   place-items: center;
 }
-/* The press area reaches 14 px above the plate: with the strip, 28 px for a finger, clear of the first row of parts. */
+/* The press area reaches 14 px out of the plate: with the strip, twice as much for a finger, clear of the first row of parts. */
 .grip::before {
   content: '';
   position: absolute;
-  inset: -14px 0 0;
+  inset: -14px -10px 0;
 }
 .grip[data-under]::before {
-  top: 0;
+  inset: 0;
 }
 .grip:active {
   cursor: grabbing;
 }
 .grip > span {
-  width: min(30px, 55%);
-  height: 4px;
+  width: min(32px, 65%);
+  height: 5px;
   border-radius: 2px;
   corner-shape: round;
   background: var(--lego-plate-ink);

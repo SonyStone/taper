@@ -20,6 +20,8 @@ import { Plate, hasCutout } from './Plate';
 /** Stable semantic groups and widget mounts. Only true containers draw a local surface. */
 export function BoardPanel(props: {
   entry: VisiblePanelEntry;
+  /** The entries whose plate it draws, itself among them: nothing where that is drawn with another's or the board's. */
+  plate?: VisiblePanelEntry[];
   editing: boolean;
   view: Rect;
   /** Hidden, as something else stands for it. */
@@ -119,8 +121,8 @@ export function BoardPanel(props: {
         transform: props.move ? `translate3d(${props.move.x}px, ${props.move.y}px, 0)` : undefined
       }}
     >
-      <Show when={panel().floating || panel().owner}>
-        <Plate entries={[props.entry]} live={!props.editing} isCarried={props.isCarried} />
+      <Show when={props.plate}>
+        {(entries) => <Plate entries={entries()} live={!props.editing} isCarried={props.isCarried} />}
       </Show>
       <Show when={frame().grip}>
         {(grip) => (

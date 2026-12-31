@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { findPart, type Attachment, type Board, type Panel, type Part, type Rect } from './board';
 import { landing, without, type Scene } from './boardView/boardInteraction';
-import { freeMove, leftInPlace, meets, obstacles, restingMove } from './panelPlaces';
+import { freeMove, leftInPlace, meets, obstacles, platesOf, restingMove } from './panelPlaces';
 import { closePanel, movePanels, stackPanels, takeOut } from './panelStacks';
 import { partGrows, partStretch } from './parts';
 import { movedEdge, wallEdges } from './wallRuns';
@@ -207,6 +207,26 @@ describe('a panel attached to another', () => {
     expect(findPart(left, (to as { tile: string }).tile)).toBeUndefined();
     expect(rectOf(left, 'a')).toEqual(rectOf(chain, 'a'));
   });
+});
+
+it('draws a panel as one plate with what it lies flush to, but for a while it is dragged away', () => {
+  const free = withPanels(panel('a', 400, 300), panel('b', 700, 640), panel('c', 100, 100));
+  /** The floating panels of each plate, the board's first, that has any. */
+  const plates = (board: Board, moving: string[] = []) => {
+    const [withBoard, ...others] = platesOf(scene(board).entries, new Set(moving)).map((plate) => plate.flatMap(({ panel }) => (panel.floating ? [panel.id] : [])).sort());
+    return [withBoard, ...others.sort()];
+  };
+  expect(plates(free)).toEqual([[], ['a'], ['b'], ['c']]);
+
+  const beside = drop(free, 'a', column - width - 4, 300);
+  const chain = drop(beside, 'b', column - 2 * width - 5, 304);
+  expect(plates(chain)).toEqual([['a', 'b'], ['c']]);
+  // Dragged on, `a` takes `b` along, and both leave the column.
+  expect(plates(chain, ['a', 'b'])).toEqual([[], ['a', 'b'], ['c']]);
+  expect(plates(chain, ['b'])).toEqual([['a'], ['b'], ['c']]);
+  // One that something else keeps from its host is by itself.
+  const pushed = { panels: chain.panels.map((one) => (one.id === 'c' ? { ...one, attached: { ...attached(chain, 'a')! } } : one)) };
+  expect(plates(pushed).slice(1)).toHaveLength(1);
 });
 
 it('moves a panel that a wider column reaches aside, and back when it is narrower', () => {

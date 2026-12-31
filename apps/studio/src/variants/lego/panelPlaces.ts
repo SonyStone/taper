@@ -35,7 +35,7 @@ export function spreadPanels(tiles: readonly VisiblePanelEntry[], panels: readon
   const walls = obstacles(tiles);
   const placed = new Map<string, VisiblePanelEntry>();
 
-  const put = (entry: VisiblePanelEntry, corner: Point) => {
+  const put = (entry: VisiblePanelEntry, corner: Point, host?: VisiblePanelEntry['joined']) => {
     const { rect } = entry.frame;
     const wanted = {
       ...rect,
@@ -48,14 +48,17 @@ export function spreadPanels(tiles: readonly VisiblePanelEntry[], panels: readon
       const gap = top - other.top - other.height;
       return gap > -slack && gap < gripReach && other.left < left + rect.width && left < other.left + other.width;
     });
-    const shown = { ...entry, frame: movedFrame(entry.frame, { x: left - rect.left, y: top - rect.top }), ...(under && { under }) };
+    const joined = host && isNear(left, corner.x) && isNear(top, corner.y) && !taken.some((other) => meets({ ...rect, left, top }, other));
+    const shown = {
+      ...entry, frame: movedFrame(entry.frame, { x: left - rect.left, y: top - rect.top }), ...(under && { under }), ...(joined && { joined: host })
+    };
     placed.set(entry.panel.id, shown);
 
     for (const next of panels) {
       const host = hostPanel(next.panel);
 
       if (host !== undefined && !placed.has(next.panel.id) && shows(entry, host)) {
-        put(next, besideHost(shown.frame.rect, next.frame.rect, next.panel.attached!, pitch));
+        put(next, besideHost(shown.frame.rect, next.frame.rect, next.panel.attached!, pitch), { to: entry.panel.id });
       }
     }
   };
@@ -69,7 +72,7 @@ export function spreadPanels(tiles: readonly VisiblePanelEntry[], panels: readon
     const host = hostPanel(entry.panel);
 
     if (attached && rect) {
-      put(entry, besideHost(rect, entry.frame.rect, attached, pitch));
+      put(entry, besideHost(rect, entry.frame.rect, attached, pitch), {});
     } else if (host === undefined || !panels.some((other) => shows(other, host))) {
       free.push(entry);
     }
@@ -83,6 +86,38 @@ export function spreadPanels(tiles: readonly VisiblePanelEntry[], panels: readon
   }
 
   return panels.map(({ panel }) => placed.get(panel.id)!);
+}
+
+/**
+ * The plates to draw, each of the `entries` that share one: a panel that lies flush to what it is attached to grows
+ * together with it. The first has what is drawn with the board. The others are drawn with the first of theirs, which lies
+ * under the rest. The panels `moving` have left those that stay.
+ */
+export function platesOf(entries: readonly VisiblePanelEntry[], moving: ReadonlySet<string> = new Set()): [board: VisiblePanelEntry[], ...VisiblePanelEntry[][]] {
+  const floats = ({ panel }: VisiblePanelEntry) => !!(panel.floating || panel.owner);
+  /** The entry whose plate `entry` is a part of, or nothing for the board's. */
+  const rootOf = (entry: VisiblePanelEntry): VisiblePanelEntry | undefined => {
+    if (!floats(entry)) {
+      return undefined;
+    }
+
+    const { joined, panel } = entry;
+    const host = joined?.to === undefined ? undefined : entries.find((other) => other.panel.id === joined.to);
+    if (host && moving.has(host.panel.id) === moving.has(panel.id)) {
+      return rootOf(host);
+    }
+
+    return joined && !host && !moving.has(panel.id) ? undefined : entry;
+  };
+  const plates = new Map<VisiblePanelEntry | undefined, VisiblePanelEntry[]>([[undefined, []]]);
+
+  for (const entry of entries) {
+    const root = rootOf(entry);
+    plates.set(root, [...(plates.get(root) ?? []), entry]);
+  }
+
+  const [board, ...others] = plates.values();
+  return [board!, ...others];
 }
 
 /** What a panel is dragged among: everything on the board but itself and what goes along with it. */

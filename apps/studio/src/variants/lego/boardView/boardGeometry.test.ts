@@ -13,7 +13,7 @@ it('measures the grip from a shifted top band and passes through empty corners',
     ]
   };
   const frame = frameAt(36, panel, { x: 106, y: 114 });
-  expect(frame.grip).toEqual({ left: 172, top: 100, width: 44, height: 14 });
+  expect(frame.grip).toEqual({ left: 172, top: 92, width: 44, height: 22 });
   expect(hit([{ panel, frame }], { x: 110, y: 110 })).toBeUndefined();
   expect(hit([{ panel, frame }], { x: 186, y: 110 })?.entry.panel).toBe(panel);
   expect(hit([{ panel, frame }], { x: 186, y: 120 })?.part?.id).toBe('narrow');

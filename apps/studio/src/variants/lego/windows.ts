@@ -31,6 +31,8 @@ export type VisiblePanelEntry = {
   tabs?: readonly Panel[];
   /** Something lies right over it, so its grip must keep to itself. */
   under?: true;
+  /** It lies flush to what it is attached to: the shown panel `to`, or without that the tiles or a wall of the board. */
+  joined?: { to?: string };
   /** The pen menu as it was called, or a folder its parts opened in its place. */
   called?: true;
 };

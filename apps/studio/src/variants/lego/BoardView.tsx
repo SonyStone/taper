@@ -91,7 +91,6 @@ export function BoardView(props: {
 
   const measured = () => isViewMeasured(props.session.host.size());
 
-  const normal = createMemo(() => interaction.visible().filter((e) => !e.panel.owner && !e.panel.floating));
   let boardLayerElement: HTMLDivElement | undefined;
   const openLooksPopup = () => {
     const id = interaction.sizable()?.part.id;
@@ -216,7 +215,7 @@ export function BoardView(props: {
         data-dragging={dragCursor(interaction.previewDrag())}
       >
         <Plate
-          entries={normal()}
+          entries={interaction.boardPlate()}
           view={props.session.host.size()}
           live={!props.editing}
           isCarried={interaction.isCarried}
@@ -226,6 +225,7 @@ export function BoardView(props: {
           {(entry) => (
             <BoardPanel
               entry={entry()}
+              plate={interaction.plateOf(entry().panel.id)}
               editing={props.editing}
               view={interaction.view()}
               lifted={interaction.isPanelReplaced(entry().panel.id)}

@@ -646,7 +646,7 @@ async function verifyLayers(page, context, url, output) {
   await freeWindow
     .locator('..')
     .evaluate((element) => Promise.allSettled(element.getAnimations().map((animation) => animation.finished)));
-  assert.equal(Math.round((await freeWindow.boundingBox()).height), 14, 'empty Live plates show only the strip');
+  assert.equal(Math.round((await freeWindow.boundingBox()).height), 22, 'empty Live plates show only the strip');
   await freeWindow.screenshot({ path: `${output}/empty-free-window-live.png` });
   await page.reload();
   await expect(panel.locator('[data-floating-grip]')).toBeVisible();

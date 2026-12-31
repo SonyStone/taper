@@ -159,7 +159,7 @@ export function viewFraction(point: Point, view: { width: number; height: number
 export const maxSpan = 36;
 
 /** Height of the grip strip, outside the tile grid. */
-export const floatingGripHeight = 8;
+export const floatingGripHeight = 16;
 
 /** Height of a panel's header, outside the tile grid: its name or tabs, which move it, and Close. */
 export const panelHeaderHeight = 28;

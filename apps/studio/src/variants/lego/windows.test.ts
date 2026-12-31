@@ -85,7 +85,7 @@ it('uses stored top-left and adds only the thin grip above fitted parts, includi
   const plain = frameAt(pitch, { ...panel, floating: undefined }, fitted.origin);
   expect(fitted.rect.height).toBe(plain.rect.height + floatingGripHeight);
   expect(fitted.rect.width).toBe(plain.rect.width);
-  expect(floatingGripHeight + 6).toBe(14);
+  expect(floatingGripHeight + 6).toBe(22);
 });
 
 it('shifts floating panels into view without changing stored placement', () => {
@@ -119,8 +119,8 @@ it('shows only the strip of an empty floating plate in Live and keeps it at the 
   const panel: Panel = { ...plate('empty'), floating: true, parts: [], at: { x: 0.99, y: 0.99 } };
   const live = visiblePanels(pitch, { panels: [panel] }, undefined, false, view)[0]!.frame.rect;
   const edit = visiblePanels(pitch, { panels: [panel] }, undefined, true, view)[0]!.frame.rect;
-  expect(live.height).toBe(14);
-  expect(edit.height).toBe(64);
+  expect(live.height).toBe(22);
+  expect(edit.height).toBe(72);
   expect(live.top + live.height).toBe(view.height);
   expect(live.width).toBe(edit.width);
 });

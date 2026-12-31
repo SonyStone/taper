@@ -128,9 +128,14 @@ test('a panel left at another goes along as that is resized, until it is dragged
   // Near the column the toolbar snaps to it, and the colours to the toolbar.
   await drag(page, grip, { x: (await column()) - start.x - start.width - 7, y: 0 });
   await expect.poll(() => right(bar)).toBeCloseTo(await column());
+  // It grows together with the column: the plate of the board is under it, beside the one of the colours.
+  const plates = page.locator('[data-plate-contour]');
+  await expect(plates).toHaveCount(2);
+  await expect(bar.locator('[data-plate-contour]')).toHaveCount(0);
   const wheel = await box(colours);
   await drag(page, await middle(colours.locator('[data-panel-bar]')), { x: (await box(bar)).x - wheel.x - wheel.width - 7, y: 0 });
   await expect.poll(() => right(colours)).toBeCloseTo((await box(bar)).x);
+  await expect(plates).toHaveCount(1);
 
   const edge = page.locator('[data-wall-edge="right:edge:ps-colors"]');
   const before = await column();
@@ -152,6 +157,8 @@ test('a panel left at another goes along as that is resized, until it is dragged
   expect(await right(bar)).toBeCloseTo(await column());
 
   await drag(page, await middle(bar.locator('[data-floating-grip]')), { x: -300, y: 40 });
+  // Both have left the column, as one.
+  await expect(plates).toHaveCount(2);
   const away = await box(bar);
   await drag(page, { ...(await middle(edge)), y: 1150 }, { x: 72, y: 0 });
   await expect.poll(column).toBeCloseTo(1000 - (1280 - before));

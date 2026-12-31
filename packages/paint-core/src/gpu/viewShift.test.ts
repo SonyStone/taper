@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { panCamera, worldToScreen, type Camera } from '../camera';
-import { shiftedView, standsIn, uncovered } from './viewShift';
+import { holdsView, shiftedView, standsIn, uncovered } from './viewShift';
 
 const size = { width: 900, height: 700 };
 const pixels = { width: 1800, height: 1400 };
@@ -55,6 +55,19 @@ it('leaves open what the moved picture does not cover, once', () => {
 
     expect(drawn).toEqual(Array(80).fill(1));
   }
+});
+
+it('tells whether a wider picture has all of a view', () => {
+  const camera: Camera = { x: 40, y: -7, zoom: 0.8, angle: 0.3, mirrored: false };
+  const wide = { width: 1800, height: 1400 };
+  expect(holdsView(camera, size, camera, size)).toBe(true);
+  expect(holdsView(camera, size, { ...camera, zoom: 0.79 }, size)).toBe(false);
+  expect(holdsView(camera, wide, { ...camera, zoom: 0.41 }, size)).toBe(true);
+  expect(holdsView(camera, wide, { ...camera, zoom: 0.39 }, size)).toBe(false);
+  expect(holdsView(camera, wide, { ...camera, angle: 0.3 + Math.PI / 2 }, size)).toBe(true);
+  expect(holdsView(camera, wide, { ...camera, x: 40 + 1000 }, size)).toBe(false);
+  expect(holdsView(camera, wide, { ...camera, mirrored: true }, size)).toBe(false);
+  expect(holdsView(camera, wide, { ...camera, zoom: 1.7 }, size)).toBe(false);
 });
 
 it('lets a picture stand in while it covers two thirds of the view and is magnified no more than twice', () => {

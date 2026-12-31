@@ -18,10 +18,10 @@ import {
   type RenderGraphSnapshot
 } from './renderGraph';
 import * as shader from './shaders';
-import type { TargetView, ViewTexture, ViewTextures } from './targetView';
+import type { TargetView, TargetViews, ViewTexture, ViewTextures } from './targetView';
 import { clearAttachment } from './tileTextures';
 import type { DamagePlan } from './viewDamage';
-import { shiftedView, standsIn, uncovered } from './viewShift';
+import { holdsView, shiftedView, standsIn, uncovered } from './viewShift';
 import type { createVirtualTexture } from './virtualTexture';
 
 type LayerDrawDependencies = Parameters<typeof createFrameLayerDraw>[1];
@@ -89,6 +89,8 @@ export function createFrameComposer(
   format: GPUTextureFormat,
   deps: LayerDrawDependencies & {
     virtual: ReturnType<typeof createVirtualTexture> | undefined;
+    /** The target of the picture that shows where a picture of a moving view that stands in for it ends. */
+    wideOf: TargetViews['wideOf'];
     /** What the editor draws over the views that show it. */
     marks: Pick<ReturnType<typeof createMarksOverlay>, 'render'>;
     /** What the views with marks show under the drawing while the contents of a smart object are open. */
@@ -118,6 +120,8 @@ export function createFrameComposer(
     blendedPixels: 0,
     /** Lowest layers the latest frame took from the image an earlier one kept of them. */
     reusedLayers: 0,
+    /** Pixels the latest frame blended for the wide picture under one that stands in. */
+    widePixels: 0,
     passTimings: undefined as PassTiming[] | undefined
   };
   const grid = createPixelGrid(root, format);
@@ -288,9 +292,16 @@ export function createFrameComposer(
     const open = moved ? [...uncovered(shift.x, shift.y, pixels), ...(damage.changed!.region ? [damage.changed!.region] : [])] : [];
     const plan = open.length ? { ...damage, full: false, region: open.at(-1) } : damage;
     const source = target.standIn ?? target.picture;
+    const streams = pace === 'hurry' && !!deps.virtual?.streams(layers);
     const standsFor = pace === 'hurry' && plan.full && !exact && !overlay && !inHand && !capture && !!target.fallback && !damage.painted &&
       source?.appearance === appearance && source.size.width === size.width && source.size.height === size.height &&
-      source.pixels.width === width && source.pixels.height === height && standsIn(source.camera, camera, size);
+      source.pixels.width === width && source.pixels.height === height &&
+      // Once pictures show a movement, a wide one goes on where the sharp one ends. A lone jump is drawn as it is.
+      (standsIn(source.camera, camera, size) ||
+        (!!target.standIn && streams && camera.zoom <= source.camera.zoom * 2 && camera.mirrored === source.camera.mirrored));
+    const wide = standsFor && streams && !holdsView(source.camera, source.size, camera, size)
+      ? await takeWide(target, layers, camera, size, scale)
+      : undefined;
     const region = standsFor ? undefined : plan.region;
     stats.previewTileDraws = 0;
     stats.sourceTileDraws = 0;
@@ -298,6 +309,7 @@ export function createFrameComposer(
     stats.scratchTextures = 0;
     stats.blendedPixels = 0;
     stats.reusedLayers = 0;
+    stats.widePixels = wide?.blended ?? 0;
     stats.viewportUpdate = { full: plan.full && !standsFor, pixels: (open.length ? open : region ? [region] : []).reduce((sum, part) => sum + part.width * part.height, 0) };
 
     // Resource recycling and helpers that submit their own work can flush this shared batch early.
@@ -352,6 +364,10 @@ export function createFrameComposer(
         clearAttachment(frame.encoder(), view.composedRender);
         // The picture is drawn by commands of its own.
         frame.flush();
+        if (wide) {
+          target.fallback!.drawImage(wide.image, wide.camera, wide.size, root.unwrap(view.composed), camera, size);
+        }
+
         target.fallback!.draw(root.unwrap(view.composed), camera, size);
         target.complete = undefined;
         target.presented = '';
@@ -413,6 +429,51 @@ export function createFrameComposer(
     }
 
     return { whole: plan.full && !standsFor, settled: !standsFor && !target.mixed, complete: !standsFor && !state.refining };
+  }
+
+  /**
+   * A picture of what `target` shows and what is around it, from the pages at hand and so coarse that it takes a quarter
+   * of a whole view. The one from before serves as long as the view stays in it; where the drawing changed since, only
+   * that is drawn anew.
+   */
+  async function takeWide(target: TargetView, layers: ShownLayer[], camera: Camera, shown: ViewSize, scale: number) {
+    const wide = deps.wideOf(target);
+    const size = { width: shown.width * wideReach, height: shown.height * wideReach };
+    const width = Math.max(1, Math.round((shown.width * scale) / 2));
+    const height = Math.max(1, Math.round((shown.height * scale) / 2));
+    let view = wide.view;
+    if (!view || view.width !== width || view.height !== height) {
+      view = wide.resize(width, height);
+    }
+
+    const last = wide.picture;
+    camera = last && holdsView(last.camera, last.size, camera, shown) ? last.camera : camera;
+    const cameraSignature = viewSignature(camera, size, width, height);
+    const appearance = compositionSignature(layers);
+    const plan = wide.damage.plan(`${cameraSignature}|${appearance}`, camera, size, { width, height });
+    stats.blendedPixels = 0;
+    if (plan.region) {
+      const frame = commandBatch(device);
+      const endFrame = deps.virtual?.beginFrame();
+      wide.picture = undefined;
+      try {
+        await uncover.run({
+          target: wide, layers, frame, view, plan, pages: wide.pages(), camera, size, scale: width / size.width, exact: false, cameraSignature,
+          overlay: undefined, marks: false, started: performance.now(), refinementUploads: 0, refining: false, held: false, reproject: false,
+          shifted: false, lastPart: true
+        }, { x: 0, y: 0, width, height }, plan.region, {});
+      } finally {
+        try {
+          frame.flush();
+        } finally {
+          endFrame?.(0);
+        }
+      }
+    }
+
+    wide.damage.presented(plan);
+    wide.picture = { appearance, camera: { ...camera }, size, pixels: { width, height } };
+    return { image: view.composed, camera, size, blended: stats.blendedPixels };
   }
 
   function setPassTiming(subscription?: TimingSubscription) {
@@ -499,8 +560,9 @@ export function createFrameComposer(
     }
 
     state.refining ||= !exact && !!pages?.debug().some((page) => !page.resident || page.fallback);
-    // The rest of a shifted view is drawn already, and what it left open an earlier image does not show either.
-    state.reproject = state.refining && !deps.stroke.current && !state.shifted;
+    // The rest of a shifted view is drawn already, and what it left open an earlier image does not show either. A wide
+    // picture stays as coarse as the pages at hand are.
+    state.reproject = state.refining && !deps.stroke.current && !state.shifted && !target.passive;
     state.held = state.reproject && target.hold === cameraSignature;
   }
 
@@ -605,6 +667,9 @@ export function createFrameComposer(
     }
   }
 }
+
+/** How many times wider and higher than a view the picture around it is. */
+const wideReach = 2;
 
 /** Wall time since render began, including awaited composition, before refinement drops to one upload. */
 const frameBackgroundBudgetMs = 8;

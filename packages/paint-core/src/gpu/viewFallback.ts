@@ -1,6 +1,7 @@
 import { d, std, tgpu, type TgpuRoot } from 'typegpu';
 import { screenToWorld, worldToScreen, type Camera, type ViewSize } from '../camera';
 import { fullscreenVertex } from './shaders';
+import type { ViewTextures } from './targetView';
 
 /** Reprojects the last complete viewport during cold page loading, without reading pixels back.
  * Capture only when a transition needs it; normal navigation does not copy or mipmap the viewport.
@@ -14,14 +15,8 @@ export function createViewFallback(root: TgpuRoot) {
     targets: { format: 'rgba8unorm' }
   });
   const targets = new WeakMap<GPUTexture, GPUTextureView>();
-  let saved:
-    | {
-        image: ReturnType<typeof makeImage>;
-        group: ReturnType<typeof root.createBindGroup<typeof layout.entries>>;
-        camera: Camera;
-        size: ViewSize;
-      }
-    | undefined;
+  let saved: (Picture & { image: ReturnType<typeof makeImage> }) | undefined;
+  let below: Picture | undefined;
   const clear = () => {
     saved?.image.destroy();
     saved = undefined;
@@ -39,42 +34,21 @@ export function createViewFallback(root: TgpuRoot) {
       image.generateMipmaps();
       saved = {
         image,
-        group: root.createBindGroup(layout, { image, sampler, transform: settings }),
+        group: groupOf(image),
         camera: { ...camera },
         size: { ...size }
       };
     },
     /** Replaces pixels within the saved viewport, preserving newly visible pixels outside it. */
     draw(target: GPUTexture, camera: Camera, size: ViewSize) {
-      if (!saved) return;
-      const project = (x: number, y: number) => {
-        const point = worldToScreen(screenToWorld({ x, y }, camera, size), saved!.camera, saved!.size);
-        return d.vec2f(point.x / saved!.size.width, point.y / saved!.size.height);
-      };
-      const origin = project(0, 0),
-        right = project(size.width, 0),
-        bottom = project(0, size.height);
-      settings.write({
-        origin,
-        axisX: d.vec2f(right.x - origin.x, right.y - origin.y),
-        axisY: d.vec2f(bottom.x - origin.x, bottom.y - origin.y),
-        targetSize: d.vec2f(target.width, target.height),
-        lod: Math.max(
-          0,
-          Math.log2(
-            ((saved.camera.zoom / camera.zoom) * saved.image.props.size[0]) /
-              saved.size.width /
-              (target.width / size.width)
-          )
-        ),
-        padding: 0
-      });
-      let view = targets.get(target);
-      if (!view) {
-        view = target.createView();
-        targets.set(target, view);
+      if (saved) {
+        put(saved, target, camera, size);
       }
-      pipeline.with(saved.group).withColorAttachment({ view, loadOp: 'load' }).draw(3);
+    },
+    /** Does the same with `image`, which shows a view of `shown` at `from`, and does not keep it. */
+    drawImage(image: Image, from: Camera, shown: ViewSize, target: GPUTexture, camera: Camera, size: ViewSize) {
+      below = { image, group: below?.image === image ? below.group : groupOf(image), camera: from, size: shown };
+      put(below, target, camera, size);
     },
     clear,
     bytes: () => (saved ? (saved.image.props.size[0] * saved.image.props.size[1] * 4 * 4) / 3 : 0),
@@ -83,7 +57,42 @@ export function createViewFallback(root: TgpuRoot) {
       settings.destroy();
     }
   };
+
+  function groupOf(image: Image) {
+    return root.createBindGroup(layout, { image, sampler, transform: settings });
+  }
+
+  /** Submits a pass of its own. */
+  function put(picture: Picture, target: GPUTexture, camera: Camera, size: ViewSize) {
+    const project = (x: number, y: number) => {
+      const point = worldToScreen(screenToWorld({ x, y }, camera, size), picture.camera, picture.size);
+      return d.vec2f(point.x / picture.size.width, point.y / picture.size.height);
+    };
+    const origin = project(0, 0);
+    const right = project(size.width, 0);
+    const bottom = project(0, size.height);
+    const texels = root.unwrap(picture.image).width / picture.size.width;
+    settings.write({
+      origin,
+      axisX: d.vec2f(right.x - origin.x, right.y - origin.y),
+      axisY: d.vec2f(bottom.x - origin.x, bottom.y - origin.y),
+      targetSize: d.vec2f(target.width, target.height),
+      lod: Math.max(0, Math.log2(((picture.camera.zoom / camera.zoom) * texels) / (target.width / size.width))),
+      padding: 0
+    });
+    let view = targets.get(target);
+    if (!view) {
+      view = target.createView();
+      targets.set(target, view);
+    }
+    pipeline.with(picture.group).withColorAttachment({ view, loadOp: 'load' }).draw(3);
+  }
+
+  type Picture = { image: Image; group: ReturnType<typeof groupOf>; camera: Camera; size: ViewSize };
 }
+
+/** A picture of a view, with smaller copies of itself or without. */
+type Image = ReturnType<typeof makeImage> | ViewTextures['composed'];
 
 const layout = tgpu.bindGroupLayout({
   image: { texture: d.texture2d() },

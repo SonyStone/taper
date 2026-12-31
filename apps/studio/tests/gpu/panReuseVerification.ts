@@ -120,7 +120,8 @@ export async function verifyPageLoading(report: (message: string) => void) {
 
 /**
  * Zooms and turns a view whose whole frames take too long: an earlier picture of it stands in, without blending any
- * layer, as long as it covers most of the view. Paint shows at once, and a view that rests is as if it had never moved.
+ * layer, and a wide and coarse one shows where that ends. Paint shows at once, and a view that rests is as if it had
+ * never moved.
  */
 export async function verifyStandIn(report: (message: string) => void) {
   const { doc, ids } = drawing();
@@ -134,23 +135,26 @@ export async function verifyStandIn(report: (message: string) => void) {
   try {
     let camera: Camera = { x: 300, y: 260, zoom: 1, angle: 0, mirrored: false };
     await view.settle(doc.layers, camera);
+    await view.render(doc.layers, { ...camera, zoom: 1.01 });
+    const entire = view.blended();
+    await view.settle(doc.layers, camera);
     const step = async (change: Partial<Camera>) => {
       camera = { ...camera, ...change };
-      return { ...(await view.render(doc.layers, camera, false, 'hurry')), blended: view.blended() };
+      return { ...(await view.render(doc.layers, camera, false, 'hurry')), blended: view.blended(), wide: view.stats().widePixels };
     };
     for (const change of [{ zoom: 1.1 }, { zoom: 1.3, x: 306 }, { zoom: 1.2, angle: 0.1 }, { zoom: 0.95, angle: 0 }]) {
       const drawn = await step(change);
       expect(!drawn.blended && !drawn.whole && !drawn.settled, `${JSON.stringify(change)} blended ${drawn.blended} pixels of layers.`);
     }
 
-    const compare = async (what: string) => {
-      // The same places show, at another size or turned and so somewhat blurred. A strip along the edges is not covered.
+    const compare = async (what: string, most = 5) => {
+      // The same places show, at another size or turned and so somewhat blurred.
       const picture = view.presented();
       await fresh.settle(doc.layers, camera);
       const sharp = fresh.presented();
       let [apart, values] = [0, 0];
-      for (let y = 32; y < side - 32; y++) {
-        for (let index = (y * side + 32) * 4; index < (y * side + side - 32) * 4; index++) {
+      for (let y = 0; y < side; y++) {
+        for (let index = y * side * 4; index < (y + 1) * side * 4; index++) {
           apart += Math.abs(picture[index]! - sharp[index]!);
           values++;
         }
@@ -158,7 +162,7 @@ export async function verifyStandIn(report: (message: string) => void) {
 
       const mean = apart / values;
       report(`The picture that stands in ${what} is ${mean.toFixed(1)} levels from the view on average`);
-      expect(mean < 5, `The picture that stands in ${what} is ${mean.toFixed(1)} levels from the view on average.`);
+      expect(mean < most, `The picture that stands in ${what} is ${mean.toFixed(1)} levels from the view on average.`);
     };
     await compare('at another size');
     await step({ angle: 0.25 });
@@ -170,14 +174,33 @@ export async function verifyStandIn(report: (message: string) => void) {
     expect(!!(await step({ zoom: 0.6 })).blended, 'A picture that covers a small part stood in for the view.');
     await view.settle(doc.layers, camera);
     expect(!(await step({ zoom: 0.65 })).blended, 'The latest whole view did not stand in.');
-    // A whole frame that still lacks the pages of a new size is a picture as good as any for the next steps.
-    let whole = 0;
+    let [whole, wide] = [0, 0];
     for (let zoom = 0.6; zoom > 0.1; zoom *= 0.94) {
-      whole += Number((await step({ zoom })).whole);
+      const drawn = await step({ zoom });
+      whole += Number(drawn.whole);
+      wide += Number(drawn.wide > 0);
     }
 
-    report(`Zooming out six times in 30 steps drew ${whole} whole views`);
-    expect(whole <= 11, `Zooming out six times drew ${whole} whole views.`);
+    report(`Zooming out six times in 30 steps drew ${whole} whole views and ${wide} wide ones`);
+    expect(!whole && wide <= 4, `Zooming out six times drew ${whole} whole views and ${wide} wide ones.`);
+    await compare('six times smaller');
+
+    // Paint where only the wide picture shows it is in that at once.
+    camera = { x: 300, y: 260, zoom: 1.4, angle: 0, mirrored: false };
+    await view.settle(doc.layers, camera);
+    const around = (await step({ zoom: 1.2 })).wide;
+    await step({ zoom: 0.8 });
+    const off = paint(doc, ids.Top!, [220, 30, 30], () => 255, ['0,0']);
+    view.restore(off, doc.layers);
+    fresh.restore(off, doc.layers);
+    await view.settle(doc.layers, { ...camera, zoom: 1.4 });
+    await step({ zoom: 1.2 });
+    await step({ zoom: 0.8 });
+    // Fine lines blur into even color there. Paint that is missing would come to far more.
+    await compare('after paint beside it', 10);
+    const again = (await step({ zoom: 0.78 })).wide;
+    report(`The wide picture blends ${(around / entire * 100).toFixed(0)}% of a whole view, and ${again} pixels for the next step`);
+    expect(around > 0 && around <= entire * 0.3 && !again, `The wide picture blended ${around} pixels of ${entire}, and ${again} for the next step.`);
     // Pages that come in for the latest whole frame are no change of the drawing.
     const late = await open();
     try {

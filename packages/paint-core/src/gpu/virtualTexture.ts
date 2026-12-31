@@ -332,8 +332,11 @@ export function createVirtualTexture(
     return { image, group };
   }
 
-  /** One target's frame state: its page requests, displayed sources and debug selection. */
-  function createView(pageDemand: PageDemand<VirtualPage>) {
+  /**
+   * One target's frame state: its page requests, displayed sources and debug selection. Without `pageDemand` it shows
+   * what is in the atlas for others and asks for nothing.
+   */
+  function createView(pageDemand?: PageDemand<VirtualPage>) {
     let draws = 0,
       fallback = 0,
       // Next free instance in this frame; each layer draws its own range so one encoder can hold the frame.
@@ -357,7 +360,7 @@ export function createVirtualTexture(
      * instead of showing a blurry parent first.
      */
     const loadAhead = () => {
-      if (!planned) {
+      if (!planned || !pageDemand) {
         return;
       }
 
@@ -408,11 +411,11 @@ export function createVirtualTexture(
         sync(layers);
         selections = streams(layers) ? visiblePages(layers, camera, size, scale) : new Map();
         resizeAtlas(layers);
-        budget = layerBudget(selections);
+        budget = pageDemand ? layerBudget(selections) : maxLayerPages;
         chosen = new Map([...selections].map(([layer, whole]) => [layer, whole.length <= budget ? whole : pages.visible(layer, camera, size, scale, budget)]));
         levels = new Map([...chosen].flatMap(([layer, [page]]) => (page ? [[layer, page.level] as const] : [])));
         frame++;
-        pageDemand.begin(pinned);
+        pageDemand?.begin(pinned);
         draws = 0;
         fallback = 0;
         cursor = 0;
@@ -435,7 +438,7 @@ export function createVirtualTexture(
         let covered = true;
         for (const page of visible) {
           const key = id(page);
-          pageDemand.want(key);
+          pageDemand?.want(key);
           const entry = entries.get(key);
           const exact = entry?.token === pages.token(page);
           let matches = exact ? [{ source: entry, region: page }] : [];
@@ -444,7 +447,7 @@ export function createVirtualTexture(
               (candidate) => candidate.page.layerId === layer.id && candidate.token === pages.token(candidate.page)
             );
             matches = pageFallback(page, resident);
-            pageDemand.request(key, page, matches.length ? 2 : 0);
+            pageDemand?.request(key, page, matches.length ? 2 : 0);
             if (matches.length) fallback++;
           }
           if (
@@ -458,7 +461,7 @@ export function createVirtualTexture(
           for (const match of matches) {
             match.source.used = frame;
             const sourceKey = id(match.source.page);
-            pageDemand.use(sourceKey);
+            pageDemand?.use(sourceKey);
             displayed.set(sourceKey, match.source.page);
             batch.push(match);
           }
@@ -525,6 +528,10 @@ export function createVirtualTexture(
        * even while the user stays zoomed in; navigation never cancels these requests.
        */
       end() {
+        if (!pageDemand) {
+          return;
+        }
+
         for (const page of coverage) {
           const key = id(page);
           if (entries.get(key)?.token !== pages.token(page)) pageDemand.request(key, page, 1);
@@ -532,8 +539,12 @@ export function createVirtualTexture(
         loadAhead();
         pump();
       },
-      /** Whether `page` shows in the latest frame, or would in place of a coarser one or of nothing. */
+      /** Whether `page` shows in the latest frame, or would in place of a coarser one or of nothing; without demand only of nothing. */
       showsBetter(page: VirtualPage) {
+        if (!pageDemand) {
+          return selected.some((shown) => !shown.resident && shown.layerId === page.layerId && overlap(shown, page));
+        }
+
         return selected.some((shown) =>
           shown.layerId === page.layerId && (shown.level === page.level ? shown.x === page.x && shown.y === page.y : (!shown.resident || shown.fallback) && overlap(shown, page))
         );
@@ -542,7 +553,7 @@ export function createVirtualTexture(
       debug: () => selected,
       /** Detaches this target; its pending requests no longer keep loads valid. */
       release() {
-        pageDemand.release();
+        pageDemand?.release();
         views.delete(view);
       }
     };
@@ -587,6 +598,8 @@ export function createVirtualTexture(
       views.add(view);
       return view;
     },
+    /** The same for a picture put together from what the atlas has for the other targets, which it leaves alone. */
+    passiveView: () => createView(),
     /** Uses the same occupied-page budget as draw, without resetting a frame or following temporary fallback pages. */
     brushLod(layers: Layer[], layer: Layer, camera: Camera, size: ViewSize, scale: number) {
       sync(layers);

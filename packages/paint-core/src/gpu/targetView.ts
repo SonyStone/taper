@@ -37,6 +37,7 @@ export function createTargetViews(
   }
 ) {
   const targets = new Map<OffscreenCanvas | HTMLCanvasElement, TargetView>();
+  const wide = new Map<TargetView, TargetView>();
 
   return {
     /** Returns the canvas's target, configuring its context on first use unless an already configured `context`
@@ -50,6 +51,22 @@ export function createTargetViews(
       }
 
       return target;
+    },
+
+    /**
+     * The target of a coarse picture of what `target` shows and what is around that, made on first use. It is never
+     * presented, follows the changes of the drawing as the others do, and goes with `target`.
+     */
+    wideOf(target: TargetView) {
+      let own = wide.get(target);
+      if (!own) {
+        const canvas = new OffscreenCanvas(1, 1);
+        own = createTargetView(root, format, canvas, deps, undefined, true);
+        targets.set(canvas, own);
+        wide.set(target, own);
+      }
+
+      return own;
     },
 
     get: (canvas: OffscreenCanvas | HTMLCanvasElement) => targets.get(canvas),
@@ -92,7 +109,7 @@ export function createTargetViews(
             target.damage.markArea({ minX: page.x * span, minY: page.y * span, maxX: (page.x + 1) * span, maxY: (page.y + 1) * span });
           }
 
-          any = true;
+          any ||= !target.passive;
         }
       }
 
@@ -108,7 +125,14 @@ export function createTargetViews(
 
     /** Detaches a target after any in-flight render. The caller owns its canvas element. */
     release(canvas: OffscreenCanvas | HTMLCanvasElement) {
-      targets.get(canvas)?.release();
+      const target = targets.get(canvas);
+      const own = target && wide.get(target);
+      if (own) {
+        wide.delete(target);
+        this.release(own.canvas);
+      }
+
+      target?.release();
       targets.delete(canvas);
     },
 
@@ -128,6 +152,7 @@ export function createTargetViews(
       }
 
       targets.clear();
+      wide.clear();
     }
   };
 }
@@ -143,7 +168,9 @@ function createTargetView(
   format: GPUTextureFormat,
   canvas: OffscreenCanvas | HTMLCanvasElement,
   deps: Parameters<typeof createTargetViews>[2],
-  configured?: GPUCanvasContext
+  configured?: GPUCanvasContext,
+  /** Makes it show the pages at hand and ask for none; no frame waits for it. */
+  passive = false
 ) {
   const context = configured ?? canvas.getContext('webgpu');
   if (!context) {
@@ -160,10 +187,11 @@ function createTargetView(
   return {
     canvas,
     context,
+    passive,
     /** Composed viewport textures at the current backing size; undefined until the first render. */
     view: undefined as ViewTextures | undefined,
     /** Reprojects the last complete view while pages load; only with virtual texturing. */
-    fallback: deps.virtual ? createViewFallback(root) : undefined,
+    fallback: deps.virtual && !passive ? createViewFallback(root) : undefined,
     /** Camera and size of the last presented frame whose pages were all resident. */
     complete: undefined as { camera: Camera; size: ViewSize } | undefined,
     /**
@@ -190,7 +218,7 @@ function createTargetView(
     /** This target's virtual-texture page demand, registered on first use. */
     pages() {
       if (deps.virtual) {
-        pages ??= deps.virtual.view();
+        pages ??= passive ? deps.virtual.passiveView() : deps.virtual.view();
       }
 
       return pages;

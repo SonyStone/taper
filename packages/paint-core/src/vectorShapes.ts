@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { curvePoint } from './bezier';
 import type { Point } from './camera';
 import { applyMatrix, invertMatrix, multiplyMatrix, type ShapeMatrix } from './shapeMatrix';
-import { artAlong, artSchema } from './vectorArt';
+import { artAlong, artSchema, mirroredArt } from './vectorArt';
 import { lineBrushSchema, type LineBrush } from './vectorBrush';
 import { cornerKinds, lineCurves, lineParts, partCurves } from './vectorCorners';
 import { dashesOf, dashSchema, type Dash } from './vectorDashes';
@@ -176,6 +176,8 @@ export const vectorShapesSchema = z.array(vectorShapeSchema).max(maxShapes).refi
 );
 
 export type VectorShape = z.infer<typeof vectorShapeSchema>;
+/** All that a shape has besides its name, its outline and where that lies: how it is painted. */
+export type ShapePaint = Omit<VectorShape, 'id' | 'geometry' | 'matrix'>;
 export type VectorGeometry = VectorShape['geometry'];
 export type TextGeometry = z.infer<typeof textSchema>;
 export type TextSpan = z.infer<typeof spanSchema>;
@@ -187,6 +189,20 @@ export type ShapeBounds = { left: number; top: number; right: number; bottom: nu
 /** Whether every one of `ranges` holds something and starts where the one before ended or later, the last within `length`. */
 function ordered(ranges: readonly [number, number][], length: number): boolean {
   return ranges.every(([start, end], index) => start < end && start >= (ranges[index - 1]?.[1] ?? 0)) && (ranges.at(-1)?.[1] ?? 0) <= length;
+}
+
+/** The paint of `shape`, for another outline. */
+export function paintOf({ id: _id, geometry: _geometry, matrix: _matrix, ...paint }: VectorShape): ShapePaint {
+  return paint;
+}
+
+/**
+ * The same for an outline that is put on the drawing as `shape` lies there, without its placement: what is painted beside
+ * a line stays on its side of a mirrored one.
+ */
+export function placedPaint(shape: VectorShape): ShapePaint {
+  const paint = paintOf(shape);
+  return paint.stroke?.art && isMirrored(shape.matrix) ? { ...paint, stroke: { ...paint.stroke, art: mirroredArt(paint.stroke.art) } } : paint;
 }
 
 /** Whether `shape` is text that a build which knows three families in two weights would refuse. */
@@ -377,7 +393,9 @@ export function artAreas(shape: VectorShape): readonly { fill: Paint; curves: Cu
   let found = bentArt.get(shape);
   if (!found) {
     const tolerance = Math.min(0.02, stroke.width / 200);
-    const lines = paintedLines(shape).map(({ parts, closed, along }) => artAlong(parts, along, closed, art, stroke.width, tolerance));
+    // As the widths of a mirrored line, the sides of its drawing are the other way round.
+    const drawn = isMirrored(shape.matrix) ? mirroredArt(art) : art;
+    const lines = paintedLines(shape).map(({ parts, closed, along }) => artAlong(parts, along, closed, drawn, stroke.width, tolerance));
     found = art.parts.flatMap(({ color }, part) => {
       const curves = lines.flatMap((areas) => areas[part]?.curves ?? []);
       return curves.length ? [{ fill: art.tinted ? stroke.color : color, curves }] : [];

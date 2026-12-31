@@ -1,5 +1,5 @@
 import type { Point } from '@taperpaint/core/camera';
-import { outline, placedOutline, type Curves, type VectorGeometry, type VectorNode, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { outline, paintOf, placedOutline, type Curves, type ShapePaint, type VectorGeometry, type VectorNode, type VectorShape } from '@taperpaint/core/vectorShapes';
 import { fitPath } from '@taperpaint/core/pathFit';
 import { loadGeometry, type Contour } from '@taperpaint/geometry';
 
@@ -16,13 +16,13 @@ export const combinations = ['unite', 'subtract', 'intersect', 'exclude'] as con
  */
 export async function combineShapes(shapes: readonly VectorShape[], how: Combination): Promise<VectorShape | undefined> {
   const { combine } = await loadGeometry();
-  return areaShape(combine(shapes.map(placedOutline), how), shapes.at(how === 'subtract' ? 0 : -1)!);
+  return areaShape(combine(shapes.map(placedOutline), how), paintOf(shapes.at(how === 'subtract' ? 0 : -1)!));
 }
 
 /** `shape` without the area of `over`, undefined where nothing of it is left. */
 export async function cutArea(shape: VectorShape, over: VectorShape): Promise<VectorShape | undefined> {
   const { combine } = await loadGeometry();
-  return areaShape(combine([placedOutline(shape), placedOutline(over)], 'subtract'), shape);
+  return areaShape(combine([placedOutline(shape), placedOutline(over)], 'subtract'), paintOf(shape));
 }
 
 /** The outline of all that `areas` cover together, each contours to fill by the nonzero rule; undefined for nothing. */
@@ -56,15 +56,10 @@ type PathGeometry = Extract<VectorGeometry, { kind: 'path' }>;
 /** How far the outline of a line may lie from its contours, in pixels: as much as those from the line. */
 const bandTolerance = 0.15;
 
-/** `areas` as one new path with the paint of another shape; undefined for none. */
-export function areaShape(areas: readonly Contour[], { fill, stroke, opacity, soft }: Pick<VectorShape, 'fill' | 'stroke' | 'opacity' | 'soft'>): VectorShape | undefined {
+/** `areas` as one new path with that paint; undefined for none. */
+export function areaShape(areas: readonly Contour[], paint: ShapePaint): VectorShape | undefined {
   const subpaths = areas.map(lineOf);
-  return subpaths.length
-    ? {
-        ...areaPath({ kind: 'path', subpaths }), id: crypto.randomUUID(), ...(fill && { fill }), ...(stroke && { stroke }),
-        ...(opacity !== undefined && { opacity }), ...(soft !== undefined && { soft })
-      }
-    : undefined;
+  return subpaths.length ? { ...paint, ...areaPath({ kind: 'path', subpaths }), id: crypto.randomUUID() } : undefined;
 }
 
 /** A path that lies on the drawing as one whose own space starts at its upper left corner. */

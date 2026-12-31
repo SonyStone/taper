@@ -164,26 +164,33 @@ export function lineBand(
     return [left, right.reverse(), ...circles];
   }
 
-  /** The end of the line at `point`, seen along `along` out of it, from its edge `from` to `to`. */
-  const cap = (point: Point, along: Point, from: Point, to: Point): Point[] => {
+  /** The end of the line, seen along `along` out of it, from its edge `from` to `to`; `pen` is the middle of the pen there. */
+  const cap = (pen: Point, along: Point, from: Point, to: Point): Point[] => {
     const wide = Math.hypot(to.x - from.x, to.y - from.y) / 2;
     if (finish.cap || wide < precision) {
       const ahead = finish.cap === 'square' ? wide : 0;
       return ahead ? [{ x: from.x + along.x * ahead, y: from.y + along.y * ahead }, { x: to.x + along.x * ahead, y: to.y + along.y * ahead }] : [];
     }
 
-    const center = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
-    // Both edges lie on the round of the pen; where they are not across from each other its middle is the point.
-    const middle = Math.abs((center.x - point.x) * along.x + (center.y - point.y) * along.y) > precision ? point : center;
+    // Of the circles through both edges that whose middle is nearest to that of the pen: where the width changes on the way
+    // they are not across from each other, and the pen reaches only about as far as them.
+    const across = { x: (to.x - from.x) / (2 * wide), y: (to.y - from.y) / (2 * wide) };
+    const off = (pen.x - (from.x + to.x) / 2) * across.x + (pen.y - (from.y + to.y) / 2) * across.y;
+    const middle = { x: pen.x - across.x * off, y: pen.y - across.y * off };
     const [start, end] = [from, to].map(({ x, y }) => Math.atan2(y - middle.y, x - middle.x)) as [number, number];
     // Out of the line the round goes the way its sides do.
     const turn = ((end - start) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI);
     return arc(middle, Math.hypot(from.x - middle.x, from.y - middle.y), start, turn, precision);
   };
   const start = alongCurve(first.curve, 0);
+  /** Between its two sides, which need not be as far from the line. */
+  const penAt = (point: Point, along: Point, { left, right }: Sides): Point => {
+    const aside = ((left - right) * half) / 2;
+    return { x: point.x + along.y * aside, y: point.y - along.x * aside };
+  };
   return [[
-    ...left, ...cap(last.curve[3], before.along, left.at(-1)!, right.at(-1)!),
-    ...right.toReversed(), ...cap(first.curve[0], { x: -start.x, y: -start.y }, right[0]!, left[0]!)
+    ...left, ...cap(penAt(last.curve[3], before.along, before.sides), before.along, left.at(-1)!, right.at(-1)!),
+    ...right.toReversed(), ...cap(penAt(first.curve[0], start, widths.sides(first.from)), { x: -start.x, y: -start.y }, right[0]!, left[0]!)
   ], ...circles];
 }
 

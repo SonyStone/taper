@@ -369,7 +369,7 @@ const streaky: Record<string, VectorShape> = {
 };
 
 /** What the view shows of `shapes`, premultiplied. */
-async function drawn(
+export async function drawn(
   root: ReturnType<typeof tgpu.initFromDevice>, shapes: readonly VectorShape[], hard: boolean, camera: Camera, density: number, view = size
 ) {
   const { device } = root;
@@ -538,7 +538,7 @@ function rounded(cover: Float32Array) {
 }
 
 /** How far the pixels of two pictures are from each other, and how many of those not to `skip` are further than allowed. */
-function compared(actual: ArrayLike<number>, expected: ArrayLike<number>, skip: (index: number) => boolean = () => false, tolerance = edgeTolerance) {
+export function compared(actual: ArrayLike<number>, expected: ArrayLike<number>, skip: (index: number) => boolean = () => false, tolerance = edgeTolerance) {
   let [largest, far, sum] = [0, 0, 0];
   for (let index = 0; index < actual.length; index += 4) {
     let difference = 0;
@@ -577,7 +577,7 @@ function solid(color: readonly [number, number, number, number]) {
   return new Uint8Array(256 * 256 * 4).map((_, index) => color[index % 4]!);
 }
 
-function assert(condition: boolean, message: string): asserts condition {
+export function assert(condition: boolean, message: string): asserts condition {
   if (!condition) {
     throw new Error(message);
   }

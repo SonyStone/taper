@@ -1,8 +1,8 @@
 import { curvePoint, nearestOnCurve, splitCurve, type Curve } from '@taperpaint/core/bezier';
 import type { Point } from '@taperpaint/core/camera';
+import { sameValue } from '@taperpaint/core/sameValue';
 import { samePaint } from '@taperpaint/core/vectorPaint';
-import type { LineDash } from '@taperpaint/core/vectorDashes';
-import { placedLines, type VectorNode, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { placedLines, placedPaint, type ShapePaint, type VectorNode, type VectorShape } from '@taperpaint/core/vectorShapes';
 import { createLineWidths, joinedStops, linePart, movedStops, turnedStops, type LinePart, type LineWidths, type WidthStop } from '@taperpaint/core/vectorWidths';
 import { loadGeometry } from '@taperpaint/geometry';
 import { withSmooth } from '../shapes';
@@ -393,19 +393,16 @@ function join(runs: Run[]) {
 
 /** Whether two shapes are painted the same, so that a line of both would look as they do. */
 function alike(a: VectorShape, b: VectorShape) {
-  return samePaint(a.fill, b.fill) && a.opacity === b.opacity && samePaint(a.stroke!.color, b.stroke!.color) && a.stroke!.width === b.stroke!.width &&
-    a.stroke!.cap === b.stroke!.cap && a.stroke!.join === b.stroke!.join && sameDashes(a.stroke!.dash, b.stroke!.dash) && JSON.stringify(a.stroke!.art) === JSON.stringify(b.stroke!.art);
+  const [one, other] = [placedPaint(a), placedPaint(b)];
+  const rest = ({ stroke, ...paint }: ShapePaint) => ({ ...paint, fill: undefined, stroke: { ...stroke, color: undefined, brush: undefined } });
+  return samePaint(one.fill, other.fill) && samePaint(one.stroke?.color, other.stroke?.color) && sameValue(rest(one), rest(other));
 }
 
-function sameDashes(a: LineDash | undefined, b: LineDash | undefined) {
-  return a === b || (!!a && !!b && a.fits === b.fits && a.offset === b.offset && a.pattern.join() === b.pattern.join());
-}
-
-function shapeOf({ geometry: _, ...paint }: VectorShape, id: string, lines: readonly Rest[]): VectorShape {
+function shapeOf(shape: VectorShape, id: string, lines: readonly Rest[]): VectorShape {
   const { x, y } = lines[0]!.nodes[0]!;
   const local = (point: Point) => ({ x: point.x - x, y: point.y - y });
   return {
-    ...paint, id, matrix: [1, 0, 0, 1, x, y],
+    ...placedPaint(shape), id, matrix: [1, 0, 0, 1, x, y],
     geometry: {
       kind: 'path',
       subpaths: lines.map(({ nodes, closed, widths }) => ({

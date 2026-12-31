@@ -21,6 +21,7 @@ import { verifyLayerMasks } from '../gpu/layerMaskVerification';
 import { verifyLayerMerge } from '../gpu/layerMergeVerification';
 import { verifyLiveTail } from '../gpu/liveTailVerification';
 import { verifyMarks } from '../gpu/marksVerification';
+import { verifyShapeProperties } from '../gpu/shapePropertiesVerification';
 import { verifyShapes } from '../gpu/shapesVerification';
 import { verifyMaskPainting } from '../gpu/maskPaintVerification';
 import { verifyColdNavigation } from '../gpu/navigationStreamingVerification';
@@ -115,6 +116,7 @@ export const verifications = {
   lasso: verifySelection,
   marks: verifyMarks,
   shapes: verifyShapes,
+  'shape-properties': verifyShapeProperties,
   transform: verifyTransform,
   symmetry: verifyPaintSymmetry,
   'tip-uploads': verifyTipUploads,

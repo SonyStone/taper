@@ -1,7 +1,7 @@
 import { curvePoint, isStraightCurve, type Curve } from '@taperpaint/core/bezier';
 import type { Point } from '@taperpaint/core/camera';
 import {
-  applyMatrix, invertMatrix, isMirrored, mirroredStops, multiplyMatrix, placedOutline, type ShapeMatrix, type VectorShape
+  applyMatrix, invertMatrix, isMirrored, mirroredStops, multiplyMatrix, placedOutline, placedPaint, type ShapeMatrix, type VectorShape
 } from '@taperpaint/core/vectorShapes';
 
 /**
@@ -67,11 +67,11 @@ export function withAxes(shape: VectorShape, angle: number): VectorShape {
   const by = multiplyMatrix(invertMatrix(placed)!, matrix);
   const move = ({ x, y }: Point) => applyMatrix(by, { x, y });
   return {
-    ...shape, matrix: placed,
+    // The new placement is never mirrored, and a mirror has the left of a line on its right.
+    ...placedPaint(shape), id: shape.id, matrix: placed,
     geometry: {
       kind: 'path',
       subpaths: geometry.subpaths.map(({ nodes, widths, ...line }) => ({
-        // The new placement is never mirrored, and a mirror has the left of a line on its right.
         ...line, ...(widths && { widths: isMirrored(matrix) ? mirroredStops(widths) : widths }),
         nodes: nodes.map((node) => ({ ...node, ...move(node), ...(node.in && { in: move(node.in) }), ...(node.out && { out: move(node.out) }) }))
       }))

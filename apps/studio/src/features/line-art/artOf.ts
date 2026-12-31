@@ -16,6 +16,10 @@ export async function artOf(shapes: readonly VectorShape[], name: string): Promi
       throw new Error('A drawing along a line covers what is under it. Give these shapes their full opacity.');
     }
 
+    if (shape.soft !== undefined) {
+      throw new Error('Soft edges do not bend along a line. Give these shapes sharp ones.');
+    }
+
     return filledParts(shape).map(({ fill, part }) => {
       if (isGradient(fill)) {
         throw new Error('Gradients do not bend along a line. Give these shapes plain colors.');

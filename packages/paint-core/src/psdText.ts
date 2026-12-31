@@ -29,6 +29,11 @@ export function movePsdText(text: PsdText, matrix: ShapeMatrix): PsdText {
 /** What `shape` is as a type layer, with its line as a layer effect; undefined for what cannot be one. */
 export function toPsdText(shape: VectorShape): { text: PsdText; stroke?: LayerStroke } | undefined {
   const { geometry, matrix, fill, stroke } = shape;
+  // The effect that a line becomes is an even one with round corners.
+  if (stroke?.dash || stroke?.art || stroke?.join) {
+    return undefined;
+  }
+
   if (geometry.kind !== 'text' || geometry.line || shape.soft || !geometry.typeset || !geometry.text || fill === undefined || isGradient(fill) || isGradient(stroke?.color) || geometry.spans?.some((span) => span.fill === null)) {
     return undefined;
   }

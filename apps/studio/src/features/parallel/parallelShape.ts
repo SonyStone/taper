@@ -1,6 +1,6 @@
 import { curvePoint, nearestOnCurve, type Curve } from '@taperpaint/core/bezier';
 import type { Point } from '@taperpaint/core/camera';
-import { placedOutline, shapeAt, type Curves, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { paintOf, placedOutline, shapeAt, type Curves, type ShapePaint, type VectorShape } from '@taperpaint/core/vectorShapes';
 import { isGradient, type Paint } from '@taperpaint/core/vectorPaint';
 import type { loadGeometry } from '@taperpaint/geometry';
 import { areaPath, lineOf, openLineOf } from '../shapes';
@@ -80,14 +80,14 @@ export function distanceAt({ areas, lines }: Edges, point: Point, around: boolea
 }
 
 /** What the outline beside `shapes` is painted with: the line of the topmost that has one, or else a line in its fill. */
-export function parallelPaint(shapes: readonly VectorShape[], inwards: boolean, { colors, width }: { colors: readonly string[]; width: number }): Pick<VectorShape, 'stroke' | 'opacity'> {
+export function parallelPaint(shapes: readonly VectorShape[], inwards: boolean, { colors, width }: { colors: readonly string[]; width: number }): ShapePaint {
   const lined = shapes.findLast(({ stroke }) => stroke);
-  const { opacity, stroke, fill } = lined ?? shapes.at(-1)!;
+  const { stroke, fill, ...paint } = paintOf(lined ?? shapes.at(-1)!);
   // Over the fill that it would be in, it is in another color.
   const color: Paint = inwards && typeof fill === 'string'
     ? (colors.find((color) => color.toLowerCase() !== fill.toLowerCase()) ?? fill)
     : isGradient(fill) ? fill.stops[0]!.color : (fill ?? colors[0]!);
-  return { stroke: stroke ? alongCourse(stroke) : { color, width }, ...(opacity !== undefined && { opacity }) };
+  return { ...paint, stroke: stroke ? alongCourse(stroke) : { color, width } };
 }
 
 /** `stroke` for another line than the one that a pen drew: a brush paints it along its course. */

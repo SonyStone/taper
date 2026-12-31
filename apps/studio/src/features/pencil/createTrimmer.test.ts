@@ -129,3 +129,11 @@ it('cuts a line whose last point misses the first by what rounding leaves, and l
   expect(left.map(({ id }) => id).sort()).toEqual(['across', 'dot', 'square']);
   expect(course(left.find(({ id }) => id === 'square')!)).toMatchObject([{ closed: false }]);
 });
+
+it('joins only lines that look the same', async () => {
+  const joined = async (look: Partial<VectorShape>) => {
+    const cross = [line('a', [0, 50], [120, 50]), { ...line('b', [100, 0], [100, 80]), ...look }];
+    return (await trimmed(cross, [[110, 40], [110, 60]], [[90, 70], [110, 70]])).length === 1;
+  };
+  expect(await Promise.all([{}, { soft: 3 }, { opacity: 0.5 }, { stroke: { ...stroke, dash: { pattern: [2, 1] } } }].map(joined))).toEqual([true, false, false, false]);
+});

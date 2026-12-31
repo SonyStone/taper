@@ -65,6 +65,11 @@ export function artAlong(parts: readonly LinePart[], along: LineWidths, closed: 
   })) }));
 }
 
+/** `art` with its upper side as its lower one. */
+export function mirroredArt(art: LineArt): LineArt {
+  return { ...art, parts: art.parts.map((part) => ({ ...part, contours: part.contours.map((contour) => contour.map((value, index) => (index % 2 ? -value : value))) })) };
+}
+
 /** Adds the curves that `curve` becomes under `bend` to `into`, as few as stay within `tolerance`. */
 function bent(curve: Curve, bend: (point: Point) => Point, tolerance: number, into: Curves['curves'], depth = 0) {
   const [from, to] = [bend(curve[0]), bend(curve[3])];

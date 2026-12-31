@@ -7,7 +7,7 @@ import { pressureWidths, widthOf } from '@taperpaint/core/pressureWidths';
 import { studioProcessors, type StrokeProcessor } from '@taperpaint/core/strokeProcessors';
 import { defaultStrokeSettings } from '@taperpaint/core/strokeSettings';
 import { lineParts } from '@taperpaint/core/vectorCorners';
-import type { VectorNode, VectorShape } from '@taperpaint/core/vectorShapes';
+import { placedPaint, type ShapePaint, type VectorNode, type VectorShape } from '@taperpaint/core/vectorShapes';
 import { createEffect, createMemo, createSignal } from 'solid-js';
 import { joinedWidths, openPath, reversed, type PathLine } from '../pen';
 import type { Shapes, VectorLayerView } from '../shapes';
@@ -98,7 +98,7 @@ export function createPencil(options: {
           const goal = goalOf(contact, shown);
           setClosing(goal && away(goal, point) <= endReach / options.scale() ? goal : undefined);
           if (shown.length > 1) {
-            const paint = contact.end?.shape ?? shapes.nextPaint();
+            const paint = contact.end ? placedPaint(contact.end.shape) : shapes.nextPaint();
             // A drawing bends along the path that will be kept, not along every shake of the hand.
             shapes.draw(shapeOf(contact.id, paint, paint.stroke?.art ? fitted(shown, false) : asDrawn(shown, 1 / options.scale(), widens(shown))));
           }
@@ -281,12 +281,11 @@ function asDrawn(drawn: readonly Sample[], step: number, widens: boolean): PathL
   };
 }
 
-function shapeOf(id: string, paint: Pick<VectorShape, 'fill' | 'stroke' | 'opacity'>, { closed, nodes, widths }: PathLine): VectorShape {
+function shapeOf(id: string, paint: ShapePaint, { closed, nodes, widths }: PathLine): VectorShape {
   const { x, y } = nodes[0]!;
   const local = (point: Point) => ({ x: point.x - x, y: point.y - y });
-  const { fill, stroke, opacity } = paint;
   return {
-    id, matrix: [1, 0, 0, 1, x, y], ...(fill && { fill }), ...(stroke && { stroke }), ...(opacity !== undefined && { opacity }),
+    ...paint, id, matrix: [1, 0, 0, 1, x, y],
     geometry: { kind: 'path', subpaths: [{
       closed, ...(widths && { widths: [...widths] }), nodes: nodes.map((node) => ({ ...node, ...local(node), ...(node.in && { in: local(node.in) }), ...(node.out && { out: local(node.out) }) }))
     }] }

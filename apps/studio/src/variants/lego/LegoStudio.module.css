@@ -268,6 +268,11 @@
   }
 }
 
+/* The panels in a section are what shows of it. */
+.board .part[data-section] {
+  background: none;
+}
+
 .board[data-editing] .part {
   cursor: grab;
   touch-action: none;
@@ -384,6 +389,22 @@
   box-shadow: inset 0 0 0 1.5px var(--lego-accent);
   background: var(--lego-accent-soft);
   opacity: 0.8;
+}
+/* Where a dragged panel becomes a tab or a section: over it, as it covers the place it is held over. */
+.dockMark {
+  position: absolute;
+  z-index: 9;
+  pointer-events: none;
+  border-radius: var(--lego-r-tile);
+}
+.dockMark[data-dock-mark='area'] {
+  box-shadow: inset 0 0 0 1.5px var(--lego-accent);
+  background: var(--lego-accent-soft);
+}
+.dockMark[data-dock-mark='line'] {
+  border-radius: 2px;
+  corner-shape: round;
+  background: var(--lego-accent);
 }
 /* The lifted part following the pointer. */
 .ghost {
@@ -2364,6 +2385,30 @@ a.editButton {
 }
 .panel[data-leaving] {
   opacity: 0.45;
+}
+.panel[data-docking] {
+  z-index: 10;
+}
+.panel[data-docking] > :not(.dockName) {
+  visibility: hidden;
+}
+/* A dragged panel while it is over a place among the tabs or tiles, which it would cover. */
+.dockName {
+  position: absolute;
+  translate: -50% calc(-100% - 18px);
+  padding: 6px 12px;
+  border-radius: var(--lego-r-tile);
+  background: var(--lego-modal);
+  box-shadow: var(--lego-shadow);
+  color: var(--lego-plate-ink);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+
+  &[data-below] {
+    translate: -50% 24px;
+  }
 }
 
 .valueState {

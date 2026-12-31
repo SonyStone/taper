@@ -472,6 +472,8 @@ const panelSchema = z.looseObject({
   opener: z.string().optional(),
   stack: z.string().optional(),
   front: z.literal(true).optional(),
+  docked: z.string().optional(),
+  tile: z.literal(true).optional(),
   attached: z
     .object({
       to: z.union([z.object({ panel: z.string() }), z.object({ tile: z.string() }), z.object({ screen: z.literal(true) })]),
@@ -512,6 +514,7 @@ const partSchema = z.looseObject({
   span: spanSchema,
   placement: placementSchema.optional(),
   cardSpan: spanSchema.transform(clampSpan).optional().catch(undefined),
+  fills: z.literal(true).optional().catch(undefined),
   looks: z.record(z.string(), z.string()).optional().catch(undefined)
 });
 

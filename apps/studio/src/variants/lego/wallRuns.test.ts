@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { findPart, type Board, type Panel, type Part, type Rect } from './board';
 import { without } from './boardView/boardInteraction';
-import { partGrows, partStretch } from './parts';
+import { partStretch } from './parts';
 import { movedEdge, wallEdges, wallRuns, type WallScene } from './wallRuns';
 import { visiblePanels } from './windows';
 import { photoshopBoard, procreateBoard } from './workspaces';
@@ -12,7 +12,7 @@ const screen = { width: 1440, height: 900 };
 /** The board as it is after an edit, with every place stored, and as it is shown. */
 function shown(board: Board, view = screen) {
   const entries = visiblePanels(pitch, board, undefined, false, view, partStretch);
-  const scene: WallScene = { entries, pitch, view, grows: partGrows, stretch: partStretch };
+  const scene: WallScene = { board, entries, pitch, view, stretch: partStretch };
   const stored = without({ board, entries, pitch, view, editing: false }, new Set());
   const tiles = new Map<string, Rect>(entries.flatMap(({ frame }) => [...frame.tiles]));
   return { scene, stored, tiles };

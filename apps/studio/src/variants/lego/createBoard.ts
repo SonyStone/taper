@@ -91,7 +91,7 @@ export type InitialGrid = { pitch: number; view: { width: number; height: number
  * edge. Check both orientations because the device may have rotated since the save.
  */
 function splitDock(panel: Panel, { pitch, view, stretch }: InitialGrid) {
-  if (!panel.dock || panel.owner || panel.floating || panel.parts.some((part) => stretch(part.kind))) {
+  if (!panel.dock || panel.owner || panel.floating || panel.parts.some((part) => stretch(part)?.fills)) {
     return [panel];
   }
 

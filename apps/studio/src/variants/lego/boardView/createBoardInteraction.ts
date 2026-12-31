@@ -7,11 +7,13 @@ import type { PaintSession } from '../../../features/session';
 import { jsonSetting, settingsKeys, settingsStore, textSetting } from '../../../shared/settings/settingsStore';
 import {
   findPart,
+  movedFrame,
   newId,
   panelPadding,
   partData,
   partsBounds,
   pruneOwned,
+  tabWidth,
   viewFraction,
   type Board,
   type Panel,
@@ -22,11 +24,12 @@ import { useGrid } from '../grid';
 import { nameKit } from '../kitNames';
 import { kitOf, unpackKit, type createKits, type Kit } from '../kits';
 import { boundsOf, safeArea } from '../layout';
-import { leftInPlace, platesOf } from '../panelPlaces';
-import { closePanel, keepFolder, keptPanel, showTab, stackOf, tabShown, withoutTab } from '../panelStacks';
-import { currentKind, kindLabel, panelTitle, partDefaultSpan, partDefinition, partGrows, partLooks, partStretch } from '../parts';
+import { leftInPlace, platesOf, shows } from '../panelPlaces';
+import { closePanel, keepFolder, keptPanel, raisePanels, showTab, stackOf, tabShown, withoutTab } from '../panelStacks';
+import { currentKind, kindLabel, panelTitle, partDefaultSpan, partDefinition, partLooks, partStretch } from '../parts';
 import type { CatalogTarget } from '../PartsTray';
 import { withoutPenMenu } from '../penMenu';
+import { tidySections } from '../sections';
 import { wallEdges, type WallEdge } from '../wallRuns';
 import { container, openChain, visiblePanels, type VisiblePanelEntry } from '../windows';
 import type { BoardStore, WorkspaceControls } from '../workspaces';
@@ -42,13 +45,13 @@ import {
   resizeHandle
 } from './boardGeometry';
 import {
+  aimed,
   draggedPanels,
   grabBlock,
   landing,
   selectedBlock,
   sizedBoard,
   sizeSteps,
-  tabWidth,
   tapDistance,
   without,
   type Cargo,
@@ -134,11 +137,14 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
       partStretch,
       options.penMenu?.()
     );
-  /** The panels as they are while a tab is dragged out: the others of its stack, and the panel it makes by itself. */
+  /**
+   * The panels as they are while one is dragged out of its stack or section: those that stay, and the panel by itself. A
+   * column keeps the place of a section until the panel is let go elsewhere, so that nothing moves under the pointer.
+   */
   const apart = createMemo(
     () => {
       const d = drag();
-      return d?.type === 'panel' && d.tab !== undefined && d.carried ? d : undefined;
+      return d?.type === 'panel' && d.apart && d.carried ? d : undefined;
     },
     { equals: (a, b) => a?.scene === b?.scene }
   );
@@ -188,7 +194,7 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
       const stretched =
         !entry.panel.owner &&
         !entry.panel.floating &&
-        partStretch(part.kind) === 'rows' &&
+        partStretch(part).fills &&
         (Math.abs(tile.left - panelPadding) < 0.01 ||
           Math.abs(tile.left + tile.width - (v.width - panelPadding)) < 0.01);
 
@@ -215,6 +221,17 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
   });
   const slots = () => proposal()?.slots;
   const rest = () => proposal()?.rest;
+  /** Where a dragged panel becomes a tab or a section, and the point of the panel it is held at while it does. */
+  const marks = () => proposal()?.marks;
+  const docking = createMemo(
+    () => {
+      const d = marks() && previewDrag();
+      return d?.type === 'panel'
+        ? { x: d.start.x - d.entry.frame.rect.left, y: d.start.y - d.entry.frame.rect.top, below: d.point.y < nameRoom }
+        : undefined;
+    },
+    { equals: (a, b) => a?.x === b?.x && a?.y === b?.y && a?.below === b?.below }
+  );
   /** The panels a drag carries, which move as they are, and whether letting go puts them away. */
   const carriedPanels = createMemo(
     () => {
@@ -242,10 +259,10 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
     options.editing() || options.session.host.size().width === 0
       ? []
       : wallEdges({
+          board: shown(),
           entries: visible(),
           pitch: grid.pitch(),
           view: options.session.host.size(),
-          grows: partGrows,
           stretch: partStretch
         })
   );
@@ -337,10 +354,13 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
     return { x: e.clientX - v.left, y: e.clientY - v.top };
   }
 
-  /** Puts `next` on the board. A panel attached to something that is gone from it stays where `entries` show it. */
+  /**
+   * Puts `next` on the board, without the sections that are empty now. A panel attached to something that is gone from it
+   * stays where `entries` show it.
+   */
   function commit(next: Board, entries = visible()) {
     if (next !== options.board.latest()) {
-      options.board.set(leftInPlace(next, entries, view()));
+      options.board.set(leftInPlace(tidySections(next, partStretch), entries, view()));
     }
   }
 
@@ -442,7 +462,8 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
     }
 
     if (e.type === 'pointermove') {
-      setDrag({ ...d, point, carried });
+      const next = { ...d, point, carried };
+      setDrag(next.type === 'panel' && carried ? aimed(next) : next);
       return;
     }
 
@@ -481,8 +502,8 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
         selectPart(d.pressed);
       } else if (d.type === 'part' && d.spawnAt) {
         drop({ ...d, point: { x: d.spawnAt.x - view().left, y: d.spawnAt.y - view().top } });
-      } else if (d.type === 'panel' && d.tab !== undefined) {
-        commit(showTab(options.board.latest(), d.tab));
+      } else if (d.type === 'panel') {
+        bringUp(d.tab ?? d.entry.panel.id);
       }
 
       return;
@@ -496,7 +517,7 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
     if (overDiscard) {
       if (d.type === 'panel' && d.entry.panel.floating && options.editing()) {
         const { board } = d.scene;
-        const { panel } = d.entry;
+        const panel = board.panels.find(({ id }) => id === d.entry.panel.id) ?? d.entry.panel;
         const gone = new Set(d.tab === undefined ? stackOf(board, panel).map(({ id }) => id) : [d.tab]);
         const { panels } = d.tab === undefined ? board : withoutTab(board, d.tab);
         commit(pruneOwned({ ...board, panels: panels.filter((p) => !gone.has(p.id)) }), d.scene.entries);
@@ -670,6 +691,7 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
     const kept = keptFrom(base.scene, entry);
     const { board } = base.scene;
     const member = tab === undefined ? undefined : board.panels.find(({ id }) => id === tab);
+    const stored = board.panels.find(({ id }) => id === entry.panel.id);
 
     if (kept) {
       begin(e, { ...base, ...kept, type: 'panel' });
@@ -687,12 +709,39 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
         // The others of the stack stay, which it may be put back among.
         scene: { ...base.scene, entries: show(withoutTab(board, tab!)) },
         type: 'panel',
-        entry: container(panel, grid.pitch(), base.scene.view, options.editing(), []),
-        tab
+        entry: heldAt(base.point, entry, panel),
+        tab,
+        apart: true
+      });
+    } else if (entry.section && stored) {
+      begin(e, {
+        ...base,
+        scene: { ...base.scene, entries: base.scene.entries.filter((other) => other !== entry) },
+        type: 'panel',
+        entry: { ...heldAt(base.point, entry, stored), ...(entry.tabs && { tabs: entry.tabs }) },
+        apart: true
       });
     } else {
       begin(e, { ...base, type: 'panel', entry });
     }
+  }
+
+  /**
+   * `panel`, which `entry` shows, by itself as it lies over the drawing. One out of a section has the size it had before, and
+   * comes with what it is held by to the pointer, at the same share of its width.
+   */
+  function heldAt(point: Point, { frame, section }: VisiblePanelEntry, panel: Panel): VisiblePanelEntry {
+    const { docked: _, ...free } = panel;
+    const entry = container(section ? free : panel, grid.pitch(), view(), options.editing(), []);
+    const [from, to] = [frame.grip, entry.frame.grip];
+
+    if (!section || !from || !to) {
+      return entry;
+    }
+
+    const x = point.x - ((point.x - from.left) / from.width) * to.width - to.left;
+    const y = point.y - ((point.y - from.top) / from.height) * to.height - to.top;
+    return { ...entry, frame: movedFrame(entry.frame, { x, y }) };
   }
 
   function startPanelSize(e: PointerEvent, entry: VisiblePanelEntry, dirX: -1 | 0 | 1, dirY: 0 | 1) {
@@ -731,13 +780,28 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
     }
   }
 
+  /** Shows the tab of floating panel `id`. A section folded for want of room opens, and another one folds for it. */
+  function bringUp(id: string) {
+    const next = showTab(options.board.latest(), id);
+    const panel = next.panels.find((candidate) => candidate.id === id);
+    commit(panel && isFolded(id) ? raisePanels(next, stackOf(next, panel).map((member) => member.id)) : next);
+  }
+
+  function isFolded(id: string) {
+    return !!visible().find((entry) => shows(entry, id))?.folded;
+  }
+
   function togglePanel(id: string) {
     const kept = options.editing() ? undefined : keptPanel(shown(), id);
 
     // The button of a panel that is out already closes it, or brings its tab in front.
     if (kept) {
-      const board = options.board.latest();
-      commit(tabShown(shown(), kept) ? closePanel(board, kept.id) : showTab(board, kept.id));
+      if (tabShown(shown(), kept) && !isFolded(kept.id)) {
+        commit(closePanel(options.board.latest(), kept.id));
+      } else {
+        bringUp(kept.id);
+      }
+
       return;
     }
 
@@ -781,7 +845,8 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
   }
 
   function putAwayParts(ids: Set<string>) {
-    const next = pruneOwned(without(scene(), ids));
+    const { panels, ...rest } = without(scene(), ids);
+    const next = pruneOwned({ ...rest, panels: panels.filter(({ docked }) => docked === undefined || !ids.has(docked)) });
     commit(next);
     setSelected(new Set([...selected()].filter((id) => findPart(next, id))));
     const owner = options.openPanel();
@@ -902,6 +967,8 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
     lifted,
     slots,
     rest,
+    marks,
+    docking,
     band,
     editBarPos,
     editBarSize,
@@ -942,10 +1009,14 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
     dragEditBar: (e: PointerEvent) => begin(e, { ...start(e), type: 'bar', origin: editBarPos() }),
     startPanelDrag,
     startPanelSize,
-    showTab: (id: string) => commit(showTab(options.board.latest(), id)),
+    showTab: bringUp,
     startWallSize,
     closePanel: close,
-    panelTitle: (panel: Panel) => panelTitle(shown(), panel, options.session.tools.library.presets()),
+    panelTitle: (panel: Panel) => {
+      // A folded section shows none of the parts that its name may come from.
+      const stored = shown().panels.find(({ id }) => id === panel.id) ?? panel;
+      return panelTitle(shown(), stored, options.session.tools.library.presets());
+    },
     startNewPart: (e: PointerEvent, kind: string, at?: Point) => lift(e, cargo(kind), at),
     startKitDrag: (e: PointerEvent, kit: Kit, at?: Point) =>
       lift(e, { ...unpackKit(kit), span: partsBounds(kit.parts), grab: { x: 0, y: 0 }, panelId: newId('panel') }, at),
@@ -995,6 +1066,9 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
       : {})
   };
 }
+
+/** The room over the pointer, in CSS pixels, for the name of what it carries into a column. */
+const nameRoom = 56;
 
 /** How far from the pen menu, in CSS pixels, the pen has left it: past a slip over its edge. */
 const leaveDistance = 40;

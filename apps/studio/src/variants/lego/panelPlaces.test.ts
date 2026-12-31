@@ -3,7 +3,7 @@ import { findPart, type Attachment, type Board, type Panel, type Part, type Rect
 import { landing, without, type Scene } from './boardView/boardInteraction';
 import { freeMove, leftInPlace, meets, obstacles, platesOf, restingMove } from './panelPlaces';
 import { closePanel, movePanels, stackPanels, takeOut } from './panelStacks';
-import { partGrows, partStretch } from './parts';
+import { partStretch } from './parts';
 import { movedEdge, wallEdges } from './wallRuns';
 import { visiblePanels } from './windows';
 import { photoshopBoard } from './workspaces';
@@ -58,7 +58,7 @@ const drop = (...given: Parameters<typeof drag>) => drag(...given).commit();
 /** Widens the right column by `by` cells, as its edge does. */
 function widen(board: Board, by: number) {
   const from = scene(board);
-  const walls = { entries: from.entries, pitch, view: screen, grows: partGrows, stretch: partStretch };
+  const walls = { board, entries: from.entries, pitch, view: screen, stretch: partStretch };
   const edge = wallEdges(walls).find(({ run, seam }) => run.wall === 'right' && seam === undefined)!;
   return movedEdge(without(from, new Set()), walls, edge, by);
 }
@@ -92,7 +92,7 @@ describe('letting a panel go', () => {
   });
 
   it('puts it beside what it was let go over, and marks the place', () => {
-    for (const [x, y] of [[column - 60, 300], [780, 340], [600, 3], [0, 200], [2000, 2000]] as const) {
+    for (const [x, y] of [[column - 120, 300], [780, 340], [600, 3], [0, 200], [2000, 2000]] as const) {
       const landed = drag(board, 'a', x, y);
       const after = landed.commit();
       expect(apart(after)).toBe(true);
@@ -104,7 +104,7 @@ describe('letting a panel go', () => {
       }
     }
 
-    expect(rectOf(drop(board, 'a', column - 60, 300), 'a')).toMatchObject({ left: column - width, top: 300 });
+    expect(rectOf(drop(board, 'a', column - 120, 300), 'a')).toMatchObject({ left: column - width, top: 300 });
   });
 
   it('still puts a panel dropped on the header of another with it as a tab', () => {

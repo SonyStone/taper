@@ -13,6 +13,13 @@
   touch-action: none;
   user-select: none;
 }
+.bar[data-band] {
+  border-radius: var(--lego-r-tile);
+  background: var(--lego-well);
+}
+.bar[data-band] .tab[aria-selected='true'] {
+  background: var(--lego-hover);
+}
 .bar:active {
   cursor: grabbing;
 }

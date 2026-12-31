@@ -15,6 +15,7 @@ import {
 } from './board';
 import { boundsOf } from './layout';
 import { stackOf } from './panelStacks';
+import { sectionOf } from './sectionFit';
 import { opposite, runRect, upright, wallRuns, type WallRun } from './wallRuns';
 import type { VisiblePanelEntry } from './windows';
 
@@ -91,10 +92,10 @@ export function spreadPanels(tiles: readonly VisiblePanelEntry[], panels: readon
 /**
  * The plates to draw, each of the `entries` that share one: a panel that lies flush to what it is attached to grows
  * together with it. The first has what is drawn with the board. The others are drawn with the first of theirs, which lies
- * under the rest. The panels `moving` have left those that stay.
+ * under the rest. A panel in a section is a part of the board's. The panels `moving` have left those that stay.
  */
 export function platesOf(entries: readonly VisiblePanelEntry[], moving: ReadonlySet<string> = new Set()): [board: VisiblePanelEntry[], ...VisiblePanelEntry[][]] {
-  const floats = ({ panel }: VisiblePanelEntry) => !!(panel.floating || panel.owner);
+  const floats = ({ panel, section }: VisiblePanelEntry) => !section && !!(panel.floating || panel.owner);
   /** The entry whose plate `entry` is a part of, or nothing for the board's. */
   const rootOf = (entry: VisiblePanelEntry): VisiblePanelEntry | undefined => {
     if (!floats(entry)) {
@@ -127,7 +128,7 @@ export type Surroundings = { tiles: readonly VisiblePanelEntry[]; panels: readon
 export function surroundings(entries: readonly VisiblePanelEntry[], ids: ReadonlySet<string>, pitch: number, view: View): Surroundings {
   return {
     tiles: entries.filter(({ panel }) => !panel.floating && !panel.owner),
-    panels: entries.filter(({ panel, called }) => panel.floating && !panel.owner && !panel.pen && !called && !ids.has(panel.id)),
+    panels: entries.filter(({ panel, called, section }) => panel.floating && !panel.owner && !panel.pen && !called && !section && !ids.has(panel.id)),
     pitch,
     view
   };
@@ -264,7 +265,7 @@ export function leftInPlace(board: Board, entries: readonly VisiblePanelEntry[],
 
 function isThere(board: Board, to: Attachment['to']) {
   if ('panel' in to) {
-    return board.panels.some(({ id, floating }) => floating && id === to.panel);
+    return board.panels.some((panel) => panel.floating && panel.id === to.panel && !sectionOf(board, panel));
   }
 
   const host = 'tile' in to ? findPart(board, to.tile)?.panel : undefined;

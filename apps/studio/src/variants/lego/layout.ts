@@ -1,14 +1,15 @@
 import { cardWidth, handleHeight, placeAt, type NoticePlace } from '../../features/notifications';
 import {
+  capacity,
   cellGap,
   clamp,
   cornerAt,
   freePlacement,
   padded,
   panelPadding,
-  rim,
   viewFraction,
   type Board,
+  type Panel,
   type PanelFrame,
   type Part,
   type Placement,
@@ -18,13 +19,17 @@ import {
   type View
 } from './board';
 import { legacyTiles } from './legacyTiles';
+import { sectionRows, withRows } from './sectionFit';
 
 type Corner = 'TL' | 'TR' | 'BL' | 'BR';
 
 /** A neighbouring tile footprint with its optional stored placement for snapping into the same anchor grid. */
 export type SnapTarget = Rect & { placement?: Placement };
 
-/** Each normal tile has one independent position. Panel IDs group storage and semantic nodes only. */
+/**
+ * Each normal tile has one independent position. Panel IDs group storage and semantic nodes only. The sections among them
+ * are as high as their column has room for (`sectionRows`), which changes nothing that is stored.
+ */
 export function boardTiles(
   board: Board,
   pitch: number,
@@ -32,7 +37,8 @@ export function boardTiles(
   stretch: StretchResolver,
   fixedPanelId?: string
 ) {
-  const records = legacyTiles(board, pitch, view, stretch);
+  const stored = legacyTiles(board, pitch, view, stretch);
+  const { records, placements } = withSections(stored, board, pitch, view, stretch);
   const allParts = records.flatMap((panel) => panel.parts);
   const bases = freeGroupBases(allParts, pitch, view, stretch);
   const desired = new Map<string, Rect>(allParts.map((part) => [part.id, tileBox(part, pitch, view, stretch, bases)]));
@@ -55,7 +61,7 @@ export function boardTiles(
     const placed = vacancy(rect, [...tiles.values()], pitch, view, corner?.startsWith('B'), corner?.endsWith('R'));
     tiles.set(part.id, placed);
 
-    if (stretch(part.kind) === 'rows' && onSide(placed, view)) {
+    if (stretch(part)?.fills && onSide(placed, view)) {
       pending.push({ part, rect: placed });
     }
   }
@@ -82,7 +88,7 @@ export function boardTiles(
       const moved = Math.abs(requested.left - box.left) >= 0.01 || Math.abs(requested.top - box.top) >= 0.01;
       const placedRect = Math.abs(requested.height - box.height) < 0.01 ? box : { ...box, height: requested.height };
       const placement = !moved
-        ? part.placement
+        ? (placements.get(part.id) ?? part.placement)
         : displacedPlacement(part, requested, placedRect, pitch, view, stretch);
 
       return { ...part, cell, span, placement };
@@ -90,6 +96,27 @@ export function boardTiles(
 
     return { panel: { ...panel, parts }, frame: { tiles: boxes, rect, regions, origin } satisfies PanelFrame };
   });
+}
+
+/** The records of `stored` with each section as high as it shows, and the stored places of the tiles that moved for it. */
+function withSections(stored: Panel[], board: Board, pitch: number, view: View, stretch: StretchResolver) {
+  const before = stored.flatMap(({ parts }) => parts);
+  const placements = new Map<string, Placement>();
+  const sizes = sectionRows(before, board, pitch, view, stretch);
+
+  if (sizes.size === 0) {
+    return { records: stored, placements };
+  }
+
+  const shown = new Map(withRows(before, sizes).map((part) => [part.id, part]));
+  before.forEach(({ id, placement }) => placement && placements.set(id, placement));
+  return {
+    records: stored.flatMap((panel) => {
+      const parts = panel.parts.flatMap(({ id }) => shown.get(id) ?? []);
+      return parts.length > 0 ? [{ ...panel, parts }] : [];
+    }),
+    placements
+  };
 }
 
 /** Snap a block by its nearest wall or by a nearby tile's local grid. */
@@ -251,7 +278,7 @@ function tileSize(part: Part, pitch: number, view: View, stretch: StretchResolve
   const width = Math.min(part.span.columns, capacity(view.width, pitch)) * pitch - cellGap;
   let height = Math.min(part.span.rows, capacity(view.height, pitch)) * pitch - cellGap;
 
-  if ('corner' in placement && placement.column === 0 && stretch(part.kind) === 'rows') {
+  if ('corner' in placement && placement.column === 0 && stretch(part)?.fills) {
     height = pitch - cellGap;
   }
 
@@ -297,7 +324,7 @@ function displacedPlacement(
   view: View,
   stretch: StretchResolver
 ): Placement {
-  if (stretch(part.kind) === 'rows' && onSide(placed, view)) {
+  if (stretch(part)?.fills && onSide(placed, view)) {
     const right = Math.abs(placed.left + placed.width - (view.width - panelPadding)) < 0.01;
     return cornerAt(placed, pitch, view, right, false);
   }
@@ -474,11 +501,6 @@ function onSide(r: Rect, view: View) {
 
 function onHorizontalWall(r: Rect, view: View) {
   return Math.abs(r.top - panelPadding) < 0.01 || Math.abs(r.top + r.height - (view.height - panelPadding)) < 0.01;
-}
-
-/** Whole grid cells that fit inside `length` CSS pixels after subtracting the outer plate rim; at least 1. */
-export function capacity(length: number, pitch: number) {
-  return Math.max(1, Math.floor((length - rim) / pitch));
 }
 
 /** Tight axis-aligned bounding rectangle enclosing a non-empty list of rectangles. */

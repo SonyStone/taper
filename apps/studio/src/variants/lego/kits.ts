@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { createTransactionalStore } from '../../shared/createTransactionalStore';
 import { fromOrigin, newId, type Board, type Panel, type Part } from './board';
 import { layersKit } from './layersKit';
+import { docked, isSection } from './sectionFit';
 import {
   createPartStorage,
   migrateFloating,
@@ -28,12 +29,16 @@ export type Kit = {
   parts: Part[];
   /**
    * The panels of swatches among the parts, by the owner's id in the kit; owners may lie in other owned panels.
-   * Folders retain their offsets. Legacy opener panels become floating entries without an owner.
+   * Folders retain their offsets. Legacy opener panels become floating entries without an owner, and so are the panels of a
+   * section among the parts, which `docked` names.
    */
-  owned: (Pick<Panel, 'parts' | 'offset' | 'floating' | 'owner'> & { at?: Panel['at'] })[];
+  owned: (Pick<Panel, 'parts' | 'offset' | 'floating' | 'owner' | DockedField> & { at?: Panel['at'] })[];
   /** A kit saved from a floating panel keeps its grip when placed on bare drawing. */
   floating?: Panel['floating'];
 };
+
+/** What a panel in a section has besides its parts. */
+type DockedField = 'docked' | 'stack' | 'front' | 'title' | 'tile';
 
 /** The kits on this device, ready ones first. `report` hears of refused or failed local saves. */
 export function createKits(report?: SavingReport) {
@@ -58,12 +63,13 @@ export function createKits(report?: SavingReport) {
     /**
      * The kit, ready or the user's, of just these `parts` laid out the same way and with the same `floating` grip, if
      * there is one; see `sameLayout`. Like `saved`, it sees a kit saved earlier in the same event outside tracking
-     * scopes and reads the published kits, subscribing, inside them.
+     * scopes and reads the published kits, subscribing, inside them. Parts with a section among them are never the
+     * same, as what lies in it is not one of them.
      */
     findSame(parts: readonly Part[], floating?: Panel['floating']) {
       const layout = sameLayout(parts);
       return [...readyKits, ...saved()].find(
-        (kit) => !(opaqueData in kit) && sameLayout(kit.parts) === layout && kit.floating === floating
+        (kit) => !(opaqueData in kit) && !parts.some(isSection) && sameLayout(kit.parts) === layout && kit.floating === floating
       );
     },
     /** Whether kit `id` is the user's, which they may delete. */
@@ -111,11 +117,14 @@ export function unpackKit(kit: Pick<Kit, 'parts' | 'owned' | 'floating'>) {
   const owned = kit.owned.map((entry) => ({ ...entry, parts: renew(entry.parts) }));
   const panels: Panel[] = owned.flatMap((entry) => {
     const owner = entry.owner && ids.get(entry.owner);
+    const docked = entry.docked && ids.get(entry.docked);
     return owner || (entry.owner === undefined && entry.floating)
       ? [
           {
             ...entry,
             id: newId('panel'),
+            docked: docked || undefined,
+            stack: docked && entry.stack && docked,
             owner: owner || undefined,
             parts: entry.parts,
             offset: entry.floating ? undefined : entry.offset,
@@ -148,6 +157,11 @@ export function kitOf(board: Board, panel: Panel, name: string): Kit {
   const owned: Kit['owned'] = [];
   const collect = (parts: readonly Part[]) => {
     for (const part of parts) {
+      for (const { parts, title, stack, front, tile } of docked(board, part.id)) {
+        owned.push({ docked: part.id, floating: true, parts, ...(title !== undefined && { title }), stack, front, tile });
+        collect(parts);
+      }
+
       const own = board.panels.find((candidate) => candidate.owner === part.id);
       if (own && !owned.some((entry) => entry.owner === part.id)) {
         owned.push({
@@ -253,6 +267,11 @@ const kitSchema = z.looseObject({
     z.looseObject({
       owner: z.string().optional(),
       floating: z.literal(true).optional(),
+      docked: z.string().optional(),
+      stack: z.string().optional(),
+      front: z.literal(true).optional(),
+      title: z.string().optional(),
+      tile: z.literal(true).optional(),
       at: z.looseObject({ x: z.number(), y: z.number() }).optional(),
       parts: z.array(storedPart),
       offset: z.looseObject({ column: z.number().int(), row: z.number().int() }).optional()

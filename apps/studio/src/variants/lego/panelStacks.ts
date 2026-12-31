@@ -1,14 +1,22 @@
 import { findPart, newId, ownedPanel, pruneOwned, type Attachment, type Board, type Panel, type Point } from './board';
 import { kitOf, sameLayout, unpackKit } from './kits';
+import { docked, sectionOf } from './sectionFit';
 
 /*
  * Panels kept open over the drawing: a folder taken out of its button stays as a floating panel of the board, and
- * floating panels put on one another share a place as tabs. Every function gives a new board and leaves its own alone.
+ * floating panels put on one another share a place as tabs, over the drawing or in a section of a column. Every function
+ * gives a new board and leaves its own alone.
  */
 
-/** The panels of `panel`'s stack in the order of their tabs, or `panel` alone. */
+/** The panels of `panel`'s stack in the order of their tabs, or `panel` alone. All that lie in one section are one stack. */
 export function stackOf(board: Board, panel: Panel): readonly Panel[] {
-  return panel.stack === undefined ? [panel] : board.panels.filter(({ stack }) => stack === panel.stack);
+  const section = sectionOf(board, panel);
+
+  if (section) {
+    return docked(board, section.id);
+  }
+
+  return panel.stack === undefined ? [panel] : board.panels.filter((other) => other.stack === panel.stack && !sectionOf(board, other));
 }
 
 /** Whether `panel` is seen: by itself, or as the tab in front of its stack. */
@@ -21,6 +29,11 @@ export function tabShown(board: Board, panel: Panel) {
 export function showTab(board: Board, id: string): Board {
   const panel = board.panels.find((candidate) => candidate.id === id);
   return !panel || tabShown(board, panel) ? board : inFront(board, id);
+}
+
+/** Puts panels `ids` last, as those used last: they lie over the others, and their section is the last to fold. */
+export function raisePanels(board: Board, ids: readonly string[]): Board {
+  return raise(board, ids, (panel) => panel);
 }
 
 /** Moves panels `ids` to `at`, over the other floating ones, `attached` to what they lie at there. Those of a stack must all be given. */
@@ -39,9 +52,9 @@ export function withoutTab(board: Board, id: string): Board {
   return settle({ ...rest, panels: panels.filter((panel) => panel.id !== id) });
 }
 
-/** `panel` in the place `at`, attached to nothing but `attached`. */
+/** `panel` over the drawing in the place `at`, attached to nothing but `attached`. */
 export function placedAt(panel: Panel, at: Point, attached?: Attachment): Panel {
-  const { attached: _, ...rest } = panel;
+  const { attached: _, docked: __, ...rest } = panel;
   return { ...rest, at, ...(attached && { attached }) };
 }
 
@@ -62,7 +75,8 @@ export function stackPanels(board: Board, ids: readonly string[], target: string
   const staying = stackOf(board, host).filter(({ id }) => !ids.includes(id));
   const at = Math.max(0, Math.min(index, staying.length));
   const tabs = [...staying.slice(0, at), ...moving, ...staying.slice(at)];
-  const joined = new Map(tabs.map((panel) => [panel.id, { ...placedAt(alone(panel), host.at, host.attached), stack }]));
+  const place = sectionOf(board, host) && { docked: host.docked };
+  const joined = new Map(tabs.map((panel) => [panel.id, { ...placedAt(alone(panel), host.at, host.attached), stack, ...place }]));
   const { panels } = rehung(board, ids);
   return settle(
     inFront({ ...board, panels: [...panels.filter(({ id }) => !joined.has(id)), ...joined.values()] }, shown.id)
@@ -134,11 +148,11 @@ function alone(panel: Panel): Panel {
 }
 
 function inFront(board: Board, id: string): Board {
-  const { stack } = board.panels.find((panel) => panel.id === id)!;
+  const stack = stackOf(board, board.panels.find((panel) => panel.id === id)!);
   return {
     ...board,
     panels: board.panels.map((panel) => {
-      if (panel.stack !== stack || (panel.id === id) === !!panel.front) {
+      if (!stack.includes(panel) || (panel.id === id) === !!panel.front) {
         return panel;
       }
 

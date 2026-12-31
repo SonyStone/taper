@@ -1,6 +1,7 @@
-import { cellGap, maxSpan, padded, panelPadding, type Board, type Panel, type Part, type Placement, type Rect, type Side, type Span, type StretchResolver, type View } from './board';
+import { cellGap, cornerAt, maxSpan, padded, panelPadding, type Board, type Panel, type Part, type Rect, type Side, type Span, type StretchResolver, type View } from './board';
 import { placementAt } from './layout';
-import { resizeParts, type Grows } from './panelSize';
+import { growing, resizeParts } from './panelSize';
+import { isSection, leastOf } from './sectionFit';
 import type { VisiblePanelEntry } from './windows';
 
 /*
@@ -35,8 +36,8 @@ export type WallEdge = {
   rect: Rect;
 };
 
-/** The board tiles as they are shown, and what they are measured by. */
-export type WallScene = { entries: readonly VisiblePanelEntry[]; pitch: number; view: View; grows: Grows; stretch: StretchResolver };
+/** The tiles of `board` as they are shown, and what they are measured by. */
+export type WallScene = { board: Board; entries: readonly VisiblePanelEntry[]; pitch: number; view: View; stretch: StretchResolver };
 
 /** The runs of every wall. Tiles that reach from one wall to the opposite one are in none between those two. */
 export function wallRuns(entries: readonly VisiblePanelEntry[], view: View): WallRun[] {
@@ -104,15 +105,18 @@ export function wallEdges(scene: WallScene): WallEdge[] {
 /**
  * `board` with `edge` moved `by` cells, away from the wall or, a seam, down; as near to it as the tiles allow. The parts
  * that can stretch do, as in `resizeParts`. Buttons keep their size, so a run gets no narrower than its widest row of
- * them, and no tile outside the run moves. `board` must have every placement stored.
+ * them, and no tile outside the run moves. `board` must have every placement stored. A seam moved where the screen has no
+ * room for the sections as they are stored keeps the whole run as it shows.
  */
 export function movedEdge(board: Board, scene: WallScene, edge: WallEdge, by: number): Board {
   for (let step = by; step !== 0; step -= Math.sign(by)) {
     const changes = edgeChanges(scene, edge, step);
 
     if (changes.length > 0) {
-      const changed = new Map(changes.map((change) => [change.stand.part.id, change]));
-      return { ...board, panels: board.panels.map((panel) => changedPanel(panel, changed, edge.run.wall, scene)) };
+      const asShown = edge.seam !== undefined && isSqueezed(board, edge.run);
+      const all = asShown ? edge.run.bands.flat().map((stand) => still(stand, 'rows')) : [];
+      const changed = new Map([...all, ...changes].map((change) => [change.stand.part.id, change]));
+      return { ...board, panels: board.panels.map((panel) => changedPanel(panel, changed, edge.run, scene, asShown)) };
     }
   }
 
@@ -169,14 +173,14 @@ function seamMoved(scene: WallScene, run: WallRun, seam: number, by: number): Ch
 }
 
 /** `stands` made `by` cells longer along `axis`, counted from the wall and from the start of `run`. */
-function stretched({ pitch, grows }: WallScene, stands: readonly Stand[], axis: keyof Span, run: WallRun, by: number): Change[] {
+function stretched({ board, pitch, stretch }: WallScene, stands: readonly Stand[], axis: keyof Span, run: WallRun, by: number): Change[] {
   const [away, along] = upright(run.wall) ? (['column', 'row'] as const) : (['row', 'column'] as const);
   const line = axis === 'columns' ? 'column' : 'row';
   const parts = stands.map(({ part, near, from }) => ({
     ...part,
     cell: { [away]: cells(near - panelPadding, pitch), [along]: cells(from - run.from, pitch) } as Part['cell']
   }));
-  const after = resizeParts(parts, { columns: 0, rows: 0, [axis]: by }, grows);
+  const after = resizeParts(parts, { columns: 0, rows: 0, [axis]: by }, growing(stretch), leastOf(board, stretch));
   return stands.map((stand, i) => ({
     stand,
     axis,
@@ -185,11 +189,12 @@ function stretched({ pitch, grows }: WallScene, stands: readonly Stand[], axis: 
   }));
 }
 
-function changedPanel(panel: Panel, changed: ReadonlyMap<string, Change>, wall: Side, scene: WallScene): Panel {
+function changedPanel(panel: Panel, changed: ReadonlyMap<string, Change>, { wall, bands }: WallRun, scene: WallScene, asShown: boolean): Panel {
   if (!panel.parts.some(({ id }) => changed.has(id))) {
     return panel;
   }
 
+  const hasSections = bands.flat().some(({ part }) => isSection(part));
   return {
     ...panel,
     parts: panel.parts.map((part) => {
@@ -200,7 +205,7 @@ function changedPanel(panel: Panel, changed: ReadonlyMap<string, Change>, wall: 
       }
 
       const { stand, axis, shift, growth } = change;
-      const placement = cornerOf(stand, scene)!;
+      const placement = cornerOf(stand, scene, asShown)!;
       const away = upright(wall) === (axis === 'columns');
       const line = axis === 'columns' ? 'column' : 'row';
       // Away from the wall the tile counts from it; along it, from the end it already does.
@@ -210,21 +215,42 @@ function changedPanel(panel: Panel, changed: ReadonlyMap<string, Change>, wall: 
         : placement.corner.startsWith('B')
           ? placement.row - shift - growth
           : placement.row + shift;
-      // A strip that fills the rows left at its wall keeps the height it has elsewhere.
-      const fills = axis === 'rows' && placement.column === 0 && scene.stretch(part.kind) === 'rows';
+      const fills = axis === 'rows' && placement.column === 0 && scene.stretch(part)?.fills;
+      const length = stand.part.span[axis] + growth;
+      // A strip that fills the rows left at its wall keeps the height it has elsewhere, which sections leave it too. Made
+      // lower than that beside them, it asks for no more.
+      const span = !fills ? length : hasSections ? Math.min(part.span.rows, length) : part.span.rows;
       return {
         ...part,
         placement: { ...placement, corner, [line]: cell },
-        ...(!fills && { span: { ...part.span, [axis]: stand.part.span[axis] + growth } })
+        span: { ...part.span, [axis]: span }
       };
     })
   };
 }
 
-/** The corner a shown tile counts from; nothing for one at a free place of its own that no corner's grid has. */
-function cornerOf({ part, rect }: Stand, { pitch, view }: WallScene) {
-  const placement: Placement = part.placement && 'corner' in part.placement ? part.placement : placementAt(rect, pitch, view);
-  return 'corner' in placement ? placement : undefined;
+/** Whether the sections of `run` show at another height than `board` has them. */
+function isSqueezed(board: Board, run: WallRun) {
+  const stored = new Map(board.panels.flatMap(({ parts }) => parts.map((part) => [part.id, part])));
+  return run.bands.flat().some(({ part }) => isSection(part) && !part.fills && part.span.rows !== stored.get(part.id)?.span.rows);
+}
+
+/**
+ * The place of a tile from the corner it counts from, as it is stored or, `asShown`, where it is now; nothing for one at a
+ * free place of its own that no corner's grid has.
+ */
+export function cornerOf({ part, rect }: Pick<Stand, 'part' | 'rect'>, { pitch, view }: Pick<WallScene, 'pitch' | 'view'>, asShown = false) {
+  const { placement } = part;
+  const stored = placement && 'corner' in placement ? placement : undefined;
+
+  if (stored && !asShown) {
+    return stored;
+  }
+
+  const shown = stored
+    ? cornerAt(rect, pitch, view, stored.corner.endsWith('R'), stored.corner.startsWith('B'))
+    : placementAt(rect, pitch, view);
+  return 'corner' in shown ? shown : undefined;
 }
 
 function cornerWith(corner: 'TL' | 'TR' | 'BL' | 'BR', wall: Side) {

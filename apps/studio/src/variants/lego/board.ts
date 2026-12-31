@@ -8,7 +8,13 @@ export type Board = {
   /** Where notifications come up; without it in the place that `noticeRoom` finds between the panels. */
   notices?: NoticePlace;
 };
-export type StretchResolver = (kind: string) => 'rows' | undefined;
+/**
+ * How a part stretches: along `columns` and `rows` with the panel or the column it lies in, and at a side wall over all the
+ * rows left under it where it `fills`.
+ */
+export type Stretch = { columns: boolean; rows: boolean; fills: boolean };
+/** Tells how a part stretches; nothing for one that keeps its size. */
+export type StretchResolver = (part: Pick<Part, 'kind' | 'span' | 'fills'>) => Stretch | undefined;
 export type View = { width: number; height: number };
 export type Rect = View & { left: number; top: number };
 
@@ -72,6 +78,15 @@ export type Panel = {
   /** What this floating panel lies against and goes along with; without it, `at` alone says where it lies. */
   attached?: Attachment;
 
+  /**
+   * The section this floating panel lies in, a tile of the board (`sectionKind`). It shows there, sharing the place with the
+   * others of its stack as tabs, and `at` stays the place to fall back to without that tile. See `sections.ts`.
+   */
+  docked?: string;
+
+  /** Its one part was a tile of the board, which it is again once it is left alone in its section. */
+  tile?: true;
+
   /** The pen menu, a floating plate only while the layout is edited; see `penMenu.ts`. */
   pen?: true;
 
@@ -131,12 +146,18 @@ export type Part = {
   /** Restore a wide brush card when its compact toolbar icon is dragged back out. */
   cardSpan?: Span;
 
+  /** At a side wall it takes all the rows left under it, whatever its kind; a section in the place of a part that does. */
+  fills?: true;
+
   /** Look ids by `spanKey` of the size they were chosen at. */
   looks?: Record<string, string>;
 
   /** Original persisted data, retained across moves and copies, including fields this version cannot read. */
   [partData]?: { record: unknown; invalid: boolean; initial?: Pick<Part, 'id' | 'cell' | 'span'> };
 };
+
+/** The kind of a tile of the board that holds floating panels, as the sections of a column at a wall do; see `Panel.docked`. */
+export const sectionKind = 'section';
 
 /** Internal storage metadata uses a symbol so future JSON fields cannot be mistaken for it. */
 export const partData = Symbol('stored part data');
@@ -164,9 +185,17 @@ export const floatingGripHeight = 16;
 /** Height of a panel's header, outside the tile grid: its name or tabs, which move it, and Close. */
 export const panelHeaderHeight = 28;
 
-/** Whether a panel has a header in place of the thin grip: a folder, a panel taken out of one and a tab. */
-export function hasHeader(panel: Pick<Panel, 'owner' | 'title' | 'stack'>) {
-  return panel.owner !== undefined || panel.title !== undefined || panel.stack !== undefined;
+/** The room of Close at the right end of a header, in CSS pixels. */
+export const closeWidth = 30;
+
+/** The width of each of `count` tabs in a header `width` wide, in CSS pixels. */
+export function tabWidth(width: number, count: number) {
+  return Math.min(110, Math.max(1, width - closeWidth) / count);
+}
+
+/** Whether a panel has a header in place of the thin grip: a folder, a panel taken out of one, a tab and a section. */
+export function hasHeader({ owner, title, stack, docked, tile }: Pick<Panel, 'owner' | 'title' | 'stack' | 'docked' | 'tile'>) {
+  return [owner, title, stack, docked, tile].some((mark) => mark !== undefined);
 }
 
 /** Height of what `panel` is held by, above its tiles. */
@@ -372,6 +401,11 @@ export function padded(r: Rect): Rect {
 
 /** Extra plate width or height beyond `cells * pitch` (padding on both sides minus one trailing cell gap). */
 export const rim = 2 * panelPadding - cellGap;
+
+/** Whole grid cells that fit inside `length` CSS pixels after subtracting the outer plate rim; at least 1. */
+export function capacity(length: number, pitch: number) {
+  return Math.max(1, Math.floor((length - rim) / pitch));
+}
 
 /** Clamp `value` into `[0, limit]`, pinning to `0` when `limit` is negative. */
 export function clamp(value: number, limit: number) {

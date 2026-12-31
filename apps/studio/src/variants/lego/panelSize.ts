@@ -1,19 +1,28 @@
-import type { Part, Span } from './board';
+import type { Part, Span, StretchResolver } from './board';
 
 /** Whether a part may be stretched along `axis` as its panel is; see `partGrows`. */
 export type Grows = (part: Part, axis: keyof Span) => boolean;
 
+/** The parts that stretch as `stretch` tells. */
+export const growing =
+  (stretch: StretchResolver): Grows =>
+  (part, axis) =>
+    stretch(part)?.[axis] ?? false;
+
 /**
  * `parts` of a panel after it is made `by` cells larger, or smaller where negative. The parts that can stretch do: in
  * every line of cells the longest of them takes the change, and what lies after it moves along. Buttons keep their size,
- * and a line of nothing but buttons stays as it is. A part stretches down to two cells, so the panel may end up less
- * smaller than asked; `partsBounds` tells its size.
+ * and a line of nothing but buttons stays as it is. A part stretches down to `least` cells, two without it, so the panel
+ * may end up less smaller than asked; `partsBounds` tells its size.
  */
-export function resizeParts(parts: readonly Part[], by: Span, grows: Grows): Part[] {
-  return stretch(stretch(parts, 'columns', by.columns, grows), 'rows', by.rows, grows);
+export function resizeParts(parts: readonly Part[], by: Span, grows: Grows, least: Least = () => smallest): Part[] {
+  return stretch(stretch(parts, 'columns', by.columns, grows, least), 'rows', by.rows, grows, least);
 }
 
-function stretch(parts: readonly Part[], axis: keyof Span, by: number, grows: Grows): Part[] {
+/** The fewest cells a part that stretches along `axis` is left with. */
+export type Least = (part: Part, axis: keyof Span) => number;
+
+function stretch(parts: readonly Part[], axis: keyof Span, by: number, grows: Grows, least: Least): Part[] {
   if (by === 0) {
     return [...parts];
   }
@@ -32,7 +41,7 @@ function stretch(parts: readonly Part[], axis: keyof Span, by: number, grows: Gr
     const before = [...moved].filter(([other]) => inLine(part, other)).map(([, { shift, growth }]) => shift + growth);
     const shift = before.length > 0 ? Math.max(...before) : 0;
     const wanted = longest(part) ? by - shift : 0;
-    const growth = by > 0 ? Math.max(0, wanted) : Math.max(Math.min(0, wanted), Math.min(0, smallest - part.span[axis]));
+    const growth = by > 0 ? Math.max(0, wanted) : Math.max(Math.min(0, wanted), Math.min(0, least(part, axis) - part.span[axis]));
     moved.set(part, { shift, growth });
   }
 
@@ -48,5 +57,5 @@ function stretch(parts: readonly Part[], axis: keyof Span, by: number, grows: Gr
   });
 }
 
-/** The fewest cells a stretched part is left with. */
-const smallest = 2;
+/** How small a part of a panel gets. */
+export const smallest = 2;

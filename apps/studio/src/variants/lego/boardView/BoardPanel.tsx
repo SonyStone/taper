@@ -2,7 +2,7 @@ import { paintDebugEnabled } from '@taperpaint/core/paintDebugEnabled';
 import { For, Show, untrack } from 'solid-js';
 import type { BrushPreset } from '../../../features/brush-library';
 import type { ToolLoan } from '../../../features/tool-loan';
-import { hasHeader, partData, type Panel, type Point, type Rect } from '../board';
+import { hasHeader, partData, sectionKind, type Panel, type Point, type Rect } from '../board';
 import { registerSemanticNode, semanticBoardId, semanticPanelId, semanticPartId } from '../debug/semanticTree';
 import { FloatingGrip } from '../FloatingGrip';
 import { useGrid } from '../grid';
@@ -30,6 +30,11 @@ export function BoardPanel(props: {
   move?: Point;
   /** It lies over others, and comes to lie beside them when it is let go. */
   over?: boolean;
+  /**
+   * Letting go makes it a tab or a section. Only its name shows then, so that the marks of that place are seen: over the
+   * pointer, which holds the panel at this point of it, clear of a finger, or `below` it at the top of the screen.
+   */
+  docking?: Point & { below: boolean };
   /** Letting go puts it away. */
   leaving?: boolean;
   isCarried: (id: string) => boolean;
@@ -60,6 +65,11 @@ export function BoardPanel(props: {
   const relative = (r: Rect) => rectStyle({ ...r, left: r.left - frame().rect.left, top: r.top - frame().rect.top });
   /** The pen menu as it is called, not its plate in Edit layout, or the folder in its place. */
   const called = () => !!props.entry.called;
+  /** What it is, with the number of the other tabs that come along. */
+  const dockName = () => {
+    const others = (props.entry.tabs?.length ?? 1) - 1;
+    return props.titleOf(panel()) + (others > 0 ? ` +${others}` : '');
+  };
   let panelElement: HTMLDivElement | undefined;
 
   if (paintDebugEnabled) {
@@ -69,7 +79,7 @@ export function BoardPanel(props: {
       nodeKind: 'panel',
       parentId: semanticBoardId,
       role: 'group',
-      name: () => panelLabel(panel()),
+      name: () => panelLabel(props.entry),
       element: () => panelElement,
       fallbackRect: () => ({
         left: props.view.left + frame().rect.left,
@@ -77,7 +87,7 @@ export function BoardPanel(props: {
         width: frame().rect.width,
         height: frame().rect.height
       }),
-      zTier: () => (panel().owner || called() ? 5 : panel().floating ? 2 : 0),
+      zTier: () => (panel().owner || called() ? 5 : panel().floating && !props.entry.section ? 2 : 0),
       meta: () => {
         const current = panel();
 
@@ -105,16 +115,18 @@ export function BoardPanel(props: {
       }
       class={[styles.panel, (panel().owner !== undefined || called()) && styles.owned]}
       role="group"
-      aria-label={panelLabel(panel())}
+      aria-label={panelLabel(props.entry)}
       data-panel={panel().id}
       data-has-cutouts={!props.editing && panel().parts.some((p) => hasCutout(p, grid)) ? '' : undefined}
-      data-floating={panel().floating && !called() ? '' : undefined}
+      data-floating={panel().floating && !called() && !props.entry.section ? '' : undefined}
+      data-docked={props.entry.section ? '' : undefined}
       data-empty={!panel().parts.length ? '' : undefined}
       data-owned={panel().owner ? '' : undefined}
       data-pen-menu={called() ? '' : undefined}
       data-lifted={props.lifted ? '' : undefined}
       data-moving={props.move ? '' : undefined}
       data-over={props.move && props.over ? '' : undefined}
+      data-docking={props.move && props.docking ? '' : undefined}
       data-leaving={props.move && props.leaving ? '' : undefined}
       style={{
         ...rectStyle(frame().rect),
@@ -123,6 +135,13 @@ export function BoardPanel(props: {
     >
       <Show when={props.plate}>
         {(entries) => <Plate entries={entries()} live={!props.editing} isCarried={props.isCarried} />}
+      </Show>
+      <Show when={props.move && props.docking}>
+        {(at) => (
+          <span class={styles.dockName} data-dock-name="" data-below={at().below ? '' : undefined} style={{ left: `${at().x}px`, top: `${at().y}px` }}>
+            {dockName()}
+          </span>
+        )}
       </Show>
       <Show when={frame().grip}>
         {(grip) => (
@@ -134,16 +153,17 @@ export function BoardPanel(props: {
               style={relative(grip())}
               width={grip().width}
               title={props.titleOf(panel())}
+              band={!!props.entry.section}
               tabs={props.entry.tabs?.map((tab) => ({ id: tab.id, title: props.titleOf(tab) }))}
               shown={panel().id}
               onDrag={(e, tab) => props.onDrag(e, props.entry, tab)}
               onShow={props.onShowTab}
-              onClose={props.editing ? undefined : () => props.onClose(panel())}
+              onClose={props.editing || !opensAgain(panel()) ? undefined : () => props.onClose(panel())}
             />
           </Show>
         )}
       </Show>
-      <Show when={frame().grip && !props.editing}>
+      <Show when={frame().grip && !props.editing && !props.entry.section}>
         <PanelEdges
           across={panel().parts.some((part) => partGrows(part, 'columns'))}
           down={panel().parts.some((part) => partGrows(part, 'rows'))}
@@ -153,7 +173,7 @@ export function BoardPanel(props: {
       <Show when={props.editing && panel().pen}>
         <span class={styles.penMenuName}>Pen menu</span>
       </Show>
-      <Show when={props.editing && !panel().parts.length}>
+      <Show when={props.editing && !panel().parts.length && !props.entry.folded}>
         <span class={styles.emptyPanel}>Drop parts here</span>
       </Show>
       <For each={panel().parts} keyed={(part) => part.id}>
@@ -260,6 +280,7 @@ export function BoardPanel(props: {
               data-part={part().id}
               data-cutout={!props.editing && hasCutout(part(), grid) ? '' : undefined}
               data-stroke-area={!props.editing && partDefinition(part().kind)?.takesPoint ? '' : undefined}
+              data-section={part().kind === sectionKind ? '' : undefined}
               data-lifted={isLifted() ? '' : undefined}
               data-open={props.opened.has(part().id) ? '' : undefined}
               data-selected={isSelected() ? '' : undefined}
@@ -297,6 +318,22 @@ export function BoardPanel(props: {
   );
 }
 
-function panelLabel(panel: Panel) {
-  return panel.pen ? 'Pen menu' : panel.owner ? 'Folder panel' : panel.floating ? 'Floating panel' : 'Tool panel';
+function panelLabel({ panel, section }: VisiblePanelEntry) {
+  return panel.pen
+    ? 'Pen menu'
+    : panel.owner
+      ? 'Folder panel'
+      : section
+        ? 'Docked panel'
+        : panel.floating
+          ? 'Floating panel'
+          : 'Tool panel';
+}
+
+/**
+ * Whether a closed panel can be opened again, by the button it was taken out of. Another one, such as a tile of a column
+ * that has become a tab, would be lost, so it has no Close: it is dragged elsewhere, or put away in the layout editor.
+ */
+function opensAgain({ owner, opener }: Panel) {
+  return owner !== undefined || opener !== undefined;
 }

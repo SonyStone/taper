@@ -300,4 +300,4 @@ function isCovered(stack: ReturnType<typeof measureBoard>['stack'], anchor: HTML
 
 const boardSelector = `.${styles.board}`;
 const plateSelector = `.${styles.panel}`;
-const boardUnderlaySelector = `.${styles.bare}, .${styles.plateContour}, .${styles.wallEdge}, .${styles.resting}, canvas[data-gpu-faces='overlay']`;
+const boardUnderlaySelector = `.${styles.bare}, .${styles.plateContour}, .${styles.wallEdge}, .${styles.resting}, .${styles.dockMark}, canvas[data-gpu-faces='overlay']`;

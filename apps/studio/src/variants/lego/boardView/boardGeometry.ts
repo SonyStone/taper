@@ -117,10 +117,10 @@ export function hit(entries: VisiblePanelEntry[], point: Point) {
   }
 }
 
-/** Ids of every visible tile intersecting the marquee `band`. */
+/** Ids of every visible tile intersecting the marquee `band`. A section is taken whole, not what lies in it. */
 export function bandSelection(entries: VisiblePanelEntry[], band: Rect) {
   return new Set(
-    entries.flatMap(({ frame }) => [...frame.tiles].filter(([, rect]) => overlap(rect, band) > 0).map(([id]) => id))
+    entries.flatMap(({ frame, section }) => (section ? [] : [...frame.tiles]).filter(([, rect]) => overlap(rect, band) > 0).map(([id]) => id))
   );
 }
 

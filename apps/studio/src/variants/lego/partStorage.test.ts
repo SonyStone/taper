@@ -904,3 +904,18 @@ it('adds nothing to a board without tools', () => {
   localStorage.setItem(boardStorageName, JSON.stringify({ version: 5, board: stored }));
   expect(owned(() => createBoard()).latest().panels[0]!.parts).toHaveLength(1);
 });
+
+it('keeps the sections of a column, and leaves a board without them as it was stored', () => {
+  const tile = { ...part('section'), id: 'dock', span: { columns: 6, rows: 5 }, placement: { corner: 'TR', column: 0, row: 7 } };
+  const column = { id: 'column', at: { x: 1, y: 0 }, parts: [tile, { ...part('layers:strip'), id: 'strip', fills: true, placement: { corner: 'TR', column: 0, row: 12 } }] };
+  const docked = { id: 'colors', at: { x: 0.1, y: 0.2 }, floating: true, title: 'Color', docked: 'dock', stack: 'a', front: true, parts: [{ ...part('color:wheel'), id: 'wheel' }] };
+  const own = { id: 'own', at: { x: 0.1, y: 0.2 }, floating: true, tile: true, docked: 'dock', stack: 'a', later: 'kept', parts: [{ ...part('layers:list'), id: 'list' }] };
+  const stored = [column, docked, own];
+
+  for (const panels of [stored, [{ id: 'old', at: { x: 0.5, y: 0.5 }, floating: true, parts: [part('action:undo')] }]]) {
+    localStorage.setItem(boardStorageName, JSON.stringify({ version: 6, board: { panels } }));
+    const board = owned(createBoard);
+    board.set({ ...board.latest() });
+    expect(JSON.parse(localStorage.getItem(boardStorageName)!)).toEqual({ version: 6, board: { panels } });
+  }
+});

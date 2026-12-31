@@ -106,6 +106,8 @@ export function definePart<N extends object, P extends object = N>(spec: {
   /** The parts this one fuses with when they lie side by side. */
   group: PartGroup;
   label: string;
+  /** What the header of a panel says that holds only this part, where its `label` tells it from its like in the box. */
+  title?: string;
   icon?: SketchIconName;
   section: 'Tools' | 'Color' | 'Values' | 'Brushes' | 'Layers';
   /** Default cell span in the catalog preview and when newly placed on the board; defaults to 1×1. */
@@ -172,6 +174,7 @@ export type PartDefinition = Pick<
   | 'family'
   | 'group'
   | 'label'
+  | 'title'
   | 'icon'
   | 'section'
   | 'defaultSpan'

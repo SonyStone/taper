@@ -1,6 +1,6 @@
 import { For, Show } from 'solid-js';
 import { SketchIcon } from '../../shared/ui/SketchIcon';
-import { closeWidth, tabWidth } from './boardView/boardInteraction';
+import { closeWidth, tabWidth } from './board';
 import { boardPress } from './boardView/boardPress';
 import styles from './PanelBar.module.css';
 
@@ -14,6 +14,8 @@ export function PanelBar(props: {
   /** Width in CSS pixels, which the tabs share. */
   width: number;
   title: string;
+  /** It is the header of a section, which a band of its own tells from the tiles around it. */
+  band?: boolean;
   tabs?: readonly { id: string; title: string }[];
   /** The panel that shows, whose tab is in front. */
   shown: string;
@@ -25,7 +27,7 @@ export function PanelBar(props: {
   const drags = (tab?: string) => boardPress((event) => props.onDrag(event, tab));
 
   return (
-    <div class={styles.bar} style={props.style} data-panel-bar="" {...drags()}>
+    <div class={styles.bar} style={props.style} data-panel-bar="" data-band={props.band ? '' : undefined} {...drags()}>
       <Show when={props.tabs} fallback={<span class={styles.title} title={props.title}>{props.title}</span>}>
         {(tabs) => (
           <div class={styles.tabs} role="tablist" aria-label="Panels">

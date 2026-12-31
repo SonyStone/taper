@@ -42,7 +42,7 @@ export function legacyTiles(board: Board, pitch: number, view: View, stretch: St
       let insetColumns = 0;
 
       if (panel.dock) {
-        const stretches = panel.parts.some((part) => stretch(part.kind) === 'rows');
+        const stretches = panel.parts.some((part) => stretch(part)?.fills);
         const dockBottom = stretches ? view.height : y + r.height;
 
         for (const prev of placedDocks) {
@@ -71,7 +71,7 @@ export function legacyTiles(board: Board, pitch: number, view: View, stretch: St
         const top = y + panelPadding + row * pitch;
         const box = { left, top, width: part.span.columns * pitch - cellGap, height: part.span.rows * pitch - cellGap };
         const placement = edge
-          ? cornerAt(box, pitch, view, right, bottom && !stretch(part.kind))
+          ? cornerAt(box, pitch, view, right, bottom && !stretch(part)?.fills)
           : freePlacement(originAt, column, row);
 
         return { ...part, placement };

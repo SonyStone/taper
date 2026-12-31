@@ -1,5 +1,5 @@
 import { replacedSettings } from '../../features/brush-editor';
-import { findPart, type Board, type Panel, type Part, type Span } from './board';
+import { findPart, type Board, type Panel, type Part, type Span, type Stretch } from './board';
 import type { Room } from './grid';
 import type { LegoServices } from './LegoServices';
 import { resolveLook } from './looks';
@@ -15,6 +15,7 @@ import { framesPart } from './parts/frames';
 import { layerParts } from './parts/layers';
 import { gridSizePart, uiBrightnessPart } from './parts/options';
 import { presetPart, recentBrushParts } from './parts/presets';
+import { sectionPart } from './parts/section';
 import { penMenuPart } from './parts/penMenuButton';
 import { penPressureKind, pressureCurvePart } from './parts/pressureCurve';
 import { sizeGridPart } from './parts/sizeGrid';
@@ -65,10 +66,10 @@ export function partDefinition(kind: string): PartDefinition | undefined {
 }
 
 /**
- * Parts outside the box: a part per brush number setting, which enter the board from the studio, and the Options
- * sheet's interface sliders (grid size and UI brightness).
+ * Parts outside the box: a part per brush number setting, which enter the board from the studio, the Options sheet's
+ * interface sliders (grid size and UI brightness), and the tile that panels dropped on a column lie in.
  */
-export const outsideParts: readonly PartDefinition[] = [...brushValueParts, gridSizePart, uiBrightnessPart];
+export const outsideParts: readonly PartDefinition[] = [...brushValueParts, gridSizePart, uiBrightnessPart, sectionPart];
 
 /**
  * Kinds of parts the brush studio once offered, by the kind that replaced them. The stabilizer's level and Leonardo's
@@ -116,9 +117,13 @@ export function partLooks(kind: string) {
   return partDefinition(kind)?.looks;
 }
 
-/** Whether parts of `kind` stretch along rows when docked to a screen edge or clamp on rotation. */
-export function partStretch(kind: string) {
-  return partDefinition(kind)?.stretch;
+/** How `part` stretches at a wall, in a section and with its floating panel. */
+export function partStretch(part: Pick<Part, 'kind' | 'span' | 'fills'>): Stretch {
+  return {
+    columns: partGrows(part, 'columns'),
+    rows: partGrows(part, 'rows'),
+    fills: part.fills === true || partDefinition(part.kind)?.stretch === 'rows'
+  };
 }
 
 /** Whether `part` stretches along `axis` with its floating panel; see `resizeParts`. */
@@ -147,13 +152,29 @@ export function kindLabel(kind: string, presets: ReturnType<LegoServices['preset
     : (definition?.label ?? kind);
 }
 
-/** What the header of `panel` of `board` says: its own name, its button's for a folder, or its first part's. */
+/**
+ * What the header of `panel` of `board` says: its own name, its button's for a folder, or what is in it, which is its one
+ * part, or the section of the box that most of them are from.
+ */
 export function panelTitle(board: Board, panel: Panel, presets: ReturnType<LegoServices['presets']['all']>) {
   if (panel.title !== undefined) {
     return panel.title;
   }
 
   const opener = panel.owner === undefined ? undefined : findPart(board, panel.owner)?.part.kind;
-  const first = opener ?? panel.parts[0]?.kind;
-  return partDefinition(opener ?? '')?.owned?.title ?? (first === undefined ? 'Panel' : kindLabel(first, presets));
+
+  if (opener !== undefined) {
+    return partDefinition(opener)?.owned?.title ?? kindLabel(opener, presets);
+  }
+
+  const [first, ...others] = panel.parts.map(({ kind }) => kind);
+
+  if (first === undefined) {
+    return 'Panel';
+  }
+
+  const sections = [first, ...others].flatMap((kind) => partDefinition(kind)?.section ?? []);
+  const count = (section: string) => sections.filter((other) => other === section).length;
+  const most = [...new Set(sections)].sort((a, b) => count(b) - count(a))[0];
+  return others.length > 0 && most ? most : (partDefinition(first)?.title ?? kindLabel(first, presets));
 }

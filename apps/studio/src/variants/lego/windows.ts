@@ -1,5 +1,6 @@
 import {
   besideRect,
+  capacity,
   clamp,
   findPart,
   frameAt,
@@ -18,10 +19,11 @@ import {
   type View
 } from './board';
 import { fitParts } from './fitParts';
-import { boardTiles, capacity } from './layout';
+import { boardTiles } from './layout';
 import { spreadPanels } from './panelPlaces';
 import { stackOf, tabShown } from './panelStacks';
 import { penStand } from './penMenu';
+import { contentsIn, sectionFrame, sectionOf } from './sectionFit';
 
 /** A visible board surface paired with its computed pixel frame. */
 export type VisiblePanelEntry = {
@@ -29,6 +31,10 @@ export type VisiblePanelEntry = {
   frame: PanelFrame;
   /** The panels of its stack in the order of their tabs, this one among them; absent for a panel by itself. */
   tabs?: readonly Panel[];
+  /** The tile of the board it lies in as a section, which draws its plate; absent for one over the drawing. */
+  section?: Part;
+  /** Its section has no room for more than the header. */
+  folded?: true;
   /** Something lies right over it, so its grip must keep to itself. */
   under?: true;
   /** It lies flush to what it is attached to: the shown panel `to`, or without that the tiles or a wall of the board. */
@@ -38,7 +44,7 @@ export type VisiblePanelEntry = {
 };
 
 /**
- * Paint order is board, floating plates, the pen menu, then open folders from outermost to innermost. The pen
+ * Paint order is board, the panels in its sections, floating plates, the pen menu, then open folders from outermost to innermost. The pen
  * menu shows while `penMenu` is given: around that point, in board pixels, or as a floating plate in its own place while
  * the layout is edited. Of a stack only the tab in front shows, and floating panels keep clear of the board and of one
  * another (`spreadPanels`). A folder one of the menu's parts opens takes its place, as the brush library does.
@@ -53,12 +59,22 @@ export function visiblePanels(
   penMenu?: Point
 ) {
   const entries: VisiblePanelEntry[] = boardTiles(board, pitch, view, stretch);
-  const floating = board.panels
-    .filter((panel) => panel.floating && !panel.owner && (!panel.pen || (editing && penMenu)) && tabShown(board, panel))
-    .map((panel): VisiblePanelEntry => {
-      const tabs = stackOf(board, panel);
-      return { ...container(panel, pitch, view, editing, entries), ...(tabs.length > 1 && { tabs }) };
-    });
+  const fronts = board.panels.filter(
+    (panel) => panel.floating && !panel.owner && (!panel.pen || (editing && penMenu)) && tabShown(board, panel)
+  );
+  const withTabs = (panel: Panel, entry: VisiblePanelEntry): VisiblePanelEntry => {
+    const tabs = stackOf(board, panel);
+    return { ...entry, ...(tabs.length > 1 && { tabs }) };
+  };
+  entries.push(
+    ...fronts.flatMap((panel) => {
+      const section = sectionOf(board, panel);
+      return section ? [withTabs(panel, inSection(panel, section.id, entries, pitch, stretch))] : [];
+    })
+  );
+  const floating = fronts
+    .filter((panel) => !sectionOf(board, panel))
+    .map((panel) => withTabs(panel, container(panel, pitch, view, editing, entries)));
   const spread = spreadPanels(entries, floating.filter(({ panel }) => !panel.pen), pitch, view);
   entries.push(...floating.map((entry) => spread.find(({ panel }) => panel.id === entry.panel.id) ?? entry));
 
@@ -126,6 +142,20 @@ function calledPanel(
       x: clamp(at.x - x * pitch + rect.left, view.width - rect.width) - rect.left,
       y: clamp(at.y - y * pitch + rect.top, view.height - rect.height) - rect.top
     })
+  };
+}
+
+/** Frames `panel` in the section that is tile `id` of the board. */
+export function inSection(panel: Panel, id: string, entries: readonly VisiblePanelEntry[], pitch: number, stretch: StretchResolver): VisiblePanelEntry {
+  const host = entries.find(({ frame }) => frame.tiles.has(id))!;
+  const section = host.panel.parts.find((part) => part.id === id)!;
+  const rows = section.span.rows - 1;
+  const parts = rows > 0 ? contentsIn(panel.parts, section.span.columns, stretch, rows) : [];
+  return {
+    panel: { ...panel, parts },
+    section,
+    frame: sectionFrame(host.frame.tiles.get(id)!, parts, pitch),
+    ...(rows < 1 && { folded: true })
   };
 }
 

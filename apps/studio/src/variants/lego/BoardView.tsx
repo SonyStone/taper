@@ -231,6 +231,7 @@ export function BoardView(props: {
               lifted={interaction.isPanelReplaced(entry().panel.id)}
               move={interaction.panelMove(entry().panel.id)}
               over={!!interaction.rest()}
+              docking={interaction.docking()}
               leaving={!!discardDrag() && interaction.isPointOverDiscard(discardDrag()!.point)}
               isCarried={interaction.isCarried}
               selection={interaction.selection()}
@@ -252,6 +253,11 @@ export function BoardView(props: {
         <Show when={interaction.rest()}>
           {(rect) => <div class={styles.resting} data-resting-place="" style={rectStyle(rect())} />}
         </Show>
+        <For each={interaction.marks()} keyed={false}>
+          {(mark) => (
+            <div class={styles.dockMark} data-dock-mark={mark().line ? 'line' : 'area'} style={rectStyle(mark().rect)} />
+          )}
+        </For>
         <Show when={props.editing}>
           <div
             class={styles.editSurface}

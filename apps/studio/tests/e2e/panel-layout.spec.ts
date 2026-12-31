@@ -97,9 +97,10 @@ test('a dragged toolbar looks as it does at rest, and comes to lie beside the pa
   await expect.poll(async () => (await middle(bar.locator('[data-floating-grip]'))).y).toBeCloseTo(from.y + 90);
   expect(await looks(bar)).toEqual(rest);
 
-  // Over the layers it shows where it will lie.
+  // Over the fields of the column, which take no panel, it shows where it will lie.
   const layers = await box(page.locator('[data-part="ps-layers"]'));
-  await page.mouse.move(layers.x + 60, 420, { steps: 5 });
+  const blend = await middle(page.locator('[data-part="ps-blend"]'));
+  await page.mouse.move(blend.x, blend.y, { steps: 5 });
   const mark = page.locator('[data-resting-place]');
   await expect(mark).toHaveCount(1);
   const place = await box(mark);

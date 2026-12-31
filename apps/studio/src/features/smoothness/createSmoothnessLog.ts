@@ -191,15 +191,15 @@ export function createSmoothnessLog(options: {
   }
 }
 
-/** Whether this device keeps the log, off until it is asked for. The engine has to know before the log is there. */
+/** Whether this device keeps the log, as it does until that is turned off. The engine has to know before the log is there. */
 export function createSmoothnessSwitch() {
-  const [on, setOn] = createSignal(settingsStore.read(keepsLog) === 'yes');
+  const [on, setOn] = createSignal(settingsStore.read(keepsLog) !== 'no');
   return {
     on,
     toggle() {
       const next = !untrack(on);
       setOn(next);
-      settingsStore.write(keepsLog, next ? 'yes' : '');
+      settingsStore.write(keepsLog, next ? 'yes' : 'no');
     }
   };
 }
@@ -254,7 +254,6 @@ function deviceNow() {
   };
 }
 
-const yes = (raw: string) => (raw === 'yes' ? 'yes' : '');
-const keepsLog = textSetting(settingsKeys.prefs.smoothnessLog, '', yes, (value) => value);
+const keepsLog = textSetting(settingsKeys.prefs.smoothnessLog, 'yes', (raw) => (raw === 'no' ? 'no' : 'yes'), (value) => value);
 /** Says that Taper is on the screen, at once and also if nothing comes after it. Of two tabs it knows only one. */
-const openSession = textSetting(settingsKeys.prefs.smoothnessShown, '', yes, (value) => value);
+const openSession = textSetting(settingsKeys.prefs.smoothnessShown, '', (raw) => (raw === 'yes' ? 'yes' : ''), (value) => value);

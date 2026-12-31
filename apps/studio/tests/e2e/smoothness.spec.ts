@@ -1,7 +1,7 @@
 // Covers: smoothness
 import { expect, test } from './support/fixtures';
 
-test('what took long is kept on the device once that is asked for, with numbers of the drawing and nothing else', async ({ paint }) => {
+test('what took long is kept on the device until that is turned off, with numbers of the drawing and nothing else', async ({ paint }) => {
   const { page } = paint;
   await paint.goto();
   const run = (id: string, params?: unknown) => page.evaluate(([id, params]) => window.__paintDebug!.dispatch(id as string, params), [id, params] as const);
@@ -21,7 +21,6 @@ test('what took long is kept on the device once that is asked for, with numbers 
     database.close();
     return found;
   });
-  await run('smoothness.toggle');
   const { x, y, width, height } = (await page.locator('main canvas').first().boundingBox())!;
   await page.mouse.move(x + width / 2, y + height / 2);
   await page.mouse.down();
@@ -39,6 +38,8 @@ test('what took long is kept on the device once that is asked for, with numbers 
   await paint.waitSettled();
   await expect.poll(async () => (await kept()).sessions.length).toBe(2);
   expect((await kept()).sessions[1]).not.toHaveProperty('after');
+  await run('smoothness.toggle');
   await run('smoothness.clear');
+  await run('smoothness.mark');
   await expect.poll(kept).toEqual({ sessions: [], moments: [] });
 });

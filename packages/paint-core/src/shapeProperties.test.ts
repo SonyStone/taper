@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { changedShapes, lookOf, lostBy, paintedByBrushes, schemaPaths, shapeExamples, shapeProperties } from '../tests/fixtures/shapeProperties';
+import { changedShapes, lookOf, tried, paintedByBrushes, schemaPaths, shapeExamples, shapeProperties } from '../tests/fixtures/shapeProperties';
 import { defaultCamera } from './camera';
 import { createDocument } from './document';
 import { formatOf, namedVersion } from './drawingFormat';
@@ -84,7 +84,9 @@ it('has builds that would lose a property refuse the drawing', () => {
 
 it('gives Photoshop text only where a type layer looks like it', async () => {
   // The colors of letters come from the spans of the text, which say the same. The caller looks at the opacity.
-  expect(await lostBy(toPsdText, ({ path }) => path !== 'opacity' && !path.startsWith('geometry.text.tints.'))).toEqual([]);
+  expect(await tried(toPsdText, ({ path }) => path !== 'opacity' && !path.startsWith('geometry.text.tints.'))).toEqual({
+    lost: [], says: [], refuses: Object.keys(shapeExamples).filter((name) => name !== 'text' && name !== 'lined text')
+  });
 });
 
 function named({ base, path }: { base: string; path: string }) {

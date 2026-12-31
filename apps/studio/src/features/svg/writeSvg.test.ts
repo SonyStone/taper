@@ -58,6 +58,9 @@ it('writes letters of several colors as paths under one line', () => {
   };
   const written = writeSvg([{ ...layer, shapes: [text] }]);
   expect(written.match(/fill="[^"]+"/g)).toEqual(['fill="#111111"', 'fill="#333333"', 'fill="none"']);
+  // Letters without a color are not filled, whether some of them or all.
+  const hollow = (from: number) => writeSvg([{ ...layer, shapes: [{ ...text, geometry: { ...text.geometry, tints: [{ from, to: 2, fill: null }] } as VectorShape['geometry'] }] }]).match(/fill="[^"]+"/g);
+  expect([hollow(1), hollow(0)]).toEqual([['fill="#111111"', 'fill="none"'], ['fill="none"']]);
 });
 
 it('writes gradients in plain numbers where they are neither slanted nor stretched, and under the transform of what they paint', () => {

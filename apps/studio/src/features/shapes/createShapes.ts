@@ -434,7 +434,7 @@ export function createShapes(options: {
         } else if (kind === 'select') {
           contact.box = boxOf(start, point);
           setBox(contact.box);
-        } else if (kind !== 'pen' && kind !== 'pencil' && kind !== 'width' && kind !== 'reshape' && kind !== 'gradient' && kind !== 'areas') {
+        } else if (kind === 'rect' || kind === 'ellipse' || kind === 'line') {
           contact.snap ??= snapping([]);
           contact.from ??= movedPoint(start, contact.snap(start));
           const end = movedPoint(point, shiftKey ? noSnap() : contact.snap(point));
@@ -787,7 +787,7 @@ export type ShapeSettings = {
    * `pencil` draws lines by hand, `width` makes lines wider and thinner on their way, `reshape` pushes outlines and
    * `gradient` has colors run into each other. `areas` works on what lies between outlines.
    */
-  kind: ShapeKind | 'select' | 'pen' | 'pencil' | 'width' | 'reshape' | 'gradient' | 'areas';
+  kind: (typeof shapeKinds)[number];
   filled: boolean;
   stroked: boolean;
   /** Whether what is moved, resized or drawn snaps to other shapes and frames. */
@@ -859,8 +859,8 @@ export type ShapeStyle = {
   fill?: string | null; stroke?: string | null; width?: number; radius?: number; opacity?: number; soft?: number; dash?: LineDash | null; cap?: LineCap | null; art?: LineArt | null; brush?: StrokeBrush;
 };
 
-/** What the tool can do, in the order the bar lists it. */
-export const shapeKinds = ['select', 'pen', 'pencil', 'width', 'reshape', 'gradient', 'areas', 'rect', 'ellipse', 'line'] as const satisfies readonly ShapeSettings['kind'][];
+/** What the tool can do, in the order the bar lists it: a mode of the tool that is chosen there has its kind here. */
+export const shapeKinds = ['select', 'pen', 'pencil', 'width', 'reshape', 'gradient', 'areas', 'rect', 'ellipse', 'line'] as const;
 
 /** The kinds that work on the selected shape. */
 const keepsSelection: ReadonlySet<ShapeSettings['kind']> = new Set(['select', 'pen', 'width', 'reshape', 'gradient', 'areas']);

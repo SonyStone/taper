@@ -131,7 +131,9 @@ export function createParallel(options: {
     const { foreground, background } = options.colors();
     const inwards = work.look.distance < 0 && work.edges.areas.length > 0;
     const shape = path && {
-      ...path, id: crypto.randomUUID(), ...parallelPaint(work.of, inwards, { colors: [background, foreground], width: shapes.settings().width })
+      ...path, id: crypto.randomUUID(), ...parallelPaint(work.of, inwards, {
+        colors: [background, foreground], width: shapes.settings().width, follows: !work.edges.areas.length && !work.look.around
+      })
     };
     setNow({ ...work, ...(shape && { shape }), problem });
     shapes.draw(shape);

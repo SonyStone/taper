@@ -41,10 +41,10 @@ Keep the drawing engine and reusable packages independent of Studio. Compose fea
 
 Say everything about a feature in its own folder, and keep one line for it in the list that the rest reads. Do not name it in shared code.
 
-- What the shape tool does: `defineShapeMode`, listed in `features/shape-modes`.
+- What the shape tool does: `defineShapeMode`, listed in `features/shape-modes`. One that is chosen in the bar has its kind in `shapeKinds`.
 - Commands: next to their controller with `defineOperatorsOf`, whose family `features/operators/paintOperators.ts` lists. A host without the controller, such as a test or the catalogue of parts, needs no stand-in.
 - Bars over the canvas: a component that takes its controller and `dispatch`, not a callback for each command. `StageBars` places them.
-- What a shape can have: `vectorShapeSchema`, and an example of it in `packages/paint-core/tests/fixtures/shapeProperties.ts`. The checks over that list say which writer, painter or operation loses it. Take the paint of another shape with `paintOf` or `placedPaint`, not property by property.
+- What a shape can have: `vectorShapeSchema`, and an example of it in `packages/paint-core/tests/fixtures/shapeProperties.ts`. The checks over that list say which writer, painter or operation loses it. Take the paint of another shape as a whole: with `placedPaint` for an outline that runs as the lines of that shape do, and with `paintOf` for one that is made anew of its area.
 - What a saved drawing holds that older builds do not know: a named entry of `drawingParts` in `packages/paint-core/src/drawingFormat.ts`. Do not raise a format version.
 
 ## PSD and ABR

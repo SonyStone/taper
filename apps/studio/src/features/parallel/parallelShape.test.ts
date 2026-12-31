@@ -1,4 +1,4 @@
-import { outlineBounds, placedOutline, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { outlineBounds, placedOutline, shapeBounds, type VectorShape } from '@taperpaint/core/vectorShapes';
 import { loadGeometry } from '@taperpaint/geometry';
 import { expect, it } from 'vitest';
 import { distanceAt, edgesOf, parallelPaint, parallelPath, type ParallelLook } from './parallelShape';
@@ -56,7 +56,7 @@ it('comes through the point it is led to', async () => {
 });
 
 it('is painted so that it shows', () => {
-  const paint = { colors: ['#ffffff', '#000000'], width: 6 };
+  const paint = { colors: ['#ffffff', '#000000'], width: 6, follows: false };
   expect(parallelPaint([box(0, 0, 10)], false, paint)).toEqual({ stroke: { color: '#000000', width: 6 } });
   expect(parallelPaint([box(0, 0, 10)], true, paint)).toEqual({ stroke: { color: '#ffffff', width: 6 } });
   expect(parallelPaint([box(0, 0, 10, { fill: '#FFFFFF' })], true, paint)).toEqual({ stroke: { color: '#000000', width: 6 } });
@@ -65,6 +65,30 @@ it('is painted so that it shows', () => {
   // A brush does not repeat what the pen did on another line.
   const brush = { settings: {} as never, images: [], seed: 7, trace: { of: 'line', input: '' } };
   expect(parallelPaint([line([], { stroke: { color: '#ff0000', width: 3, brush } })], false, paint).stroke?.brush).toEqual({ settings: {}, images: [], seed: 7 });
+});
+
+it('has a drawing along the line on the side where that has it, also of a mirrored one', async () => {
+  const geometry = await loadGeometry();
+  const look = { distance: 30, pointed: false, around: false };
+  // A bar on the upper side of the line.
+  const bar = [0, -0.5, 0, -0.5, 1, -0.5, 1, -0.5, 1, -0.5, 1, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, -0.5, 0, -0.5];
+  const drawn = line([{ x: 0, y: 0 }, { x: 100, y: 0 }], { stroke: { color: '#000000', width: 20, art: { length: 1, parts: [{ color: '#ff0000', contours: [bar] }] } } });
+  const sideOf = (shape: VectorShape) => {
+    const { top, bottom } = shapeBounds(shape);
+    return Math.sign((top + bottom) / 2 - placedOutline(shape)[0]!.start.y);
+  };
+  const beside = (shape: VectorShape, follows: boolean) => ({
+    ...parallelPath(geometry, edgesOf(geometry, [shape]), look)!, id: 'beside', ...parallelPaint([shape], false, { colors: ['#000000'], width: 1, follows })
+  });
+  for (const matrix of [[1, 0, 0, 1, 0, 50], [-1, 0, 0, 1, 100, 50], [1, 0, 0, -1, 0, 50]] satisfies VectorShape['matrix'][]) {
+    const shape = { ...drawn, matrix };
+    expect(sideOf(beside(shape, true))).toBe(sideOf(shape));
+  }
+
+  // The outline of an area goes the same way however that is mirrored.
+  const areas = [box(0, 0, 40), { ...box(0, 0, 40), matrix: [-1, 0, 0, 1, 40, 0] as VectorShape['matrix'] }].map((shape) => ({ ...shape, stroke: drawn.stroke! }));
+  const [plain, mirrored] = areas.map((shape) => shapeBounds(beside(shape, false)));
+  expect(mirrored).toEqual(plain);
 });
 
 function square(at: number, size: number) {

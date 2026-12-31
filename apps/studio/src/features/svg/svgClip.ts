@@ -63,7 +63,10 @@ export async function clipped(shapes: readonly VectorShape[], area: ClipArea, on
     }
 
     const count = left.length;
-    for (const part of shape.stroke ? await outlined(shape, 'line') : [shape]) {
+    // The line of letters that let through would show through them, but not that of one letter, whose area is cut around it.
+    const letters = shape.stroke && shape.geometry.kind === 'text' && (shape.opacity !== undefined || shape.soft !== undefined);
+    const whole = letters ? await outlined(shape, 'letters') : [shape];
+    for (const part of shape.stroke ? (await Promise.all(whole.map((own) => outlined(own, 'line')))).flat() : whole) {
       for (const { fill, part: filled } of filledParts(part)) {
         const cut = areaShape(combine([placedOutline(filled).map(curved), contours], 'intersect'), { ...part, fill });
         if (cut) {

@@ -16,22 +16,29 @@ export type ShapeProperty = {
 };
 
 /**
- * The changes that `make` loses: a view shows the shape otherwise after them, and what `make` makes of it is the same as
- * before. It may refuse a shape, with an error for the user or with nothing at all. Names of new shapes do not count.
+ * What becomes of the examples in `make`. `lost` are the changes after which a view shows the shape otherwise, while what
+ * `make` makes of it stays the same; names of new shapes do not count. It may refuse a shape, with nothing or with an error
+ * for the user: `refuses` are the examples it makes nothing of as they are, and `says` all of its errors. A check names both,
+ * so that it fails where something is refused that was not.
  */
-export async function lostBy(make: (shape: VectorShape) => unknown, counts: (change: ShapeChange) => boolean = () => true): Promise<string[]> {
+export async function tried(make: (shape: VectorShape) => unknown, counts: (change: ShapeChange) => boolean = () => true) {
+  const says = new Set<string>();
   const made = async (shape: VectorShape) => {
     try {
       const result = await make(shape);
       return result === undefined ? undefined : JSON.stringify(result, (key, value: unknown) => (key === 'id' ? undefined : value));
     } catch (error) {
-      if (error instanceof Error && error.constructor === Error) {
-        return undefined;
-      }
-
-      throw error;
+      says.add(error instanceof Error ? error.message : String(error));
+      return undefined;
     }
   };
+  const refuses: string[] = [];
+  for (const [name, shape] of Object.entries(shapeExamples)) {
+    if (await made(shape) === undefined) {
+      refuses.push(name);
+    }
+  }
+
   const lost: string[] = [];
   for (const change of changedShapes().filter((change) => counts(change) && lookOf(change.before) !== lookOf(change.after))) {
     const after = await made(change.after);
@@ -40,8 +47,11 @@ export async function lostBy(make: (shape: VectorShape) => unknown, counts: (cha
     }
   }
 
-  return lost;
+  return { lost, refuses, says: [...says].sort() };
 }
+
+/** What {@link tried} comes to where nothing is lost and nothing is refused. */
+export const nothingLost = { lost: [], refuses: [], says: [] };
 
 /** Whether a change is one of the paint, and not of the outline that is painted. */
 export function isPaint({ path }: ShapeChange): boolean {
@@ -106,6 +116,7 @@ export const shapeExamples = {
   'see-through box': { id: 'through', matrix, geometry: { kind: 'rect', width: 90, height: 60 }, fill: '#e08020', stroke: line(), opacity: 0.6 },
   text: { id: 'text', matrix, geometry: letters, fill: '#e08020' },
   'lined text': { id: 'lined', matrix, geometry: { ...letters, spans: [{ start: 1, end: 2, fill: '#208020' }], tints: [{ from: 1, to: 2, fill: '#208020' }] }, fill: '#e08020', stroke: { ...line(), width: 2 } },
+  'hollow text': { id: 'hollow', matrix, geometry: { ...letters, spans: [{ start: 0, end: 2, fill: null }], tints: [{ from: 0, to: 2, fill: null }] }, fill: '#e08020', stroke: { ...line(), width: 2 } },
   'text on a line': { id: 'on-line', matrix, geometry: { ...letters, letters: [[0, 0, 1, 0.3], [1, 0.65, 1, 0.85]], line: { closed: false, nodes: zigzag, at: 0.2, lift: 2 } }, fill: '#e08020' }
 } satisfies Record<string, VectorShape>;
 

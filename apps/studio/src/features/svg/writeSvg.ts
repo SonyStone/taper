@@ -181,8 +181,9 @@ function shapeElement(shape: VectorShape, paintName: (paint: Paint) => string, b
   }
 
   const dashes = dashesIn(shape);
-  // Some letters may have another color than the others, or none.
-  if (parts.length > 1 || (parts[0] ?? { part: shape }).part !== shape || dashes.length > 1) {
+  // Letters may have a color of their own, or none.
+  const inOne = shape.fill === undefined ? !parts.length : parts.length === 1 && parts[0]!.part === shape;
+  if (!inOne || dashes.length > 1) {
     const lines = dashes.length > 1 ? placedOutline(shape).map((outline) => outlineData([outline])) : [pathData(shape)];
     return element('g', { opacity }, [
       ...parts.map(({ fill, part }) => element('path', { d: rounded(pathData(part)), fill: paintName(fill) })),

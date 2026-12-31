@@ -1,6 +1,6 @@
 import { curvePoint, nearestOnCurve, type Curve } from '@taperpaint/core/bezier';
 import type { Point } from '@taperpaint/core/camera';
-import { paintOf, placedOutline, shapeAt, type Curves, type ShapePaint, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { paintOf, placedOutline, placedPaint, shapeAt, type Curves, type ShapePaint, type VectorShape } from '@taperpaint/core/vectorShapes';
 import { isGradient, type Paint } from '@taperpaint/core/vectorPaint';
 import type { loadGeometry } from '@taperpaint/geometry';
 import { areaPath, lineOf, openLineOf } from '../shapes';
@@ -79,10 +79,14 @@ export function distanceAt({ areas, lines }: Edges, point: Point, around: boolea
   return Number.isFinite(nearest.distance) ? nearest.distance * nearest.sign : 0;
 }
 
-/** What the outline beside `shapes` is painted with: the line of the topmost that has one, or else a line in its fill. */
-export function parallelPaint(shapes: readonly VectorShape[], inwards: boolean, { colors, width }: { colors: readonly string[]; width: number }): ShapePaint {
+/**
+ * What the outline beside `shapes` is painted with: the line of the topmost that has one, or else a line in its fill.
+ * `follows` says that it runs the way that line does, as beside an open one; an area or a line gone round has its outline
+ * made anew, whichever way it was drawn or mirrored.
+ */
+export function parallelPaint(shapes: readonly VectorShape[], inwards: boolean, { colors, width, follows }: { colors: readonly string[]; width: number; follows: boolean }): ShapePaint {
   const lined = shapes.findLast(({ stroke }) => stroke);
-  const { stroke, fill, ...paint } = paintOf(lined ?? shapes.at(-1)!);
+  const { stroke, fill, ...paint } = (follows ? placedPaint : paintOf)(lined ?? shapes.at(-1)!);
   // Over the fill that it would be in, it is in another color.
   const color: Paint = inwards && typeof fill === 'string'
     ? (colors.find((color) => color.toLowerCase() !== fill.toLowerCase()) ?? fill)

@@ -12,11 +12,12 @@ import { twoLinesMode } from '../two-lines';
 /**
  * The modes of the shape tool; see `defineShapeMode`. A new one needs only its line here. The first that wants a contact
  * of the canvas, a key or an undo gets it, so what is begun on shapes and ends goes before what stays chosen.
+ * The bar has the buttons that begin one in the same order.
  */
 export const shapeModes: readonly ShapeMode[] = [
   twoLinesMode,
-  bendMode,
   parallelMode,
+  bendMode,
   penMode,
   pencilMode,
   areasMode,

@@ -2,6 +2,7 @@ import { curvePoint, nearestOnCurve, splitCurve, type Curve } from '@taperpaint/
 import type { Point } from '@taperpaint/core/camera';
 import { sameValue } from '@taperpaint/core/sameValue';
 import { samePaint } from '@taperpaint/core/vectorPaint';
+import type { LineBrush } from '@taperpaint/core/vectorBrush';
 import { placedLines, placedPaint, type ShapePaint, type VectorNode, type VectorShape } from '@taperpaint/core/vectorShapes';
 import { createLineWidths, joinedStops, linePart, movedStops, turnedStops, type LinePart, type LineWidths, type WidthStop } from '@taperpaint/core/vectorWidths';
 import { loadGeometry } from '@taperpaint/geometry';
@@ -394,7 +395,9 @@ function join(runs: Run[]) {
 /** Whether two shapes are painted the same, so that a line of both would look as they do. */
 function alike(a: VectorShape, b: VectorShape) {
   const [one, other] = [placedPaint(a), placedPaint(b)];
-  const rest = ({ stroke, ...paint }: ShapePaint) => ({ ...paint, fill: undefined, stroke: { ...stroke, color: undefined, brush: undefined } });
+  // How the pen went that drew a stroke is not how its brush looks.
+  const look = ({ settings, images, keepsAlpha, mixer }: LineBrush) => ({ settings, images, keepsAlpha, mixer });
+  const rest = ({ stroke, ...paint }: ShapePaint) => ({ ...paint, fill: undefined, stroke: { ...stroke, color: undefined, brush: stroke?.brush && look(stroke.brush) } });
   return samePaint(one.fill, other.fill) && samePaint(one.stroke?.color, other.stroke?.color) && sameValue(rest(one), rest(other));
 }
 

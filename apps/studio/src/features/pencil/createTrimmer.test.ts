@@ -1,4 +1,6 @@
+import { defaultBrush } from '@taperpaint/core/brush';
 import type { Point } from '@taperpaint/core/camera';
+import type { LineBrush } from '@taperpaint/core/vectorBrush';
 import { placedOutline, type VectorShape } from '@taperpaint/core/vectorShapes';
 import { expect, it } from 'vitest';
 import { createTrimmer } from './createTrimmer';
@@ -137,3 +139,18 @@ it('joins only lines that look the same', async () => {
   };
   expect(await Promise.all([{}, { soft: 3 }, { opacity: 0.5 }, { stroke: { ...stroke, dash: { pattern: [2, 1] } } }].map(joined))).toEqual([true, false, false, false]);
 });
+
+it('joins strokes of a brush only with those of the same one', async () => {
+  const settings = { ...lineSettings, tool: 'brush' as const };
+  const joined = async (look: Partial<LineBrush>) => {
+    const painted = (brush: LineBrush): Partial<VectorShape> => ({ stroke: { ...stroke, brush } });
+    const cross = [
+      { ...line('a', [0, 50], [120, 50]), ...painted({ settings, images: [], seed: 1 }) }, { ...line('b', [100, 0], [100, 80]), ...painted({ settings, images: [], seed: 2, ...look }) }
+    ];
+    return (await trimmed(cross, [[110, 40], [110, 60]], [[90, 70], [110, 70]])).length === 1;
+  };
+  // What drew a stroke is not how it looks, but an eraser would paint.
+  expect(await Promise.all([{}, { duration: 300 }, { settings: { ...settings, tool: 'eraser' as const } }, { keepsAlpha: true as const }].map(joined))).toEqual([true, true, false, false]);
+});
+
+const { color: _color, size: _size, ...lineSettings } = defaultBrush();

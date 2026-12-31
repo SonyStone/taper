@@ -1,4 +1,7 @@
-import type { PsdAdjustmentSettings, PsdEmbeddedFile, PsdLayerDecoration, PsdLayeredDocument, PsdLayerEffect } from '../wasm/psd_codec_wasm.js';
+import type {
+  PsdAdjustmentSettings, PsdEmbeddedFile, PsdLayerDecoration, PsdLayeredDocument, PsdLayerEffect, PsdLayering, PsdPackedLayer,
+  PsdPackedMaskRows, PsdPackedRows, PsdPieces
+} from '../wasm/psd_codec_wasm.js';
 import { loadPsd } from './index';
 
 export type {
@@ -14,6 +17,12 @@ export type {
   PsdLayersOutline,
   PsdNodeContents,
   PsdNodeMask,
+  PsdLayering,
+  PsdPackedLayer,
+  PsdPackedMask,
+  PsdPackedMaskRows,
+  PsdPackedRows,
+  PsdPieces,
   PsdSmartObject,
   PsdText,
   PsdTextRun
@@ -111,6 +120,36 @@ export async function psdPicture(bytes: Uint8Array): Promise<{ width: number; he
 export async function psdSavedPicture(bytes: Uint8Array): Promise<{ width: number; height: number; pixels: Uint8Array } | undefined> {
   const codec = await loadPsd();
   return codec.psdSavedPicture(bytes);
+}
+
+/**
+ * Compresses rows of a layer, straight RGBA, for {@link assemblePsd}, so that its pixels are never held at once. They are
+ * `width` pixels wide, from (`left`, `top`) of the canvas on. A layer whose decoration has a `record` needs `shown`
+ * too, which takes about as long as the rest.
+ */
+export async function packPsdRows(pixels: Uint8Array, width: number, left: number, top: number, shown: boolean): Promise<PsdPackedRows> {
+  const codec = await loadPsd();
+  return codec.packPsdRows(pixels, width, left, top, shown);
+}
+
+/** Compresses rows of a mask, a byte per pixel, as {@link packPsdRows} does those of a layer, with `outside` around them. */
+export async function packPsdMaskRows(
+  pixels: Uint8Array, width: number, left: number, top: number, outside: 0 | 255, shown: boolean
+): Promise<PsdPackedMaskRows> {
+  const codec = await loadPsd();
+  return codec.packPsdMaskRows(pixels, width, left, top, outside, shown);
+}
+
+/**
+ * Puts layers whose rows {@link packPsdRows} compressed into `file`, the output of `writePsd` for the same layers without
+ * pixels, with what {@link decoratePsdLayers} would do. The answer is the file in pieces, between which the caller puts the
+ * streams of the layers and packed masks; it is a PSB when a PSD would be larger than the 2 GB it may have.
+ */
+export async function assemblePsd(
+  file: Uint8Array, layers: readonly (PsdPackedLayer | undefined)[], layering?: PsdLayering
+): Promise<PsdPieces> {
+  const codec = await loadPsd();
+  return codec.assemblePsd(file, layers, layering);
 }
 
 /**

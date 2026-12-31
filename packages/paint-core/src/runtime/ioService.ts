@@ -6,7 +6,7 @@ import { frameContents } from '../frame';
 import type { DocumentRect } from '../layersInView';
 import { shownLayers, subtreeIds } from '../layerTree';
 import { writePaintFile } from '../paintFile';
-import { artboardNodes, hasArtboards, isPsdFile, psdRecords, writePsdFile, type PsdOpened } from '../psdFile';
+import { artboardNodes, hasArtboards, isPsb, isPsdFile, psdRecords, writePsdFile, type PsdOpened } from '../psdFile';
 import { emptySelection } from '../selectionMask';
 import { separateTexts } from '../psdTextLayers';
 import { decodeDocument, type restoreDocument } from '../storage';
@@ -225,21 +225,18 @@ export async function psd(
   const { renderer } = runtime.frame;
   const composer = renderer && regionComposer(renderer, layers);
   try {
-    post({
-      type: 'download',
-      blob: await writePsdFile(nodes, requireStore(runtime).read, region, document.linearBlending(), context, {
-        source: document.psdSource,
-        corner,
-        texts,
-        separate,
-        pictures: document.pictures,
-        keepsOutside: command.frame !== undefined || artboards,
-        artboards,
-        compose: composer?.compose
-      }),
-      name,
-      requestId: command.requestId
+    const blob = await writePsdFile(nodes, requireStore(runtime).read, region, document.linearBlending(), context, {
+      source: document.psdSource,
+      corner,
+      texts,
+      separate,
+      pictures: document.pictures,
+      keepsOutside: command.frame !== undefined || artboards,
+      artboards,
+      compose: composer?.compose
     });
+    // Photoshop goes by the ending of the name.
+    post({ type: 'download', blob, name: (await isPsb(blob)) ? name.replace(/\.psd$/i, '.psb') : name, requestId: command.requestId });
   } finally {
     composer?.release();
   }

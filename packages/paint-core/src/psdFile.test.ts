@@ -1,12 +1,15 @@
+import * as codec from '@taperpaint/psd';
 import { markPsdBlending, readPsd, writePsd } from '@taperpaint/psd';
 import { openPsd } from '@taperpaint/psd/viewer';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import type { Layer } from './document';
 import { threeLayerContext } from '../tests/fixtures/psdCreation';
 import { imageTiles } from './imageTiles';
 import { isPsdFile, readPsdFile, writePsdFile } from './psdFile';
 import { composeStack, quantized, tileSources } from './layerStack';
 import { TILE_BYTES, unpackTile } from './tilePixels';
+
+vi.mock('@taperpaint/psd', async (original) => ({ ...(await original<typeof codec>()) }));
 
 const read = async (data: unknown) => data as Uint8Array;
 
@@ -107,6 +110,27 @@ it.each([false, true])('preserves the whole strict composite across 512-pixel ed
   } finally {
     document.close();
   }
+}, 60_000);
+
+it('holds a few rows of a layer at a time, however many layers there are', async () => {
+  const pack = vi.spyOn(codec, 'packPsdRows');
+  const layers = ['a', 'b', 'c'].map((id) => solidLayer(id, [9, 80, 200, 255], -30, 40, 700, 1100));
+  const file = await writePsdFile(layers, read, undefined, false);
+  // No more than the rows of one tile, and those of each once.
+  const calls = pack.mock.calls.map(([pixels, width, left, top]) => ({ rows: pixels.length / 4 / width, left, top }));
+  pack.mockRestore();
+  expect(calls).toEqual(layers.flatMap(() => [[216, 0], [256, 216], [256, 472], [256, 728], [116, 984]].map(([rows, top]) => ({ rows, left: 0, top }))));
+  const { layers: opened } = await readPsd(new Uint8Array(await file.arrayBuffer()));
+  expect(opened.map(({ left, top, width, height }) => [left, top, width, height])).toEqual(layers.map(() => [0, 0, 700, 1100]));
+});
+
+it('says that a drawing is too large, and saves the next one', async () => {
+  const layer = { ...solidLayer('Ink', [255, 0, 0, 255], 0, 0, 4, 4), clipsApart: true as const };
+  const region = { left: 0, top: 0, width: 14_000, height: 14_000 };
+  const compose = async ({ width, height }: { width: number; height: number }) => new Uint8Array(width * height * 4);
+  await expect(writePsdFile([layer], read, region, false, undefined, { compose })).rejects.toThrow('This drawing is too large to save as a PSD.');
+  const small = await writePsdFile([layer], read, undefined, false);
+  expect((await readPsdFile(small, { width: 100, height: 100 })).layers).toHaveLength(1);
 }, 60_000);
 
 it.each([true, false])('opens an exported PSD in the colors it was saved with, with linear blending %s', async (linearBlending) => {

@@ -1,4 +1,4 @@
-import { documentOperations } from '@taperpaint/core/operations/document';
+import { documentOperations, isFileOperation } from '@taperpaint/core/operations/document';
 import { errorMessage } from '@taperpaint/solid-gpu/errors';
 import type { Accessor } from 'solid-js';
 import { brushError, engineError, type PaintError } from '../../shared/errors';
@@ -29,7 +29,7 @@ export function createSessionCommands({ context, stage, guards, setError }: {
     onError: (cause) => setError(engineError('failed', errorMessage(cause), cause))
   });
   operators.observe(({ id, source, outcome }) => {
-    if (id === documentOperations.import.id && outcome.status === 'rolled-back') {
+    if (isFileOperation(id) && outcome.status === 'rolled-back') {
       setError(engineError('failed', outcome.reason));
     }
 

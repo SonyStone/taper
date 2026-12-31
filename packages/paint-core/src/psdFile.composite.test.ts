@@ -1,4 +1,4 @@
-import { markPsdBlending, writePsd, type PsdNewDocumentContext } from '@taperpaint/psd';
+import { assemblePsd, markPsdBlending, writePsd, type PsdNewDocumentContext } from '@taperpaint/psd';
 import { openPsd, type PsdRegionPixels, type PsdViewerDocument } from '@taperpaint/psd/viewer';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { Layer } from './document';
@@ -8,7 +8,8 @@ import { PsdExportCompositeError, writePsdFile } from './psdFile';
 vi.mock('@taperpaint/psd', async (original) => ({
   ...(await original<typeof import('@taperpaint/psd')>()),
   writePsd: vi.fn(),
-  // The file it marks is a stand-in here.
+  // The file they finish is a stand-in here.
+  assemblePsd: vi.fn(),
   markPsdBlending: vi.fn()
 }));
 vi.mock('@taperpaint/psd/viewer', () => ({ openPsd: vi.fn() }));
@@ -31,6 +32,7 @@ const image: PsdRegionPixels = {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.mocked(assemblePsd).mockImplementation(async (file) => ({ psb: false, pieces: [file] }));
   vi.mocked(markPsdBlending).mockImplementation(async (file) => file);
   vi.mocked(writePsd).mockResolvedValueOnce(new Uint8Array([1])).mockResolvedValue(new Uint8Array([2]));
   // Only renderRegion and close are used by export; all other document APIs deliberately remain absent.
@@ -38,14 +40,19 @@ beforeEach(() => {
   render.mockReturnValue({ ok: true, value: image });
 });
 
-it('writes the exact straight pixels with the same document and caller context twice', async () => {
+it('composites the exact straight pixels, and writes the same layers without them, with the same caller context', async () => {
   // The writer is mocked: this sentinel verifies identity without inventing complete creation facts.
   const context = {} as PsdNewDocumentContext;
   const blob = await writePsdFile([layer], async () => new Uint8Array(), undefined, false, context);
   expect(new Uint8Array(await blob.arrayBuffer())).toEqual(new Uint8Array([2]));
   expect(vi.mocked(markPsdBlending).mock.lastCall?.[1]).toBe(false);
   const [first, final] = vi.mocked(writePsd).mock.calls;
-  expect(final![0]).toBe(first![0]);
+  const { pixels: straight, ...record } = first![0].layers[0]!;
+  expect(record).toMatchObject({ name: 'Ink', left: 0, top: 0, width: 1, height: 1, opacity: 0.33333, blend: 'overlay' });
+  expect(straight).toEqual(new Uint8Array([223, 80, 42, 128]));
+  expect(final![0].layers).toEqual([{ ...record, width: 0, height: 0, pixels: new Uint8Array() }]);
+  const packed = vi.mocked(assemblePsd).mock.lastCall![1];
+  expect(packed).toMatchObject([{ left: 0, top: 0, width: 1, height: 1 }]);
   expect(first![2]).toBe(context);
   expect(final![2]).toBe(context);
   expect(final![1]).toEqual(pixels);

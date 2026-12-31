@@ -1,5 +1,5 @@
 import {
-  decoratePsdLayers,
+  assemblePsd,
   markPsdBlending,
   psdAdjustmentTable,
   openPsdLayers,
@@ -13,7 +13,8 @@ import {
   type PsdLayersOutline,
   type PsdNewDocumentContext,
   type PsdNodeMask,
-  type PsdText
+  type PsdText,
+  PsdWriteError
 } from '@taperpaint/psd';
 import { openPsd, type PsdBudgetOptions, type PsdViewerDocument } from '@taperpaint/psd/viewer';
 import { TILE_SIZE } from './brush';
@@ -32,7 +33,7 @@ import {
 import { imageTiles } from './imageTiles';
 import { createEffectCoverage } from './effectCoverage';
 import { fromPsdEffect, toPsdEffect } from './layerEffects';
-import { coverageTile, effectiveCoverage, MASK_TILE_PIXELS, maskCoverage, type LayerMask } from './layerMask';
+import { coverageTile, MASK_TILE_PIXELS, type LayerMask } from './layerMask';
 import type { DocumentRect } from './layersInView';
 import { composeStack, quantized, tileSources } from './layerStack';
 import { paintBlend, psdBlend } from './psdBlend';
@@ -40,8 +41,8 @@ import { movePsdText } from './psdText';
 import type { separateTexts } from './psdTextLayers';
 import { cornersOf, embedsInPsd, matrixTo, smartObjectFiles, type PictureFile, type SmartContents, type SmartObject } from './smartObject';
 import { layerTree, MAX_FOLDERS, parentKey, shownLayers, type ShownLayer } from './layerTree';
-import { packTile, unpackTile, type TileData } from './tilePixels';
-import { writeLargePsd } from './writeLargePsd';
+import { packTile, type TileData } from './tilePixels';
+import { copyTiles, frameRows, intersect, layerRows, maskRows, packLayer, packMask, straighten, tileKeys, unionBounds } from './psdLayerRows';
 
 /**
  * Exports the layer tree `nodes` as a layered Photoshop document of `region`. Without one, the canvas is that of the
@@ -64,9 +65,9 @@ import { writeLargePsd } from './writeLargePsd';
  * and empty layers and folder ends included. Omission retains the codec's identity-only compatibility mode. Invalid
  * complete-mode operands throw PsdWriteError; supplied context is never replaced with legacy defaults.
  *
- * Decodes one layer at a time. The writer still needs straight RGBA storage for the layers and the merged canvas;
- * large exports encode these separately. Throws when there is nothing to export or the canvas is larger than a PSB
- * allows, and PsdExportCompositeError when a pixel buffer cannot fit the WASM32 writer.
+ * Reads, compresses and lets go of a few rows of a layer or mask at a time, so that only the flattened image is in memory
+ * whole. A file over the 2 GB that a PSD may have is a PSB. Throws when there is nothing to export or the canvas
+ * is larger than a PSB allows, and PsdExportCompositeError when there is no memory for that; others can be saved after it.
  */
 export async function writePsdFile(
   nodes: readonly DocumentNode[],
@@ -91,50 +92,52 @@ export async function writePsdFile(
     compose?: (rect: DocumentRect) => Promise<Uint8Array>;
   } = {}
 ): Promise<Blob> {
+  try {
+    return await writeDrawing(nodes, read, region, linearBlending, context, options);
+  } catch (error) {
+    if (isTooLarge(error) || (error instanceof PsdWriteError && isTooLarge(error.cause))) {
+      throw new PsdExportCompositeError('AllocationFailed', tooLargeToSave, { cause: error });
+    }
+
+    throw error;
+  }
+}
+
+async function writeDrawing(
+  ...[nodes, read, region, linearBlending = true, context, options = {}]: Parameters<typeof writePsdFile>
+): Promise<Blob> {
   const { source, corner = { left: 0, top: 0 }, texts = new Map<string, PsdText>() } = options;
   const records = psdRecords(nodes);
-  const psdLayers: PsdLayer[] = [];
+  const psdLayers: WrittenLayer[] = [];
   let canvas = region ?? (source && { ...corner, width: source.width, height: source.height });
   const crop = source || options.keepsOutside ? undefined : canvas;
   let drawing = canvas;
-  let retainedBytes = 0;
 
   for (const { node, end } of records) {
     if (node.kind === 'group') {
-      psdLayers.push(folderRecord(node, end));
+      psdLayers.push({ record: folderRecord(node, end) });
       continue;
     }
 
-    const tiles = new Map<string, Uint8Array>();
-    for (const [key, data] of node.tiles) {
-      if (data instanceof Uint8Array) {
-        retainedBytes += data.byteLength;
-      }
-
-      tiles.set(key, unpackTile(data instanceof Uint8Array ? data : await read(data)));
-    }
-
-    const drawn = alphaBounds(tiles);
-    const bounds = crop ? intersect(drawn, crop) : drawn;
+    const rows = layerRows(node.tiles, read);
+    const drawn = await rows.bounds();
+    const rect = crop ? intersect(drawn, crop) : drawn;
     if (!canvas) {
       drawing = unionBounds(drawing, texts.has(node.id) ? withLine(node, drawn) : drawn);
     }
 
-    const pixels = bounds ? straightPixels(tiles, bounds) : new Uint8Array();
-    retainedBytes += pixels.byteLength;
     psdLayers.push({
-      name: node.name,
-      left: bounds?.left ?? 0,
-      top: bounds?.top ?? 0,
-      width: bounds?.width ?? 0,
-      height: bounds?.height ?? 0,
-      pixels,
-      opacity: node.opacity,
-      ...(node.fill === undefined ? {} : { fill: node.fill }),
-      visible: node.visible,
-      blend: psdBlend(node.blend),
-      clipping: !!node.clipping,
-      transparencyLocked: !!node.alphaLock
+      record: {
+        ...noPixels,
+        name: node.name,
+        opacity: node.opacity,
+        ...(node.fill === undefined ? {} : { fill: node.fill }),
+        visible: node.visible,
+        blend: psdBlend(node.blend),
+        clipping: !!node.clipping,
+        transparencyLocked: !!node.alphaLock
+      },
+      ...(rect && { drawn: { rows, rect } })
     });
   }
 
@@ -143,15 +146,9 @@ export async function writePsdFile(
     throw new Error('There is nothing to export yet.');
   }
 
-  for (const layer of psdLayers) {
-    if (layer.width) {
-      layer.left -= canvas.left;
-      layer.top -= canvas.top;
-    }
-  }
-
   const ordinary = !texts.size && records.every(({ node }) => isOrdinary(node));
   const decorations: PsdLayerDecoration[] = [];
+  const masks: Awaited<ReturnType<typeof decoration>>['mask'][] = [];
   const embedded = new Map<string, PsdEmbeddedFile>();
   const files = smartObjectFiles({ pictures: options.pictures ?? new Map(), psdSource: source }, async (tile) => (tile instanceof Uint8Array ? tile : read(tile)));
   if (!ordinary) {
@@ -168,8 +165,10 @@ export async function writePsdFile(
         embedded.set(smartObject.file, await embeddable(smartObject, files, read, options));
       }
 
+      const { decoration: own, mask } = await decoration(node, canvas, read, options.artboards && node.parentId === undefined);
+      masks[decorations.length] = mask;
       decorations.push({
-        ...(await decoration(node, canvas, read, options.artboards && node.parentId === undefined)),
+        ...own,
         ...(smartObject ? { smartObject: placedIn(canvas, smartObject) } : {}),
         ...(text ? { text: movePsdText(text, [1, 0, 0, 1, -canvas.left, -canvas.top]) } : {})
       });
@@ -177,11 +176,10 @@ export async function writePsdFile(
   }
 
   const composite = allocatePixels(canvas);
-  const document = { width: canvas.width, height: canvas.height, layers: psdLayers };
   if (
     !(
       ordinary &&
-      (await compositeOrdinary(document, composite, retainedBytes + composite.byteLength, linearBlending, context))
+      (await compositeOrdinary(psdLayers, canvas, composite, linearBlending, context))
     )
   ) {
     await composeCanvas(composite, canvas, options.compose ?? cpuComposer(nodes, read, linearBlending));
@@ -194,19 +192,31 @@ export async function writePsdFile(
     canvas.top === corner.top &&
     canvas.width === source.width &&
     canvas.height === source.height;
-  const decorate = ordinary
-    ? undefined
-    : (file: Uint8Array) => decoratePsdLayers(file, decorations, sourceBytes, sameCanvas, [...embedded.values()]);
-
-  // Split at the viewer's default 128 MiB allocation boundary, before a dense 8K write can exhaust WASM32.
-  if (composite.byteLength >= 128 * 1024 * 1024) {
-    return markPsdBlending(await writeLargePsd(document, composite, context, decorate), linearBlending);
+  const packed: (Awaited<ReturnType<typeof packLayer>> | undefined)[] = [];
+  for (const [index, { drawn }] of psdLayers.entries()) {
+    packed.push(drawn && (await packLayer(drawn.rows, drawn.rect, canvas, !!records[index]!.node.psd)));
   }
 
-  const flat = await writePsd(document, composite, context);
-  const final = decorate ? await decorate(flat) : flat;
-  return markPsdBlending(new Blob([final as Uint8Array<ArrayBuffer>], { type: 'image/vnd.adobe.photoshop' }), linearBlending);
+  const flat = await writePsd({ width: canvas.width, height: canvas.height, layers: psdLayers.map(({ record }) => record) }, composite, context);
+  const { psb, pieces } = await assemblePsd(
+    flat, packed.map((layer) => layer?.layer),
+    ordinary ? undefined : { decorations, sameCanvas, files: [...embedded.values()], ...(sourceBytes && { source: sourceBytes }) }
+  );
+  const parts = pieces.flatMap((piece): BlobPart[] => {
+    if (piece instanceof Uint8Array) {
+      return [piece as Uint8Array<ArrayBuffer>];
+    }
+
+    return piece.mask === undefined ? packed[piece.layer]!.streams(psb) : masks[piece.mask]!(psb);
+  });
+  return markPsdBlending(new Blob(parts, { type: 'image/vnd.adobe.photoshop' }), linearBlending);
 }
+
+/** A record of the file, and what a layer draws where, on the drawing. */
+type WrittenLayer = { record: PsdLayer; drawn?: { rows: ReturnType<typeof layerRows>; rect: DocumentRect } };
+
+/** A record without pixels, or whose pixels are written apart. */
+const noPixels = { left: 0, top: 0, width: 0, height: 0, pixels: new Uint8Array() };
 
 /** `drawn` with the line around the letters of a text layer, which is an effect in the file and no pixels. */
 function withLine({ effects = [] }: Layer, drawn: DocumentRect | undefined): DocumentRect | undefined {
@@ -270,15 +280,7 @@ export function psdRecords(nodes: readonly DocumentNode[]): { node: DocumentNode
 
 /** A folder's own record of the flat document, or its end marker: neither has pixels. */
 function folderRecord(folder: LayerGroup, end: boolean): PsdLayer {
-  const empty = {
-    left: 0,
-    top: 0,
-    width: 0,
-    height: 0,
-    pixels: new Uint8Array(),
-    clipping: false,
-    transparencyLocked: false
-  };
+  const empty = { ...noPixels, clipping: false, transparencyLocked: false };
   if (end) {
     return { ...empty, name: '</Layer group>', opacity: 1, visible: true, blend: 'normal' };
   }
@@ -304,22 +306,25 @@ async function decoration(
   canvas: DocumentRect,
   read: (data: TileData) => Promise<Uint8Array>,
   artboards = false
-): Promise<PsdLayerDecoration> {
-  const mask = node.mask && (await psdMask(node.mask, canvas, read));
+): Promise<{ decoration: PsdLayerDecoration; mask?: Awaited<ReturnType<typeof packMask>>['stream'] }> {
+  const own = node.mask && (await maskRows(node.mask, canvas, read));
   const board = artboards && node.kind === 'group' ? node.frame : undefined;
   const frame = !board && node.kind === 'group' && frameClip(node.frame) ? node.frame : undefined;
-  return {
+  const covered = frame ? frameRows(intersect(frame, canvas) ?? { ...canvas, width: 0, height: 0 }, own) : own;
+  const packed = covered && (await packMask(covered, canvas, !!node.psd));
+  const decoration = {
     ...(node.kind === 'group' ? { section: 'openFolder' as const, passThrough: node.blend === 'pass-through' } : {}),
     ...(board ? { artboard: { left: board.left - canvas.left, top: board.top - canvas.top, width: board.width, height: board.height } } : {}),
     clipsApart: !!node.clipsApart,
     alphaFills: !!node.alphaFills,
-    ...(frame ? { mask: frameMask(frame, mask, canvas) } : mask ? { mask } : {}),
+    ...(packed ? { packedMask: packed.mask } : {}),
     ...(node.kind !== 'group' && node.adjustmentSettings ? { settings: node.adjustmentSettings } : {}),
     ...(node.effects ? { effects: node.effects.map(toPsdEffect) } : {}),
     ...(node.psd ? { record: node.psd.record } : {}),
     // What made the pixels in the opened document is known as long as it still does.
     ...(node.kind !== 'group' && node.psd && !node.psd.content ? { rasterized: true } : {})
   };
+  return { decoration, ...(packed && { mask: packed.stream }) };
 }
 
 /** `smartObject` as a file has it whose canvas is `canvas`. */
@@ -399,60 +404,6 @@ function contentId(file: string) {
   return file.replaceAll('-', '').replace(/^(.{8})(.{4})(.{4})(.{4})(.{12}).*$/, '$1-$2-$3-$4-$5');
 }
 
-/**
- * `mask` as the format has it: its effective coverage, trimmed to where it differs from the coverage outside, which can
- * only be 0 or 255. A mask with another one is written out over the canvas.
- */
-async function psdMask(
-  mask: LayerMask,
-  canvas: DocumentRect,
-  read: (data: TileData) => Promise<Uint8Array>
-): Promise<PsdNodeMask> {
-  const tiles = new Map<string, Uint8Array>();
-  for (const [key, data] of mask.tiles) {
-    tiles.set(key, maskCoverage(data instanceof Uint8Array ? data : await read(data), mask.outside));
-  }
-
-  const stored = mask.outside === 0 || mask.outside === 255;
-  const drawn = tileBounds(tiles, (tile, index) => tile[index] !== mask.outside);
-  const rect = (stored ? drawn : unionBounds(canvas, drawn)) ?? {
-    left: canvas.left,
-    top: canvas.top,
-    width: 0,
-    height: 0
-  };
-  const pixels = new Uint8Array(rect.width * rect.height).fill(effectiveCoverage(mask.outside, mask.inverted));
-  copyTiles(tiles, rect, (tile, from, to) => {
-    pixels[to] = effectiveCoverage(tile[from]!, mask.inverted);
-  });
-  return {
-    left: rect.left - canvas.left,
-    top: rect.top - canvas.top,
-    width: rect.width,
-    height: rect.height,
-    pixels,
-    outside: effectiveCoverage(stored ? mask.outside : 255, mask.inverted),
-    enabled: mask.enabled,
-    linked: mask.linked
-  };
-}
-
-/** What `frame` clips to as a mask, with the folder's own `mask`, if any, in it. Both lie relative to `canvas`. */
-function frameMask(frame: LayerFrame, mask: PsdNodeMask | undefined, canvas: DocumentRect): PsdNodeMask {
-  const { left, top, width, height } = intersect(frame, canvas) ?? { left: canvas.left, top: canvas.top, width: 0, height: 0 };
-  const shown = { left: left - canvas.left, top: top - canvas.top, width, height };
-  const pixels = new Uint8Array(width * height).fill(mask?.enabled ? mask.outside : 255);
-  const painted = mask?.enabled ? intersect(shown, mask) : undefined;
-  if (mask && painted) {
-    for (let y = painted.top; y < painted.top + painted.height; y++) {
-      const from = (y - mask.top) * mask.width + painted.left - mask.left;
-      pixels.set(mask.pixels.subarray(from, from + painted.width), (y - shown.top) * width + painted.left - shown.left);
-    }
-  }
-
-  return { ...shown, pixels, outside: 0, enabled: true, linked: true };
-}
-
 /** Fills straight RGBA `composite` of `canvas` with what `compose` gives for its parts. */
 async function composeCanvas(
   composite: Uint8Array,
@@ -498,6 +449,11 @@ function cpuComposer(nodes: readonly DocumentNode[], read: (data: TileData) => P
 
     return out;
   };
+}
+
+/** Whether `file`, a Photoshop document, is a PSB, the format for what a PSD is too small for. */
+export async function isPsb(file: Blob) {
+  return new DataView(await file.slice(4, 6).arrayBuffer()).getUint16(0) === 2;
 }
 
 /** Whether `file` starts with the Photoshop signature. */
@@ -828,10 +784,10 @@ export class PsdExportCompositeError extends Error {
  * exactly, leaving `composite` empty.
  */
 async function compositeOrdinary(
-  ...[document, composite, ...rest]: Parameters<typeof renderComposite>
+  ...[layers, canvas, composite, ...rest]: Parameters<typeof renderComposite>
 ): Promise<boolean> {
   try {
-    await renderComposite(document, composite, ...rest);
+    await renderComposite(layers, canvas, composite, ...rest);
     return true;
   } catch (error) {
     if (error instanceof PsdExportCompositeError && (error.code === 'RenderFailed' || error.code === 'Approximation')) {
@@ -849,20 +805,26 @@ async function compositeOrdinary(
  * Each band borrows contiguous rows from both the layer buffers and the still-empty part of the composite.
  */
 async function renderComposite(
-  document: PsdDocument,
+  layers: readonly WrittenLayer[],
+  canvas: DocumentRect,
   composite: Uint8Array,
-  retainedBytes: number,
   linearBlending: boolean,
   context?: PsdNewDocumentContext
 ): Promise<void> {
-  const { width, height, layers } = document;
-  for (let top = 0; top < height; top += compositeTileSize) {
-    const rows = Math.min(compositeTileSize, height - top);
-    const band =
-      rows === height ? document : { width, height: rows, layers: layers.map((layer) => layerRows(layer, top, rows)) };
+  const { width, height } = canvas;
+  const across = layers.reduce((sum, { drawn }) => sum + (drawn ? drawn.rect.width : 0), 0);
+  const most = Math.min(compositeTileSize, Math.max(1, Math.floor(compositeBandBytes / (across * 4 || 1))));
+  for (let top = 0; top < height; top += most) {
+    const rows = Math.min(most, height - top);
+    const band: PsdDocument = { width, height: rows, layers: [] };
+    for (const layer of layers) {
+      band.layers.push(await layerIn(layer, { left: canvas.left, top: canvas.top + top, width, height: rows }));
+    }
+
+    const pixels = band.layers.reduce((sum, layer) => sum + layer.pixels.byteLength, 0);
     const target = composite.subarray(top * width * 4, (top + rows) * width * 4);
     const file = await writePsd(band, target, context);
-    const budget = compositeBudget(file.byteLength, retainedBytes, width);
+    const budget = compositeBudget(file.byteLength, composite.byteLength + pixels, width);
     const opened = await openPsd(file, budget);
     if (!opened.ok) {
       throw new PsdExportCompositeError('OpenFailed', opened.error.message, { cause: opened.error });
@@ -879,22 +841,22 @@ async function renderComposite(
   }
 }
 
-/** Keep even empty clipping bases and hidden layers in their original context slots. */
-function layerRows(layer: PsdLayer, top: number, rows: number): PsdLayer {
-  const start = Math.max(top, layer.top);
-  const end = Math.min(top + rows, layer.top + layer.height);
-  if (end <= start) {
-    return { ...layer, left: 0, top: 0, width: 0, height: 0, pixels: new Uint8Array() };
+/** The record of a layer with its pixels in a `band` of the canvas; empty and hidden layers keep their place in the stack. */
+async function layerIn({ record, drawn }: WrittenLayer, band: DocumentRect): Promise<PsdLayer> {
+  const rows = drawn && intersect(drawn.rect, { ...drawn.rect, top: band.top, height: band.height });
+  if (!drawn || !rows) {
+    return record;
   }
 
-  const stride = layer.width * 4;
-  const pixels = layer.pixels.subarray((start - layer.top) * stride, (end - layer.top) * stride);
-  return { ...layer, top: start - top, height: end - start, pixels };
+  const { left, top, width, height } = rows;
+  return { ...record, left: left - band.left, top: top - band.top, width, height, pixels: await drawn.rows.pixels(rows) };
 }
 
+const tooLargeToSave = 'This drawing is too large to save as a PSD. Save a frame of it, or make its canvas smaller.';
+
 /** Allocates straight RGBA storage, refusing sizes the WASM32 writer cannot address. */
-function allocatePixels(canvas: DocumentRect): Uint8Array {
-  const bytes = canvas.width * canvas.height * 4;
+function allocatePixels({ width, height }: DocumentRect): Uint8Array {
+  const bytes = width * height * 4;
   try {
     if (!Number.isSafeInteger(bytes) || bytes > 0x7fffffff) {
       throw new RangeError('The straight RGBA buffer exceeds the WASM32 writer limit of 2 GiB.');
@@ -902,7 +864,7 @@ function allocatePixels(canvas: DocumentRect): Uint8Array {
 
     return new Uint8Array(bytes);
   } catch (cause) {
-    throw new PsdExportCompositeError('AllocationFailed', 'Cannot allocate PSD export pixels.', { cause });
+    throw new PsdExportCompositeError('AllocationFailed', tooLargeToSave, { cause });
   }
 }
 
@@ -975,110 +937,6 @@ function copyCompositeTile(
 /** Bounds render scratch independently of the canvas area. */
 const compositeTileSize = 512;
 
-/** The smallest rectangle around the pixels with alpha in premultiplied tiles keyed `"x,y"`. */
-function alphaBounds(tiles: Map<string, Uint8Array>): DocumentRect | undefined {
-  return tileBounds(tiles, (tile, index) => tile[index * 4 + 3] !== 0);
-}
+/** Pixels of all layers together that are composited at once: with many layers a band of the canvas has fewer rows. */
+const compositeBandBytes = 256 * 1024 * 1024;
 
-/** The smallest rectangle around the pixels of `tiles`, keyed `"x,y"`, that `counts` accepts by tile and index. */
-function tileBounds(
-  tiles: Map<string, Uint8Array>,
-  counts: (tile: Uint8Array, index: number) => boolean
-): DocumentRect | undefined {
-  let left = Infinity,
-    top = Infinity,
-    right = -Infinity,
-    bottom = -Infinity;
-  for (const [key, tile] of tiles) {
-    const [tx, ty] = key.split(',').map(Number) as [number, number];
-    for (let y = 0; y < TILE_SIZE; y++) {
-      for (let x = 0; x < TILE_SIZE; x++) {
-        if (counts(tile, y * TILE_SIZE + x)) {
-          left = Math.min(left, tx * TILE_SIZE + x);
-          right = Math.max(right, tx * TILE_SIZE + x + 1);
-          top = Math.min(top, ty * TILE_SIZE + y);
-          bottom = Math.max(bottom, ty * TILE_SIZE + y + 1);
-        }
-      }
-    }
-  }
-
-  return left < right ? { left, top, width: right - left, height: bottom - top } : undefined;
-}
-
-function unionBounds(union: DocumentRect | undefined, rect: DocumentRect | undefined): DocumentRect | undefined {
-  if (!rect || !union) {
-    return rect ?? union;
-  }
-
-  const left = Math.min(union.left, rect.left);
-  const top = Math.min(union.top, rect.top);
-  const right = Math.max(union.left + union.width, rect.left + rect.width);
-  const bottom = Math.max(union.top + union.height, rect.top + rect.height);
-  return { left, top, width: right - left, height: bottom - top };
-}
-
-function intersect(rect: DocumentRect | undefined, canvas: DocumentRect): DocumentRect | undefined {
-  if (!rect) {
-    return undefined;
-  }
-
-  const left = Math.max(rect.left, canvas.left),
-    top = Math.max(rect.top, canvas.top);
-  const right = Math.min(rect.left + rect.width, canvas.left + canvas.width);
-  const bottom = Math.min(rect.top + rect.height, canvas.top + canvas.height);
-  return left < right && top < bottom ? { left, top, width: right - left, height: bottom - top } : undefined;
-}
-
-/** Copies `rect` out of premultiplied tiles as straight RGBA, as PSD channels store it. */
-function straightPixels(tiles: Map<string, Uint8Array>, rect: DocumentRect): Uint8Array {
-  const out = allocatePixels(rect);
-  copyTiles(tiles, rect, (tile, from, to) => straighten(tile, from * 4, out, to * 4));
-  return out;
-}
-
-/** Calls `copy` for every pixel of `rect` that `tiles` have, with its tile and its index there and in `rect`. */
-function copyTiles(
-  tiles: ReadonlyMap<string, Uint8Array>,
-  rect: DocumentRect,
-  copy: (tile: Uint8Array, from: number, to: number) => void
-) {
-  for (const key of tileKeys(rect)) {
-    const tile = tiles.get(key);
-    if (!tile) {
-      continue;
-    }
-
-    const [tx, ty] = key.split(',').map(Number) as [number, number];
-    const right = Math.min(rect.left + rect.width, (tx + 1) * TILE_SIZE);
-    const bottom = Math.min(rect.top + rect.height, (ty + 1) * TILE_SIZE);
-    for (let y = Math.max(rect.top, ty * TILE_SIZE); y < bottom; y++) {
-      for (let x = Math.max(rect.left, tx * TILE_SIZE); x < right; x++) {
-        copy(tile, (y - ty * TILE_SIZE) * TILE_SIZE + x - tx * TILE_SIZE, (y - rect.top) * rect.width + x - rect.left);
-      }
-    }
-  }
-}
-
-/** The keys of the document tiles that `rect` touches. */
-function* tileKeys(rect: DocumentRect): Generator<string> {
-  for (let ty = Math.floor(rect.top / TILE_SIZE); ty * TILE_SIZE < rect.top + rect.height; ty++) {
-    for (let tx = Math.floor(rect.left / TILE_SIZE); tx * TILE_SIZE < rect.left + rect.width; tx++) {
-      yield `${tx},${ty}`;
-    }
-  }
-}
-
-/** Writes the premultiplied pixel at `from` of `source` as a straight one at `to` of `out`, which starts out zero. */
-function straighten(source: Uint8Array, from: number, out: Uint8Array, to: number) {
-  const alpha = source[from + 3]!;
-  if (!alpha) {
-    return;
-  }
-
-  for (let channel = 0; channel < 3; channel++) {
-    out[to + channel] = Math.min(255, Math.round((source[from + channel]! * 255) / alpha));
-  }
-
-  out[to + 3] = alpha;
-}

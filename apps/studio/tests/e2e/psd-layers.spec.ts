@@ -83,6 +83,24 @@ test('the flattened image of a document shows while its layers are read, and not
   await paint.assertNoUnexpectedErrors();
 });
 
+test('a drawing that cannot be saved as a PSD says why, and is saved once it can be', async ({ paint }) => {
+  const { page } = paint;
+  await paint.goto('worker');
+  await openFileMenu(page);
+  await page.getByRole('menuitem', { name: 'Export layers' }).click();
+  const notice = page.getByText('There is nothing to export yet.');
+  await expect(notice).toBeVisible();
+  await page.getByRole('button', { name: 'Dismiss' }).click();
+  await expect(notice).toHaveCount(0);
+
+  await page.mouse.move(500, 300);
+  await page.mouse.down();
+  await page.mouse.move(700, 380, { steps: 5 });
+  await page.mouse.up();
+  await paint.waitSettled();
+  expect((await readPsdLayers(await exportPsd(paint))).nodes).toHaveLength(1);
+});
+
 test('adjustments recolor the canvas on the GPU as Photoshop does, and the exported picture shows them', async ({
   paint
 }, testInfo) => {

@@ -1,5 +1,5 @@
 import {
-  documentOperations, settleOperationFailure, type OperationCommand, type OperationSettlement
+  documentOperations, isFileOperation, settleOperationFailure, type OperationCommand, type OperationSettlement
 } from '@taperpaint/core/operations/document';
 import { paintDebugEnabled } from '@taperpaint/core/paintDebugEnabled';
 import type { BrushResource } from '@taperpaint/abr-paint/resources';
@@ -299,7 +299,7 @@ export function createPaintEngine(options: {
       return sent;
     }, {
       requestId: command.requestId,
-      ...(command.operation.id === documentOperations.import.id || contentsOperations[command.operation.id] ? { timeoutMs: importTimeoutMs } : {})
+      ...(isFileOperation(command.operation.id) || contentsOperations[command.operation.id] ? { timeoutMs: fileTimeoutMs } : {})
     });
 
     if (result.isOk()) {
@@ -464,10 +464,10 @@ type EngineReplies = {
 const requestTimeoutMs = 30_000;
 
 /**
- * An opened drawing waits this long for the engine's reply. The engine always replies or is replaced, so this only bounds
- * a hung engine; large PSDs on tablets take far longer than other requests to decode.
+ * A file that is opened or saved waits this long for the engine's reply. The engine always replies or is replaced, so this
+ * only bounds a hung engine; large PSDs on tablets take far longer than other requests.
  */
-const importTimeoutMs = 10 * 60_000;
+const fileTimeoutMs = 10 * 60_000;
 /** What the operations that open the contents of a smart object and put them back do meanwhile. */
 const contentsOperations: Partial<Record<string, 'opening' | 'closing'>> = {
   [documentOperations.openContents.id]: 'opening',

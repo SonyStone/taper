@@ -11,10 +11,6 @@ export function psdEffectReach(effect: PsdLayerEffect): number;
  */
 export function psdEffectCoverage(effect: PsdLayerEffect, shape: Uint8Array, width: number): Uint8Array;
 /**
- * Formats one finite binary32 engine real. Values beyond the measured native magnitude throw.
- */
-export function formatTypeEngineReal26(value: number): Uint8Array;
-/**
  * Projects measured schema-13/14 horizontal cached engine data into save schema 7 for compatibility
  * comparison. This is a diagnostic candidate. It does not produce local TySh descriptors, validate
  * import/layout state, shape glyphs or authorize editor saves. Missing face-context entries retain
@@ -22,6 +18,22 @@ export function formatTypeEngineReal26(value: number): Uint8Array;
  * Unsupported versions, duplicate identities and nonhorizontal cached data throw.
  */
 export function projectTypeEngineSave26(bytes: Uint8Array, fonts: TypeEngineFontVersion[]): Uint8Array;
+/**
+ * Converts measured horizontal SelectionPoints and positioned origins into legacy pen and mark
+ * arrays, including a supplied uniform shadow scale for strike descent. This imports source
+ * caches. It does not shape text, reconstruct missing font context, or authorize edited saves.
+ */
+export function projectTypeEngineSelection26(bytes: Uint8Array, fonts: TypeEngineFontVersion[]): Uint8Array;
+/**
+ * Formats one finite binary32 engine real. Values beyond the measured native magnitude throw.
+ */
+export function formatTypeEngineReal26(value: number): Uint8Array;
+/**
+ * Writes current engine values using the reference format binary32 decimals and canonical whitespace.
+ * Does not import a layout, resolve fonts or authorize an edited PSD/PSB save. The original bytes
+ * remain unchanged. Malformed packets and unsupported scalar/array encodings throw.
+ */
+export function writeTypeEngineValues26(bytes: Uint8Array): Uint8Array;
 /**
  * Converts modern horizontal cache origins through the native visual-origin addition before
  * projecting schema 13/14. This converts stored coordinates, never shapes glyphs. Remaining
@@ -37,18 +49,6 @@ export function projectTypeEngineGeometry26(bytes: Uint8Array, fonts: TypeEngine
  */
 export function projectTypeEngineLayoutCache26(bytes: Uint8Array, fonts: TypeEngineFontVersion[]): Uint8Array;
 /**
- * Converts measured horizontal SelectionPoints and positioned origins into legacy pen and mark
- * arrays, including a supplied uniform shadow scale for strike descent. This imports source
- * caches. It does not shape text, reconstruct missing font context, or authorize edited saves.
- */
-export function projectTypeEngineSelection26(bytes: Uint8Array, fonts: TypeEngineFontVersion[]): Uint8Array;
-/**
- * Writes current engine values using the reference format binary32 decimals and canonical whitespace.
- * Does not import a layout, resolve fonts or authorize an edited PSD/PSB save. The original bytes
- * remain unchanged. Malformed packets and unsupported scalar/array encodings throw.
- */
-export function writeTypeEngineValues26(bytes: Uint8Array): Uint8Array;
-/**
  * Reads native-normalized OS/2 metric words from explicit static TrueType bytes.
  * Returns typo ascent/descent/gap, cap and x-height, with absent fields represented as null.
  */
@@ -62,6 +62,18 @@ export function readTypeFontMetrics26(bytes: Uint8Array, face_index: number): an
  */
 export function computeTypeHorizontalPens26(bytes: Uint8Array, face_index: number, glyphs: Uint16Array, size: number, adjustments: Int32Array, spacing: Float32Array): Float32Array;
 /**
+ * Computes supplied-font ink and returns a complete diagnostic TySh candidate in explicit
+ * points units. Supply `unitsPerPixel = 72 / resolution`. Other import/layout properties remain
+ * source-dependent; a returned packet is not an editor admission certificate.
+ */
+export function writeTypeLayerGlyphs26(bytes: Uint8Array, fonts: TypeGlyphFont26[], glyphs: TypePositionedGlyph26[], units_per_pixel: number): Uint8Array;
+/**
+ * Computes local y-down ink from exact supplied font bytes and already positioned glyph IDs.
+ * Standard TrueType hinting only. Missing fonts, variable/CFF faces, nonfinite values and
+ * unsupported outline programs throw. Does not shape text or authorize a document save.
+ */
+export function computeTypeGlyphInk26(fonts: TypeGlyphFont26[], glyphs: TypePositionedGlyph26[], tx: number, ty: number): Float32Array;
+/**
  * Computes ordinary TrueType box/point baselines from supplied bytes and explicit manual leading.
  * The caller establishes line breaks; `count` is at most 1,000,000 and `leading` is finite/positive.
  * Size must be in 0.5..=32767 points.
@@ -70,18 +82,6 @@ export function computeTypeHorizontalPens26(bytes: Uint8Array, face_index: numbe
  * Does not choose automatic leading, shape text, query host fonts or authorize edited saves.
  */
 export function computeTypeManualBaselines26(bytes: Uint8Array, face_index: number, size: number, leading: number, count: number, boxed: boolean): Float32Array;
-/**
- * Computes local y-down ink from exact supplied font bytes and already positioned glyph IDs.
- * Standard TrueType hinting only. Missing fonts, variable/CFF faces, nonfinite values and
- * unsupported outline programs throw. Does not shape text or authorize a document save.
- */
-export function computeTypeGlyphInk26(fonts: TypeGlyphFont26[], glyphs: TypePositionedGlyph26[], tx: number, ty: number): Float32Array;
-/**
- * Computes supplied-font ink and returns a complete diagnostic TySh candidate in explicit
- * points units. Supply `unitsPerPixel = 72 / resolution`. Other import/layout properties remain
- * source-dependent; a returned packet is not an editor admission certificate.
- */
-export function writeTypeLayerGlyphs26(bytes: Uint8Array, fonts: TypeGlyphFont26[], glyphs: TypePositionedGlyph26[], units_per_pixel: number): Uint8Array;
 /**
  * Reads the raster layers of an RGB, Grayscale or Bitmap PSD or PSB at any depth, groups flattened.
  */
@@ -103,18 +103,33 @@ export function rasterizeCff2Strong(font_bytes: Uint8Array, design_coordinates: 
  */
 export function readPsdSource(bytes: Uint8Array): PsdSourceSnapshot;
 /**
+ * The file that smart objects of a `source` name `id`; undefined when it has none.
+ */
+export function psdLinkedFile(source: Uint8Array, id: string): { name: string; bytes: Uint8Array } | undefined;
+/**
+ * The straight RGBA of a PSD or PSB as its flattened image shows it.
+ */
+export function psdPicture(bytes: Uint8Array): { width: number; height: number; pixels: Uint8Array };
+/**
+ * Compresses `pixels`, straight RGBA of whole rows of a layer `width` pixels wide, from (`left`, `top`) of the canvas on,
+ * with their `shown` if asked for.
+ */
+export function packPsdRows(pixels: Uint8Array, width: number, left: number, top: number, shown: boolean): PsdPackedRows;
+/**
+ * Writes `file`, the output of `writePsd` for a document whose layers have no pixels, with `layers` in their place, and
+ * with `layering`, if any, as `decoratePsdLayers` does.
+ */
+export function assemblePsd(file: Uint8Array, layers: readonly (PsdPackedLayer | undefined)[], layering: PsdLayering | undefined): PsdPieces;
+/**
  * The straight RGBA of the flattened image that a PSD or PSB was saved with; undefined for a file without a real one, and
  * for one that is damaged or shows nothing.
  */
 export function psdSavedPicture(bytes: Uint8Array): { width: number; height: number; pixels: Uint8Array } | undefined;
 /**
- * The file that smart objects of a `source` name `id`; undefined when it has none.
+ * The image resources of a file, without their length, telling how its layers blend; `instanceId` names the save where
+ * the resources do not.
  */
-export function psdLinkedFile(source: Uint8Array, id: string): { name: string; bytes: Uint8Array } | undefined;
-/**
- * Samples an adjustment with `settings`. Throws for settings out of their ranges.
- */
-export function psdSettingsTable(settings: PsdAdjustmentSettings): PsdAdjustmentTable | undefined;
+export function psdResourcesWithBlending(resources: Uint8Array, linear: boolean, instanceId: string): Uint8Array;
 /**
  * Turns the output of `writePsd` into a layered document: `decorations` holds one entry per record, folders and their
  * end markers being empty records of the flat one. With `source`, puts back what still applies to each record and
@@ -123,18 +138,17 @@ export function psdSettingsTable(settings: PsdAdjustmentSettings): PsdAdjustment
  */
 export function decoratePsdLayers(bytes: Uint8Array, decorations: readonly PsdLayerDecoration[], source: Uint8Array | null | undefined, sameCanvas: boolean, files: readonly PsdEmbeddedFile[] | undefined): Uint8Array;
 /**
- * The image resources of a file, without their length, telling how its layers blend; `instanceId` names the save where
- * the resources do not.
- */
-export function psdResourcesWithBlending(resources: Uint8Array, linear: boolean, instanceId: string): Uint8Array;
-/**
- * The straight RGBA of a PSD or PSB as its flattened image shows it.
- */
-export function psdPicture(bytes: Uint8Array): { width: number; height: number; pixels: Uint8Array };
-/**
  * Samples adjustment layer `record` of `source`; undefined for one the codec cannot render.
  */
 export function psdAdjustmentTable(source: Uint8Array, record: number): PsdAdjustmentTable | undefined;
+/**
+ * Compresses rows of a mask, a byte per pixel, as `packPsdRows` does those of a layer.
+ */
+export function packPsdMaskRows(pixels: Uint8Array, width: number, left: number, top: number, outside: number, shown: boolean): PsdPackedMaskRows;
+/**
+ * Samples an adjustment with `settings`. Throws for settings out of their ranges.
+ */
+export function psdSettingsTable(settings: PsdAdjustmentSettings): PsdAdjustmentTable | undefined;
 /**
  * Reads the bounded J-metadata query model. Missing scalars use confirmed defaults 30 and 1.
  * Refused carriers return null plus an explicit reason. File Info may contain independently
@@ -205,6 +219,33 @@ export type PsdContour = [input: number, output: number, smooth: boolean][];
 
 
 
+/** Document-space rectangle. Input windows must be nonempty; clipped channel results may be empty. */
+export interface PsdNativeRect { left: number; top: number; width: number; height: number }
+/** Original native samples, without unmatting, color conversion or mask application. */
+export interface PsdNativeRegion {
+  depth: 1 | 8 | 16 | 32;
+  mode: number;
+  encoding: 'big-endian-wire';
+  source: 'savedComposite' | 'layerChannels';
+  /** IDs are saved plane indices, or layer channel IDs including -2/-3 masks. */
+  planes: Array<PsdNativeRect & { id: number; bytes: Uint8Array }>;
+}
+/** Original path identity with a validated geometry projection or a per-path refusal. */
+export type PsdSavedPath = {
+  resourceId: number | null; namedIndex: number | null;
+  legacyName: Uint8Array; unicodeName: Uint16Array | null;
+  companionStream: boolean; tail: Uint8Array;
+} & ({ outcome: 'refused'; error: Error } | {
+  outcome: 'geometry'; components: Array<{
+    operation: number; fillRule: number;
+    subpaths: Array<{ recordIndex: number; closed: boolean; originationIndex: number;
+      knots: Array<{ selector: number; q24YX: number[][];
+        before: number[]; anchor: number[]; after: number[] }> }>;
+  }>;
+});
+
+
+
 /** Native region settings, sharing the existing viewer render semantics. */
 export interface PsdNativeRenderOptions {
   /** Default false. */
@@ -236,33 +277,6 @@ export type PsdNativeRender = PsdNativeRect & {
  { encoding: 'rgba16-internal'; depth: 16; samples: Uint16Array } |
  { encoding: 'rgba-f32-bits'; depth: 32; samples: Uint32Array } |
  { encoding: 'process-internal'; depth: 8 | 16; samples: Uint16Array });
-
-
-
-/** Document-space rectangle. Input windows must be nonempty; clipped channel results may be empty. */
-export interface PsdNativeRect { left: number; top: number; width: number; height: number }
-/** Original native samples, without unmatting, color conversion or mask application. */
-export interface PsdNativeRegion {
-  depth: 1 | 8 | 16 | 32;
-  mode: number;
-  encoding: 'big-endian-wire';
-  source: 'savedComposite' | 'layerChannels';
-  /** IDs are saved plane indices, or layer channel IDs including -2/-3 masks. */
-  planes: Array<PsdNativeRect & { id: number; bytes: Uint8Array }>;
-}
-/** Original path identity with a validated geometry projection or a per-path refusal. */
-export type PsdSavedPath = {
-  resourceId: number | null; namedIndex: number | null;
-  legacyName: Uint8Array; unicodeName: Uint16Array | null;
-  companionStream: boolean; tail: Uint8Array;
-} & ({ outcome: 'refused'; error: Error } | {
-  outcome: 'geometry'; components: Array<{
-    operation: number; fillRule: number;
-    subpaths: Array<{ recordIndex: number; closed: boolean; originationIndex: number;
-      knots: Array<{ selector: number; q24YX: number[][];
-        before: number[]; anchor: number[]; after: number[] }> }>;
-  }>;
-});
 
 
 
@@ -1058,6 +1072,8 @@ export type PsdLayerDecoration = {
   clipsApart?: boolean;
   alphaFills?: boolean;
   mask?: PsdNodeMask;
+  /** The mask instead, compressed apart; only for `assemblePsd`. */
+  packedMask?: PsdPackedMask;
   /** The record of the source that the node came from. */
   record?: number;
   /** Its drawable effects in painting order, in place of the source's; those stay when they are the same. */
@@ -1073,6 +1089,55 @@ export type PsdLayerDecoration = {
   /** The pixels are the program's own even if they look as they were read: what made them in the source is left out. */
   rasterized?: boolean;
 };
+
+/** Some rows of a layer as a file has them. */
+export type PsdPackedRows = {
+  /** The bytes of every compressed row of the transparency, red, green and blue. */
+  lengths: [Uint32Array, Uint32Array, Uint32Array, Uint32Array];
+  /** These rows. */
+  rows: [Uint8Array, Uint8Array, Uint8Array, Uint8Array];
+  /** What tells whether the layer still shows what it did when it was read; empty when not asked for. */
+  shown: Uint8Array;
+};
+
+/** A layer whose rows `packPsdRows` compressed. */
+export type PsdPackedLayer = {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  /** The bytes of all compressed rows of the transparency, red, green and blue. */
+  bytes: readonly [number, number, number, number];
+  /** The `shown` of its rows one after another, from top to bottom; empty for a layer that no `record` was read of. */
+  shown: Uint8Array;
+};
+
+/** Some rows of a mask as a file has them; see `PsdPackedRows`. */
+export type PsdPackedMaskRows = { lengths: Uint32Array; rows: Uint8Array; shown: Uint8Array };
+
+/** A mask whose rows `packPsdMaskRows` compressed, with 0 or 255 `outside` of them. */
+export type PsdPackedMask = Omit<PsdNodeMask, 'pixels' | 'outside'> & {
+  outside: 0 | 255;
+  /** The bytes of all compressed rows. */
+  bytes: number;
+  /** The `shown` of its rows one after another, from top to bottom; empty for a node that no `record` was read of. */
+  shown: Uint8Array;
+};
+
+/** What `decoratePsdLayers` takes beside a file. */
+export type PsdLayering = {
+  decorations: readonly PsdLayerDecoration[];
+  source?: Uint8Array;
+  sameCanvas?: boolean;
+  files?: readonly PsdEmbeddedFile[];
+};
+
+/**
+ * A file in pieces, between which are places for the four streams of a packed `layer` and for that of the packed `mask` of a
+ * decoration, by their index. A stream is a compression code of 1 in two bytes, the lengths of the rows, in two bytes or in
+ * the four of a `psb`, and the rows, all numbers with the high byte first.
+ */
+export type PsdPieces = { psb: boolean; pieces: (Uint8Array | { layer: number; mask?: undefined } | { mask: number; layer?: undefined })[] };
 
 /** What an adjustment layer makes of colors at full opacity in Normal mode. */
 export type PsdAdjustmentTable = {
@@ -1565,11 +1630,14 @@ export interface InitOutput {
   readonly __wbg_psdlayershandle_free: (a: number, b: number) => void;
   readonly __wbg_psdsourcehandle_free: (a: number, b: number) => void;
   readonly __wbg_renderedimage_free: (a: number, b: number) => void;
+  readonly assemblePsd: (a: any, b: any, c: any) => [number, number, number];
   readonly computeTypeGlyphInk26: (a: any, b: any, c: number, d: number) => [number, number, number, number];
   readonly computeTypeHorizontalPens26: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => [number, number, number, number];
   readonly computeTypeManualBaselines26: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number, number];
   readonly decoratePsdLayers: (a: number, b: number, c: any, d: number, e: number, f: number, g: any) => [number, number, number, number];
   readonly formatTypeEngineReal26: (a: number) => [number, number, number, number];
+  readonly packPsdMaskRows: (a: any, b: number, c: number, d: number, e: number, f: number) => [number, number, number];
+  readonly packPsdRows: (a: any, b: number, c: number, d: number, e: number) => [number, number, number];
   readonly projectTypeEngineGeometry26: (a: number, b: number, c: any) => [number, number, number, number];
   readonly projectTypeEngineLayoutCache26: (a: number, b: number, c: any) => [number, number, number, number];
   readonly projectTypeEngineSave26: (a: number, b: number, c: any) => [number, number, number, number];
@@ -1635,7 +1703,7 @@ export interface InitOutput {
   readonly renderedimage_height: (a: number) => number;
   readonly renderedimage_rgba8: (a: number) => any;
   readonly renderedimage_width: (a: number) => number;
-  readonly writePsd: (a: any, b: number, c: number, d: any) => [number, number, number, number];
+  readonly writePsd: (a: any, b: any, c: any) => [number, number, number, number];
   readonly writeTypeEngineValues26: (a: number, b: number) => [number, number, number, number];
   readonly writeTypeLayerGlyphs26: (a: number, b: number, c: any, d: any, e: number) => [number, number, number, number];
   readonly __wbindgen_exn_store: (a: number) => void;

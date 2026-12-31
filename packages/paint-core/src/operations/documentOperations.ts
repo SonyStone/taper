@@ -187,6 +187,12 @@ export const documentOperations = {
   id: string; label: string; description: string; scope: OperationScope; params: z.ZodType; recordable?: false
 }>;
 
+/** Whether operation `id` opens or saves a file, which takes long for a large one and has to tell when it fails. */
+export function isFileOperation(id: string) {
+  const { import: open, download, png, psd } = documentOperations;
+  return [open, download, png, psd].some((operation) => operation.id === id);
+}
+
 const definitionsById = new Map(Object.values(documentOperations).map((definition) => [definition.id, definition]));
 
 const selectionTarget = documentOperations.selectionPixels.params.extend({

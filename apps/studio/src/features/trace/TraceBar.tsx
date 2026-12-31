@@ -12,18 +12,16 @@ export function TraceBar(props: {
   view: TraceView;
   /** The part of the canvas free of the board, in CSS pixels. */
   area: ViewSize & { left: number };
-  onLook: (patch: Partial<TraceLook>) => void;
-  /** Receives the amount while it is dragged. */
+  /** Shows an amount while it is dragged. */
   onPreview: (patch: Partial<TraceLook>) => void;
-  onKeep: () => void;
-  onDrop: () => void;
+  dispatch: (operator: string, params?: unknown) => void;
 }) {
   const amount = () => amounts[props.view.kind];
   return (
     <FloatingBar label="Turn into shapes" placement={placeAtBottom(props.area)}>
       <For each={kinds}>
         {({ kind, label, title, icon }) => (
-          <button type="button" aria-label={label} title={title} aria-pressed={props.view.kind === kind ? 'true' : 'false'} onClick={() => props.onLook({ kind })}>
+          <button type="button" aria-label={label} title={title} aria-pressed={props.view.kind === kind ? 'true' : 'false'} onClick={() => props.dispatch('trace.configure', { kind })}>
             <SketchIcon name={icon} size={20} />
           </button>
         )}
@@ -32,17 +30,17 @@ export function TraceBar(props: {
         {amount().label}
         <ScrubNumber
           label={amount().label} min={amount().min} max={100} unit="%" value={props.view[amount().key]}
-          onInput={(value) => props.onPreview({ [amount().key]: value })} onChange={(value) => props.onLook({ [amount().key]: value })}
+          onInput={(value) => props.onPreview({ [amount().key]: value })} onChange={(value) => props.dispatch('trace.configure', { [amount().key]: value })}
         />
       </span>
       <span class={styles.note} role="status">{noteOf(props.view)}</span>
       <FloatingBarSeparator />
-      <button type="button" aria-label="Drop the shapes" title="Drop the shapes · Esc" onClick={() => props.onDrop()}>
+      <button type="button" aria-label="Drop the shapes" title="Drop the shapes · Esc" onClick={() => props.dispatch('trace.release')}>
         <SketchIcon name="close" size={20} />
       </button>
       <button
         type="button" class={floatingBarPrimary} aria-label="Keep the shapes" title="Keep the shapes on a layer of their own · Enter"
-        disabled={props.view.busy || !props.view.count} onClick={() => props.onKeep()}
+        disabled={props.view.busy || !props.view.count} onClick={() => props.dispatch('trace.finish')}
       >
         <SketchIcon name="check" size={20} />
       </button>

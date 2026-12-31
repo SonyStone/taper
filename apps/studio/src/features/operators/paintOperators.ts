@@ -1,6 +1,10 @@
 import type { PaintPropertyOwners } from '../properties';
 import { shapeModes } from '../shape-modes';
-import type { ShapeModeContext } from '../shapes';
+import { lineArtOperators, type LineArtOperatorContext } from '../line-art';
+import { shapeOperators, type ShapeModeContext, type ShapeOperatorContext } from '../shapes';
+import { strokeBrushOperators, type StrokeBrushOperatorContext } from '../stroke-layers';
+import { textOperators, type TextOperatorContext } from '../text';
+import { traceOperators, type TraceOperatorContext } from '../trace';
 import type { AnyOperator } from '../../shared/operators/defineOperator';
 import { createBrushOperators, type BrushOperatorContext } from './brushOperators';
 import { createCameraOperators, type CameraOperatorContext } from './cameraOperators';
@@ -21,7 +25,12 @@ export { pressureCurveSchema } from '../properties';
 /** Only the composition root needs all operator families and property owners together. */
 export type PaintOperatorSession = PaintPropertyOwners &
   ToolOperatorContext &
+  ShapeOperatorContext &
   ShapeModeContext &
+  StrokeBrushOperatorContext &
+  LineArtOperatorContext &
+  TraceOperatorContext &
+  TextOperatorContext &
   LayerOperatorContext &
   BrushOperatorContext &
   ColorOperatorContext &
@@ -37,7 +46,12 @@ export type PaintOperatorSession = PaintPropertyOwners &
 export function createPaintOperators(): readonly AnyOperator<PaintOperatorSession>[] {
   return [
     ...createToolOperators(),
+    ...shapeOperators,
     ...shapeModes.flatMap(({ operators }) => operators),
+    ...strokeBrushOperators,
+    ...lineArtOperators,
+    ...traceOperators,
+    ...textOperators,
     ...createLayerOperators(),
     ...createBrushOperators(),
     ...createColorOperators(),

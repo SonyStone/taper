@@ -1,41 +1,33 @@
 import { screenToWorld, worldToScreen, type Point } from '@taperpaint/core/camera';
-import { documentOperations } from '@taperpaint/core/operations/document';
 import { paintDebugEnabled } from '@taperpaint/core/paintDebugEnabled';
 import { createEventListener } from '@solid-primitives/event-listener';
 import { createElementSize } from '@solid-primitives/resize-observer';
 import type { JSX } from '@solidjs/web';
-import { createEffect, createMemo, createSignal, For, Match, onCleanup, onSettled, Show, Switch, untrack, useContext } from 'solid-js';
+import { createEffect, createMemo, createSignal, Match, onCleanup, onSettled, Show, Switch, untrack, useContext } from 'solid-js';
 import { isViewMeasured } from '../../features/camera';
 import type { BrushPreset } from '../../features/brush-library';
 import { createSideButtonMenu } from '../../features/canvas';
 import { PaintDebugHost } from '../../features/debug';
-import { FillPanel } from '../../features/fill';
 import { FrameEditor } from '../../features/frames';
 import type { OpenedGallery } from '../../features/gallery';
-import { GradientPanel } from '../../features/gradient';
 import { LiveBadge } from '../../features/live';
 import { PerspectiveEditor } from '../../features/perspective';
-import { isPicture, PictureBar } from '../../features/pictures';
+import { isPicture } from '../../features/pictures';
 import { path } from '../../features/properties';
 import { RecordingControls } from '../../features/recording';
-import { SelectionActions } from '../../features/selection';
-import { TraceBar } from '../../features/trace';
-import { LineArtPicker } from '../../features/line-art';
-import { shapeModes } from '../../features/shape-modes';
-import { ShapeBar } from '../../features/shapes';
 import { RefiningNotice } from '../../features/stroke-layers';
-import { createKeyboardInset, isText, TextControls, TextLineControls } from '../../features/text';
+import { createKeyboardInset } from '../../features/text';
 import {
   createPaintSession,
   PaintEditor,
   PaintStage,
   SessionNotices,
   type ReloadGuard,
+  StageBars,
   StageDiagnostics,
   StageGuides,
   StageOverlays
 } from '../../features/session';
-import { placesShapes } from '../../shared/paintTools';
 import { NoticeBar } from '../../shared/ui/FloatingBar';
 import { menuPopoverOpen } from '../../shared/ui/menuPopoverOpen';
 import { SketchIcon } from '../../shared/ui/SketchIcon';
@@ -330,14 +322,6 @@ export function LegoStudio(
     const shown = ids.length > 1 ? frames.chosen() : active ? [active] : [];
     return shown.length && shown.length === ids.length && shown.every(({ id }) => ids.includes(id)) ? shown : undefined;
   });
-  /** The layer pieces were copied from, for the selection bar, while deleting it leaves something. */
-  const cutoutSource = createMemo(() => {
-    const id = session.canvas.selection.source();
-    const layer = session.document.engine.state().layers.find((layer) => layer.id === id);
-    return layer && services.operators.canRun('layer.delete', { id })
-      ? { name: layer.name, onDelete: () => void services.operators.dispatch('layer.delete', { id }, { source: 'session' }) }
-      : undefined;
-  });
   /** The pen menu on the side button, the right mouse button, Q and the Pen menu part. */
   const sideButton = createSideButtonMenu({
     surface: session.host.stage,
@@ -408,16 +392,6 @@ export function LegoStudio(
     developer: () => <DeveloperSwitches session={session} onRecord={() => send({ type: 'closeCatalog' })} />
   };
 
-  /** The lowest layer of a frame that has pixels: the picture that was opened in it. */
-  const pictureLayer = (frame: string) =>
-    services.document.state().nodes.find((node) => node.parentId === frame && node.kind === 'raster' && !node.shapes && node.tileCount > 0)?.id;
-
-  /** Runs `id` from the picture's bar, or undefined where the device cannot. */
-  const pictureCommand = (id: 'file.sharePicture' | 'file.copyPicture') =>
-    services.operators.canRun(id)
-      ? () => void services.operators.dispatch(id, undefined, { source: 'session' })
-      : undefined;
-
   onSettled(() => {
     if (props.gallery?.missing) {
       const text = 'The linked drawing is not on this device.';
@@ -485,14 +459,6 @@ export function LegoStudio(
   });
   const [shapeBar, setShapeBar] = createSignal<HTMLElement>();
   const shapeBarSize = createElementSize(shapeBar);
-  /** The text being written, which the bar of shapes then is about. */
-  const writing = () => session.tools.text.view();
-  /** It has the color of the selected letters, or of those typed next. */
-  const writtenShape = () => {
-    const text = writing();
-    return text && { ...text.shape, fill: text.look.fill ?? undefined };
-  };
-  const nextIsText = () => session.tools.tool() === 'text' && !session.tools.shapes.chosen().length;
   const rightInset = () => Math.max(0, session.host.size().width - canvasArea().left - canvasArea().width);
 
   /** The edge of the hand that does not hold the pen. */
@@ -568,7 +534,6 @@ export function LegoStudio(
   }
 
   const toScreen = (point: Point) => worldToScreen(point, session.canvas.camera.camera(), session.host.size());
-  const dispatch = (operator: string, params?: unknown) => void services.operators.dispatch(operator, params, { source: 'session' });
 
   const renderStudio = () => (
     <GridContext value={grid}>
@@ -632,215 +597,8 @@ export function LegoStudio(
               </Show>
               <StageDiagnostics session={session} />
               <StageOverlays session={session} actionArea={actionArea()} shapeBarHeight={shapeBarSize.height ?? undefined} />
-              <Show
-                when={
-                  !session.tools.selectionTool() && !session.canvas.transform.active() && !editing() && !adjusted() &&
-                  !session.tools.trace.view() && session.document.pictures.opened()
-                }
-              >
-                {(frame) => (
-                  <PictureBar
-                    frame={frame()}
-                    toScreen={toScreen}
-                    size={actionArea()}
-                    onShare={pictureCommand('file.sharePicture')}
-                    onCopy={pictureCommand('file.copyPicture')}
-                    onTrace={pictureLayer(frame().id) ? () => void services.operators.dispatch('trace.start', { id: pictureLayer(frame().id) }, { source: 'session' }) : undefined}
-                    onSave={() => services.operators.dispatch('file.exportPng', undefined, { source: 'session' })}
-                    onClose={() => services.operators.dispatch('file.closePicture', undefined, { source: 'session' })}
-                  />
-                )}
-              </Show>
-              <Show when={!editing() && session.tools.trace.view()}>
-                {(view) => (
-                  <TraceBar
-                    view={view()}
-                    area={actionArea()}
-                    onLook={(look) => void services.operators.dispatch('trace.configure', look, { source: 'session' })}
-                    onPreview={(look) => void session.tools.trace.update(look)}
-                    onKeep={() => void services.operators.dispatch('trace.finish', undefined, { source: 'session' })}
-                    onDrop={() => void services.operators.dispatch('trace.release', undefined, { source: 'session' })}
-                  />
-                )}
-              </Show>
-              <For each={session.tools.shapeModes}>
-                {(mode) => (
-                  <Show when={!editing() && !session.tools.trace.view() && mode.hidesBar()}>
-                    <mode.Bar area={actionArea()} toScreen={toScreen} dispatch={dispatch} />
-                  </Show>
-                )}
-              </For>
-              <Show when={placesShapes(session.tools.tool()) && !session.canvas.transform.active() && !editing() && !session.tools.trace.view() && !session.tools.shapeModes.some((mode) => mode.hidesBar())}>
-                <ShapeBar
-                  ref={setShapeBar}
-                  label={session.tools.tool() === 'text' ? 'Text' : 'Shapes'}
-                  kind={session.tools.tool() === 'shape' && !writing() ? session.tools.shapes.settings().kind : undefined}
-                  look={session.tools.shapes.look(writtenShape())}
-                  color={session.tools.current().color}
-                  paints={(session.tools.tool() === 'shape' && !session.tools.shapeModes.some((mode) => mode.hidesPaint())) || !!writing() || session.tools.shapes.chosen().length > 0}
-                  selected={writing() ? 0 : session.tools.shapes.chosen().length}
-                  several={
-                    session.tools.shapes.settings().kind === 'select' || session.tools.shapeModes.some((mode) => mode.picksSeveral())
-                      ? session.tools.shapes.several()
-                      : undefined
-                  }
-                  onSeveral={(on) => void services.operators.dispatch('shape.setSeveral', { on }, { source: 'session' })}
-                  onCombine={(how) => void services.operators.dispatch('shape.combine', { how }, { source: 'session' })}
-                  canOrder={session.tools.shapes.canOrder}
-                  onOrder={(step) => void services.operators.dispatch('shape.order', { step }, { source: 'session' })}
-                  turned={session.tools.shapes.hasTurnedBox()}
-                  canTurn={session.tools.shapes.canTurnBox}
-                  modes={shapeModes}
-                  onStart={dispatch}
-                  onTurn={() => void services.operators.dispatch('shape.turnBox', undefined, { source: 'session' })}
-                  snaps={session.tools.shapes.settings().snaps}
-                  onSnaps={(snaps) => void services.operators.dispatch('shape.configure', { snaps }, { source: 'session' })}
-                  onAlign={(how) => void services.operators.dispatch('shape.align', { how }, { source: 'session' })}
-                  area={actionArea()}
-                  onKind={(kind) => void services.operators.dispatch('shape.configure', { kind }, { source: 'session' })}
-                  onStyle={(style) => void (writing() ? session.tools.text.paint(style) : session.tools.shapes.style(style))}
-                  onPreview={(style) => {
-                    if (writing()) {
-                      session.tools.text.paint(style, false);
-                    } else {
-                      void (style ? session.tools.shapes.style(style, false) : session.tools.shapes.revert());
-                    }
-                  }}
-                  brushes={session.tools.strokeBrushes.choices()}
-                  drawings={
-                    <LineArtPicker
-                      choices={session.tools.lineArt.choices()}
-                      art={session.tools.shapes.look(writtenShape()).art}
-                      isOwn={session.tools.lineArt.isOwn}
-                      onChoose={(art) => void services.operators.dispatch('shape.setLineArt', { art }, { source: 'session' })}
-                      onRemove={(name) => void services.operators.dispatch('shape.removeLineArt', { name }, { source: 'session' })}
-                    />
-                  }
-                  onBrush={(preset) => void services.operators.dispatch('shape.setBrush', { preset }, { source: 'session' })}
-                  canMakeDrawing={!writing() && session.tools.lineArt.canMake()}
-                  onMakeDrawing={async () => {
-                    const before = session.tools.lineArt.choices()[0];
-                    await services.operators.dispatch('shape.makeLineArt', undefined, { source: 'session' });
-                    const made = session.tools.lineArt.choices()[0];
-                    return made === before ? undefined : made?.name;
-                  }}
-                  canOutline={session.tools.shapes.canOutline}
-                  onOutline={(of) => void services.operators.dispatch('shape.makePaths', { of }, { source: 'session' })}
-                  onDuplicate={() => void services.operators.dispatch('shape.duplicate', undefined, { source: 'session' })}
-                  onRemove={() => void services.operators.dispatch('shape.delete', undefined, { source: 'session' })}
-                >
-                  <For each={session.tools.shapeModes}>
-                    {(mode) => <mode.Controls area={actionArea()} toScreen={toScreen} dispatch={dispatch} />}
-                  </For>
-                  <Show when={writing() || session.tools.tool() === 'text' || session.tools.text.line() || session.tools.text.lineOffer() === 'put'}>
-                    <TextLineControls
-                      line={session.tools.text.line()}
-                      offer={session.tools.text.lineOffer()}
-                      onTake={() => void services.operators.dispatch('text.takeLine', undefined, { source: 'session' })}
-                      onLine={(patch) => void services.operators.dispatch('text.setLine', patch, { source: 'session' })}
-                      onPreview={(patch) => session.tools.text.setLine(patch, false)}
-                      onLeave={() => void services.operators.dispatch('text.leaveLine', undefined, { source: 'session' })}
-                    />
-                  </Show>
-                  <Show when={writing() || isText(session.tools.shapes.selected()) || nextIsText()}>
-                    <TextControls
-                      look={session.tools.text.look()}
-                      fonts={session.tools.fonts}
-                      ready={session.tools.text.ready()}
-                      awaited={session.tools.text.awaited()}
-                      onStyle={(style) => void services.operators.dispatch('text.configure', style, { source: 'session' })}
-                      onPreview={(style) => session.tools.text.style(style, false)}
-                      onSelectAll={writing()?.shape.geometry.text ? session.tools.text.editor.selectAll : undefined}
-                      onFontsClosed={() => session.tools.text.editor.focus()}
-                    />
-                  </Show>
-                </ShapeBar>
-              </Show>
-              <Show when={session.tools.selectionTool() && !session.canvas.transform.active() && !editing()}>
-                <SelectionActions
-                  outline={session.canvas
-                    .boundsCorners(session.canvas.selection.summary().bounds)
-                    ?.map((point) => worldToScreen(point, session.canvas.camera.camera(), session.host.size()))}
-                  selected={session.canvas.selection.selected() && !session.canvas.selection.drawing()}
-                  size={actionArea()}
-                  disabled={!session.document.ready() || session.canvas.selection.drawing()}
-                  busy={session.canvas.selection.busy()}
-                  hasClipboard={session.canvas.selection.hasClipboard()}
-                  source={cutoutSource()}
-                  onAction={(action) =>
-                    void session.commands.operators.dispatch(
-                      documentOperations.selectionPixels.id,
-                      { action },
-                      { source: 'session' }
-                    )
-                  }
-                  onTransform={() => void session.canvas.toggleTransform()}
-                  onDeselect={() =>
-                    void session.commands.operators.dispatch('selection.deselect', undefined, { source: 'session' })
-                  }
-                  onSelectAll={() =>
-                    void session.commands.operators.dispatch('selection.selectAll', undefined, { source: 'session' })
-                  }
-                  onInvert={() =>
-                    void session.commands.operators.dispatch('selection.invert', undefined, { source: 'session' })
-                  }
-                  onFeather={(radius) =>
-                    void session.commands.operators.dispatch('selection.feather', { radius }, { source: 'session' })
-                  }
-                  selectionTool={session.canvas.selection.tool()}
-                  onSelectionTool={(tool) =>
-                    void session.commands.operators.dispatch('selection.setTool', { tool }, { source: 'session' })
-                  }
-                  mode={session.canvas.selection.mode()}
-                  onMode={(mode) =>
-                    void session.commands.operators.dispatch('selection.setMode', { mode }, { source: 'session' })
-                  }
-                  wand={session.canvas.selection.wand()}
-                  onWand={(patch) =>
-                    void session.commands.operators.dispatch('selection.configureWand', patch, { source: 'session' })
-                  }
-                  tool={session.tools.selectionTool()!}
-                  framed={session.document.frames.activeFrame() !== undefined}
-                  onTool={(tool) => void session.tools.chooseTool(tool)}
-                  onFillSelection={() =>
-                    void session.commands.operators.dispatch('selection.fill', undefined, { source: 'session' })
-                  }
-                  toolOptions={
-                    session.tools.selectionTool() === 'fill'
-                      ? {
-                          label: 'Fill options',
-                          render: () => (
-                            <FillPanel
-                              compact
-                              settings={session.tools.fill.settings()}
-                              onChange={(patch) =>
-                                void session.commands.operators.dispatch('fill.configure', patch, { source: 'session' })
-                              }
-                            />
-                          )
-                        }
-                      : session.tools.selectionTool() === 'gradient'
-                        ? {
-                            label: 'Gradient options',
-                            render: () => (
-                              <GradientPanel
-                                compact
-                                settings={session.tools.gradient.settings()}
-                                colors={{
-                                  foreground: session.tools.current().color,
-                                  background: session.tools.current().backgroundColor ?? '#ffffff'
-                                }}
-                                onChange={(patch) =>
-                                  void session.commands.operators.dispatch('gradient.configure', patch, {
-                                    source: 'session'
-                                  })
-                                }
-                              />
-                            )
-                          }
-                        : undefined
-                  }
-                />
+              <Show when={!editing()}>
+                <StageBars session={session} area={actionArea()} pictures={!adjusted()} onShapeBar={setShapeBar} />
               </Show>
             </PaintStage>
             <div

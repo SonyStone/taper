@@ -4,6 +4,8 @@ import type { BrushLibrary } from '../brush-library';
 import type { createPaintCamera } from '../camera';
 import type { PaintEngine } from '../engine';
 import type { OperatorDispatcher, PaintOperatorSession } from '../operators';
+import { shapesView } from '../shapes';
+import { textView } from '../text';
 import type { createDocumentFeatures } from './createDocumentFeatures';
 import type { SessionOverlays } from './createSessionOverlays';
 import type { SessionTools } from './createSessionTools';
@@ -45,9 +47,7 @@ export function toolControls(
     fill: sessionView(fill, 'settings'),
     gradient: sessionView(gradient, 'settings', 'preview'),
     /** The shape tool; a shape's changes are kept by the session's commands. */
-    shapes: sessionView(shapes,
-      'settings', 'look', 'selected', 'chosen', 'framed', 'box', 'guides', 'several', 'drawing', 'canOrder', 'hasTurnedBox', 'canTurnBox', 'dragHandle', 'style', 'revert', 'canOutline', 'onStrokes'
-    ),
+    shapes: sessionView(shapes, ...shapesView),
     /** The brushes that strokes of a layer can have. */
     strokeBrushes: { choices: toolset.strokeBrushes.choices },
     lineArt: toolset.lineArt,
@@ -61,7 +61,7 @@ export function toolControls(
     /** The fonts of this device, of the computer and of the free catalogue. */
     fonts: toolset.fonts,
     /** The text tool; see `createText`. */
-    text: sessionView(text, 'settings', 'ready', 'awaited', 'view', 'frame', 'look', 'editor', 'style', 'paint', 'target', 'line', 'setLine', 'lineOffer'),
+    text: sessionView(text, ...textView),
     quickShape: sessionView(quickShape, 'settings', 'hint'),
     /** Captures a reversible tool preview for the command palette. */
     rememberTools: toolset.rememberTools,

@@ -2,7 +2,7 @@ import type { LineArt } from '@taperpaint/core/vectorArt';
 import { For, Show } from 'solid-js';
 import { FlyoutIcon, FlyoutRow } from '../../shared/ui/Flyout';
 import { ScrubNumber } from '../../shared/ui/ScrubNumber';
-import type { NamedArt } from './createLineArt';
+import type { LineArtLibrary } from './createLineArt';
 import styles from './LineArtPicker.module.css';
 
 /**
@@ -10,22 +10,21 @@ import styles from './LineArtPicker.module.css';
  * goes along the line.
  */
 export function LineArtPicker(props: {
-  choices: readonly NamedArt[];
+  lineArt: Pick<LineArtLibrary, 'choices' | 'isOwn'>;
   /** What the line is made of now. */
   art: LineArt | undefined;
-  isOwn: (name: string) => boolean;
-  onChoose: (art: LineArt) => void;
-  onRemove: (name: string) => void;
+  dispatch: (operator: string, params?: unknown) => void;
 }) {
+  const choose = (art: LineArt) => props.dispatch('shape.setLineArt', { art });
   /** The drawing of the line with `patch`, which has nothing of what is undefined in it. */
   const change = (patch: Pick<Partial<LineArt>, 'repeats' | 'tinted'>) => {
     const { repeats, tinted, ...art } = { ...props.art!, ...patch };
-    props.onChoose({ ...art, ...(repeats && { repeats }), ...(tinted && { tinted }) });
+    choose({ ...art, ...(repeats && { repeats }), ...(tinted && { tinted }) });
   };
   return (
     <>
       <div class={styles.choices} role="group" aria-label="Drawings along the line">
-        <For each={props.choices}>
+        <For each={props.lineArt.choices()}>
           {(art) => (
             <button
               data-pen-button
@@ -34,7 +33,7 @@ export function LineArtPicker(props: {
               aria-checked={props.art?.name === art.name ? 'true' : 'false'}
               aria-label={art.name}
               title={art.name}
-              onClick={() => props.onChoose(art)}
+              onClick={() => choose(art)}
             >
               <ArtPicture art={art} />
             </button>
@@ -48,8 +47,8 @@ export function LineArtPicker(props: {
               <FlyoutIcon icon="lineSolid" label="Once, from end to end" checked={!art().repeats} onClick={() => change({ repeats: undefined })} />
               <FlyoutIcon icon="lineDashed" label="Again and again" checked={!!art().repeats} onClick={() => change({ repeats: art().repeats ?? { gap: 0 } })} />
               <FlyoutIcon icon="fill" label="In the color of the line" checked={!!art().tinted} onClick={() => change({ tinted: art().tinted ? undefined : true })} />
-              <Show when={art().name !== undefined && props.isOwn(art().name!)}>
-                <FlyoutIcon icon="trash" label="Take off this list" onClick={() => props.onRemove(art().name!)} />
+              <Show when={art().name !== undefined && props.lineArt.isOwn(art().name!)}>
+                <FlyoutIcon icon="trash" label="Take off this list" onClick={() => props.dispatch('shape.removeLineArt', { name: art().name })} />
               </Show>
             </FlyoutRow>
             <Show when={art().repeats}>

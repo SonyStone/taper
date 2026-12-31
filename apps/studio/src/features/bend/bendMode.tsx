@@ -8,21 +8,14 @@ import { createBend } from './createBend';
 export const bendMode = defineShapeMode({
   id: 'bend',
   create: (host) => createBend({ active: host.takesHold, shapes: host.shapes, scale: host.latestScale, canEdit: host.canEdit }),
-  start: { operator: 'bend.start', label: 'Bend', title: 'Bend the selected shapes together by a grid of points', icon: 'warp' },
+  start: {
+    operator: 'bend.start', label: 'Bend', title: 'Bend the selected shapes together by a grid of points', icon: 'warp', command: 'Bend shapes',
+    description: 'Shows a grid over the selected shapes, whose points bend them, until bend.finish keeps that or bend.release drops it. Boxes and letters become paths.',
+    begin: (mode) => mode.start()
+  },
   // Strokes would have to be painted again and again.
   forStrokes: false,
   operators: (operator) => [
-    operator({
-      id: 'bend.start',
-      label: 'Bend shapes',
-      description: 'Shows a grid over the selected shapes, whose points bend them, until bend.finish keeps that or bend.release drops it. Boxes and letters become paths.',
-      when: (_mode, _params, { shapes }) => shapes.chosen().some(({ stroke }) => !stroke?.brush),
-      run: (mode, _params, { shapes, chooseTool }) => {
-        shapes.update({ kind: 'select' });
-        chooseTool('shape');
-        return mode.start();
-      }
-    }),
     operator({
       id: 'bend.setGrid',
       label: 'Set the grid that bends shapes',

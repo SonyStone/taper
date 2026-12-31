@@ -9,21 +9,11 @@ export const parallelMode = defineShapeMode({
   create: (host) => createParallel({ active: host.takesHold, shapes: host.shapes, colors: host.colors, scale: host.latestScale }),
   start: {
     operator: 'parallel.start', label: 'Parallel outline',
-    title: 'Parallel outline: a line around the shape, inside of it or beside a line', icon: 'parallel'
+    title: 'Parallel outline: a line around the shape, inside of it or beside a line', icon: 'parallel',
+    description: 'Shows an outline beside the selected shapes, which parallel.configure moves, until parallel.finish keeps it or parallel.release drops it.',
+    begin: (mode) => mode.start()
   },
   operators: (operator) => [
-    operator({
-      id: 'parallel.start',
-      label: 'Parallel outline',
-      description: 'Shows an outline beside the selected shapes, which parallel.configure moves, until parallel.finish keeps it or parallel.release drops it.',
-      when: (_mode, _params, { shapes }) => shapes.chosen().length > 0,
-      run: (mode, _params, { shapes, chooseTool }) => {
-        // Shapes are what it is about, wherever they were chosen.
-        shapes.update({ kind: 'select' });
-        chooseTool('shape');
-        return mode.start();
-      }
-    }),
     operator({
       id: 'parallel.configure',
       label: 'Configure the parallel outline',

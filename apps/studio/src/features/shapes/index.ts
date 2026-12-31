@@ -9,3 +9,4 @@ export * from './ShapeOverlay';
 export * from './ShapeSwatch';
 export * from './vectorEdit';
 export { boxPoint, onEighth, type ShapeHandle } from './shapeDrag';
+export { shapeOperators, type ShapeOperatorContext } from './shapeOperators';

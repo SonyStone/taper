@@ -12,7 +12,7 @@ import { outlinedParts, type Outlined } from './outlineShapes';
 import { combinations, type Combination } from './combineShapes';
 import { LineStyle } from './LineStyle';
 import type { ShapeMode } from './shapeMode';
-import { maxLineWidth, shapeKinds, type ShapeLook, type ShapeSettings, type ShapeStyle } from './createShapes';
+import { maxLineWidth, shapeKinds, type Shapes, type ShapeLook, type ShapeSettings, type shapesView, type ShapeStyle } from './createShapes';
 import styles from './Shapes.module.css';
 
 /**
@@ -24,6 +24,8 @@ import styles from './Shapes.module.css';
 export function ShapeBar(props: {
   ref?: (element: HTMLDivElement) => void;
   label?: string;
+  shapes: Pick<Shapes, (typeof shapesView)[number]>;
+  dispatch: (operator: string, params?: unknown) => void;
   /** What a drag draws; undefined for a tool that draws no shapes. */
   kind: ShapeSettings['kind'] | undefined;
   look: ShapeLook;
@@ -33,17 +35,15 @@ export function ShapeBar(props: {
   paints: boolean;
   /** How many shapes are selected, to be copied, deleted and, if several, combined. */
   selected: number;
-  /** Whether taps add to what is selected; undefined where nothing is selected with taps. */
-  several?: boolean;
+  /** Whether taps select things of which there can be several. */
+  picksSeveral: boolean;
   /** The part of the canvas free of the board, in CSS pixels. */
   area: ViewSize & { left: number };
-  onKind: (kind: ShapeSettings['kind']) => void;
   onStyle: (style: ShapeStyle) => void;
   /** Receives a style while it is dragged, and nothing once it is dropped. */
   onPreview: (style: ShapeStyle | undefined) => void;
   /** The brushes to paint the selected strokes with, by preset id, the one in use first. */
   brushes: readonly { id: string; name: string }[];
-  onBrush: (preset: string) => void;
   /** What chooses the drawing that the line is made of, for the menu of line styles. */
   drawings: JSX.Element;
   /** Keeps the selected shapes as such a drawing, where that can be done. */
@@ -52,26 +52,6 @@ export function ShapeBar(props: {
   onMakeDrawing: () => Promise<string | undefined>;
   /** The modes of the shape tool, which are chosen and begun here. */
   modes: readonly Pick<ShapeMode, 'choice' | 'start' | 'forStrokes'>[];
-  /** Begins a mode with its command. */
-  onStart: (operator: string) => void;
-  onSeveral: (on: boolean) => void;
-  onCombine: (how: Combination) => void;
-  /** Whether the selected shapes have others of their layer to go over or under. */
-  canOrder: (step: OrderStep) => boolean;
-  onOrder: (step: OrderStep) => void;
-  onAlign: (how: Alignment) => void;
-  /** Whether the box around the selected shapes is turned, and whether it can be turned otherwise. */
-  turned: boolean;
-  canTurn: () => boolean;
-  onTurn: () => void;
-  /** Whether shapes snap to others. */
-  snaps: boolean;
-  onSnaps: (on: boolean) => void;
-  /** Whether the selected shapes have letters or lines to make paths of. */
-  canOutline: (what: Outlined) => boolean;
-  onOutline: (what: Outlined) => void;
-  onDuplicate: () => void;
-  onRemove: () => void;
   children?: JSX.Element;
 }) {
   /** The drawing that was just made of what is selected. */
@@ -90,6 +70,8 @@ export function ShapeBar(props: {
   const starts = (arranges: boolean) => props.modes.flatMap(({ start, forStrokes }) =>
     (start && !!start.arranges === arranges && (forStrokes || !props.look.strokes) ? [start] : []));
 
+  const choose = (kind: ShapeSettings['kind']) => props.dispatch('shape.configure', { kind });
+
   /** Colors of a gradient have an opacity of their own, which is easily taken for that of the shape. */
   const shades = () => props.kind === 'gradient';
 
@@ -104,7 +86,7 @@ export function ShapeBar(props: {
               title={title}
               aria-pressed={props.kind === kind ? 'true' : 'false'}
               disabled={!forStrokes && props.look.strokes}
-              onClick={() => props.onKind(kind)}
+              onClick={() => choose(kind)}
             >
               <SketchIcon name={icon} size={20} />
             </button>
@@ -124,7 +106,7 @@ export function ShapeBar(props: {
                   label={kinds[kind].label}
                   checked={props.kind === kind}
                   onClick={() => {
-                    props.onKind(kind);
+                    choose(kind);
                     close();
                   }}
                 />
@@ -132,13 +114,13 @@ export function ShapeBar(props: {
             </For>
           )}
         </Flyout>
-        <Show when={props.several !== undefined}>
+        <Show when={props.picksSeveral}>
           <button
             type="button"
             aria-label="Select several"
             title="Select several: taps add to what is selected, as with Shift"
-            aria-pressed={props.several ? 'true' : 'false'}
-            onClick={() => props.onSeveral(!props.several)}
+            aria-pressed={props.shapes.several() ? 'true' : 'false'}
+            onClick={() => props.dispatch('shape.setSeveral', { on: !props.shapes.several() })}
           >
             <SketchIcon name="several" size={20} />
           </button>
@@ -191,7 +173,7 @@ export function ShapeBar(props: {
                   label={brush.name}
                   checked={props.look.brush === brush.name}
                   onClick={() => {
-                    props.onBrush(brush.id);
+                    props.dispatch('shape.setBrush', { preset: brush.id });
                     close();
                   }}
                 />
@@ -247,7 +229,7 @@ export function ShapeBar(props: {
                   icon={combined[how].icon}
                   label={combined[how].label}
                   onClick={() => {
-                    props.onCombine(how);
+                    props.dispatch('shape.combine', { how });
                     close();
                   }}
                 />
@@ -256,7 +238,7 @@ export function ShapeBar(props: {
           )}
         </Flyout>
       </Show>
-      <Show when={props.selected > 0 && (props.canMakeDrawing || outlinedParts.some((what) => props.canOutline(what)))}>
+      <Show when={props.selected > 0 && (props.canMakeDrawing || outlinedParts.some((what) => props.shapes.canOutline(what)))}>
         <Flyout label="Make paths" title="Make paths of letters or lines, or a drawing that lines are made of" face={<SketchIcon name="outlines" size={20} />}>
           {(close) => (
             <>
@@ -266,9 +248,9 @@ export function ShapeBar(props: {
                     icon={paths[what].icon}
                     label={paths[what].label}
                     shortcut={paths[what].shortcut}
-                    disabled={!props.canOutline(what)}
+                    disabled={!props.shapes.canOutline(what)}
                     onClick={() => {
-                      props.onOutline(what);
+                      props.dispatch('shape.makePaths', { of: what });
                       close();
                     }}
                   />
@@ -294,9 +276,9 @@ export function ShapeBar(props: {
                     icon={ordered[step].icon}
                     label={ordered[step].label}
                     shortcut={ordered[step].shortcut}
-                    disabled={!props.canOrder(step)}
+                    disabled={!props.shapes.canOrder(step)}
                     onClick={() => {
-                      props.onOrder(step);
+                      props.dispatch('shape.order', { step });
                       // A step is often one of several.
                       if (step === 'front' || step === 'back') {
                         close();
@@ -315,7 +297,7 @@ export function ShapeBar(props: {
                             icon={inLine[how].icon}
                             label={inLine[how].label}
                             disabled={props.selected < alignedAtLeast(how)}
-                            onClick={() => props.onAlign(how)}
+                            onClick={() => props.dispatch('shape.align', { how })}
                           />
                         )}
                       </For>
@@ -329,28 +311,28 @@ export function ShapeBar(props: {
                     icon={icon}
                     label={label}
                     onClick={() => {
-                      props.onStart(operator);
+                      props.dispatch(operator);
                       close();
                     }}
                   />
                 )}
               </For>
-              <FlyoutItem icon="boxTurned" label="Box along the shape" switches checked={props.turned} disabled={!props.canTurn()} onClick={() => props.onTurn()} />
-              <FlyoutItem icon="snap" label="Snap to others" switches checked={props.snaps} onClick={() => props.onSnaps(!props.snaps)} />
+              <FlyoutItem icon="boxTurned" label="Box along the shape" switches checked={props.shapes.hasTurnedBox()} disabled={!props.shapes.canTurnBox()} onClick={() => props.dispatch('shape.turnBox')} />
+              <FlyoutItem icon="snap" label="Snap to others" switches checked={props.shapes.settings().snaps} onClick={() => props.dispatch('shape.configure', { snaps: !props.shapes.settings().snaps })} />
             </>
           )}
         </Flyout>
         <For each={starts(false)}>
           {({ operator, label, title, icon }) => (
-            <button type="button" aria-label={label} title={title} onClick={() => props.onStart(operator)}>
+            <button type="button" aria-label={label} title={title} onClick={() => props.dispatch(operator)}>
               <SketchIcon name={icon} size={20} />
             </button>
           )}
         </For>
-        <button type="button" aria-label="Duplicate the shape" title="Duplicate" onClick={() => props.onDuplicate()}>
+        <button type="button" aria-label="Duplicate the shape" title="Duplicate" onClick={() => props.dispatch('shape.duplicate')}>
           <SketchIcon name="copy" size={20} />
         </button>
-        <button type="button" aria-label="Delete the shape" title="Delete · Del" onClick={() => props.onRemove()}>
+        <button type="button" aria-label="Delete the shape" title="Delete · Del" onClick={() => props.dispatch('shape.delete')}>
           <SketchIcon name="trash" size={20} />
         </button>
       </Show>

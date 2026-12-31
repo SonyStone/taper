@@ -3,6 +3,7 @@ export * from './createPaintSession';
 export type { ReloadGuard } from './createReloadGuard';
 export * from './createSessionWindows';
 export * from './PaintStage';
+export * from './StageBars';
 export * from './SessionNotices';
 export * from './SessionWindows';
 export { createFullscreenToggle } from './createFullscreenToggle';

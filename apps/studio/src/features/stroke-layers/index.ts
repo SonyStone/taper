@@ -4,3 +4,4 @@ export * from './toolRefusal';
 export * from './createStrokesAtHand';
 export * from './createRefineNear';
 export * from './RefiningNotice';
+export * from './strokeBrushOperators';

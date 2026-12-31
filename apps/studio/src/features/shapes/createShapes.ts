@@ -765,6 +765,11 @@ export function createShapes(options: {
 /** The shape tool's state and canvas action. */
 export type Shapes = ReturnType<typeof createShapes>;
 
+/** What the screen has of it; everything else goes through its commands. */
+export const shapesView = [
+  'settings', 'look', 'selected', 'chosen', 'framed', 'box', 'guides', 'several', 'drawing', 'canOrder', 'hasTurnedBox', 'canTurnBox', 'dragHandle', 'style', 'revert', 'canOutline', 'onStrokes'
+] as const satisfies readonly (keyof Shapes)[];
+
 /** A vector layer as the tool reads it from the engine's state. */
 export type VectorLayerView = { id: string; shapes: readonly VectorShape[]; /** They are strokes of brushes; see `Layer.strokes`. */ strokes?: true };
 

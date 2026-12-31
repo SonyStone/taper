@@ -255,14 +255,6 @@ export function createTestServices() {
     layerPicker: { cancel: vi.fn(), toggle: () => spies.pickLayer() },
     fill: { update: vi.fn() },
     gradient: { fillSelection: vi.fn(), update: vi.fn() },
-    shapes: {
-      active: off, pick: vi.fn(), update: vi.fn(), chosen: () => [], remove: vi.fn(), duplicate: vi.fn(), deselect: vi.fn(), combine: vi.fn(),
-      canOrder: () => false, order: vi.fn(), align: vi.fn(), canTurnBox: () => false, turnBox: vi.fn(), setSeveral: vi.fn(), canOutline: () => false, outline: vi.fn()
-    },
-    strokeBrushes: { use: vi.fn() },
-    lineArt: { canMake: () => false, make: vi.fn(), find: () => undefined, use: vi.fn(), remove: vi.fn() },
-    trace: { view: () => undefined, canStart: () => false, start: vi.fn(), update: vi.fn(), finish: vi.fn(), release: vi.fn() },
-    text: { style: vi.fn(), line: () => undefined, setLine: vi.fn(), leaveLine: vi.fn(), lineOffer: () => undefined, takeLine: vi.fn() },
     runEdit: vi.fn(async () => ({ status: 'committed' as const })),
     textFiles: { place: vi.fn() },
     svg: { place: vi.fn(), canExport: () => false, export: vi.fn() },

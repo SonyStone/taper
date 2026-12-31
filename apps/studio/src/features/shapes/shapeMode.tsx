@@ -4,9 +4,9 @@ import type { CanvasMark } from '@taperpaint/core/canvasMarks';
 import type { attachInput } from '@taperpaint/core/input';
 import type { OperationSettlement } from '@taperpaint/core/operations/document';
 import type { VectorShape } from '@taperpaint/core/vectorShapes';
-import type { z } from 'zod';
 import type { PaintError } from '../../shared/errors';
-import { defineOperator, type AnyOperator, type OperatorDefinition } from '../../shared/operators/defineOperator';
+import type { AnyOperator } from '../../shared/operators/defineOperator';
+import { defineOperatorsOf, type DefineOwnedOperator } from '../../shared/operators/defineOperatorsOf';
 import type { PaintTool } from '../../shared/paintTools';
 import type { SketchIconName } from '../../shared/ui/SketchIcon';
 import type { Shapes, ShapeSettings, VectorLayerView } from './createShapes';
@@ -25,30 +25,33 @@ export function defineShapeMode<Mode extends ShapeModeController>(spec: ShapeMod
     const open = shapeModes?.find((open) => controllers.has(open));
     return open && controllers.get(open);
   };
-  const choice = spec.choice;
+  const { choice, start, forStrokes = true } = spec;
 
   return {
     id: spec.id,
     keys: spec.keys ?? {},
     choice,
-    start: spec.start,
-    forStrokes: spec.forStrokes ?? true,
+    start,
+    forStrokes,
     operators: [
-      ...(choice ? [defineOperator<ShapeModeContext>({
+      ...(choice ? defineOperatorsOf(({ shapes }: ShapeModeContext) => shapes, (operator) => [operator({
         id: choice.operator, label: choice.command ?? choice.label, category: 'tool', description: choice.description,
-        run: ({ shapes, chooseTool }) => {
+        run: (shapes, _params, { chooseTool }) => {
           shapes.update({ kind: choice.kind });
           chooseTool('shape');
         }
-      })] : []),
-      ...(spec.operators?.((definition) => defineOperator({
-        ...definition,
-        when(context: ShapeModeContext, params) {
-          const mode = modeOf(context);
-          return !!mode && (definition.when?.(mode, params, context) ?? true);
-        },
-        run: (context: ShapeModeContext, params) => definition.run(modeOf(context)!, params, context)
-      })) ?? [])
+      })]) : []),
+      ...(start ? defineOperatorsOf(modeOf, (operator) => [operator({
+        id: start.operator, label: start.command ?? start.label, description: start.description,
+        when: (_mode, _params, { shapes }) => !!shapes?.chosen().some(({ stroke }) => forStrokes || !stroke?.brush),
+        // The selected shapes are what it is about, whichever tool selected them.
+        run: (mode, _params, { shapes, chooseTool }) => {
+          shapes!.update({ kind: 'select' });
+          chooseTool('shape');
+          return start.begin(mode);
+        }
+      })]) : []),
+      ...(spec.operators ? defineOperatorsOf(modeOf, spec.operators) : [])
     ],
     open(host) {
       const mode = spec.create(host);
@@ -81,14 +84,14 @@ type ShapeModeSpec<Mode extends ShapeModeController> = {
   /** The mode is one of what the bar of the shape tool chooses from. */
   choice?: ShapeModeChoice;
   /** The mode is begun on the selected shapes, with a button of the bar of the shape tool. */
-  start?: ShapeModeStart;
+  start?: ShapeModeStart & { begin: (mode: Mode) => unknown };
   /** Whether it works on strokes that brushes paint; true by default. */
   forStrokes?: boolean;
   /**
    * The commands of the mode. Those without a session, such as in the catalogue of parts, are not available; the others
    * are unless `when` says so.
    */
-  operators?: (operator: DefineModeOperator<Mode>) => readonly AnyOperator<ShapeModeContext>[];
+  operators?: (operator: DefineOwnedOperator<ShapeModeContext, Mode>) => readonly AnyOperator<ShapeModeContext>[];
   keys?: ShapeModeKeys;
   /** What the canvas shows of the mode while the tool is active, for a document pixel of `scale` CSS pixels. */
   marks?: (mode: Mode, scale: number) => readonly CanvasMark[];
@@ -161,10 +164,14 @@ export type ShapeModeChoice = {
   key?: { letter: string; shift?: true };
 };
 
-/** A button that begins the mode; the command is one of `operators`. */
+/** A button that begins the mode on the selected shapes, and the command it is. */
 export type ShapeModeStart = {
   operator: string;
   label: string;
+  /** What the command is called where the button is not by it; `label` by default. */
+  command?: string;
+  /** Explains the command, and `title` the button. */
+  description: string;
   title: string;
   icon: SketchIconName;
   /** In the menu that arranges shapes rather than in the bar. */
@@ -188,18 +195,11 @@ export type ShapeModePlace = {
 
 /** What the commands of modes need of their session. */
 export type ShapeModeContext = {
-  shapes: Pick<Shapes, 'update' | 'chosen'>;
+  /** Both are absent without a drawing. */
+  shapes?: Pick<Shapes, 'update' | 'chosen'>;
   chooseTool: (tool: PaintTool) => void;
-  /** Absent without a drawing. */
   shapeModes?: readonly OpenShapeMode[];
 };
-
-type DefineModeOperator<Mode> = <Schema extends z.ZodType | undefined = undefined>(
-  definition: Omit<OperatorDefinition<ShapeModeContext, Schema>, 'when' | 'run'> & {
-    when?: (mode: Mode, params: Parameters<OperatorDefinition<ShapeModeContext, Schema>['run']>[1] | undefined, context: ShapeModeContext) => boolean;
-    run: (mode: Mode, params: Parameters<OperatorDefinition<ShapeModeContext, Schema>['run']>[1], context: ShapeModeContext) => unknown;
-  }
-) => AnyOperator<ShapeModeContext>;
 
 /** A mode as the list has it, before any session is open. */
 export type ShapeMode = {

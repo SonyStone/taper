@@ -42,6 +42,8 @@ Keep the drawing engine and reusable packages independent of Studio. Compose fea
 Say everything about a feature in its own folder, and keep one line for it in the list that the rest reads. Do not name it in shared code.
 
 - What the shape tool does: `defineShapeMode`, listed in `features/shape-modes`.
+- Commands: next to their controller with `defineOperatorsOf`, whose family `features/operators/paintOperators.ts` lists. A host without the controller, such as a test or the catalogue of parts, needs no stand-in.
+- Bars over the canvas: a component that takes its controller and `dispatch`, not a callback for each command. `StageBars` places them.
 - What a saved drawing holds that older builds do not know: a named entry of `drawingParts` in `packages/paint-core/src/drawingFormat.ts`. Do not raise a format version.
 
 ## PSD and ABR

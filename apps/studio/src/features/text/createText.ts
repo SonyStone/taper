@@ -860,6 +860,11 @@ export function createText(options: {
 /** The text tool's state and canvas action. */
 export type Text = ReturnType<typeof createText>;
 
+/** What the screen has of it; everything else goes through its commands. */
+export const textView = [
+  'settings', 'ready', 'awaited', 'view', 'frame', 'look', 'editor', 'style', 'paint', 'target', 'line', 'setLine', 'lineOffer'
+] as const satisfies readonly (keyof Text)[];
+
 /** A layer of an opened Photoshop document that shows text. */
 export type PhotoshopText = { layerId: string; text: NonNullable<PsdOrigin['text']> };
 

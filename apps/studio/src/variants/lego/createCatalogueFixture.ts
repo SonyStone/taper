@@ -135,14 +135,6 @@ export function createCatalogueFixture() {
     layerPicker: { cancel: () => {}, toggle: () => {} },
     fill: { update: () => {} },
     gradient: { fillSelection: () => ({ status: 'noop', reason: 'There is no selection to fill.' }), update: () => {} },
-    shapes: {
-      active: off, pick: () => {}, update: () => {}, chosen: () => [], remove: () => undefined, duplicate: () => undefined, deselect: () => undefined,
-      combine: async () => undefined, canOrder: off, order: () => undefined, align: () => undefined, canTurnBox: off, turnBox: () => undefined, setSeveral: () => {}, canOutline: off, outline: async () => undefined
-    },
-    strokeBrushes: { use: async () => {} },
-    lineArt: { canMake: () => false, make: async () => { throw new Error('There are no shapes here.'); }, find: () => undefined, use: () => {}, remove: async () => {} },
-    trace: { view: () => undefined, canStart: off, start: async () => {}, update: async () => {}, finish: async () => undefined, release: () => {} },
-    text: { style: () => {}, line: () => undefined, setLine: () => {}, leaveLine: () => {}, lineOffer: () => undefined, takeLine: async () => {} },
     runEdit: unchanged,
     textFiles: { place: unchanged },
     svg: { place: unchanged, canExport: off, export: async () => {} },

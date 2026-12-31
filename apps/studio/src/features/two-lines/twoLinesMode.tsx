@@ -8,19 +8,12 @@ import { lineMarks } from './lineMarks';
 export const twoLinesMode = defineShapeMode({
   id: 'two-lines',
   create: (host) => createTwoLines({ active: host.takesHold, shapes: host.shapes, scale: host.latestScale, canEdit: host.canEdit }),
-  start: { operator: 'twoLines.start', label: 'Place by two lines', title: 'Place by two lines', icon: 'twoLines', arranges: true },
+  start: {
+    operator: 'twoLines.start', label: 'Place by two lines', title: 'Place by two lines', icon: 'twoLines', arranges: true,
+    description: 'Has the next line drawn on the selected shapes come to where the one after it is drawn: they move, turn and grow with it.',
+    begin: (mode) => mode.start()
+  },
   operators: (operator) => [
-    operator({
-      id: 'twoLines.start',
-      label: 'Place by two lines',
-      description: 'Has the next line drawn on the selected shapes come to where the one after it is drawn: they move, turn and grow with it.',
-      when: (_mode, _params, { shapes }) => shapes.chosen().length > 0,
-      run: (mode, _params, { shapes, chooseTool }) => {
-        shapes.update({ kind: 'select' });
-        chooseTool('shape');
-        mode.start();
-      }
-    }),
     operator({
       id: 'twoLines.configure',
       label: 'Configure placing by two lines',

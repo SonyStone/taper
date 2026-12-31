@@ -2,11 +2,11 @@
 export * from './createKeyboardInset';
 export * from './createText';
 export * from './createTextFiles';
-export * from './TextControls';
-export * from './TextLineControls';
+export * from './TextToolControls';
 export * from './TextOverlay';
 export { createForeignText, type ForeignText } from './foreignText';
 export { type TextSource } from './textLayout';
 export { type LinePatch } from './lineText';
 export { isText } from './writtenText';
 export { photoshopTexts } from './photoshopText';
+export * from './textOperators';

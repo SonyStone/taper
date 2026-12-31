@@ -1,4 +1,5 @@
 import type { Point } from '@taperpaint/core/camera';
+import type { BrushFootprint } from './canvasPointer';
 
 /** What they are drawn with, around it white. */
 const ink = '#20292f';
@@ -38,6 +39,25 @@ export function rotateCursor(angle: number): string {
 }
 
 /**
+ * The ring around what a brush paints as a pointer of the system, on a page that the browser enlarges by `zoom`; undefined
+ * where browsers would not take the picture for its size. Each is made once.
+ */
+export function ringCursor({ size, square }: BrushFootprint, zoom: number): string | undefined {
+  const diameter = Math.round(size * zoom * 2) / 2;
+  const side = ringSide(diameter);
+  if (side > largestPicture) {
+    return undefined;
+  }
+
+  return ((square ? squares : circles)[diameter] ??= ringPicture(diameter, side, square));
+}
+
+/** How wide the picture of a ring is: with the dark line around it, and a pixel in its middle. */
+export function ringSide(diameter: number) {
+  return 2 * Math.ceil(diameter / 2 + 1);
+}
+
+/**
  * Which way a handle of a box stretches it on the screen, in degrees: away from the middle, for a corner halfway between
  * the two sides that meet there. `place` takes a place in the box, from -1 to 1 both ways, to the screen.
  */
@@ -62,6 +82,21 @@ export function pointed(cursor: () => string) {
   };
 }
 
+function ringPicture(diameter: number, side: number, square: boolean) {
+  const middle = side / 2;
+  const line = (radius: number, look: string) =>
+    square
+      ? `<rect x="${middle - radius}" y="${middle - radius}" width="${2 * radius}" height="${2 * radius}" ${look}/>`
+      : `<circle cx="${middle}" cy="${middle}" r="${radius}" ${look}/>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${side}" height="${side}" fill="none">${
+    line(diameter / 2 + 0.5, 'stroke="#38444c" stroke-opacity=".61"')}${line(diameter / 2 - 0.5, 'stroke="#fff"')}</svg>`;
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}") ${middle} ${middle}, crosshair`;
+}
+
+/** The most a side of a picture may have for Chrome and Firefox to take it, in pixels of the screen at its density. */
+const largestPicture = 128;
+const circles: Record<number, string> = {};
+const squares: Record<number, string> = {};
 const resizes: Record<number, string> = {};
 const rotates: Record<number, string> = {};
 const systemResizes = ['ew-resize', 'nwse-resize', 'ns-resize', 'nesw-resize'] as const;

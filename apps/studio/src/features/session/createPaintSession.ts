@@ -262,6 +262,7 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
   });
   const pointer = createCanvasPointer({
     track,
+    size,
     busy: () => !engine.ready() || engine.opening() || !!engine.switchingContents(),
     at: toolset.pointerAt,
     tool: toolset.pointer

@@ -1,6 +1,6 @@
 import type { Point } from '@taperpaint/core/camera';
 import { expect, it } from 'vitest';
-import { cursors, handleAngle, resizeCursor, rotateCursor } from './cursors';
+import { cursors, handleAngle, resizeCursor, ringCursor, rotateCursor } from './cursors';
 
 it('names one of the system for each picture, which it takes its place from', () => {
   for (const [name, cursor] of Object.entries(cursors).filter(([, cursor]) => cursor.startsWith('url'))) {
@@ -34,4 +34,16 @@ it('turns the picture and its stand-in with the handle', () => {
   expect(resizeCursor(-45)).toContain('nesw-resize');
   expect(resizeCursor(178)).toBe(resizeCursor(0));
   expect(rotateCursor(-90)).not.toBe(rotateCursor(90));
+});
+
+it('draws the ring of a brush around the middle of its picture, up to the size browsers take', () => {
+  const picture = ringCursor({ size: 40, square: false }, 1)!;
+  expect(picture).toMatch(/ 21 21, crosshair$/);
+  expect(decodeURIComponent(picture)).toContain('width="42" height="42"');
+  expect(decodeURIComponent(picture)).toContain('r="19.5" stroke="#fff"');
+  expect(ringCursor({ size: 20, square: false }, 2)).toBe(picture);
+  expect(decodeURIComponent(ringCursor({ size: 16, square: true }, 1)!)).toContain('<rect');
+  expect(ringCursor({ size: 126, square: false }, 1)).toContain(' 64 64,');
+  expect(ringCursor({ size: 126.5, square: false }, 1)).toBeUndefined();
+  expect(ringCursor({ size: 100, square: false }, 1.5)).toBeUndefined();
 });

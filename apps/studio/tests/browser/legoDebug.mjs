@@ -106,7 +106,7 @@ export async function verifyLegoDebug(browser, url) {
     assert.deepEqual(modalCheck.afterFirst, ['brushPanel'], 'unnamed closeOverlay closes the modal first');
     assert.deepEqual(modalCheck.afterSecond, [], 'the second one closes the brush panel');
 
-    // 3. Floating panel (z-index 2) over regular panel + Findings 1–4 & 6 regressions in real Chrome.
+    // 3. An open folder over a regular panel, which a floating one comes to lie beside + Findings 1–4 & 6 regressions in real Chrome.
     const stackPanels = [
       {
         id: 'float-top',
@@ -125,6 +125,7 @@ export async function verifyLegoDebug(browser, url) {
       {
         id: 'c-swatch-folder',
         owner: 'c-swatch',
+        offset: { column: -2, row: 0 },
         at: { x: 0, y: 0 },
         parts: [{ id: 'c-wheel', kind: 'color:wheel', cell: { column: 0, row: 0 }, span: { columns: 2, rows: 2 } }]
       },
@@ -145,15 +146,23 @@ export async function verifyLegoDebug(browser, url) {
 
     const overlapAndGuards = await page.evaluate(async () => {
       const api = window.__paintLegoDebug;
+      const rectOf = (id) => document.querySelector(`[data-part="${id}"]`).getBoundingClientRect();
+      const overlap = (a, b) => ({
+        width: Math.min(a.right, b.right) - Math.max(a.left, b.left),
+        height: Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top)
+      });
+      const beside = overlap(rectOf('c-float'), rectOf('c-reg'));
+      const opened = await api.act({ type: 'openOverlay', overlay: 'swatchPanel', partId: 'c-swatch' });
       // Derive overlap point purely from DOM bounding rects of the two mounted parts.
-      const floatRect = document.querySelector('[data-part="c-float"]').getBoundingClientRect();
-      const regRect = document.querySelector('[data-part="c-reg"]').getBoundingClientRect();
+      const [folderRect, regRect] = [rectOf('c-wheel'), rectOf('c-reg')];
+      const over = overlap(folderRect, regRect);
       const probe = {
-        x: (Math.max(floatRect.left, regRect.left) + Math.min(floatRect.right, regRect.right)) / 2,
-        y: (Math.max(floatRect.top, regRect.top) + Math.min(floatRect.bottom, regRect.bottom)) / 2
+        x: Math.max(folderRect.left, regRect.left) + over.width / 2,
+        y: Math.max(folderRect.top, regRect.top) + over.height / 2
       };
       const domHitPart = document.elementFromPoint(probe.x, probe.y)?.closest('[data-part]')?.dataset.part ?? null;
       const apiHit = api.hitTest(probe);
+      await api.act({ type: 'closeOverlay' });
 
       // Guard checks: live move/resize, missing fileMenu, malformed inputs, bogus swatchPanel, closed folder drop.
       const liveMove = await api.act({ type: 'movePart', partId: 'c-undo', cell: { column: 1, row: 0 } });
@@ -176,6 +185,9 @@ export async function verifyLegoDebug(browser, url) {
       const unselectedResize = await api.act({ type: 'resizePart', partId: 'c-size', span: { columns: 3, rows: 1 } });
 
       return {
+        beside,
+        opened: opened.ok,
+        over,
         domHitPart,
         apiHit,
         liveMove,
@@ -192,10 +204,13 @@ export async function verifyLegoDebug(browser, url) {
       };
     });
 
-    assert.equal(overlapAndGuards.domHitPart, 'c-float', 'Chrome hits floating part over regular part');
-    assert.equal(overlapAndGuards.apiHit.target, 'part', 'hitTest hits part at floating overlap');
-    assert.equal(overlapAndGuards.apiHit.nodeId, 'part:c-float', 'hit identifies the registered floating part');
-    assert.equal(overlapAndGuards.apiHit.partId, 'c-float', 'hitTest reports floating part over covered regular part');
+    const { beside, over } = overlapAndGuards;
+    assert.ok(beside.width <= 0 || beside.height <= 0, 'a floating panel lies over no regular one');
+    assert.ok(overlapAndGuards.opened && over.width > 0 && over.height > 0, 'the folder opens over a regular part');
+    assert.equal(overlapAndGuards.domHitPart, 'c-wheel', 'Chrome hits the part of a folder over a regular part');
+    assert.equal(overlapAndGuards.apiHit.target, 'part', 'hitTest hits part under an open folder');
+    assert.equal(overlapAndGuards.apiHit.nodeId, 'part:c-wheel', 'hit identifies the registered folder part');
+    assert.equal(overlapAndGuards.apiHit.partId, 'c-wheel', 'hitTest reports the folder part over the covered regular part');
     assert.equal(overlapAndGuards.liveMove.error?.code, 'precondition_failed', 'movePart refuses live mode');
     assert.equal(overlapAndGuards.liveResize.error?.code, 'precondition_failed', 'resizePart refuses live mode');
     assert.equal(overlapAndGuards.missingFileMenu.error?.code, 'precondition_failed', 'fileMenu refuses missing File tile');

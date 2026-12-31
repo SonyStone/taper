@@ -472,6 +472,15 @@ const panelSchema = z.looseObject({
   opener: z.string().optional(),
   stack: z.string().optional(),
   front: z.literal(true).optional(),
+  attached: z
+    .object({
+      to: z.union([z.object({ panel: z.string() }), z.object({ tile: z.string() }), z.object({ screen: z.literal(true) })]),
+      side: z.enum(['left', 'right', 'top', 'bottom']),
+      offset: z.number(),
+      end: z.literal(true).optional()
+    })
+    .optional()
+    .catch(undefined),
   pen: z.literal(true).optional(),
   removeWhenEmpty: z.literal(true).optional(),
   offset: z.looseObject({ column: z.number().int(), row: z.number().int() }).optional(),

@@ -1,10 +1,12 @@
-import { pressHandlers } from '../../shared/ui/pressHandlers';
+import { boardPress } from './boardView/boardPress';
 import styles from './FloatingGrip.module.css';
 
 /** A thin rim grip. Board-owned dragging applies the same tap threshold in Live and Edit. */
 export function FloatingGrip(props: {
   style: Record<string, string>;
-  /** Starts a captured panel drag; the grip consumes presses before they reach the canvas. */
+  /** Something lies right over the panel, whose presses the grip must leave to it. */
+  under?: boolean;
+  /** Starts a panel drag; the grip consumes presses before they reach the canvas. */
   onDrag: (event: PointerEvent) => void;
 }) {
   return (
@@ -12,13 +14,9 @@ export function FloatingGrip(props: {
       class={styles.grip}
       style={props.style}
       data-floating-grip
+      data-under={props.under ? '' : undefined}
       aria-label="Move floating panel"
-      {...pressHandlers({
-        start: (_press, event) => {
-          event.stopPropagation();
-          props.onDrag(event);
-        }
-      })}
+      {...boardPress((event) => props.onDrag(event))}
     >
       <span />
     </div>

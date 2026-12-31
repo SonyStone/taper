@@ -67,9 +67,9 @@ for (const engine of ['worker', 'main'] as const) {
     expect(views).toHaveLength(engine === 'main' ? 1 : 0);
   });
 
-  test(`gpu-overlay restores idle ink when a board plate moves away with the ${engine} engine`, async ({ paint }) => {
+  test(`gpu-overlay restores idle ink when a folder over it closes with the ${engine} engine`, async ({ paint }) => {
     const { page } = paint;
-    await seedWorkspace(page, [coverPanel]);
+    await seedWorkspace(page, coverPanels);
     await paint.goto(engine);
     await drawOverviewInk(page);
     const { revision } = await paint.waitSettled();
@@ -78,16 +78,14 @@ for (const engine of ['worker', 'main'] as const) {
 
     const overview = page.locator('[data-gpu-face="studio.overview"]');
     await expect.poll(async () => (await readFace(page, overview)).ink).toBeGreaterThan(0);
-    const box = (await overview.boundingBox())!;
-    const grip = page.getByLabel('Move floating panel');
-    const start = (await grip.boundingBox())!;
-    const origin = { x: start.x + start.width / 2, y: start.y + start.height / 2 };
-    await dragGrip(page, grip, { x: box.x + box.width * 0.7, y: box.y + box.height * 0.5 });
+    const button = page.locator('[data-part="cover-button"]').getByRole('button');
+    await button.click();
+    await expect(page.locator('[data-panel="cover-panel"]')).toBeVisible();
     await expect.poll(async () => (await readFace(page, overview)).ink).toBe(0);
     await expect(page.locator('canvas[data-gpu-faces="overlay"]')).toHaveCount(1);
 
     await page.evaluate(() => window.__paintDebug!.clearTrace());
-    await dragGrip(page, grip, origin);
+    await button.click();
     await expect.poll(async () => (await readFace(page, overview)).ink).toBeGreaterThan(0);
     expect((await paint.waitSettled()).revision).toBe(revision);
     const views = await page.evaluate(() => window.__paintDebug!.getTrace().commands.filter(({ type }) => type === 'view'));
@@ -162,7 +160,7 @@ test('a floating session window covers the shared GPU canvas until moved away', 
   await expect.poll(async () => (await readFace(page, overview)).paper).toBe(true);
 });
 
-async function seedWorkspace(page: Page, extraPanels: readonly (typeof coverPanel)[] = []) {
+async function seedWorkspace(page: Page, extraPanels: readonly object[] = []) {
   await page.addInitScript((settings) => {
     for (const [key, value] of Object.entries(settings)) {
       localStorage.setItem(key, JSON.stringify(value));
@@ -185,24 +183,23 @@ async function afterPresentation(page: Page) {
   await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
 }
 
-async function dragGrip(page: Page, grip: Locator, point: { x: number; y: number }) {
-  const box = (await grip.boundingBox())!;
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(point.x, point.y, { steps: 8 });
-  await page.mouse.up();
-}
-
 async function setFaceMode(page: Page, mode: 'dom' | 'gpu-canvas' | 'gpu-overlay') {
   expect(await page.evaluate((mode) => window.__paintDebug!.dispatch('developer.setFaceMode', { mode }), mode))
     .toMatchObject({ status: 'committed', requestId: expect.any(String) });
 }
 
 const boardKey = settingsStorageName(settingsKeys.workspace.board);
-const coverPanel = {
-  id: 'cover-panel', at: { x: 0.37, y: 0.5 }, floating: true,
-  parts: [{ id: 'undo', kind: 'action:undo', cell: { column: 0, row: 0 }, span: { columns: 2, rows: 2 } }]
-};
+/** A folder that opens over the overview, which panels that stay come to lie beside. */
+const coverPanels = [
+  {
+    id: 'cover-buttons', at: { x: 0.37, y: 0.5 },
+    parts: [{ id: 'cover-button', kind: 'action:folder', cell: { column: 0, row: 0 }, span: { columns: 1, rows: 1 } }]
+  },
+  {
+    id: 'cover-panel', at: { x: 0, y: 0 }, owner: 'cover-button', offset: { column: 0, row: -6 },
+    parts: [{ id: 'undo', kind: 'action:undo', cell: { column: 0, row: 0 }, span: { columns: 2, rows: 2 } }]
+  }
+];
 const faceWorkspace = {
   [settingsStorageName(settingsKeys.prefs.windows)]: { pen: { open: false, position: { x: 205, y: 40 } } },
   [settingsStorageName(settingsKeys.workspace.choice)]: { version: 1, active: 'custom' },

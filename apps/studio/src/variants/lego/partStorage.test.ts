@@ -888,6 +888,17 @@ it.each([
   expect(owned(() => createBoard()).latest().panels[1]!.parts).toHaveLength(tools.length);
 });
 
+it('keeps what a panel is attached to, and drops what it cannot read of it', () => {
+  const attached = { to: { tile: 'layers' }, side: 'left', offset: 2.5, end: true };
+  const panels = [attached, { ...attached, side: 'inside' }, { ...attached, to: { dock: 'later' } }, { ...attached, offset: null }].map(
+    (attached, index) => ({ id: `panel-${index}`, at: { x: 0.1, y: 0.2 }, floating: true, attached, parts: [part('action:undo')] })
+  );
+  localStorage.setItem(boardStorageName, JSON.stringify({ version: 6, board: { panels } }));
+  const board = owned(createBoard).latest();
+  expect(board.panels.map((panel) => panel.attached)).toEqual([attached, undefined, undefined, undefined]);
+  expect(board.panels.map(({ at }) => at)).toEqual(panels.map(({ at }) => at));
+});
+
 it('adds nothing to a board without tools', () => {
   const stored = { panels: [{ id: 'menu', at: { x: 0, y: 0 }, parts: [part('action:pen-menu')] }] };
   localStorage.setItem(boardStorageName, JSON.stringify({ version: 5, board: stored }));

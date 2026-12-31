@@ -1,7 +1,7 @@
 import { For, Show } from 'solid-js';
-import { pressHandlers } from '../../shared/ui/pressHandlers';
 import { SketchIcon } from '../../shared/ui/SketchIcon';
 import { closeWidth, tabWidth } from './boardView/boardInteraction';
+import { boardPress } from './boardView/boardPress';
 import styles from './PanelBar.module.css';
 
 /**
@@ -17,18 +17,12 @@ export function PanelBar(props: {
   tabs?: readonly { id: string; title: string }[];
   /** The panel that shows, whose tab is in front. */
   shown: string;
-  onDrag?: (event: PointerEvent, tab?: string) => void;
-  onShow?: (tab: string) => void;
-  /** Absent while the layout is edited and under a dragged panel. */
+  onDrag: (event: PointerEvent, tab?: string) => void;
+  onShow: (tab: string) => void;
+  /** Absent while the layout is edited. */
   onClose?: () => void;
 }) {
-  const drags = (tab?: string) =>
-    pressHandlers({
-      start: (_press, event) => {
-        event.stopPropagation();
-        props.onDrag?.(event, tab);
-      }
-    });
+  const drags = (tab?: string) => boardPress((event) => props.onDrag(event, tab));
 
   return (
     <div class={styles.bar} style={props.style} data-panel-bar="" {...drags()}>
@@ -47,7 +41,7 @@ export function PanelBar(props: {
                   {...drags(tab().id)}
                   onClick={(event) => {
                     if (event.detail === 0) {
-                      props.onShow?.(tab().id);
+                      props.onShow(tab().id);
                     }
                   }}
                 >
@@ -97,12 +91,7 @@ export function PanelEdges(props: {
         <div
           class={styles.edge}
           data-panel-edge={edge().id}
-          {...pressHandlers({
-            start: (_press, event) => {
-              event.stopPropagation();
-              props.onSize(event, edge().dirX, edge().dirY);
-            }
-          })}
+          {...boardPress((event) => props.onSize(event, edge().dirX, edge().dirY))}
         />
       )}
     </For>

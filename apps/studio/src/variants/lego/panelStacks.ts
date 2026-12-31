@@ -1,4 +1,4 @@
-import { findPart, newId, ownedPanel, pruneOwned, type Board, type Panel, type Point } from './board';
+import { findPart, newId, ownedPanel, pruneOwned, type Attachment, type Board, type Panel, type Point } from './board';
 import { kitOf, sameLayout, unpackKit } from './kits';
 
 /*
@@ -23,14 +23,26 @@ export function showTab(board: Board, id: string): Board {
   return !panel || tabShown(board, panel) ? board : inFront(board, id);
 }
 
-/** Moves panels `ids` to `at`, over the other floating ones. Those of a stack must all be given. */
-export function movePanels(board: Board, ids: readonly string[], at: Point): Board {
-  return raise(board, ids, (panel) => ({ ...panel, at }));
+/** Moves panels `ids` to `at`, over the other floating ones, `attached` to what they lie at there. Those of a stack must all be given. */
+export function movePanels(board: Board, ids: readonly string[], at: Point, attached?: Attachment): Board {
+  return raise(board, ids, (panel) => placedAt(panel, at, attached));
 }
 
-/** Takes panel `id` out of its stack to a place of its own at `at`. */
-export function takeOut(board: Board, id: string, at: Point): Board {
-  return settle(raise(board, [id], (panel) => ({ ...alone(panel), at })));
+/** Takes panel `id` out of its stack to a place of its own at `at`. What was attached to the stack stays so. */
+export function takeOut(board: Board, id: string, at: Point, attached?: Attachment): Board {
+  return settle(raise(rehung(board, [id]), [id], (panel) => placedAt(alone(panel), at, attached)));
+}
+
+/** `board` as the others of the stack of panel `id` show while it is dragged out of it. */
+export function withoutTab(board: Board, id: string): Board {
+  const { panels, ...rest } = rehung(board, [id]);
+  return settle({ ...rest, panels: panels.filter((panel) => panel.id !== id) });
+}
+
+/** `panel` in the place `at`, attached to nothing but `attached`. */
+export function placedAt(panel: Panel, at: Point, attached?: Attachment): Panel {
+  const { attached: _, ...rest } = panel;
+  return { ...rest, at, ...(attached && { attached }) };
 }
 
 /**
@@ -50,11 +62,11 @@ export function stackPanels(board: Board, ids: readonly string[], target: string
   const staying = stackOf(board, host).filter(({ id }) => !ids.includes(id));
   const at = Math.max(0, Math.min(index, staying.length));
   const tabs = [...staying.slice(0, at), ...moving, ...staying.slice(at)];
-  const panels = [
-    ...board.panels.filter((panel) => !tabs.includes(panel)),
-    ...tabs.map((panel) => ({ ...alone(panel), at: host.at, stack }))
-  ];
-  return settle(inFront({ ...board, panels }, shown.id));
+  const joined = new Map(tabs.map((panel) => [panel.id, { ...placedAt(alone(panel), host.at, host.attached), stack }]));
+  const { panels } = rehung(board, ids);
+  return settle(
+    inFront({ ...board, panels: [...panels.filter(({ id }) => !joined.has(id)), ...joined.values()] }, shown.id)
+  );
 }
 
 /**
@@ -92,10 +104,27 @@ export function closePanel(board: Board, id: string): Board {
 
   const folder = panel.opener !== undefined && findPart(board, panel.opener) ? ownedPanel(board, panel.opener) : undefined;
   const changed = folder && panel.parts.length > 0 && sameLayout(folder.parts) !== sameLayout(panel.parts);
-  const panels = board.panels.flatMap((candidate) =>
-    candidate === panel ? [] : candidate === folder && changed ? [{ ...folder, parts: panel.parts }] : [candidate]
+  const panels = rehung(board, [id]).panels.flatMap((candidate) =>
+    candidate.id === id ? [] : candidate === folder && changed ? [{ ...folder, parts: panel.parts }] : [candidate]
   );
   return settle(pruneOwned({ ...board, panels }));
+}
+
+/** What is attached to one of `ids` that leaves a stack is attached to a tab that stays there, so it stays with the stack. */
+function rehung(board: Board, ids: readonly string[]): Board {
+  const staying = (id: string) => {
+    const host = board.panels.find((panel) => panel.id === id);
+    return host && stackOf(board, host).find((member) => !ids.includes(member.id));
+  };
+
+  return {
+    ...board,
+    panels: board.panels.map((panel) => {
+      const to = panel.attached?.to;
+      const next = to && 'panel' in to && ids.includes(to.panel) ? staying(to.panel) : undefined;
+      return next ? { ...panel, attached: { ...panel.attached!, to: { panel: next.id } } } : panel;
+    })
+  };
 }
 
 /** `panel` in no stack. */

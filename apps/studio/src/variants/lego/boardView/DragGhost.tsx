@@ -1,50 +1,32 @@
 import { createMemo, Show } from 'solid-js';
 import { PickerScale } from '../../../shared/ui/createPickerPixels';
-import { frameAt, hasHeader, type Panel, type Point } from '../board';
+import { frameAt, type Panel, type Point } from '../board';
 import gripStyle from '../FloatingGrip.module.css';
 import { useGrid } from '../grid';
 import styles from '../LegoStudio.module.css';
-import { PanelBar } from '../PanelBar';
 import { BlockView } from '../PartsTray';
 import { rectStyle } from './boardGeometry';
 import type { Gesture } from './boardInteraction';
 import { Plate } from './Plate';
 
-/** Keep the silhouette and preview widgets fixed in local space. Only the transform follows the pointer. */
+/** Parts on their way to a plate. The silhouette and preview widgets stay fixed in local space; only the transform follows the pointer. */
 export function DragGhost(props: {
-  drag: Extract<Gesture, { type: 'part' | 'panel' }>;
+  drag: Extract<Gesture, { type: 'part' }>;
   offset: Point;
-  titleOf: (panel: Panel) => string;
   overDiscard: boolean;
 }) {
   const grid = useGrid();
-  const cargo = createMemo(() => {
-    const d = props.drag;
-    return d.type === 'panel' ? d.entry : d.parts;
-  });
-  const floating = createMemo(() => {
-    const d = props.drag;
-    return d.type === 'part' ? d.floating : undefined;
-  });
+  const parts = createMemo(() => props.drag.parts);
+  const floating = createMemo(() => props.drag.floating);
   const entry = createMemo(() => {
-    const source = cargo();
-    if (!Array.isArray(source)) {
-      return source;
-    }
-
-    const panel: Panel = { id: 'ghost', parts: source, at: { x: 0, y: 0 }, floating: floating() };
+    const panel: Panel = { id: 'ghost', parts: parts(), at: { x: 0, y: 0 }, floating: floating() };
     return { panel, frame: frameAt(grid.pitch(), panel, panel.at) };
   });
-  const tabs = () => {
-    const d = props.drag;
-    return d.type === 'panel' ? d.entry.tabs?.map((tab) => ({ id: tab.id, title: props.titleOf(tab) })) : undefined;
-  };
   const rect = () => entry().frame.rect;
   const style = () => {
-    const d = props.drag;
-    const grab = d.type === 'part' ? d.grab : d.start;
-    const x = props.offset.x + d.point.x - grab.x + rect().left;
-    const y = props.offset.y + d.point.y - grab.y + rect().top;
+    const { point, grab } = props.drag;
+    const x = props.offset.x + point.x - grab.x + rect().left;
+    const y = props.offset.y + point.y - grab.y + rect().top;
 
     return {
       transform: 'translate3d(' + x + 'px,' + y + 'px,0)',
@@ -59,22 +41,9 @@ export function DragGhost(props: {
       <div style={{ position: 'absolute', left: -rect().left + 'px', top: -rect().top + 'px' }}>
         <Show when={entry().frame.grip}>
           {(grip) => (
-            <Show
-              when={hasHeader(entry().panel)}
-              fallback={
-                <div class={gripStyle.grip} style={{ ...rectStyle(grip()), 'pointer-events': 'none' }}>
-                  <span />
-                </div>
-              }
-            >
-              <PanelBar
-                style={rectStyle(grip())}
-                width={grip().width}
-                title={props.titleOf(entry().panel)}
-                tabs={tabs()}
-                shown={entry().panel.id}
-              />
-            </Show>
+            <div class={gripStyle.grip} style={{ ...rectStyle(grip()), 'pointer-events': 'none' }}>
+              <span />
+            </div>
           )}
         </Show>
         <div style={{ position: 'absolute', left: entry().frame.origin.x + 'px', top: entry().frame.origin.y + 'px' }}>

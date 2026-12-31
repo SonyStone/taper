@@ -2,7 +2,7 @@ import { paintDebugEnabled } from '@taperpaint/core/paintDebugEnabled';
 import { For, Show, untrack } from 'solid-js';
 import type { BrushPreset } from '../../../features/brush-library';
 import type { ToolLoan } from '../../../features/tool-loan';
-import { hasHeader, partData, type Panel, type Rect } from '../board';
+import { hasHeader, partData, type Panel, type Point, type Rect } from '../board';
 import { registerSemanticNode, semanticBoardId, semanticPanelId, semanticPartId } from '../debug/semanticTree';
 import { FloatingGrip } from '../FloatingGrip';
 import { useGrid } from '../grid';
@@ -22,7 +22,14 @@ export function BoardPanel(props: {
   entry: VisiblePanelEntry;
   editing: boolean;
   view: Rect;
+  /** Hidden, as something else stands for it. */
   lifted?: boolean;
+  /** How far it shows from its place while it is dragged. */
+  move?: Point;
+  /** It lies over others, and comes to lie beside them when it is let go. */
+  over?: boolean;
+  /** Letting go puts it away. */
+  leaving?: boolean;
   isCarried: (id: string) => boolean;
   selection: ReadonlySet<string>;
   /** The buttons whose panels are out. */
@@ -104,7 +111,13 @@ export function BoardPanel(props: {
       data-owned={panel().owner ? '' : undefined}
       data-pen-menu={called() ? '' : undefined}
       data-lifted={props.lifted ? '' : undefined}
-      style={rectStyle(frame().rect)}
+      data-moving={props.move ? '' : undefined}
+      data-over={props.move && props.over ? '' : undefined}
+      data-leaving={props.move && props.leaving ? '' : undefined}
+      style={{
+        ...rectStyle(frame().rect),
+        transform: props.move ? `translate3d(${props.move.x}px, ${props.move.y}px, 0)` : undefined
+      }}
     >
       <Show when={panel().floating || panel().owner}>
         <Plate entries={[props.entry]} live={!props.editing} isCarried={props.isCarried} />
@@ -113,7 +126,7 @@ export function BoardPanel(props: {
         {(grip) => (
           <Show
             when={hasHeader(panel())}
-            fallback={<FloatingGrip style={relative(grip())} onDrag={(e) => props.onDrag(e, props.entry)} />}
+            fallback={<FloatingGrip style={relative(grip())} under={props.entry.under} onDrag={(e) => props.onDrag(e, props.entry)} />}
           >
             <PanelBar
               style={relative(grip())}

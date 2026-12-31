@@ -19,6 +19,7 @@ import {
 } from './board';
 import { fitParts } from './fitParts';
 import { boardTiles, capacity } from './layout';
+import { spreadPanels } from './panelPlaces';
 import { stackOf, tabShown } from './panelStacks';
 import { penStand } from './penMenu';
 
@@ -28,6 +29,8 @@ export type VisiblePanelEntry = {
   frame: PanelFrame;
   /** The panels of its stack in the order of their tabs, this one among them; absent for a panel by itself. */
   tabs?: readonly Panel[];
+  /** Something lies right over it, so its grip must keep to itself. */
+  under?: true;
   /** The pen menu as it was called, or a folder its parts opened in its place. */
   called?: true;
 };
@@ -35,7 +38,8 @@ export type VisiblePanelEntry = {
 /**
  * Paint order is board, floating plates, the pen menu, then open folders from outermost to innermost. The pen
  * menu shows while `penMenu` is given: around that point, in board pixels, or as a floating plate in its own place while
- * the layout is edited. Of a stack only the tab in front shows. A folder one of its parts opens takes its place, as the brush library does.
+ * the layout is edited. Of a stack only the tab in front shows, and floating panels keep clear of the board and of one
+ * another (`spreadPanels`). A folder one of the menu's parts opens takes its place, as the brush library does.
  */
 export function visiblePanels(
   pitch: number,
@@ -47,13 +51,14 @@ export function visiblePanels(
   penMenu?: Point
 ) {
   const entries: VisiblePanelEntry[] = boardTiles(board, pitch, view, stretch);
-
-  for (const panel of board.panels) {
-    if (panel.floating && !panel.owner && (!panel.pen || (editing && penMenu)) && tabShown(board, panel)) {
+  const floating = board.panels
+    .filter((panel) => panel.floating && !panel.owner && (!panel.pen || (editing && penMenu)) && tabShown(board, panel))
+    .map((panel): VisiblePanelEntry => {
       const tabs = stackOf(board, panel);
-      entries.push({ ...container(panel, pitch, view, editing, entries), ...(tabs.length > 1 && { tabs }) });
-    }
-  }
+      return { ...container(panel, pitch, view, editing, entries), ...(tabs.length > 1 && { tabs }) };
+    });
+  const spread = spreadPanels(entries, floating.filter(({ panel }) => !panel.pen), pitch, view);
+  entries.push(...floating.map((entry) => spread.find(({ panel }) => panel.id === entry.panel.id) ?? entry));
 
   const menu = !editing && penMenu && board.panels.find((panel) => panel.pen);
   const called = menu ? [calledPanel(menu, pitch, view, penMenu, penStand)] : [];

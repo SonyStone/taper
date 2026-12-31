@@ -7,7 +7,6 @@ import {
   frameAt,
   freePlacement,
   fromOrigin,
-  handleHeight,
   nearestCell,
   newId,
   padded,
@@ -19,6 +18,8 @@ import {
   putPanel,
   spanAfter,
   viewFraction,
+  maxSpan,
+  movedRect,
   type Board,
   type Panel,
   type Part,
@@ -40,8 +41,10 @@ import {
   type SnapTarget
 } from '../layout';
 import { resizeParts } from '../panelSize';
-import { movePanels, stackOf, stackPanels, takeOut } from '../panelStacks';
+import { attachmentOf, meets, obstacles, restingMove, surroundings, withAttached } from '../panelPlaces';
+import { movePanels, placedAt, stackOf, stackPanels, takeOut } from '../panelStacks';
 import { partGrows, partStretch } from '../parts';
+import { movedEdge, type WallEdge } from '../wallRuns';
 import { canDropParts, container, type VisiblePanelEntry } from '../windows';
 import { distanceTo, overlap } from './boardGeometry';
 
@@ -75,6 +78,8 @@ export type Gesture = { pointer: number; start: Point; point: Point; carried: bo
     }
   /** A floating panel stretched by its left or right edge, its bottom or a corner. */
   | { type: 'size'; entry: VisiblePanelEntry; dirX: -1 | 0 | 1; dirY: 0 | 1; folder?: string }
+  /** Tiles along a wall of the screen stretched by their edge or by a seam between them. */
+  | { type: 'wall'; edge: WallEdge }
   | { type: 'resize'; entry: VisiblePanelEntry; part: Part; dirX?: -1 | 0 | 1; dirY?: -1 | 0 | 1 }
   | ({ type: 'part' } & Cargo)
 );
@@ -82,8 +87,22 @@ export type Gesture = { pointer: number; start: Point; point: Point; carried: bo
 /** Pointer travel in CSS pixels before a press becomes a drag rather than a tap. */
 export const tapDistance = 6;
 
+/** What a drag comes to if it ends now. */
+export type Landing = {
+  /** The places to mark, in board pixels. */
+  slots: readonly Rect[];
+  /** Where a dragged panel comes to lie, if that is not where it shows. */
+  rest?: Rect;
+  /** The panel that is changed or made. */
+  panelId?: string;
+  /** How far a dragged panel shows from where it lay. */
+  move?: Point;
+  /** Gives the board with the proposal applied. */
+  commit: () => Board;
+};
+
 /** Compute only proposed footprints. The closure applies the proposal once, on release. */
-export function landing(drag: Gesture) {
+export function landing(drag: Gesture): Landing | undefined {
   const { point, start, scene } = drag;
   const { pitch, view, entries, board } = scene;
   const delta = { x: point.x - start.x, y: point.y - start.y };
@@ -92,25 +111,19 @@ export function landing(drag: Gesture) {
     return;
   }
 
-  if (drag.type === 'size') {
-    const sized = sizedBoard(drag);
-    return { slots: [], panelId: drag.entry.panel.id, commit: () => sized };
+  if (drag.type === 'size' || drag.type === 'wall') {
+    return { slots: [], ...(drag.type === 'size' && { panelId: drag.entry.panel.id }), commit: () => sizedBoard(drag) };
   }
 
   if (drag.type === 'panel') {
     const { frame, panel } = drag.entry;
     const stored = board.panels.find((p) => p.id === panel.id) ?? panel;
     const moving = drag.tab === undefined ? stackOf(board, stored).map(({ id }) => id) : [drag.tab];
-    const over = stored.floating && !stored.pen ? stackUnder(drag, moving) : undefined;
 
-    if (over) {
-      const { grip } = over.entry.frame;
-      return {
-        slots: [grip!],
-        panelId: panel.id,
-        commit: () => stackPanels(withPlacements(scene), moving, over.entry.panel.id, over.index)
-      };
+    if (stored.floating && !stored.pen) {
+      return panelLanding(drag, stored, moving);
     }
+
     const at = viewFraction({ x: frame.rect.left + delta.x, y: frame.rect.top + delta.y }, view, panel.at);
     const anchor = panel.owner && entries.find((e) => e.frame.tiles.has(panel.owner!))?.frame.tiles.get(panel.owner);
     const next = anchor
@@ -123,17 +136,8 @@ export function landing(drag: Gesture) {
           )
         }
       : { ...stored, at };
-    const local = localLanding(scene, next, []);
-
-    return stored.floating && !stored.pen
-      ? {
-          ...local,
-          commit: () =>
-            drag.tab === undefined
-              ? movePanels(withPlacements(scene), moving, at)
-              : takeOut(withPlacements(scene), drag.tab, at)
-        }
-      : local;
+    // The panel itself shows where it goes.
+    return { ...localLanding(scene, next, []), slots: [] };
   }
 
   if (drag.type === 'resize') {
@@ -174,6 +178,17 @@ export function landing(drag: Gesture) {
         }
       }
 
+      if (stored.attached) {
+        // The edge away from the drag stays, also where that is not the one the panel was attached by.
+        const { rect } = entry.frame;
+        const size = container(local, pitch, view, scene.editing, entries).frame.rect;
+        const corner = {
+          left: rect.left + (dirX === -1 ? rect.width - size.width : 0),
+          top: rect.top + (dirY === -1 ? rect.height - size.height : 0)
+        };
+        return localLanding(scene, restingAt(scene, local, { ...size, ...corner }), [part.id]);
+      }
+
       return localLanding(scene, local, [part.id]);
     }
 
@@ -194,9 +209,12 @@ export function landing(drag: Gesture) {
   const origin = { x: point.x - drag.grab.x, y: point.y - drag.grab.y };
 
   if (drag.floating) {
-    const at = viewFraction({ x: origin.x - panelPadding, y: origin.y - panelPadding }, view, { x: 0, y: 0 });
+    const plate: Panel = { id: drag.panelId, floating: true, at: { x: 0, y: 0 }, parts: drag.parts };
+    const { rect } = container(plate, pitch, view, scene.editing, entries).frame;
+    const by = { x: origin.x - panelPadding - rect.left, y: origin.y - panelPadding - rect.top };
+    const { move } = restingMove([rect], by, obstaclesAround(scene, [plate.id]), view);
 
-    return localLanding(scene, { id: drag.panelId, floating: true, at, parts: drag.parts }, [], drag.panels);
+    return localLanding(scene, restingAt(scene, plate, movedRect(rect, move)), [], drag.panels);
   }
 
   const ids = new Set(drag.parts.map((p) => p.id));
@@ -248,17 +266,80 @@ export function landing(drag: Gesture) {
 }
 
 /**
+ * Where floating panel `stored`, or the panels `moving` of its stack, comes to rest among the others: as tabs with those
+ * whose header it is over, else flush to what it is near, or beside what it lies over; see `restingMove`. `move` is how far
+ * it shows from where it lay, which is where the pointer has it unless it snapped to an edge. What is attached to it goes
+ * along.
+ */
+function panelLanding(drag: Extract<Gesture, { type: 'panel' }>, stored: Panel, moving: readonly string[]): Landing {
+  const { point, start, scene, entry, tab } = drag;
+  const { board, entries, view } = scene;
+  const { rect } = entry.frame;
+  const delta = { x: point.x - start.x, y: point.y - start.y };
+  const along = draggedPanels(drag);
+  const over = stackUnder(drag, along);
+
+  if (over) {
+    return {
+      slots: [over.entry.frame.grip!],
+      panelId: stored.id,
+      move: delta,
+      commit: () => stackPanels(withPlacements(scene), moving, over.entry.panel.id, over.index)
+    };
+  }
+
+  const rects = [rect, ...entries.filter(({ panel }) => panel.id !== entry.panel.id && along.has(panel.id)).map(({ frame }) => frame.rect)];
+  const rest = restingMove(rects, delta, obstaclesAround(scene, [...along]), view);
+  const lands = movedRect(rect, rest.move);
+
+  return {
+    slots: [],
+    ...(rest.over && { rest: lands }),
+    panelId: stored.id,
+    move: rest.over ? delta : rest.move,
+    commit: () => {
+      const { at, attached } = restingAt(scene, stored, lands, along);
+      return tab === undefined
+        ? movePanels(withPlacements(scene), moving, at, attached)
+        : takeOut(withPlacements(scene), tab, at, attached);
+    }
+  };
+}
+
+/** The panels a drag moves: a folder or a tab alone, or a whole stack with everything attached to it. */
+export function draggedPanels({ entry, tab, scene }: Extract<Gesture, { type: 'panel' }>): ReadonlySet<string> {
+  const { board } = scene;
+  const stored = board.panels.find(({ id }) => id === entry.panel.id);
+  return tab !== undefined || !stored?.floating ? new Set([entry.panel.id]) : withAttached(board, stackOf(board, stored).map(({ id }) => id));
+}
+
+/** `panel` left at `rect`: its place, and what it is attached to there, which is none of the panels `along` with it. */
+function restingAt(scene: Scene, panel: Panel, rect: Rect, along: ReadonlySet<string> = withAttached(scene.board, [panel.id])): Panel {
+  const { entries, pitch, view } = scene;
+  return placedAt(
+    panel,
+    viewFraction({ x: rect.left, y: rect.top }, view, panel.at),
+    attachmentOf(rect, surroundings(entries, along, pitch, view))
+  );
+}
+
+function obstaclesAround({ entries, pitch, view }: Scene, ids: readonly string[]) {
+  const { tiles, panels } = surroundings(entries, new Set(ids), pitch, view);
+  return obstacles([...tiles, ...panels]);
+}
+
+/**
  * The stack whose header the pointer carries panels `moving` over, and before which of its other tabs they would lie.
  * A tab over the header it was taken from changes its place there.
  */
-function stackUnder({ scene, point }: Gesture, moving: readonly string[]) {
+function stackUnder({ scene, point }: Gesture, moving: ReadonlySet<string>) {
   const entry = scene.entries.findLast(
     ({ panel, tabs = [panel], frame, called }) =>
       panel.floating &&
       !panel.pen &&
       !called &&
       frame.grip &&
-      tabs.some(({ id }) => !moving.includes(id)) &&
+      tabs.some(({ id }) => !moving.has(id)) &&
       distanceTo(point, frame.grip) <= stackReach
   );
 
@@ -281,31 +362,71 @@ export function tabWidth(width: number, count: number) {
   return Math.min(110, Math.max(1, width - closeWidth) / count);
 }
 
-/** The board while a panel is stretched, with the edges away from the drag where they were. */
-export function sizedBoard(drag: Extract<Gesture, { type: 'size' }>): Board {
-  const { entry, dirX, dirY, start, point, scene } = drag;
-  const { pitch, view, board } = scene;
+/** The whole cells a panel or a wall's tiles are asked to be stretched by, across the screen and down it. */
+export function sizeSteps({ point, start, scene }: Gesture): Span {
+  return { columns: Math.round((point.x - start.x) / scene.pitch), rows: Math.round((point.y - start.y) / scene.pitch) };
+}
+
+/** The board while a panel or a wall's tiles are stretched, with the edges away from the drag where they were. */
+export function sizedBoard(drag: Extract<Gesture, { type: 'size' | 'wall' }>): Board {
+  const { scene } = drag;
+  const { pitch, view, board, entries } = scene;
+  const steps = sizeSteps(drag);
+
+  if (drag.type === 'wall') {
+    const { edge } = drag;
+    const { wall } = edge.run;
+    const by = edge.seam !== undefined ? steps.rows : { left: steps.columns, right: -steps.columns, top: steps.rows, bottom: -steps.rows }[wall];
+    return by === 0
+      ? board
+      : movedEdge(withPlacements(scene), { entries, pitch, view, grows: partGrows, stretch: partStretch }, edge, by);
+  }
+
+  const { entry, dirX, dirY } = drag;
   const { rect } = entry.frame;
   const { parts } = entry.panel;
   const before = partsBounds(parts);
-  const fit = (room: number) => Math.floor((room - 2 * panelPadding + cellGap) / pitch);
-  const most = {
-    columns: fit(dirX < 0 ? rect.left + rect.width : view.width - rect.left),
-    rows: fit(view.height - rect.top - handleHeight(entry.panel))
+  const stack = stackOf(board, board.panels.find(({ id }) => id === entry.panel.id) ?? entry.panel).map(({ id }) => id);
+  const along = withAttached(board, stack);
+  const taken = obstaclesAround(scene, [...along]);
+  const sizedBy = (by: Span) => {
+    const sized = fromOrigin(resizeParts(parts, by, partGrows));
+    const { columns, rows } = partsBounds(sized);
+    const width = rect.width + (columns - before.columns) * pitch;
+    return {
+      parts: sized,
+      rect: { ...rect, left: rect.left - (dirX < 0 ? width - rect.width : 0), width, height: rect.height + (rows - before.rows) * pitch }
+    };
   };
-  const by = (axis: keyof Span, moved: number) =>
-    Math.min(Math.round(moved / pitch), Math.max(0, most[axis] - before[axis]));
-  const sized = fromOrigin(
-    resizeParts(parts, { columns: by('columns', (point.x - start.x) * dirX), rows: by('rows', (point.y - start.y) * dirY) }, partGrows)
-  );
-  const left = rect.left - (dirX < 0 ? (partsBounds(sized).columns - before.columns) * pitch : 0);
-  const at = viewFraction({ x: left, y: rect.top }, view, entry.panel.at);
-  const ids = new Set(stackOf(board, board.panels.find(({ id }) => id === entry.panel.id) ?? entry.panel).map(({ id }) => id));
+  /** It grows up to the edges of the screen and what lies beside it, but for what is attached to it, which goes along. */
+  const fits = (by: Span) => {
+    const { rect, parts } = sizedBy(by);
+    return (
+      rect.left >= -0.5 &&
+      rect.left + rect.width <= view.width + 0.5 &&
+      rect.top + rect.height <= view.height + 0.5 &&
+      parts.every(({ span }) => span.columns <= maxSpan && span.rows <= maxSpan) &&
+      !taken.some((other) => meets(rect, other))
+    );
+  };
+  const by = { columns: 0, rows: 0 };
 
+  for (const [axis, wanted] of [['columns', steps.columns * dirX], ['rows', steps.rows * dirY]] as const) {
+    by[axis] = wanted;
+
+    while (by[axis] > 0 && !fits(by)) {
+      by[axis]--;
+    }
+  }
+
+  const sized = sizedBy(by);
+  const { at, attached } = restingAt(scene, entry.panel, sized.rect, along);
   return {
     ...board,
     panels: board.panels.map((panel) =>
-      ids.has(panel.id) ? { ...panel, at, ...(panel.id === entry.panel.id && { parts: sized }) } : panel
+      stack.includes(panel.id)
+        ? { ...placedAt(panel, at, attached), ...(panel.id === entry.panel.id && { parts: sized.parts }) }
+        : panel
     )
   };
 }
@@ -316,7 +437,10 @@ function withPlacements(scene: Scene) {
 }
 
 function localLanding(scene: Scene, panel: Panel, ids: string[], extra: Panel[] = []) {
-  const { frame } = container(panel, scene.pitch, scene.view, scene.editing, scene.entries);
+  // A panel that keeps its stored place changes where it is shown, which something it is attached to may decide.
+  const shown = scene.entries.find((entry) => entry.panel.id === panel.id && entry.panel.at === panel.at)?.frame.rect;
+  const at = shown ? viewFraction({ x: shown.left, y: shown.top }, scene.view, panel.at) : panel.at;
+  const { frame } = container({ ...panel, at }, scene.pitch, scene.view, scene.editing, scene.entries);
 
   return {
     slots: ids.length

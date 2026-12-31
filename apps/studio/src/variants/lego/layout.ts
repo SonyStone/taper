@@ -482,7 +482,7 @@ export function capacity(length: number, pitch: number) {
 }
 
 /** Tight axis-aligned bounding rectangle enclosing a non-empty list of rectangles. */
-export function boundsOf(rects: Rect[]): Rect {
+export function boundsOf(rects: readonly Rect[]): Rect {
   const left = Math.min(...rects.map((r) => r.left));
   const top = Math.min(...rects.map((r) => r.top));
 

@@ -13,6 +13,7 @@ import {
   partsBounds,
   pruneOwned,
   viewFraction,
+  type Board,
   type Panel,
   type Point,
   type Span
@@ -21,10 +22,12 @@ import { useGrid } from '../grid';
 import { nameKit } from '../kitNames';
 import { kitOf, unpackKit, type createKits, type Kit } from '../kits';
 import { boundsOf, safeArea } from '../layout';
-import { closePanel, keepFolder, keptPanel, showTab, stackOf, tabShown } from '../panelStacks';
-import { currentKind, kindLabel, panelTitle, partDefaultSpan, partDefinition, partLooks, partStretch } from '../parts';
+import { leftInPlace } from '../panelPlaces';
+import { closePanel, keepFolder, keptPanel, showTab, stackOf, tabShown, withoutTab } from '../panelStacks';
+import { currentKind, kindLabel, panelTitle, partDefaultSpan, partDefinition, partGrows, partLooks, partStretch } from '../parts';
 import type { CatalogTarget } from '../PartsTray';
 import { withoutPenMenu } from '../penMenu';
+import { wallEdges, type WallEdge } from '../wallRuns';
 import { container, openChain, visiblePanels, type VisiblePanelEntry } from '../windows';
 import type { BoardStore, WorkspaceControls } from '../workspaces';
 import {
@@ -39,10 +42,12 @@ import {
   resizeHandle
 } from './boardGeometry';
 import {
+  draggedPanels,
   grabBlock,
   landing,
   selectedBlock,
   sizedBoard,
+  sizeSteps,
   tabWidth,
   tapDistance,
   without,
@@ -59,7 +64,8 @@ export type BoardInteractionOptions = {
   workspaces: () => WorkspaceControls | undefined;
   kits: ReturnType<typeof createKits>;
   session: {
-    host: Pick<PaintSession['host'], 'size'>;
+    /** A finger beside the edge of the tiles at a wall takes that edge, where it lies on the `canvas`. */
+    host: Pick<PaintSession['host'], 'size'> & Partial<Pick<PaintSession['host'], 'canvas'>>;
     tools: Pick<PaintSession['tools'], 'library' | 'current'>;
   };
 
@@ -98,22 +104,48 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
   }
 
   const [drag, setDrag] = createSignal<Gesture>();
-  /** The board as it is, or while a panel is stretched, as it becomes. */
+  /** Where the board lay on the page as the drag began, so that no move of the pointer measures the page. */
+  let corner: Point = { x: 0, y: 0 };
+  /** What stretches a panel or the tiles at a wall, which changes only from one cell to the next. */
+  const sizing = createMemo(
+    () => {
+      const d = drag();
+      return (d?.type === 'size' || d?.type === 'wall') && d.carried ? d : undefined;
+    },
+    {
+      equals: (a, b) => {
+        const [before, after] = [a && sizeSteps(a), b && sizeSteps(b)];
+        return a?.scene === b?.scene && before?.columns === after?.columns && before?.rows === after?.rows;
+      }
+    }
+  );
+  /** The board as it is, or while something is stretched, as it becomes. */
   const shown = createMemo(() => {
-    const d = drag();
-    return d?.type === 'size' && d.carried ? sizedBoard(d) : options.board.board();
+    const d = sizing();
+    return d ? sizedBoard(d) : options.board.board();
   });
-  const visible = createMemo(() =>
+  const show = (board: Board) =>
     visiblePanels(
       grid.pitch(),
-      shown(),
+      board,
       options.openPanel(),
       options.editing(),
       options.session.host.size(),
       partStretch,
       options.penMenu?.()
-    )
+    );
+  /** The panels as they are while a tab is dragged out: the others of its stack, and the panel it makes by itself. */
+  const apart = createMemo(
+    () => {
+      const d = drag();
+      return d?.type === 'panel' && d.tab !== undefined && d.carried ? d : undefined;
+    },
+    { equals: (a, b) => a?.scene === b?.scene }
   );
+  const visible = createMemo(() => {
+    const d = apart();
+    return d ? [...d.scene.entries, d.entry] : show(shown());
+  });
   const chain = createMemo(() => openChain(shown(), options.openPanel()));
   /** The buttons whose panels are out: the open folder's, and those of the panels kept over the drawing. */
   const opened = createMemo(
@@ -172,13 +204,51 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
     return d?.type === 'part' ? d : undefined;
   });
   const isCarried = (id: string) => !!lifted()?.parts.some((p) => p.id === id);
-  const isPanelCarried = (id: string) => {
-    const d = previewDrag();
-    return (d?.type === 'panel' && d.entry.panel.id === id) || ((d?.type === 'panel' || d?.type === 'size') && d.folder === id);
+  /** The folder whose place the panel taken out of it has while it is stretched. */
+  const isPanelReplaced = (id: string) => {
+    const d = sizing();
+    return d?.type === 'size' && d.folder === id;
   };
-  const slots = createMemo(() => {
+  const proposal = createMemo(() => {
     const d = previewDrag();
-    return d && !isPointOverDiscard(d.point, d) ? landing(d)?.slots : undefined;
+    return d && d.type !== 'size' && d.type !== 'wall' && !isPointOverDiscard(d.point, d) ? landing(d) : undefined;
+  });
+  const slots = () => proposal()?.slots;
+  const rest = () => proposal()?.rest;
+  /** The panels a drag carries, which move as they are, and whether letting go puts them away. */
+  const carriedPanels = createMemo(
+    () => {
+      const d = previewDrag();
+      return d?.type === 'panel' ? { ids: new Set([...draggedPanels(d), ...(d.folder === undefined ? [] : [d.folder])]), scene: d.scene } : undefined;
+    },
+    { equals: (a, b) => a?.scene === b?.scene }
+  );
+  const carriedBy = createMemo(() => {
+    const d = previewDrag();
+    if (d?.type !== 'panel') {
+      return undefined;
+    }
+
+    return proposal()?.move ?? { x: d.point.x - d.start.x, y: d.point.y - d.start.y };
+  });
+  /** How far panel `id` shows from its place while it is dragged. */
+  const panelMove = (id: string) => (carriedPanels()?.ids.has(id) ? carriedBy() : undefined);
+  /** What the tiles at the walls are resized by. */
+  const edges = createMemo((): WallEdge[] =>
+    options.editing() || options.session.host.size().width === 0
+      ? []
+      : wallEdges({
+          entries: visible(),
+          pitch: grid.pitch(),
+          view: options.session.host.size(),
+          grows: partGrows,
+          stretch: partStretch
+        })
+  );
+  /** The edge being dragged, which keeps its mark also where the pointer has left it. */
+  const heldEdge = createMemo(() => {
+    const d = drag();
+    return d?.type === 'wall' ? d.edge.id : undefined;
   });
   const [flashKit, setFlashKit] = createSignal<string>();
   let clearFlash = () => {};
@@ -263,15 +333,25 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
     return { x: e.clientX - v.left, y: e.clientY - v.top };
   }
 
+  /** Puts `next` on the board. A panel attached to something that is gone from it stays where `entries` show it. */
+  function commit(next: Board, entries = visible()) {
+    if (next !== options.board.latest()) {
+      options.board.set(leftInPlace(next, entries, view()));
+    }
+  }
+
   function begin(e: PointerEvent, gesture: Gesture) {
     if (drag() || e.button !== 0) {
       return;
     }
     e.preventDefault();
+    corner = { x: e.clientX - gesture.start.x, y: e.clientY - gesture.start.y };
     setDrag(gesture);
 
-    if (e.isTrusted && options.editing()) {
-      surface()?.setPointerCapture(e.pointerId);
+    if (e.isTrusted) {
+      // The grip or tab a panel is held by may be drawn anew while it is dragged, but the board stays.
+      const holder = options.editing() ? surface() : gesture.type === 'part' || gesture.type === 'bar' ? undefined : layer();
+      holder?.setPointerCapture(e.pointerId);
     }
 
     if (gesture.type === 'select') {
@@ -350,7 +430,7 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
       return;
     }
 
-    const point = local(e);
+    const point = { x: e.clientX - corner.x, y: e.clientY - corner.y };
     const carried = d.carried || Math.hypot(point.x - d.start.x, point.y - d.start.y) >= tapDistance;
 
     if (carried) {
@@ -363,7 +443,7 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
     }
 
     const highlighted = d.type === 'select' && d.carried ? selection() : undefined;
-    const overDiscard = carried && d.type !== 'resize' && d.type !== 'size' && isPointOverDiscard(point, d);
+    const overDiscard = carried && isPointOverDiscard(point, d);
     cancel();
 
     if (d.type === 'select') {
@@ -398,7 +478,7 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
       } else if (d.type === 'part' && d.spawnAt) {
         drop({ ...d, point: { x: d.spawnAt.x - view().left, y: d.spawnAt.y - view().top } });
       } else if (d.type === 'panel' && d.tab !== undefined) {
-        options.board.set(showTab(d.scene.board, d.tab));
+        commit(showTab(options.board.latest(), d.tab));
       }
 
       return;
@@ -414,7 +494,8 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
         const { board } = d.scene;
         const { panel } = d.entry;
         const gone = new Set(d.tab === undefined ? stackOf(board, panel).map(({ id }) => id) : [d.tab]);
-        options.board.set(pruneOwned({ ...board, panels: board.panels.filter((p) => !gone.has(p.id)) }));
+        const { panels } = d.tab === undefined ? board : withoutTab(board, d.tab);
+        commit(pruneOwned({ ...board, panels: panels.filter((p) => !gone.has(p.id)) }), d.scene.entries);
         setSelected(new Set<string>());
       } else if (d.type === 'part' && !d.fromBox) {
         putAwayParts(new Set(d.parts.map((p) => p.id)));
@@ -437,7 +518,7 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
     if (!result) {
       return false;
     }
-    options.board.set(result.commit());
+    commit(result.commit(), d.scene.entries);
 
     // The folder stays over the drawing now, so its button and the pen menu it came from are done.
     if ((d.type === 'panel' || d.type === 'size') && d.folder !== undefined) {
@@ -460,13 +541,33 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
     return true;
   }
 
-  // Outside edit mode the original grip, tray or studio owns pointer capture.
+  // Outside edit mode the layer holds the pointer of a panel, and the tray or studio that of a part.
   createEventListener(
     window,
-    ['pointermove', 'pointerup', 'pointercancel'],
+    ['pointermove', 'pointerup', 'pointercancel', 'lostpointercapture'],
     (e) => {
-      if (!options.editing()) {
+      if (!options.editing() && (e.type !== 'lostpointercapture' || e.target === layer())) {
         follow(e);
+      }
+    },
+    { capture: true }
+  );
+  // The edge of the tiles at a wall is thin, so that strokes begin right beside it. A finger is not as exact as a pen: one
+  // that comes down on the drawing next to the edge takes it.
+  createEventListener(
+    window,
+    'pointerdown',
+    (e) => {
+      if (e.pointerType !== 'touch' || drag() || !edges().length || e.target !== options.session.host.canvas?.()) {
+        return;
+      }
+
+      const point = local(e);
+      const edge = edges().find(({ seam, rect }) => seam === undefined && distanceTo(point, rect) <= fingerReach);
+
+      if (edge) {
+        e.stopPropagation();
+        startWallSize(e, edge);
       }
     },
     { capture: true }
@@ -551,15 +652,28 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
   function startPanelDrag(e: PointerEvent, entry: VisiblePanelEntry, tab?: string) {
     const base = start(e);
     const kept = keptFrom(base.scene, entry);
-    const member = tab === undefined ? undefined : base.scene.board.panels.find(({ id }) => id === tab);
+    const { board } = base.scene;
+    const member = tab === undefined ? undefined : board.panels.find(({ id }) => id === tab);
 
     if (kept) {
       begin(e, { ...base, ...kept, type: 'panel' });
     } else if (member && entry.tabs) {
       const { stack: _, front: __, ...alone } = member;
+      const { rect } = entry.frame;
       // It keeps its header, as it would by itself with a name.
-      const panel = { ...alone, title: panelTitle(base.scene.board, member, options.session.tools.library.presets()) };
-      begin(e, { ...base, type: 'panel', entry: container(panel, grid.pitch(), view(), options.editing(), []), tab });
+      const panel = {
+        ...alone,
+        at: viewFraction({ x: rect.left, y: rect.top }, base.scene.view, member.at),
+        title: panelTitle(board, member, options.session.tools.library.presets())
+      };
+      begin(e, {
+        ...base,
+        // The others of the stack stay, which it may be put back among.
+        scene: { ...base.scene, entries: show(withoutTab(board, tab!)) },
+        type: 'panel',
+        entry: container(panel, grid.pitch(), base.scene.view, options.editing(), []),
+        tab
+      });
     } else {
       begin(e, { ...base, type: 'panel', entry });
     }
@@ -568,6 +682,10 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
   function startPanelSize(e: PointerEvent, entry: VisiblePanelEntry, dirX: -1 | 0 | 1, dirY: 0 | 1) {
     const base = start(e);
     begin(e, { ...base, entry, ...keptFrom(base.scene, entry), type: 'size', dirX, dirY });
+  }
+
+  function startWallSize(e: PointerEvent, edge: WallEdge) {
+    begin(e, { ...start(e), type: 'wall', edge });
   }
 
   /** Folder `entry` out over the drawing where it lies, on the board of a scene of its own. */
@@ -591,7 +709,7 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
   /** Closes a floating panel, or a folder back to what it was opened from. */
   function close(panel: Panel) {
     if (panel.owner === undefined) {
-      options.board.set(closePanel(options.board.latest(), panel.id));
+      commit(closePanel(options.board.latest(), panel.id));
     } else {
       togglePanel(panel.owner);
     }
@@ -603,7 +721,7 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
     // The button of a panel that is out already closes it, or brings its tab in front.
     if (kept) {
       const board = options.board.latest();
-      options.board.set(tabShown(shown(), kept) ? closePanel(board, kept.id) : showTab(board, kept.id));
+      commit(tabShown(shown(), kept) ? closePanel(board, kept.id) : showTab(board, kept.id));
       return;
     }
 
@@ -648,7 +766,7 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
 
   function putAwayParts(ids: Set<string>) {
     const next = pruneOwned(without(scene(), ids));
-    options.board.set(next);
+    commit(next);
     setSelected(new Set([...selected()].filter((id) => findPart(next, id))));
     const owner = options.openPanel();
 
@@ -767,6 +885,7 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
     previewDrag,
     lifted,
     slots,
+    rest,
     band,
     editBarPos,
     editBarSize,
@@ -774,7 +893,10 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
     flashKit,
     hinted,
     isCarried,
-    isPanelCarried,
+    isPanelReplaced,
+    panelMove,
+    edges,
+    heldEdge,
     isPointOverDiscard,
     canChooseLooks,
     togglePanel,
@@ -802,7 +924,8 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
     dragEditBar: (e: PointerEvent) => begin(e, { ...start(e), type: 'bar', origin: editBarPos() }),
     startPanelDrag,
     startPanelSize,
-    showTab: (id: string) => options.board.set(showTab(options.board.latest(), id)),
+    showTab: (id: string) => commit(showTab(options.board.latest(), id)),
+    startWallSize,
     closePanel: close,
     panelTitle: (panel: Panel) => panelTitle(shown(), panel, options.session.tools.library.presets()),
     startNewPart: (e: PointerEvent, kind: string, at?: Point) => lift(e, cargo(kind), at),
@@ -857,6 +980,9 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
 
 /** How far from the pen menu, in CSS pixels, the pen has left it: past a slip over its edge. */
 const leaveDistance = 40;
+
+/** How far beside the edge of the tiles at a wall, in CSS pixels, a finger still takes it. */
+const fingerReach = 10;
 
 /** Whether the edit mode's hint was learned on this device. */
 const editHintSeen = textSetting(

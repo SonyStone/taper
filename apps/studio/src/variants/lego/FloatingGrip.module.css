@@ -13,6 +13,9 @@
   position: absolute;
   inset: -14px 0 0;
 }
+.grip[data-under]::before {
+  top: 0;
+}
 .grip:active {
   cursor: grabbing;
 }

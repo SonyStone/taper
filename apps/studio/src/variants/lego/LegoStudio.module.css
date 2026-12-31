@@ -288,6 +288,59 @@
   visibility: hidden;
 }
 
+/* The board holds the pointer of a drag, so the pointer is the board's own wherever it goes. */
+.board[data-dragging='move'] {
+  cursor: grabbing;
+}
+.board[data-dragging='x'] {
+  cursor: ew-resize;
+}
+.board[data-dragging='y'] {
+  cursor: ns-resize;
+}
+.board[data-dragging='nwse'] {
+  cursor: nwse-resize;
+}
+.board[data-dragging='nesw'] {
+  cursor: nesw-resize;
+}
+
+/* The rim of the tiles at a wall, which holds nothing, and a little of the drawing: it resizes them. */
+.wallEdge {
+  position: absolute;
+  z-index: 1;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: ew-resize;
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0 4px;
+    background: var(--lego-accent);
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  &[data-axis='y'] {
+    cursor: ns-resize;
+  }
+
+  &[data-axis='y']::after {
+    inset: 4px 0;
+  }
+
+  &[data-held]::after {
+    opacity: 1;
+  }
+
+  @media (hover: hover) {
+    &:hover::after {
+      opacity: 1;
+    }
+  }
+}
+
 .part[data-lifted] {
   opacity: 0.42;
 }
@@ -300,6 +353,16 @@
     0 0 0 2px #2584ff,
     0 0 0 3px rgb(255 255 255 / 75%);
   background: rgb(37 132 255 / 12%);
+}
+/* Where a dragged panel comes to rest, under it. */
+.resting {
+  position: absolute;
+  z-index: 7;
+  pointer-events: none;
+  border-radius: var(--lego-r-plate);
+  box-shadow: inset 0 0 0 1.5px var(--lego-accent);
+  background: var(--lego-accent-soft);
+  opacity: 0.8;
 }
 /* The lifted part following the pointer. */
 .ghost {
@@ -2266,6 +2329,20 @@ a.editButton {
 .panel[data-floating] {
   z-index: 2;
   box-shadow: none;
+}
+
+/* A dragged panel is itself, over everything else on the board. */
+.panel[data-moving] {
+  z-index: 8;
+  will-change: transform;
+}
+/* Over a plate of its own colour it would seem to be a part of that. */
+.panel[data-over] {
+  border-radius: var(--lego-r-plate);
+  box-shadow: 0 0 0 1px var(--lego-plate-line);
+}
+.panel[data-leaving] {
+  opacity: 0.45;
 }
 
 .valueState {

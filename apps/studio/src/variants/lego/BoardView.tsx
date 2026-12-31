@@ -5,10 +5,12 @@ import type { PaintSession } from '../../features/session';
 import { findPart, ownedPanel, partData, type Point, type Rect, type Span } from './board';
 import { DiscardCapsule, LayoutEditorBar } from './boardView/BoardEditChrome';
 import { insideRect, rectStyle, resizeAxis } from './boardView/boardGeometry';
+import type { Gesture } from './boardView/boardInteraction';
 import { BoardPanel } from './boardView/BoardPanel';
 import { createBoardInteraction } from './boardView/createBoardInteraction';
 import { DragGhost } from './boardView/DragGhost';
 import { Plate } from './boardView/Plate';
+import { WallEdges } from './boardView/WallEdges';
 import { registerSemanticNode, semanticBoardId, semanticOverlayId } from './debug/semanticTree';
 import type { FileCommandSet } from './FileMenu';
 import { FaceBoardContext } from './GpuFace';
@@ -19,6 +21,7 @@ import type { Popup } from './parts/definition';
 import { PartsTray, type CatalogTarget, type MenuSessionSections } from './PartsTray';
 import { RegionBoundary } from './RegionBoundary';
 import { SpawnMenu, spawnMenuRect } from './SpawnMenu';
+import { upright } from './wallRuns';
 import type { BoardStore, WorkspaceControls } from './workspaces';
 
 type BoardOperatorResult = ReturnType<PaintSession['commands']['operators']['dispatch']> | void;
@@ -30,7 +33,7 @@ export function BoardView(props: {
   workspaces?: WorkspaceControls;
   kits: ReturnType<typeof createKits>;
   session: {
-    host: Pick<PaintSession['host'], 'size'> & Partial<Pick<PaintSession['host'], 'developer'>>;
+    host: Pick<PaintSession['host'], 'size'> & Partial<Pick<PaintSession['host'], 'developer' | 'canvas'>>;
     tools: Pick<PaintSession['tools'], 'library' | 'current'>;
     /** Without them, parts that choose a tool only do so for good. */
     commands?: Pick<PaintSession['commands'], 'borrowTool'>;
@@ -80,7 +83,7 @@ export function BoardView(props: {
   // GPU faces lay out from anchor rects; moving panels, drag previews and the Edit bar change no anchor size.
   const faceBoard = useContext(FaceBoardContext);
   createEffect(
-    () => [interaction.visible(), interaction.selection()],
+    () => [interaction.visible(), interaction.selection(), interaction.previewDrag()?.type],
     () => {
       faceBoard?.invalidate();
     }
@@ -185,12 +188,12 @@ export function BoardView(props: {
 
     return { x: view.left - overlay.x, y: view.top - overlay.y };
   });
-  const ghost = createMemo(() => {
+  const carried = createMemo(() => {
     const d = interaction.previewDrag();
     return d?.type === 'panel' || d?.type === 'part' ? d : undefined;
   });
   const discardDrag = () => {
-    const d = ghost();
+    const d = carried();
     return d?.type === 'part' || (d?.type === 'panel' && props.editing && d.entry.panel.floating && !d.entry.panel.pen) ? d : undefined;
   };
   return (
@@ -210,6 +213,7 @@ export function BoardView(props: {
         data-view={measured() ? undefined : 'unmeasured'}
         data-editing={props.editing ? '' : undefined}
         data-carrying={interaction.lifted()?.carried ? '' : undefined}
+        data-dragging={dragCursor(interaction.previewDrag())}
       >
         <Plate
           entries={normal()}
@@ -217,13 +221,17 @@ export function BoardView(props: {
           live={!props.editing}
           isCarried={interaction.isCarried}
         />
+        <WallEdges edges={interaction.edges()} held={interaction.heldEdge()} onSize={interaction.startWallSize} />
         <For each={interaction.visible()} keyed={(entry) => entry.panel.id}>
           {(entry) => (
             <BoardPanel
               entry={entry()}
               editing={props.editing}
               view={interaction.view()}
-              lifted={interaction.isPanelCarried(entry().panel.id)}
+              lifted={interaction.isPanelReplaced(entry().panel.id)}
+              move={interaction.panelMove(entry().panel.id)}
+              over={!!interaction.rest()}
+              leaving={!!discardDrag() && interaction.isPointOverDiscard(discardDrag()!.point)}
               isCarried={interaction.isCarried}
               selection={interaction.selection()}
               opened={interaction.opened()}
@@ -241,6 +249,9 @@ export function BoardView(props: {
             />
           )}
         </For>
+        <Show when={interaction.rest()}>
+          {(rect) => <div class={styles.resting} data-resting-place="" style={rectStyle(rect())} />}
+        </Show>
         <Show when={props.editing}>
           <div
             class={styles.editSurface}
@@ -285,7 +296,7 @@ export function BoardView(props: {
           />
         )}
       </For>
-      <Show when={props.editing && props.catalog === undefined && !ghost() && interaction.editBarPos()}>
+      <Show when={props.editing && props.catalog === undefined && !carried() && interaction.editBarPos()}>
         {(pos) => {
           let editBarElement: HTMLElement | undefined;
           if (paintDebugEnabled) {
@@ -404,11 +415,10 @@ export function BoardView(props: {
         }}
       </Show>
 
-      <Show when={ghost()}>
+      <Show when={interaction.lifted()}>
         {(current) => (
           <DragGhost
             drag={current()}
-            titleOf={interaction.panelTitle}
             offset={previewOffset()}
             overDiscard={interaction.isPointOverDiscard(current().point)}
           />
@@ -533,6 +543,20 @@ export type BoardDebugBridge = NonNullable<ReturnType<typeof createBoardInteract
   /** Opens the Look chooser popup for the single selected look-capable part, matching the layout bar's Look button. */
   openLooksPopup: () => boolean;
 };
+
+/** The pointer over the board while the layer holds it for a drag; see `LegoStudio.module.css`. */
+function dragCursor(drag: Gesture | undefined) {
+  switch (drag?.type) {
+    case 'panel':
+      return 'move';
+    case 'size':
+      return drag.dirY === 0 ? 'x' : resizeAxis({ dirX: drag.dirX, dirY: drag.dirY });
+    case 'wall':
+      return drag.edge.seam === undefined && upright(drag.edge.run.wall) ? 'x' : 'y';
+    default:
+      return undefined;
+  }
+}
 
 /** Fallback hit-box radius around `SpawnMenu`'s anchor when unlaid-out in jsdom. */
 const spawnRingFallbackRadius = 84;

@@ -122,6 +122,11 @@ export function createFaceBoard(session: {
         const bounds = anchor.getBoundingClientRect();
         // Previews outside the board follow their own stacking and clipping, even in shared-canvas mode.
         const board = current === 'gpu-overlay' ? anchor.closest<HTMLElement>(boardSelector) : null;
+        // A dragged panel moves without a new layout, so its faces are those of the page, which move with it.
+        if (board && anchor.closest('[data-moving]')) {
+          continue;
+        }
+
         const measured = board && (boards.get(board) ?? measureBoard(board));
         let area = viewport;
         let relative = bounds;
@@ -295,4 +300,4 @@ function isCovered(stack: ReturnType<typeof measureBoard>['stack'], anchor: HTML
 
 const boardSelector = `.${styles.board}`;
 const plateSelector = `.${styles.panel}`;
-const boardUnderlaySelector = `.${styles.bare}, .${styles.plateContour}, canvas[data-gpu-faces='overlay']`;
+const boardUnderlaySelector = `.${styles.bare}, .${styles.plateContour}, .${styles.wallEdge}, .${styles.resting}, canvas[data-gpu-faces='overlay']`;

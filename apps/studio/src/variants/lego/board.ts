@@ -69,6 +69,9 @@ export type Panel = {
   /** The tab of its stack that shows; without one the first does. */
   front?: true;
 
+  /** What this floating panel lies against and goes along with; without it, `at` alone says where it lies. */
+  attached?: Attachment;
+
   /** The pen menu, a floating plate only while the layout is edited; see `penMenu.ts`. */
   pen?: true;
 
@@ -87,6 +90,28 @@ export type Panel = {
    */
   [panelData]?: { record: unknown; repaired: readonly string[]; initial: Record<string, unknown> };
 };
+
+/**
+ * A floating panel flush to a side of something, at a distance along that side. Every panel of a stack has the same one.
+ * It decides where the panel is shown; `at` stays the place to fall back to while the host is not on the board. See
+ * `panelPlaces.ts`.
+ */
+export type Attachment = {
+  /**
+   * The host: a floating panel, or any tab of its stack; a tile of the board, which stands for the whole run of tiles
+   * along the wall it belongs to; or the screen.
+   */
+  to: { panel: string } | { tile: string } | { screen: true };
+
+  /** The side of the host the panel lies at. It lies inside the screen, and outside any other host. */
+  side: Side;
+
+  /** Cells from the start of that side, its top or left end, to the start of the panel; with `end`, between the ends. */
+  offset: number;
+  end?: true;
+};
+
+export type Side = 'left' | 'right' | 'top' | 'bottom';
 
 /** Storage metadata of a repaired panel, a symbol like `partData`. */
 export const panelData = Symbol('stored panel data');
@@ -304,6 +329,22 @@ export function frameAt(pitch: number, panel: Panel, origin: Point, editing = tr
   }
 
   return { origin, rect, tiles, regions, grip };
+}
+
+/** `frame` moved by `move`. */
+export function movedFrame(frame: PanelFrame, move: Point): PanelFrame {
+  const moved = (rect: Rect) => movedRect(rect, move);
+  return {
+    origin: { x: frame.origin.x + move.x, y: frame.origin.y + move.y },
+    rect: moved(frame.rect),
+    regions: frame.regions.map(moved),
+    tiles: new Map([...frame.tiles].map(([id, rect]) => [id, moved(rect)])),
+    ...(frame.grip && { grip: moved(frame.grip) })
+  };
+}
+
+export function movedRect(rect: Rect, { x, y }: Point): Rect {
+  return { ...rect, left: rect.left + x, top: rect.top + y };
 }
 
 /** Position a floating plate by its top left, or recover the cell origin for old stored records. */

@@ -446,7 +446,7 @@ describe('getUiState snapshot after real interactions', () => {
 
 describe('hitTest stacking order, modal stack, and DOM elementsFromPoint (Finding 5)', () => {
   it('prefers a floating panel (z-index 2) over a later regular panel at the same coordinates', async () => {
-    // Floating panel appears FIRST in board.panels; regular panel appears SECOND at the exact same spot.
+    // Floating panel appears FIRST in board.panels; the regular panel SECOND, which covers the screen, so that they overlap.
     // CSS `.panel[data-floating] { z-index: 2 }` paints the floating panel above the regular panel.
     storeCustomBoard({
       panels: [
@@ -459,7 +459,7 @@ describe('hitTest stacking order, modal stack, and DOM elementsFromPoint (Findin
         {
           id: 'regular-under',
           at: { x: 0.15, y: 0.2 },
-          parts: [{ id: 'reg-redo', kind: 'action:redo', cell: { column: 0, row: 0 }, span: { columns: 2, rows: 2 } }]
+          parts: [{ id: 'reg-redo', kind: 'action:redo', cell: { column: 0, row: 0 }, span: { columns: 36, rows: 36 } }]
         }
       ]
     });

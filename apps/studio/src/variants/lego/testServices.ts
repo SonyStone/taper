@@ -392,6 +392,7 @@ export function createTestServices() {
         quickShape: context.quickShape,
         layerPicker: { armed: off, find: async () => ok([]) },
         shapes: { chosen: () => [] },
+        chosenLayers: { ids: () => [] },
         colorPicker: { armed: off, sampleAt: async () => ok({ color: null }) },
         recentPresets: { recent: () => [] }
       },

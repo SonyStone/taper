@@ -19,7 +19,7 @@ export function toolControls(
   toolset: SessionTools, operators: Dispatcher
 ) {
   const {
-    uploads, mixer, brushAdjust, colorPicker, layerPicker, fill, gradient, shapes, select, trace, text, quickShape, recentPresets,
+    uploads, mixer, brushAdjust, colorPicker, layerPicker, fill, gradient, shapes, chosenLayers, select, trace, text, quickShape, recentPresets,
     canChangeBrush, selectionTool, paintsWithBrush, supportsSymmetry, masksWithBrush
   } = toolset;
 
@@ -49,7 +49,9 @@ export function toolControls(
     /** The shape tool; a shape's changes are kept by the session's commands. */
     shapes: sessionView(shapes, ...shapesView),
     /** The tool that takes hold of shapes and layers. */
-    select: sessionView(select, 'held', 'outline'),
+    select: sessionView(select, 'held', 'together', 'outline'),
+    /** The layers and folders chosen together, on the canvas or in a list; the command `layer.choose` changes them. */
+    chosenLayers: sessionView(chosenLayers, 'ids'),
     /** The brushes that strokes of a layer can have. */
     strokeBrushes: { choices: toolset.strokeBrushes.choices },
     lineArt: toolset.lineArt,

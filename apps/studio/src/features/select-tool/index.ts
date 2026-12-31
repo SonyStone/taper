@@ -2,3 +2,4 @@
 export * from './createSelectTool';
 export * from './layerBoundsEdit';
 export * from './SelectedLayer';
+export * from './layersInBoxEdit';

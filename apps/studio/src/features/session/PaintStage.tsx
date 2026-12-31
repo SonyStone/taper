@@ -213,8 +213,9 @@ export function StageOverlays(props: {
       <SelectedLayer tool={session.tools.select} draw={marks} />
       <Show when={placesShapes(session.tools.tool()) && !transform.active()}>
         <ShapeOverlay
-          // With the text tool a shape is there to be written on, and its handles would be in the way.
-          shape={text.view() || text.lineOffer() === 'write' || shapeModes.some((mode) => mode.holdsHandles()) ? undefined : shapes.framed()}
+          // With the text tool a shape is there to be written on, and its handles would be in the way. Those that are held
+          // together with layers are in the box around all of them.
+          shape={session.tools.select.together() || text.view() || text.lineOffer() === 'write' || shapeModes.some((mode) => mode.holdsHandles()) ? undefined : shapes.framed()}
           members={shapes.chosen()}
           box={shapes.box()}
           guides={shapes.guides()}

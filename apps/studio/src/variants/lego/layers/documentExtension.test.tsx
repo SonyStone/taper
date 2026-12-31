@@ -306,6 +306,7 @@ function mount(nodes: DocumentNode[], refining: Parameters<typeof createDocument
       previewAdjustment: preview,
       previewEffects,
       brushColor: () => [10, 20, 30],
+      chosen: { ids: () => [], choose: vi.fn() },
       shapes: { chosen: () => [], select: vi.fn(), order: vi.fn() },
       thumbnails: () => false,
       layerProperties: {

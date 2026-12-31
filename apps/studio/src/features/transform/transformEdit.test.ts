@@ -11,6 +11,7 @@ import {
   type SelectionMask
 } from '@taperpaint/core/selectionMask';
 import { TILE_BYTES, packTile, unpackTile, type TileData } from '@taperpaint/core/tilePixels';
+import type { VectorShape } from '@taperpaint/core/vectorShapes';
 import { expect, it, vi } from 'vitest';
 import { applyAffine, boxAffine, identity, invertAffine, multiplyAffine, type Affine } from '@taperpaint/core/resample/affine';
 import { fromAffine, rectToQuad } from '@taperpaint/core/resample/projective';
@@ -446,6 +447,24 @@ it('takes up whole layers without reading them, and puts all of them down in one
   await expect(run({ phase: 'begin', layers: ['none'] })).rejects.toThrow('was deleted');
 });
 
+it('moves some shapes of a layer along with whole layers, showing them on the way', async () => {
+  const stroke = (id: string, x: number) => ({ id, geometry: { kind: 'path', subpaths: [] }, matrix: [1, 0, 0, 1, x, 10] }) as unknown as VectorShape;
+  const shapes = [stroke('goes', 10), stroke('stays', 60)];
+  const vector: Layer = { id: 'strokes', name: 'Strokes', visible: true, opacity: 1, blend: 'normal', tiles: square(0, 0, 2, 2), shapes, strokes: true };
+  const nodes: Layer[] = [{ id: 'low', name: 'Low', visible: true, opacity: 1, blend: 'normal', tiles: square(0, 0, 2, 2) }, vector];
+  const { run, preview, carried, strokes } = setup(new Map(), emptySelection, {}, false, nodes);
+  await run({ phase: 'begin', layers: ['low'], shapes: { layerId: 'strokes', ids: ['goes'] } });
+  await run({ phase: 'update', interpolation: 'smooth', matrix: [1, 0, 5, 0, 1, 7, 0, 0, 1] });
+  const moved = [expect.objectContaining({ id: 'goes', matrix: [1, 0, 0, 1, 15, 17] }), shapes[1]];
+  expect(strokes.sketchStrokes).toHaveBeenLastCalledWith(vector, moved);
+  expect(preview.show).toHaveBeenLastCalledWith([{ layerId: 'strokes', key: '0,0', pixels: expect.anything() }]);
+  const { changes, content } = await run({ phase: 'end' });
+  expect([preview.clear, carried.clear].map((clear) => clear.mock.calls.length)).toEqual([1, 1]);
+  expect(strokes.placeStrokes).toHaveBeenCalledExactlyOnceWith(vector, moved, new Set(['goes']), [1, 0, 0, 1, 5, 7]);
+  expect(content).toEqual([{ layerId: 'strokes', shapes: moved }]);
+  expect(new Set(changes.map(({ layerId }) => layerId))).toEqual(new Set(['low', 'strokes']));
+});
+
 it('turns, scales and bends a linked mask as it does the pixels', async () => {
   const pixels = () => square(100, 100, 80, 80, [0, 0, 255, 255]);
   const turned: TransformCommand = { phase: 'update', interpolation: 'smooth', matrix: [0, -2, 600, 2, 0, -100, 0, 0, 1] };
@@ -556,13 +575,17 @@ function setup(
     clear: vi.fn(async () => {})
   };
   const readTile = vi.fn(async (pixels: TileData) => unpackTile(pixels));
+  const preview = { show: vi.fn(), showShapes: vi.fn(), clear: vi.fn() };
+  const painted = async (_: unknown, shapes: readonly VectorShape[]) => ({ shapes, tiles: new Map([['0,0', square(1, 1, 2, 2).get('0,0')]]) });
+  const strokes = { sketchLines: vi.fn(async () => undefined), sketchStrokes: vi.fn(painted), placeStrokes: vi.fn(painted) };
   const context: DocumentEditContext = {
+    ...strokes,
     allocateId: () => `copy-${++copies}`,
     nodes: nodes ?? [layer],
     stageTile: async (pixels) => pixels,
     // The runtime adds a stamped copy's layer before the next command.
     get layers() {
-      return [layer, ...Array.from({ length: copies }, (_, index) => ({ ...layer, id: `copy-${index + 1}` }))];
+      return [layer, ...(nodes ?? []).filter((node): node is Layer => node.kind !== 'group'), ...Array.from({ length: copies }, (_, index) => ({ ...layer, id: `copy-${index + 1}` }))];
     },
     active: layer,
     ...(maskTarget && layer.mask ? { mask: layer.mask } : {}),
@@ -575,9 +598,9 @@ function setup(
     carried,
     history: [],
     revision: 0,
-    preview: { show: () => {}, showShapes: () => {}, clear: () => {} }
+    preview
   };
-  return { tiles, floating, carried, readTile, run: (command: TransformCommand) => transformEdit.run(context, command) };
+  return { tiles, floating, carried, preview, strokes, readTile, run: (command: TransformCommand) => transformEdit.run(context, command) };
 }
 
 it('moves the selected part with the selection, fading across a feathered edge, and keeps the selection on cancel', async () => {

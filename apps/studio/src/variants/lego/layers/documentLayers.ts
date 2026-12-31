@@ -43,8 +43,8 @@ import {
  * `send` is the part's guarded command (`frame.command(layers.action)`), so previews never edit. Thumbnails are read
  * only while `thumbnails()` holds (never in a catalog preview); the view that shows them asks for them through
  * `wantThumbnails`; folders have none. Which folders the narrow strip has entered, which ones the wide tree has
- * collapsed (new folders show open) and which layers are selected belong to the view: a part makes one per mounted
- * view.
+ * collapsed (new folders show open) belong to the view: a part makes one per mounted view. Which layers are selected
+ * together is one choice of the whole editor, that the canvas moves them by as well (`chosen`).
  */
 export function createDocumentLayers(options: {
   layers: Pick<LegoServices['document'], 'state' | 'ready' | 'wantThumbnails' | 'thumbnail' | 'maskView'>;
@@ -56,6 +56,11 @@ export function createDocumentLayers(options: {
   previewAdjustment: (id: string, settings: AdjustmentSettings | undefined) => void;
   /** Shows a layer or folder with other effects meanwhile, likewise. */
   previewEffects: (id: string, effects: LayerEffect[] | undefined) => void;
+  /** The layers and folders selected together, and the command that chooses others or, with `toggles`, puts one to them or takes it from them. */
+  chosen: {
+    ids: () => readonly string[];
+    choose: (change: { ids: string[]; toggles?: boolean }) => void;
+  };
   /** The shape tool: what it has selected, and its commands, guarded by the part. */
   shapes: {
     chosen: () => readonly { id: string }[];
@@ -138,8 +143,7 @@ export function createDocumentLayers(options: {
     // A drag on the canvas makes the selected shapes anew in every frame.
     equals: (a, b) => a.size === b.size && [...a].every((id) => b.has(id))
   });
-  const [picked, setPicked] = createSignal<readonly string[]>([]);
-  const selectedIds = createMemo(() => picked().filter((id) => byId().has(id)));
+  const { chosen } = options;
 
   /** Whether `id` and every folder it is in are visible, as merging needs. */
   const shows = (id: string): boolean => {
@@ -250,18 +254,16 @@ export function createDocumentLayers(options: {
     },
     wantThumbnails: (cssSize) => document.wantThumbnails(cssSize),
     selection: {
-      ids: selectedIds,
-      toggle(id) {
-        setPicked(selectedIds().includes(id) ? selectedIds().filter((other) => other !== id) : [...selectedIds(), id]);
-      },
-      clear: () => setPicked([]),
+      ids: chosen.ids,
+      toggle: (id) => chosen.choose({ ids: [id], toggles: true }),
+      clear: () => chosen.choose({ ids: [] }),
       delete(ids) {
         if (leavesLayer(ids)) {
           ids.forEach(leaveEntered);
           send({ type: 'delete', ids: [...ids] });
         }
 
-        setPicked([]);
+        chosen.choose({ ids: [] });
       }
     },
     shapes: {
@@ -386,7 +388,7 @@ export function createDocumentLayers(options: {
           send({ type: 'group', ids: [...ids] });
         }
 
-        setPicked([]);
+        chosen.choose({ ids: [] });
       },
       ungroup(id) {
         if (find(id)?.kind === 'group') {

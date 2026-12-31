@@ -203,6 +203,8 @@ export function createLegoServices(
       layersAt: session.tools.layerPicker.find,
       /** The shapes selected on the canvas, bottom to top; none while a tool for something else is chosen. */
       chosenShapes: session.tools.shapes.chosen,
+      /** The layers and folders chosen together, in a list of them or on the canvas; `layer.choose` changes them. */
+      chosenLayers: session.tools.chosenLayers.ids,
       /** Small pictures of the drawing with a layer in other blend modes; see `PaintEngine.blendPictures`. */
       blendPictures: session.document.engine.blendPictures,
       /** Whether symmetry and frames can change: document commands are accepted. */
@@ -317,6 +319,7 @@ export type LegoSession = {
     quickShape: Pick<PaintSession['tools']['quickShape'], 'settings'>;
     layerPicker: Pick<PaintSession['tools']['layerPicker'], 'armed' | 'find'>;
     shapes: Pick<PaintSession['tools']['shapes'], 'chosen'>;
+    chosenLayers: { ids: () => readonly string[] };
     colorPicker: Pick<PaintSession['tools']['colorPicker'], 'armed' | 'sampleAt'>;
     recentPresets: Pick<PaintSession['tools']['recentPresets'], 'recent'>;
   };

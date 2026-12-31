@@ -454,6 +454,10 @@ export function documentLayersModel(services: LegoServices, frame: PartBinding) 
       return [r, g, b];
     },
     thumbnails: () => frame.mode !== 'preview',
+    chosen: {
+      ids: services.document.chosenLayers,
+      choose: frame.command((change) => void services.operators.dispatch('layer.choose', change, { source: 'part' }))
+    },
     shapes: {
       chosen: services.document.chosenShapes,
       select: frame.command((shape) => void services.operators.dispatch('shape.select', shape, { source: 'part' })),

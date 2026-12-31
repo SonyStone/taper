@@ -137,6 +137,7 @@ function mount({ wide }: { wide: boolean }) {
       previewEffects: vi.fn(),
       brushColor: () => [0, 0, 0],
       thumbnails: () => false,
+      chosen: { ids: () => [], choose: vi.fn() },
       shapes: { chosen: () => chosen().map((id) => ({ id })), select, order },
       layerProperties: {
         bind: ((address: { layerId: string; field: keyof ReturnType<typeof properties.layer> }) =>

@@ -5,7 +5,7 @@ import { render } from '@solidjs/web';
 import { createMemo, createRoot, createSignal, flush } from 'solid-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MaskView } from '../../../features/engine';
-import { blendModeCatalog } from '../../../features/layers';
+import { blendModeCatalog, createChosenLayers } from '../../../features/layers';
 import { createLayerProperties } from '../../../features/properties';
 import { fourLayers, seededDocument } from '../../../shared/seededLayers';
 import { LegoServicesContext } from '../LegoServices';
@@ -1259,6 +1259,7 @@ describe('layer handles across a delete and its undo', () => {
         previewAdjustment: vi.fn(),
         previewEffects: vi.fn(),
         brushColor: () => [0, 0, 0],
+        chosen: { ids: () => [], choose: vi.fn() },
         shapes: { chosen: () => [], select: vi.fn(), order: vi.fn() },
         layerProperties: created.services.properties,
         send,
@@ -1405,6 +1406,7 @@ function seeded(layers = fourLayers, thumbnails: () => boolean = () => false, re
     )
   };
   const layerProps = createLayerProperties({ state });
+  const chosenLayers = createChosenLayers({ nodes: () => fake.state().nodes });
   const model = createDocumentLayers({
     layers: fake,
     layerProperties: {
@@ -1416,6 +1418,10 @@ function seeded(layers = fourLayers, thumbnails: () => boolean = () => false, re
     previewAdjustment: vi.fn(),
     previewEffects: vi.fn(),
     brushColor: () => [0, 0, 0],
+    chosen: {
+      ids: chosenLayers.ids,
+      choose: ({ ids, toggles }) => (toggles ? ids.forEach(chosenLayers.toggle) : chosenLayers.choose(ids))
+    },
     shapes: { chosen: () => [], select: vi.fn(), order: vi.fn() },
     thumbnails
   });

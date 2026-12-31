@@ -305,18 +305,21 @@ describe('Paint sideEffects', () => {
  * saying why the owning feature's index.ts cannot serve it.
  */
 const deepImportAllowlist = new Set<string>([
-  // Both execution modes import the edit modules directly because the feature indexes also load Solid UI and CSS.
+  // Both execution modes import the edit modules directly because the feature indexes also load Solid UI and CSS. So does
+  // an edit that goes on with another one's work.
   'features/engine/studioRuntime.ts (import) -> features/fill/fillEdit.ts',
   'features/engine/studioRuntime.ts (import) -> features/gradient/gradientEdit.ts',
   'features/engine/studioRuntime.ts (import) -> features/local-undo/localUndoEdit.ts',
   'features/engine/studioRuntime.ts (import) -> features/perspective/perspective.ts',
   'features/engine/studioRuntime.ts (import) -> features/selection/selectionEdit.ts',
   'features/engine/studioRuntime.ts (import) -> features/select-tool/layerBoundsEdit.ts',
+  'features/engine/studioRuntime.ts (import) -> features/select-tool/layersInBoxEdit.ts',
   'features/engine/studioRuntime.ts (import) -> features/shapes/vectorEdit.ts',
   'features/engine/studioRuntime.ts (import) -> features/svg/placeLayersEdit.ts',
   'features/engine/studioRuntime.ts (import) -> features/svg/readPicturesEdit.ts',
   'features/engine/studioRuntime.ts (import) -> features/trace/traceEdit.ts',
   'features/engine/studioRuntime.ts (import) -> features/transform/transformEdit.ts',
+  'features/transform/transformEdit.ts (import) -> features/shapes/vectorEdit.ts',
 
   // jsdom has no WebGPU or OffscreenCanvas, so these tests replace the engine's transport module, which
   // `createPaintEngine` imports internally; mocking the engine's index.ts would not reach that import. Their types

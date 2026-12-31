@@ -22,7 +22,7 @@ import { createFill } from '../fill';
 import { framesOf } from '../frames';
 import { createGradient } from '../gradient';
 import { createHiddenLayerGuard, paintTarget } from '../hidden-layer';
-import { createLayerPicker } from '../layers';
+import { createChosenLayers, createLayerPicker } from '../layers';
 import type { LocalUndo } from '../local-undo';
 import type { BrushFootprint, CursorName } from '../pointers';
 import { createQuickShape } from '../quickshape';
@@ -30,7 +30,7 @@ import type { Selection } from '../selection';
 import { createTrace, openTracer, traceEdit } from '../trace';
 import { createLineArt } from '../line-art';
 import { createRefineNear, createStrokeBrushes, createStrokesAtHand, toolRefusal } from '../stroke-layers';
-import { createSelectTool, layerBoundsEdit, type LayerBounds } from '../select-tool';
+import { createSelectTool, layerBoundsEdit, layersInBoxEdit, type LayerBounds } from '../select-tool';
 import { shapeModes } from '../shape-modes';
 import { createShapes, vectorEdit, vectorLayersOf, type ShapeModeHost, type VectorCommand } from '../shapes';
 import { createFonts } from '../fonts';
@@ -224,15 +224,26 @@ export function createSessionTools(options: {
   };
   const openModes = shapeModes.map((mode) => mode.open(host));
 
+  const chosenLayers = createChosenLayers({ nodes: () => latest(engine.state).nodes });
   const select = createSelectTool({
     chosen: () => tool() === 'select',
     shapes,
+    layers: chosenLayers,
     nodes: () => latest(engine.state).nodes,
     activeLayer: () => latest(engine.state).activeId,
     revision: () => engine.state().layerRevision,
     layersAt: engine.layersAt,
-    async boundsOf(id) {
-      const read = await engine.runEdit(layerBoundsEdit.command({ id }));
+    async layersIn(box) {
+      const read = await engine.runEdit(layersInBoxEdit.command({ box: [...box] }));
+      if (read.isErr()) {
+        options.onError(read.error);
+        return [];
+      }
+
+      return read.value as string[];
+    },
+    async boundsOf(ids) {
+      const read = await engine.runEdit(layerBoundsEdit.command({ ids: [...ids] }));
       return read.isOk() ? (read.value as LayerBounds | undefined) : undefined;
     },
     selectLayer: options.selectLayer,
@@ -314,6 +325,7 @@ export function createSessionTools(options: {
     fill,
     gradient,
     shapes,
+    chosenLayers,
     select,
     trace: {
       ...trace,

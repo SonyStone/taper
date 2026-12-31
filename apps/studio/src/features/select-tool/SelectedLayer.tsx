@@ -1,7 +1,7 @@
 import { heldOutline, type DrawMarks } from '../canvas-marks';
 import type { SelectTool } from './createSelectTool';
 
-/** Has the canvas show the box around the layer that is held; it renders nothing itself. */
+/** Has the canvas show the box around the layers that are held; it renders nothing itself. */
 export function SelectedLayer(props: { tool: Pick<SelectTool, 'outline'>; draw: DrawMarks }) {
   props.draw('selected-layer', () => {
     const bounds = props.tool.outline();

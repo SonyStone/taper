@@ -17,11 +17,14 @@ it('finds the box around paint across tiles, and reads only those at the rim', a
     }
   }
   tiles.set('1,0', tile([100, 3]));
-  const read = vi.fn(async (key: string) => tiles.get(key)!);
-  expect(await paintedBounds([...tiles.keys()], read)).toEqual({
+  const read = vi.fn(async (tile: Uint8Array) => tile);
+  expect(await paintedBounds([...tiles], read)).toEqual({
     left: 10 - TILE_SIZE, top: 10 - TILE_SIZE, right: TILE_SIZE + 101, bottom: TILE_SIZE + 11
   });
   expect(read).toHaveBeenCalledTimes(8);
-  expect(read).not.toHaveBeenCalledWith('0,0');
+  expect(read.mock.calls.some(([tile]) => tile === tiles.get('0,0'))).toBe(false);
+  // One layer more, all within the first, takes no reading.
+  expect(await paintedBounds([...tiles, ['0,0', tile([5, 5])]], read)).toMatchObject({ left: 10 - TILE_SIZE });
+  expect(read).toHaveBeenCalledTimes(16);
   expect(await paintedBounds([], read)).toBeUndefined();
 });

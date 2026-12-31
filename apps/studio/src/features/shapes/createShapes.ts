@@ -188,6 +188,7 @@ export function createShapes(options: {
     held,
     /** The same for all selected shapes. */
     heldAll,
+    within,
     /** The topmost shape under a point, those of the active layer first. */
     under: (point: Point) => shapeUnder(point, pressReach / options.scale()),
     /** The topmost shape other than text whose line or edge is under a point, those of the active layer first. */
@@ -451,7 +452,8 @@ export function createShapes(options: {
           setDrawing(contact.drawn);
         }
       },
-      end(cancelled: boolean) {
+      /** Returns the box that it picked shapes with, if that is what it did, and the layer of these. */
+      end(cancelled: boolean): { box: readonly Point[]; layerId: string | undefined } | undefined {
         const ended = contact;
         contact = undefined;
         setBox(undefined);
@@ -466,11 +468,7 @@ export function createShapes(options: {
         }
 
         if (ended.box) {
-          if (!cancelled) {
-            pickIn(ended.box, ended.adds);
-          }
-
-          return;
+          return cancelled ? undefined : { box: ended.box, layerId: pickIn(ended.box, ended.adds) };
         }
 
         if (ended.drawn) {
@@ -557,19 +555,27 @@ export function createShapes(options: {
     return [a, { x: b.x, y: a.y }, b, { x: a.x, y: b.y }].map(options.toDocument);
   }
 
-  /** Selects the shapes that `box` touches: those of the active layer, or else of the topmost layer with some. */
-  function pickIn(box: readonly Point[], adds: boolean) {
+  /** The shapes that `box` touches, by layer from the bottom up, and whether these are all that the layer has. */
+  function within(box: readonly Point[]): { layerId: string; ids: string[]; all: boolean }[] {
+    return options.layers().flatMap(({ id, shapes }) => {
+      const ids = shapes.filter((shape) => touchesBox(shape, box, options.toScreen)).map(({ id }) => id);
+      return ids.length ? [{ layerId: id, ids, all: ids.length === shapes.length }] : [];
+    });
+  }
+
+  /** Selects the shapes that `box` touches: those of the active layer, or else of the topmost layer with some, which it returns. */
+  function pickIn(box: readonly Point[], adds: boolean): string | undefined {
     const active = options.activeLayer();
-    const layers = options.layers();
     const own = adds ? heldAll() : undefined;
-    const found = [...layers.filter(({ id }) => id === active), ...(own ? [] : layers.filter(({ id }) => id !== active).reverse())]
-      .map(({ id, shapes }) => ({ layerId: id, ids: shapes.filter((shape) => touchesBox(shape, box, options.toScreen)).map(({ id }) => id) }))
-      .find(({ ids }) => ids.length);
+    const all = within(box);
+    const found = all.find(({ layerId }) => layerId === active) ?? (own ? undefined : all.at(-1));
     if (found) {
       choose({ layerId: found.layerId, ids: [...new Set([...(own?.shapes ?? []).map(({ id }) => id), ...found.ids])] });
     } else if (!own) {
       setSelection(undefined);
     }
+
+    return found?.layerId;
   }
 
   /** Puts a shape to the selected ones or takes it from them. One of another layer is selected alone. */

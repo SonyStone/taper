@@ -1,5 +1,6 @@
 import type { PaintPropertyOwners } from '../properties';
 import { shapeModes } from '../shape-modes';
+import { chosenLayersOperators, type ChosenLayersOperatorContext } from '../layers';
 import { lineArtOperators, type LineArtOperatorContext } from '../line-art';
 import { shapeOperators, type ShapeModeContext, type ShapeOperatorContext } from '../shapes';
 import { strokeBrushOperators, type StrokeBrushOperatorContext } from '../stroke-layers';
@@ -34,6 +35,7 @@ export type PaintOperatorSession = PaintPropertyOwners &
   TextOperatorContext &
   SmoothnessOperatorContext &
   LayerOperatorContext &
+  ChosenLayersOperatorContext &
   BrushOperatorContext &
   ColorOperatorContext &
   CameraOperatorContext &
@@ -55,6 +57,7 @@ export function createPaintOperators(): readonly AnyOperator<PaintOperatorSessio
     ...traceOperators,
     ...textOperators,
     ...createLayerOperators(),
+    ...chosenLayersOperators,
     ...createBrushOperators(),
     ...createColorOperators(),
     ...createCameraOperators(),

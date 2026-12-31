@@ -7,7 +7,7 @@ import {
   type DocumentEditContext,
   type DocumentEditResult
 } from '@taperpaint/core/composition/documentEdit';
-import type { DocumentNode, PsdOrigin, RasterInfo, TileChange } from '@taperpaint/core/document';
+import type { DocumentNode, LayerContent, PsdOrigin, RasterInfo, TileChange } from '@taperpaint/core/document';
 import {
   coverageTile,
   effectiveCoverage,
@@ -45,6 +45,7 @@ import { invertProjective, type Projective } from '@taperpaint/core/resample/pro
 import { placeRaster } from '@taperpaint/core/resample/transformPlacement';
 import { transformRaster, workYield, type TransformBounds, type TransformRaster } from '@taperpaint/core/resample/transformRaster';
 import { maxWarpCells, warpNumbers, type Warp } from '@taperpaint/core/resample/warp';
+import { carriedShapes } from '../shapes/vectorEdit';
 import { checkReach, movedLayers, placedAt, resultBudget, shiftedTiles, stagedBeyondBudget } from './movedLayers';
 
 /**
@@ -72,7 +73,7 @@ import { checkReach, movedLayers, placedAt, resultBudget, shiftedTiles, stagedBe
  *
  * With `layers`, layers and folders of any size are taken up as they are, whatever is selected, and shown where they go
  * without reading or lifting their pixels. They move by whole pixels only, and the end puts all of them there in one
- * undo step, each with the mask linked to it.
+ * undo step, each with the mask linked to it. Some `shapes` of another layer may go with them.
  */
 export const transformEdit = defineDocumentEdit({
   id: 'transform',
@@ -81,7 +82,7 @@ export const transformEdit = defineDocumentEdit({
   async run(context, command) {
     const held = context.state.get() as TransformSession | CarrySession | undefined;
     if (command.phase === 'begin' && command.layers) {
-      return takeUp(context, command.layers);
+      return takeUp(context, command.layers, command.shapes);
     }
 
     if (command.phase !== 'begin' && held && 'carried' in held) {
@@ -180,7 +181,12 @@ export type { TransformBounds };
 const point = z.object({ x: z.number().finite(), y: z.number().finite() });
 const transformCommandSchema = z.discriminatedUnion('phase', [
   /** Captures the pixels of the selection, or of the whole active layer without one; or takes up whole `layers`. */
-  z.object({ phase: z.literal('begin'), layers: z.array(z.string()).min(1).optional() }),
+  z.object({
+    phase: z.literal('begin'),
+    layers: z.array(z.string()).min(1).optional(),
+    /** Shapes that go with these layers, of one that does not. */
+    shapes: z.object({ layerId: z.string(), ids: z.array(z.string()).min(1) }).optional()
+  }),
   z.object({
     phase: z.literal('update'),
     /** `smooth` resamples bicubically; `pixels` takes the nearest pixel, keeping hard edges for pixel art. */
@@ -242,17 +248,22 @@ type TransformSession = TransformRaster & {
 };
 
 /** Whole layers in the hand, how far they are from their place, and their new pixels once these were made ahead of time. */
-type CarrySession = { carried: readonly string[]; by: Point; preparation?: ReturnType<typeof prepareTransform> };
+type CarrySession = {
+  carried: readonly string[]; by: Point; preparation?: ReturnType<typeof prepareTransform>;
+  /** The shapes that go with them, and the tiles in which their layer shows otherwise meanwhile. */
+  shapes?: CarriedShapes & { keys?: readonly string[] };
+};
+type CarriedShapes = Parameters<typeof carriedShapes>[1];
 
 /** Takes up whole layers. Nothing of them is read before they are put down. */
-function takeUp(context: DocumentEditContext, layers: readonly string[]): DocumentEditResult {
+function takeUp(context: DocumentEditContext, layers: readonly string[], shapes?: CarriedShapes): DocumentEditResult {
   const area = tilesArea(carriedNodes(context.nodes, layers).flatMap((node) => (node.kind === 'group' ? [] : [node.tiles])));
   if (!area) {
     throw new Error('There is nothing on this layer to move.');
   }
 
   context.carried.show(layers);
-  context.state.set({ carried: layers, by: { x: 0, y: 0 } } satisfies CarrySession);
+  context.state.set({ carried: layers, by: { x: 0, y: 0 }, ...(shapes && { shapes }) } satisfies CarrySession);
   const { minX: left, minY: top, maxX: right, maxY: bottom } = area;
   return { changes: [], reply: { bounds: { left, top, right, bottom } satisfies TransformBounds } };
 }
@@ -275,8 +286,9 @@ async function carry(
     const nodes = carriedNodes(context.nodes, session.carried);
     // Strokes are painted by the renderer, which nothing but the command under way may use.
     const strokes = nodes.some((node) => node.kind !== 'group' && node.strokes);
+    const shapes = session.shapes && { ...session.shapes, keys: await carriedShapes(context, session.shapes).show(by, session.shapes.keys) };
     context.state.set({
-      carried: session.carried, by,
+      carried: session.carried, by, ...(shapes && { shapes }),
       ...((by.x || by.y) && !strokes && {
         preparation: prepareTransform(context, (check) => {
           // What does not fit in memory goes to storage as they are put down.
@@ -289,15 +301,26 @@ async function carry(
   }
 
   context.state.set(undefined);
+  context.preview.clear();
   await context.carried.clear();
-  const { by, preparation } = session;
+  const { by, preparation, shapes } = session;
   if (command.phase === 'cancel' || (!by.x && !by.y)) {
     preparation?.cancel();
     return command.phase === 'cancel' ? { changes: [] } : { changes: [], noopReason: 'The layers are where they were.' };
   }
 
-  return (await preparation?.take(context.revision)) ??
-    movedLayers(context, carriedNodes(context.nodes, session.carried), by, { stage: stagedBeyondBudget(context) });
+  const moved = (await preparation?.take(context.revision)) ??
+    (await movedLayers(context, carriedNodes(context.nodes, session.carried), by, { stage: stagedBeyondBudget(context) }));
+  if (!shapes) {
+    return moved;
+  }
+
+  const placed = await carriedShapes(context, shapes).put(by);
+  return { ...moved, changes: [...moved.changes, ...placed.changes], content: [...contentsOf(moved), placed.content] };
+}
+
+function contentsOf({ content }: DocumentEditResult): readonly LayerContent[] {
+  return !content ? [] : 'layerId' in content ? [content] : content;
 }
 
 /** Captures the pixels of the selection, or the whole active layer, and their bounds. */

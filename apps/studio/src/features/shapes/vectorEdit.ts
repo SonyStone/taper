@@ -1,10 +1,11 @@
+import type { Point } from '@taperpaint/core/camera';
 import { defineDocumentEdit, type DocumentEditContext, type DocumentEditResult, type LinedStrokes } from '@taperpaint/core/composition/documentEdit';
 import { drawsShapes, type Layer, type LayerContent, type TileChange } from '@taperpaint/core/document';
 import { isBrushStroke } from '@taperpaint/core/lineStrokes';
 import type { TileData } from '@taperpaint/core/tilePixels';
 import { pictureBounds } from '@taperpaint/core/strokePrint';
 import { blocksToMake } from '@taperpaint/core/vectorSoft';
-import { maxShapes, transformShape, vectorShapeSchema, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { maxShapes, moveShapeBy, transformShape, vectorShapeSchema, type ShapeMatrix, type VectorShape } from '@taperpaint/core/vectorShapes';
 import { redrawnTiles } from '@taperpaint/core/vectorTiles';
 import { z } from 'zod';
 
@@ -47,34 +48,15 @@ export const vectorEdit = defineDocumentEdit({
         const layer = shapedLayer(context, command.layerId);
         const asked = divided(replaced(layer, command.shapes), command.parts ?? []);
         const next = command.rests || layer.strokes ? asked : quickly(asked, layer.shapes);
-        if (drawsShapes(layer) && !layer.original) {
-          context.state.set({});
-          context.preview.showShapes(layer.id, next);
-          return { changes: [] };
-        }
-
-        const lined = layer.strokes && await context.sketchLines!(layer, next);
-        if (lined) {
-          showLines(context, layer, lined);
-          return { changes: [] };
-        }
-
-        // What an earlier preview changed shows as it is in the drawing again.
-        const { keys = [] } = (context.state.get() ?? {}) as { keys?: string[] };
-        const { tiles: drawn } = await redrawn(context, layer, next, context.sketchStrokes);
-        const tiles = new Map(keys.map((key) => [key, layer.tiles.get(key)] as const));
-        drawn.forEach((draw, key) => tiles.set(key, draw()));
-        context.state.set({ keys: [...drawn.keys()] });
-        context.preview.show(await Promise.all([...tiles].map(async ([key, data]) => ({
-          layerId: layer.id, key, pixels: data && (await context.readTile(data))
-        }))));
+        const { keys } = (context.state.get() ?? {}) as { keys?: string[] };
+        context.state.set({ keys: await previewShapes(context, layer, next, keys) });
         return { changes: [] };
       }
       case 'paint-line': {
         const layer = strokeLayer(context, command.layerId);
         const lined = await context.paintLine!(layer, command.id);
         if (lined) {
-          showLines(context, layer, lined);
+          context.state.set({ keys: showLines(context, layer, lined) });
         }
 
         return { changes: [] };
@@ -106,13 +88,11 @@ export const vectorEdit = defineDocumentEdit({
       case 'place': {
         const layer = strokeLayer(context, command.layerId);
         const ids = new Set(command.ids);
-        const next = layer.shapes.map((shape) => (ids.has(shape.id) ? transformShape(shape, command.matrix) : shape));
-        const { shapes, tiles } = await context.placeStrokes!(layer, next, ids, command.matrix);
+        const placed = await placedStrokes(context, layer, ids, command.matrix);
         context.state.set(undefined);
         context.preview.clear();
         await context.floating.clear();
-        const changes = [...tiles].map(([key, after]): TileChange => ({ layerId: layer.id, key, before: layer.tiles.get(key), after }));
-        return { changes: changes.filter(({ before, after }) => before || after), content: { layerId: layer.id, shapes } };
+        return placed;
       }
       case 'cancel':
         context.state.set(undefined);
@@ -225,9 +205,62 @@ function shapedLayer(context: DocumentEditContext, id: string): VectorLayer {
   return editable(layer);
 }
 
-function showLines(context: DocumentEditContext, layer: VectorLayer, { tiles, lines }: LinedStrokes) {
-  context.state.set({ keys: [...tiles.keys()] });
+/**
+ * Shows `layer` with the shapes `next`. Returns the tiles it differs in, which the next preview takes as `keys`: what an
+ * earlier one changed shows as it is in the drawing again.
+ */
+async function previewShapes(
+  context: DocumentEditContext, layer: VectorLayer, next: readonly VectorShape[], keys: readonly string[] = []
+): Promise<string[]> {
+  if (drawsShapes(layer) && !layer.original) {
+    context.preview.showShapes(layer.id, next);
+    return [];
+  }
+
+  const lined = layer.strokes && await context.sketchLines!(layer, next);
+  if (lined) {
+    return showLines(context, layer, lined);
+  }
+
+  const { tiles: drawn } = await redrawn(context, layer, next, context.sketchStrokes);
+  const tiles = new Map(keys.map((key) => [key, layer.tiles.get(key)] as const));
+  drawn.forEach((draw, key) => tiles.set(key, draw()));
+  context.preview.show(await Promise.all([...tiles].map(async ([key, data]) => ({
+    layerId: layer.id, key, pixels: data && (await context.readTile(data))
+  }))));
+  return [...drawn.keys()];
+}
+
+/** Returns the tiles that differ. */
+function showLines(context: DocumentEditContext, layer: VectorLayer, { tiles, lines }: LinedStrokes): string[] {
   context.preview.show([...tiles].map(([key, pixels]) => ({ layerId: layer.id, key, pixels })), { layerId: layer.id, shapes: lines });
+  return [...tiles.keys()];
+}
+
+/** Shapes of a layer that move along with other layers, by whole pixels, for an edit of these. */
+export function carriedShapes(context: DocumentEditContext, { layerId, ids }: { layerId: string; ids: readonly string[] }) {
+  const layer = shapedLayer(context, layerId);
+  const own = new Set(ids);
+  return {
+    /** Shows them moved and returns what the next call takes as `keys`; see `previewShapes`. */
+    show: ({ x, y }: Point, keys?: readonly string[]) =>
+      previewShapes(context, layer, layer.shapes.map((shape) => (own.has(shape.id) ? moveShapeBy(shape, x, y) : shape)), keys),
+    /** The change that puts them there. */
+    put: ({ x, y }: Point): Promise<ShapeStep> =>
+      layer.strokes
+        ? placedStrokes(context, layer, own, [1, 0, 0, 1, x, y])
+        : changed(context, layer, layer.shapes.map((shape) => (own.has(shape.id) ? moveShapeBy(shape, x, y) : shape)))
+  };
+}
+
+type ShapeStep = { changes: TileChange[]; content: LayerContent };
+
+/** The step that puts the strokes `ids` of `layer` elsewhere together. */
+async function placedStrokes(context: DocumentEditContext, layer: VectorLayer, ids: ReadonlySet<string>, matrix: ShapeMatrix): Promise<ShapeStep> {
+  const next = layer.shapes.map((shape) => (ids.has(shape.id) ? transformShape(shape, matrix) : shape));
+  const { shapes, tiles } = await context.placeStrokes!(layer, next, ids, matrix);
+  const changes = [...tiles].map(([key, after]): TileChange => ({ layerId: layer.id, key, before: layer.tiles.get(key), after }));
+  return { changes: changes.filter(({ before, after }) => before || after), content: { layerId: layer.id, shapes } };
 }
 
 function strokeLayer(context: DocumentEditContext, id: string): VectorLayer {

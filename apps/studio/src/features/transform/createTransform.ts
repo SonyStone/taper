@@ -266,7 +266,7 @@ export function createTransform(options: {
   }
 
   /** Starts a session over the selection, or the whole active layer; reports why it cannot start. */
-  function start(requestId?: string, carried = false, layers?: readonly string[]) {
+  function start(requestId?: string, carried = false, whole?: CarriedLayers) {
     if (running || !options.canStart()) {
       return;
     }
@@ -274,18 +274,18 @@ export function createTransform(options: {
     const current: Preview = { engine: options.engineSession() };
     running = current;
     view.transact((s) => { s.starting = true; s.carried = carried; });
-    const opening = begin(current, requestId, layers);
+    const opening = begin(current, requestId, whole);
     chain = opening.catch(() => {});
     return opening;
   }
 
   /**
    * Moves the selection or the active layer along with a drag, as one undo step at its end: a session without a box, which
-   * may be moved and ended before it is open. With `layers` these move, whole and whatever is selected; that starts at
-   * once, however large they are, and goes by whole pixels. Undefined where none can start.
+   * may be moved and ended before it is open. With `whole` those layers move, whatever is selected; that starts at once,
+   * however large they are, and goes by whole pixels. Undefined where none can start.
    */
-  function carry(layers?: readonly string[]) {
-    const opening = start(undefined, true, layers);
+  function carry(whole?: CarriedLayers) {
+    const opening = start(undefined, true, whole);
     const preview = running;
     if (!opening || !preview) {
       return undefined;
@@ -315,9 +315,9 @@ export function createTransform(options: {
     };
   }
 
-  async function begin(current: Preview, requestId?: string, layers?: readonly string[]) {
+  async function begin(current: Preview, requestId?: string, whole?: CarriedLayers) {
     try {
-      const begun = await send({ phase: 'begin', ...(layers && { layers: [...layers] }) }, requestId, undefined, (opId) => {
+      const begun = await send({ phase: 'begin', ...whole }, requestId, undefined, (opId) => {
         if (owns(current)) {
           current.opId = opId;
         }
@@ -486,6 +486,9 @@ export function createTransform(options: {
     }, onPreviewAccepted);
   }
 }
+
+/** Whole layers and folders to move, and shapes of another layer that go with them. */
+export type CarriedLayers = Pick<Extract<TransformCommand, { phase: 'begin' }>, 'layers' | 'shapes'>;
 
 /** The transform state used by the editor. */
 export type Transform = ReturnType<typeof createTransform>;

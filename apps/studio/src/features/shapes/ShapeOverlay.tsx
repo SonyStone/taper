@@ -6,6 +6,8 @@ import type { CanvasMark } from '@taperpaint/core/canvasMarks';
 import { createMemo, createSignal, createUniqueId, For, onCleanup, Show } from 'solid-js';
 import { boxPoint, isLine, lineEnds, textHold, type ShapeHandle } from './shapeDrag';
 import { boxMarks, flat, handles as handleMarks, heldOutline, markAccent, markEdge, markSnap, outward, type DrawMarks } from '../canvas-marks';
+import { capturePointer } from '../../shared/ui/capturePointer';
+import { cursors, handleAngle, pointed, resizeCursor, rotateCursor } from '../pointers';
 import type { Shapes } from './createShapes';
 import { PaintDefinition, paintName } from './PaintDefinition';
 import type { SnapGuide } from './snapShapes';
@@ -55,7 +57,7 @@ export function ShapeOverlay(props: {
     const box = svg.getBoundingClientRect();
     return props.toDocument({ x: event.clientX - box.left, y: event.clientY - box.top });
   };
-  const begin = (handle: ShapeHandle) => (event: PointerEvent) => {
+  const begin = (handle: ShapeHandle) => (event: PointerEvent & { currentTarget: SVGElement }) => {
     if (event.button !== 0 || release) {
       return;
     }
@@ -67,10 +69,15 @@ export function ShapeOverlay(props: {
       return;
     }
 
-    const id = event.pointerId;
+    // The pointer stays that of the handle wherever the drag goes.
+    capturePointer(event);
+    const { pointerId: id, currentTarget: held } = event;
     const move = (moved: PointerEvent) => {
       if (moved.pointerId === id) {
         drag.move(local(moved), moved.shiftKey);
+        if (handle === 'turn' && props.shape) {
+          held.style.cursor = turnCursor(props.shape, props.toScreen);
+        }
       }
     };
     const end = (ended: PointerEvent) => {
@@ -183,7 +190,7 @@ type HandleProps = {
   /** CSS pixels a document pixel takes. */
   scale: number;
   toScreen: (point: Point) => Point;
-  begin: (handle: ShapeHandle) => (event: PointerEvent) => void;
+  begin: (handle: ShapeHandle) => (event: PointerEvent & { currentTarget: SVGElement }) => void;
 };
 
 function LineHandles(props: HandleProps) {
@@ -197,6 +204,7 @@ function LineHandles(props: HandleProps) {
             cx={ends()[end]!.x}
             cy={ends()[end]!.y}
             r={12}
+            style={{ cursor: cursors.move }}
             aria-label={end ? 'End of the line' : 'Start of the line'}
             onPointerDown={props.begin({ end })}
           />
@@ -231,7 +239,8 @@ function BoxHandles(props: HandleProps) {
       <Show when={hold()}>
         {(place) => (
           <circle
-            class={[styles.handle, styles.turn]}
+            class={styles.handle}
+            style={{ cursor: cursors.grab }}
             cx={place().x}
             cy={place().y}
             r={12}
@@ -241,11 +250,12 @@ function BoxHandles(props: HandleProps) {
         )}
       </Show>
       <circle
-        class={[styles.handle, styles.turn]}
+        class={styles.handle}
         cx={turn().x}
         cy={turn().y}
         r={12}
         aria-label="Turn the shape"
+        onPointerEnter={pointed(() => turnCursor(props.shape, props.toScreen))}
         onPointerDown={props.begin('turn')}
       />
       <For each={handles}>
@@ -259,6 +269,7 @@ function BoxHandles(props: HandleProps) {
               height={20}
               data-handle={`${handle.x},${handle.y}`}
               aria-label="Resize the shape"
+              onPointerEnter={pointed(() => resizeCursor(handleAngle(handle, at)))}
               onPointerDown={props.begin(handle)}
             />
           </Show>
@@ -266,6 +277,11 @@ function BoxHandles(props: HandleProps) {
       </For>
     </>
   );
+}
+
+/** The pointer over the handle that turns `shape`, as far as that is turned now. */
+function turnCursor(shape: VectorShape, toScreen: (point: Point) => Point) {
+  return rotateCursor(handleAngle({ x: 0, y: -1 }, (at) => toScreen(boxPoint(shape, at))));
 }
 
 /** The contours of a line of varying width as an SVG path in CSS pixels of the canvas. */

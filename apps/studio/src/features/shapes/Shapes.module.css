@@ -11,11 +11,6 @@
 .handle {
   fill: none;
   pointer-events: all;
-  cursor: crosshair;
-}
-
-.turn {
-  cursor: grab;
 }
 
 /* The only paint of a shape cannot be taken away, and still shows its color. */

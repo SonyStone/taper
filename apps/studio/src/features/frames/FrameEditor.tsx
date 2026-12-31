@@ -3,8 +3,10 @@ import type { DocumentRect } from '@taperpaint/core/layersInView';
 import { createSignal, For, onCleanup } from 'solid-js';
 import { FloatingBar, floatingBarPrimary } from '../../shared/ui/FloatingBar';
 import { flat, handles as handleMarks, heldOutline, type DrawMarks } from '../canvas-marks';
+import { capturePointer } from '../../shared/ui/capturePointer';
 import { placeBeside } from '../../shared/ui/placeBeside';
 import { SketchIcon } from '../../shared/ui/SketchIcon';
+import { cursors, handleAngle, pointed, resizeCursor } from '../pointers';
 import styles from './Frames.module.css';
 import { around, type Frame } from './createFrames';
 
@@ -40,10 +42,10 @@ export function FrameEditor(props: {
   let release: (() => void) | undefined;
   onCleanup(() => release?.());
 
-  const placed = (handle: RectHandle, { left, top, width, height } = rect()) => {
+  const placed = (handle: Point, { left, top, width, height } = rect()) => {
     return { x: left + ((handle.x + 1) / 2) * width, y: top + ((handle.y + 1) / 2) * height };
   };
-  const at = (handle: RectHandle) => props.toScreen(placed(handle));
+  const at = (handle: Point) => props.toScreen(placed(handle));
   props.draw('frame-handles', () => [
     { kind: 'area', points: flat(corners.map((corner) => placed(corner))), color: '#419bcf14' },
     ...heldOutline(corners.map((corner) => placed(corner))),
@@ -64,6 +66,8 @@ export function FrameEditor(props: {
 
     event.preventDefault();
     event.stopPropagation();
+    // The pointer stays that of the handle wherever the drag goes.
+    capturePointer(event);
     const id = event.pointerId,
       start = local(event),
       from = rect();
@@ -106,6 +110,7 @@ export function FrameEditor(props: {
       <svg ref={svg} class={styles.editor} aria-label="Frame handles">
         <polygon
           class={styles.editorBody}
+          style={{ cursor: cursors.move }}
           points={corners.map((corner) => `${at(corner).x},${at(corner).y}`).join(' ')}
           onPointerDown={begin('move')}
         />
@@ -117,6 +122,7 @@ export function FrameEditor(props: {
               cy={at(handle).y}
               r={12}
               aria-label="Resize frame"
+              onPointerEnter={pointed(() => resizeCursor(handleAngle(handle, at)))}
               onPointerDown={begin(handle)}
             />
           )}

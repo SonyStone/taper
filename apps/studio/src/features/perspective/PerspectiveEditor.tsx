@@ -6,6 +6,7 @@ import { followPointer } from '../../shared/ui/followPointer';
 import { placeAtBottom } from '../../shared/ui/placeBeside';
 import { SketchIcon } from '../../shared/ui/SketchIcon';
 import type { DrawMarks } from '../canvas-marks';
+import { cursors } from '../pointers';
 import type { Perspective } from './perspective';
 import { pointColors } from './PerspectiveGuide';
 import styles from './Perspective.module.css';
@@ -66,11 +67,18 @@ export function PerspectiveEditor(props: {
               data-pen-buttons
               data-point={index}
               aria-label={`Vanishing point ${index + 1}`}
-              style={{ left: `${at().x}px`, top: `${at().y}px`, '--point': pointColors[index]! }}
+              style={{ left: `${at().x}px`, top: `${at().y}px`, '--point': pointColors[index]!, cursor: cursors.grab }}
               onPointerDown={(event) => {
                 event.stopPropagation();
                 const from = props.toScreen(point());
-                followPointer(event, (dx, dy) => place(index, props.toDocument({ x: from.x + dx, y: from.y + dy })));
+                const { currentTarget: held } = event;
+                if (event.button === 0) {
+                  held.style.cursor = cursors.grabbing;
+                }
+
+                followPointer(event, (dx, dy) => place(index, props.toDocument({ x: from.x + dx, y: from.y + dy })), () => {
+                  held.style.cursor = cursors.grab;
+                });
               }}
               onKeyDown={(event) => {
                 const step = steps[event.key];

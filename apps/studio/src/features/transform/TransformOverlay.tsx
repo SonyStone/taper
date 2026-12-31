@@ -2,7 +2,9 @@ import type { Point, ViewSize } from '@taperpaint/core/camera';
 import type { CanvasMark } from '@taperpaint/core/canvasMarks';
 import { createSignal, For, onCleanup, Show } from 'solid-js';
 import { flat, handles as handleMarks, heldOutline, markAccent, markEdge, outward, type DrawMarks } from '../canvas-marks';
+import { capturePointer } from '../../shared/ui/capturePointer';
 import { placeBeside } from '../../shared/ui/placeBeside';
+import { cursors, handleAngle, pointed, resizeCursor, rotateCursor } from '../pointers';
 import styles from './Transform.module.css';
 import { barHeight, optionsGap, TransformActions } from './TransformActions';
 import { TransformNumbers } from './TransformNumbers';
@@ -143,20 +145,33 @@ export function TransformOverlay(props: {
     return props.toDocument({ x: event.clientX - rect.left, y: event.clientY - rect.top });
   };
   /** Bends the warp where it is pressed, or moves it all when pressed off its surface. */
-  const beginBend = (event: PointerEvent) => {
+  const beginBend = (event: PointerEvent & { currentTarget: SVGElement }) => {
     const at = props.box.warp && locateOnWarp(props.box.warp, local(event));
     begin(at ? { bend: at } : 'move')(event);
   };
+  /** Where a place in the box, from -1 to 1 both ways and on its middle or a handle, is on the screen. */
+  const placed = (at: Point) => {
+    const { center, handles: points } = boxPoints(props.bounds, props.box, props.settings);
+    const index = handles.findIndex(({ x, y }) => x === at.x && y === at.y);
+    return props.toScreen(index < 0 ? center : points[index]!.point);
+  };
+  /** The pointer over `kind`. What a distorted box is held by goes any way. */
+  const cursorOf = (kind: DragKind) =>
+    kind === 'rotate' ? rotateCursor(handleAngle(turning, placed))
+      : typeof kind === 'object' && 'x' in kind && !props.box.corners ? resizeCursor(handleAngle(kind, placed))
+      : cursors.move;
   /** Starts dragging `kind`; the drag follows the pointer until it is released or cancelled. */
-  const begin = (kind: DragKind) => (event: PointerEvent) => {
+  const begin = (kind: DragKind) => (event: PointerEvent & { currentTarget: SVGElement }) => {
     if (event.button !== 0 || release) {
       return;
     }
 
     event.preventDefault();
     event.stopPropagation();
-    const id = event.pointerId;
-    let latest = event;
+    // The pointer stays that of what is held wherever the drag goes.
+    capturePointer(event);
+    const { pointerId: id, currentTarget: held } = event;
+    let latest: PointerEvent = event;
     const start = { box: props.box, at: local(event) };
     if (kind === 'move' && event.altKey) {
       props.onStamp();
@@ -175,6 +190,7 @@ export function TransformOverlay(props: {
         props.onChange(movePivot(props.bounds, start.box, pointer));
       } else if (kind === 'rotate') {
         props.onChange(rotateBox(props.bounds, start.box, start.at, pointer, moved.shiftKey));
+        held.style.cursor = cursorOf('rotate');
       } else if ('warp' in kind) {
         if (start.box.warp) {
           props.onChange(moveWarpPoint({ ...start.box, warp: start.box.warp }, kind.warp, start.at, pointer));
@@ -237,7 +253,7 @@ export function TransformOverlay(props: {
         <Show when={warpScreen()}>
           {(warped) => (
             <>
-              <path class={styles.body} d={warped().outline} onPointerDown={beginBend} />
+              <path class={styles.body} style={{ cursor: cursors.move }} d={warped().outline} onPointerDown={beginBend} />
               {/* Rows by position keep each point's element while the warp changes. */}
               <For each={warpIndices(warped().side)}>
                 {(index) => (
@@ -247,6 +263,7 @@ export function TransformOverlay(props: {
                     cy={warped().points[index]!.y}
                     r={10}
                     aria-label="Warp point"
+                    style={{ cursor: cursors.move }}
                     onPointerDown={begin({ warp: index })}
                   />
                 )}
@@ -257,6 +274,7 @@ export function TransformOverlay(props: {
         <Show when={!props.box.warp}>
           <polygon
             class={styles.body}
+            style={{ cursor: cursors.move }}
             points={screen()
               .corners.map(({ x, y }) => `${x},${y}`)
               .join(' ')}
@@ -272,6 +290,7 @@ export function TransformOverlay(props: {
                 width={20}
                 height={20}
                 aria-label="Scale handle"
+                onPointerEnter={pointed(() => cursorOf(handle))}
                 onPointerDown={begin(handle)}
               />
             )}
@@ -283,6 +302,7 @@ export function TransformOverlay(props: {
               cy={screen().pivot.y}
               r={10}
               aria-label="Pivot"
+              style={{ cursor: cursors.move }}
               role="slider"
               onPointerDown={begin('pivot')}
             />
@@ -293,6 +313,7 @@ export function TransformOverlay(props: {
             cy={screen().rotation.y}
             r={12}
             aria-label="Rotate handle"
+            onPointerEnter={pointed(() => cursorOf('rotate'))}
             onPointerDown={begin('rotate')}
           />
         </Show>
@@ -403,6 +424,9 @@ function warpIndices(side: number) {
 function isAnchor(index: number, side: number) {
   return (index % side) % 3 === 0 && Math.floor(index / side) % 3 === 0;
 }
+
+/** The handle whose side the one that turns the box stands out from. */
+const turning = { x: 0, y: -1 };
 
 /** Approximate height of the exact values, for placing them. */
 const numbersHeight = 44;

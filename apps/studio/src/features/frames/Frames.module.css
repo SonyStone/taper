@@ -91,11 +91,9 @@
 .editorBody {
   fill: none;
   pointer-events: all;
-  cursor: move;
 }
 
 .editorHandle {
   fill: none;
   pointer-events: all;
-  cursor: crosshair;
 }

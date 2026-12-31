@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { canvasPointer, type CanvasPointerState } from './canvasPointer';
-import type { CursorName } from './cursors';
+import { cursors, type CursorName } from './cursors';
 
 const brush = { size: 40, square: false };
 /** Every combination of what the canvas can be asked to show a pointer for. */
@@ -26,13 +26,13 @@ it('hides the pointer of the system only for a ring, or for a pen that draws wit
 
 it.each([
   ['a brush', {}, 'none', brush],
-  ['a tool without a brush', { tool: 'cross' }, 'crosshair', undefined],
-  ['a brush beside a box that is transformed', { at: 'arrow' }, 'default', undefined],
-  ['a brush while a color is picked', { at: 'cross' }, 'crosshair', undefined],
+  ['a tool without a brush', { tool: 'cross' }, cursors.cross, undefined],
+  ['a brush beside a box that is transformed', { at: 'arrow' }, cursors.arrow, undefined],
+  ['a brush while a color is picked', { at: 'cross' }, cursors.cross, undefined],
   ['a brush before the drawing is there', { busy: true }, 'progress', undefined],
-  ['a hand over all of that', { busy: true, at: 'arrow', hand: 'open' }, 'grab', undefined],
-  ['a hand that moves the view', { hand: 'closed' }, 'grabbing', undefined],
-  ['a brush no pointer came near yet', { by: undefined, over: false }, 'crosshair', undefined]
+  ['a hand over all of that', { busy: true, at: 'arrow', hand: 'open' }, cursors.grab, undefined],
+  ['a hand that moves the view', { hand: 'closed' }, cursors.grabbing, undefined],
+  ['a brush no pointer came near yet', { by: undefined, over: false }, cursors.cross, undefined]
 ] satisfies [string, Partial<CanvasPointerState>, string, typeof brush | undefined][])('shows %s', (_, state, cursor, ring) => {
   const tool: CursorName | typeof brush = brush;
   expect(canvasPointer({ hand: undefined, busy: false, at: undefined, tool, by: 'mouse', over: true, ...state })).toEqual({ cursor, ring });

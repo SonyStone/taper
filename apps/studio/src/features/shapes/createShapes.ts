@@ -733,9 +733,9 @@ export function createShapes(options: {
     return { layerId, shapes: shapes.map((shape) => byId.get(shape.id) ?? shape) };
   }
 
-  /** Whether `change` puts several strokes elsewhere, which the engine does with a picture of them instead of their brushes. */
+  /** Whether `change` puts strokes elsewhere as they are, which the engine does with a picture of them instead of their brushes. */
   function placedTogether(change: PlacedShapes): change is PlacedShapes & { by: ShapeMatrix } {
-    return !!change.by && change.shapes.length > 1 && !!options.layers().find(({ id }) => id === change.layerId)?.strokes;
+    return !!change.by && !!options.layers().find(({ id }) => id === change.layerId)?.strokes;
   }
 
   async function putAll(change: PlacedShapes) {

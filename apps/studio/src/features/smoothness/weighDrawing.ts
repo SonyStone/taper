@@ -4,8 +4,8 @@ import { brushKind } from '../brush-library';
 import type { PaintEngine } from '../engine';
 
 /** What a drawing weighs and what is in use, in numbers and names of tools: enough to make one like it, and nothing of what is on it. */
-export function weighDrawing({ state: { nodes, linearBlending }, camera, size, tool, brush, mode }: {
-  state: ReturnType<PaintEngine['state']>; camera: Camera; size: ViewSize; tool: string; brush: Brush; mode: string;
+export function weighDrawing({ state: { nodes, linearBlending }, camera, size, tool, shapes, brush, mode }: {
+  state: ReturnType<PaintEngine['state']>; camera: Camera; size: ViewSize; tool: string; /** What the shape tool does. */ shapes: string; brush: Brush; mode: string;
 }) {
   const layers = nodes.filter((node) => node.kind !== 'group');
   const shown = layers.filter(({ visible }) => visible);
@@ -18,7 +18,7 @@ export function weighDrawing({ state: { nodes, linearBlending }, camera, size, t
     tiles: count(({ tileCount }) => tileCount), shapes: count(({ shapes }) => shapes?.length ?? 0),
     strokes: count(({ shapes, strokes }) => (strokes ? (shapes?.length ?? 0) : 0)), smartObjects: count(({ smartObject }) => (smartObject ? 1 : 0)),
     zoom: Math.round(camera.zoom * 1000) / 1000, angle: Math.round(camera.angle * 100) / 100, view: [Math.round(size.width), Math.round(size.height)],
-    tool, brush: { kind: brushKind(brush), engine: brush.engine?.id ?? 'round', size: Math.round(brush.size * 10) / 10 }, mode,
+    tool: tool === 'shape' ? `${tool} ${shapes}` : tool, brush: { kind: brushKind(brush), engine: brush.engine?.id ?? 'round', size: Math.round(brush.size * 10) / 10 }, mode,
     ...(heap !== undefined && { heapMb: Math.round(heap / 2 ** 20) })
   };
 }

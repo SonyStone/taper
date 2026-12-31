@@ -223,7 +223,7 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
     switched: smoothnessSwitch, build: paintBuild?.revision ?? undefined, view: camera.camera, ready: engine.ready,
     saving: () => engine.saveState() === 'saving', save: saveFile,
     hand: () => (engine.isDrawing() ? 'stroke' : transform.active() || engine.transaction()?.kind === 'edit' ? 'drag' : undefined),
-    observe: () => weighDrawing({ state: engine.state(), camera: camera.current(), size: size(), tool: tools.tool(), brush: tools.brush(), mode: engine.mode() })
+    observe: () => weighDrawing({ state: engine.state(), camera: camera.current(), size: size(), tool: tools.tool(), shapes: toolset.shapes.settings().kind, brush: tools.brush(), mode: engine.mode() })
   });
   engine.events.on('frame', smoothness.frame);
   const commands = createSessionCommands({

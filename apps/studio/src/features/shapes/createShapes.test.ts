@@ -433,6 +433,19 @@ it('draws strokes of the brush in use on a layer of them, whatever shapes are pa
   expect(shapes.settings()).toMatchObject({ filled: true, width: 3 });
 });
 
+it('moves a stroke as a picture, without its brush going along it at each step', async () => {
+  const stroke: VectorShape = {
+    id: 'a', matrix: [1, 0, 0, 1, 0, 0], geometry: { kind: 'path', subpaths: [{ closed: false, nodes: [{ x: 0, y: 0 }, { x: 50, y: 0 }] }] }, stroke: { color: '#112233', width: 8 }
+  };
+  const { shapes, previews, commands, drag } = mount([{ id: 'strokes', shapes: [stroke], strokes: true }], true);
+  shapes.choose('strokes', ['a']);
+  flush();
+  await drag([25, 0], [30, 40]);
+  expect(previews[0]).toMatchObject({ action: 'show-placed', layerId: 'strokes', ids: ['a'], matrix: [1, 0, 0, 1, 5, 40] });
+  expect(previews.every(({ action }) => action === 'show-placed')).toBe(true);
+  expect(commands[0]).toMatchObject({ action: 'place', ids: ['a'], matrix: [1, 0, 0, 1, 5, 40] });
+});
+
 it('has brushes go along several strokes that change once the pen rests, until it goes on', async () => {
   vi.useFakeTimers();
   const stroke = (id: string): VectorShape => ({

@@ -58,11 +58,7 @@ export const partDefinitions: readonly PartDefinition[] = [
 export function partDefinition(kind: string): PartDefinition | undefined {
   const current = currentKind(kind);
 
-  return (
-    partDefinitions.find((definition) => definition.kind === current) ??
-    outsideParts.find((definition) => definition.kind === current) ??
-    (current.startsWith('preset:') && current.length > 'preset:'.length ? presetPart : undefined)
-  );
+  return definitions.get(current) ?? (current.startsWith('preset:') && current.length > 'preset:'.length ? presetPart : undefined);
 }
 
 /**
@@ -70,6 +66,8 @@ export function partDefinition(kind: string): PartDefinition | undefined {
  * interface sliders (grid size and UI brightness), and the tile that panels dropped on a column lie in.
  */
 export const outsideParts: readonly PartDefinition[] = [...brushValueParts, gridSizePart, uiBrightnessPart, sectionPart];
+
+const definitions: ReadonlyMap<string, PartDefinition> = new Map([...outsideParts, ...partDefinitions].map((definition) => [definition.kind, definition]));
 
 /**
  * Kinds of parts the brush studio once offered, by the kind that replaced them. The stabilizer's level and Leonardo's

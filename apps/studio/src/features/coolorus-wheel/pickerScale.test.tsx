@@ -2,7 +2,7 @@
 import { render } from '@solidjs/web';
 import { createSignal, flush } from 'solid-js';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { PickerScale } from '../../shared/ui/createPickerPixels';
+import { PickerResizing, PickerScale } from '../../shared/ui/createPickerPixels';
 import { ColorDisc } from '../color';
 import { WheelDisk } from '../color-wheel';
 import { HueTriangle } from '../hue-triangle';
@@ -126,6 +126,43 @@ it.each([ColorDisc, HueTriangle, CoolorusWheel])(
     expect(painted).not.toHaveBeenCalled();
   }
 );
+
+it('keeps the pixels of a picture while its panel is being resized, and paints it anew once at the end', () => {
+  const painted = vi.fn();
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+    createImageData: (width: number, height: number) => ({ width, height, data: new Uint8ClampedArray(width * height * 4) }),
+    putImageData: painted
+  } as unknown as ReturnType<HTMLCanvasElement['getContext']>);
+  const [scale, setScale] = createSignal(0.5);
+  const [resizing, setResizing] = createSignal(true);
+  dispose = render(
+    () => (
+      <PickerResizing value={resizing}>
+        <PickerScale value={scale}>
+          <ColorDisc color="#ff0000" onInput={() => {}} onCommit={() => {}} />
+        </PickerScale>
+      </PickerResizing>
+    ),
+    document.body
+  );
+  drain();
+  const canvas = document.querySelector('canvas')!;
+  // One that comes up meanwhile is painted all the same.
+  expect(canvas.width).toBe(160);
+  painted.mockClear();
+
+  for (const next of [0.6, 0.7, 0.75]) {
+    setScale(next);
+    drain();
+  }
+
+  expect(canvas.width).toBe(160);
+  expect(painted).not.toHaveBeenCalled();
+  setResizing(false);
+  drain();
+  expect(canvas.width).toBe(240);
+  expect(painted).toHaveBeenCalledOnce();
+});
 
 it('caps OKLCH backing at 600 device pixels and retains its bitmap until the resized paint', () => {
   vi.stubGlobal('devicePixelRatio', 3);

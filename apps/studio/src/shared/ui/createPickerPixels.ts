@@ -6,11 +6,18 @@ import { createContext, createEffect, createMemo, createSignal, onSettled, useCo
 export const PickerScale = createContext<Accessor<number>>(() => 1);
 
 /**
+ * Whether what the pickers lie in is being resized. Until that is over a picture keeps its pixels and is scaled with its
+ * element, as painting it anew for every size on the way takes longer than a frame.
+ */
+export const PickerResizing = createContext<Accessor<boolean>>(() => false);
+
+/**
  * Observes a square picker's displayed width and density. `maxPixels` caps device pixels, uncapped by default.
  * Zero-sized or unmounted canvases do no bitmap work.
  */
 export function createPickerPixels(canvas: Accessor<HTMLCanvasElement | undefined>, maxPixels = Infinity) {
   const scale = useContext(PickerScale);
+  const resizing = useContext(PickerResizing);
   const [target, setTarget] = createSignal<HTMLCanvasElement>();
   const [width, setWidth] = createSignal(0);
   const [dpr, setDpr] = createSignal(globalThis.devicePixelRatio || 1);
@@ -43,5 +50,7 @@ export function createPickerPixels(canvas: Accessor<HTMLCanvasElement | undefine
     };
   });
 
-  return createMemo(() => Math.min(maxPixels, Math.max(0, Math.round(width() * scale() * dpr()))));
+  return createMemo<number>((painted) =>
+    painted && resizing() ? painted : Math.min(maxPixels, Math.max(0, Math.round(width() * scale() * dpr())))
+  );
 }

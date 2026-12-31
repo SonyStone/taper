@@ -160,6 +160,8 @@
   display: flex;
   align-items: stretch;
   min-height: var(--layer-row);
+  /* A long list is laid out and drawn no farther than it shows, also as its width changes. */
+  content-visibility: auto;
 
   &.selected {
     background: var(--lego-accent-soft);
@@ -248,6 +250,8 @@
 [data-narrow] {
   .layer {
     flex-wrap: wrap;
+    /* Wrapped under its name a row is higher than one that was not laid out. */
+    content-visibility: visible;
   }
 
   .layerSelect {

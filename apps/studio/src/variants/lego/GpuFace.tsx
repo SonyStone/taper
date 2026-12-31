@@ -93,6 +93,8 @@ export function createFaceBoard(session: {
   const owner = createRoot(() => getOwner());
   const faces = new Set<Anchor>();
   let schedule = () => {};
+  /** The canvases as they were last laid out. */
+  let shown: ReadonlyMap<HTMLElement, FaceLayout> = new Map();
 
   createEffect(mode, (current) => {
     if (current === 'dom') {
@@ -119,11 +121,20 @@ export function createFaceBoard(session: {
           continue;
         }
 
+        // While a panel is resized, a canvas keeps its pixels and is scaled with its face.
+        const sizing = anchor.closest(`${boardSelector}[data-sizing]`);
+        const before = sizing && shown.get(anchor);
+        if (before) {
+          layouts.set(anchor, before);
+          continue;
+        }
+
         const bounds = anchor.getBoundingClientRect();
         // Previews outside the board follow their own stacking and clipping, even in shared-canvas mode.
         const board = current === 'gpu-overlay' ? anchor.closest<HTMLElement>(boardSelector) : null;
-        // A dragged panel moves without a new layout, so its faces are those of the page, which move with it.
-        if (board && anchor.closest('[data-moving]')) {
+        // A dragged panel moves without a new layout, so its faces are those of the page, which move with it, as they do in
+        // panels that are resized.
+        if (board && (sizing || anchor.closest('[data-moving]'))) {
           continue;
         }
 
@@ -155,6 +166,7 @@ export function createFaceBoard(session: {
         layouts.set(parent, layout);
       }
 
+      shown = layouts;
       host.update(layouts);
     }
   });

@@ -267,5 +267,5 @@ function share(p: Point, other: { p: Point; radius: number }) {
 }
 
 function pair(x: number, y: number) {
-  return Number(x.toFixed(3)) + ' ' + Number(y.toFixed(3));
+  return Math.round(x * 1000) / 1000 + ' ' + Math.round(y * 1000) / 1000;
 }

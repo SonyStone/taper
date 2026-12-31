@@ -354,6 +354,8 @@
   min-width: 0;
   aspect-ratio: 1 / 1;
   overflow: hidden;
+  /* As a row of the wide look: a picture that does not show costs nothing, and its place is as high as the strip is wide. */
+  content-visibility: auto;
   background: repeating-conic-gradient(var(--lego-checker-a) 0 25%, var(--lego-checker-b) 0 50%) 0 / 8px 8px;
 }
 
@@ -574,6 +576,8 @@
   min-height: calc(var(--lego-hit-size, 42px) + 8px);
   padding: 0 4px 0 0;
   background: transparent;
+  /* Its height is its own, so a long list is laid out and drawn no farther than it shows, also as its width changes. */
+  content-visibility: auto;
   cursor: pointer;
   touch-action: pan-y;
   transition:

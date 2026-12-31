@@ -124,6 +124,41 @@ it('omits overlay faces on overlap with chrome or a higher plate, including poin
   }
 });
 
+it('keeps the pixels of a canvas while the panel it is in is resized, and takes faces off the shared one', () => {
+  const host = document.createElement('div');
+  host.className = styles.board!;
+  vi.spyOn(host, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 200, 100));
+  document.body.append(host);
+  const { advance, intersect } = stubLayoutObservers();
+
+  for (const mode of ['gpu-canvas', 'gpu-overlay'] as const) {
+    const { dispose, board, anchor } = mountFace(host, mode);
+    const place = vi.spyOn(anchor, 'getBoundingClientRect').mockReturnValue(new DOMRect(10, 10, 80, 50));
+
+    try {
+      advance();
+      intersect(anchor, true);
+      advance();
+      const canvas = mode === 'gpu-canvas' ? anchor : host;
+      const before = update.mock.lastCall?.[0].get(canvas);
+      expect(before.faces).toHaveLength(1);
+
+      host.dataset.sizing = '';
+      place.mockReturnValue(new DOMRect(4, 10, 86, 50));
+      board.invalidate();
+      advance();
+      expect(update.mock.lastCall?.[0].get(canvas)).toBe(mode === 'gpu-canvas' ? before : undefined);
+
+      delete host.dataset.sizing;
+      board.invalidate();
+      advance();
+      expect(update.mock.lastCall?.[0].get(canvas).faces).toMatchObject([{ width: 86 }]);
+    } finally {
+      dispose();
+    }
+  }
+});
+
 it('does no face work in DOM mode: no anchor, observer, frame or host update, however often it is invalidated', () => {
   const host = document.createElement('div');
   document.body.append(host);

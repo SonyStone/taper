@@ -5,6 +5,7 @@ import { decodeSetting, jsonSetting, settingsKeys, settingsStore, workspaceBoard
 import type { Board, Panel, Part, StretchResolver } from './board';
 import { createBoard, defaultBoard, type InitialGrid } from './createBoard';
 import { layersPanelParts } from './layersPanelParts';
+import type { SavingReport } from './partStorage';
 import { penMenuBoard, withoutPenMenu } from './penMenu';
 import { swatchPanelParts } from './swatchPanelParts';
 
@@ -25,7 +26,7 @@ import { swatchPanelParts } from './swatchPanelParts';
  * any plates of a board.
  */
 export function createWorkspaces(
-  onSavingError?: (message: string) => void,
+  report?: SavingReport,
   /** Whether the device's primary pointer is coarse, which picks a new user's first workspace. */
   coarse: () => boolean = coarsePointer,
   initialGrid?: () => InitialGrid | undefined
@@ -36,8 +37,8 @@ export function createWorkspaces(
     workspaceList.map((workspace) => [
       workspace.id,
       workspace.id === 'custom'
-        ? createBoard(onSavingError, { initialGrid })
-        : createBoard(onSavingError, {
+        ? createBoard(report, { initialGrid })
+        : createBoard(report, {
             key: workspaceKey(workspace.id),
             original: workspace.board,
             builtIn: true,
@@ -47,9 +48,9 @@ export function createWorkspaces(
   );
   const boardOf = (id: WorkspaceId) => boards.get(id)!;
   const openSaved = (id: SavedWorkspaceId, original: Board = defaultBoard) =>
-    boards.set(id, createBoard(onSavingError, { key: workspaceKey(id), original, initialGrid }));
+    boards.set(id, createBoard(report, { key: workspaceKey(id), original, initialGrid }));
   choice.saved.forEach(({ id }) => openSaved(id));
-  const penMenu = createBoard(onSavingError, { key: 'pen-menu', original: penMenuBoard, builtIn: true });
+  const penMenu = createBoard(report, { key: 'pen-menu', original: penMenuBoard, builtIn: true });
   const joined = createBoardJoin();
   const store = createTransactionalStore<{ active: WorkspaceId; saved: readonly SavedWorkspace[] }>(
     { active: choice.active, saved: choice.saved },
@@ -72,10 +73,11 @@ export function createWorkspaces(
     };
 
     if (!choice.writable || !writeChoice(next)) {
-      onSavingError?.(choiceMessage);
+      report?.failed(choiceMessage, choiceKey);
       return;
     }
 
+    report?.saved?.(choiceKey);
     envelope = next;
   };
   /** Removed in this session, so that their boards are still there to bring back. */
@@ -140,7 +142,7 @@ export function createWorkspaces(
     edited: (id: WorkspaceId) => !isSaved(id) && boardOf(id).edited(),
     /**
      * Shows workspace `id` and keeps the choice on the device. A refused write keeps the choice until the page closes
-     * and reports through `onSavingError`. An id that is no workspace, as one removed, changes nothing.
+     * and tells `report`. An id that is no workspace, as one removed, changes nothing.
      */
     switchTo(id: WorkspaceId) {
       if (id !== activeNow() && [...workspaceList, ...savedNow()].some((workspace) => workspace.id === id)) {

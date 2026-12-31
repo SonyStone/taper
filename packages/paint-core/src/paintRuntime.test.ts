@@ -69,6 +69,23 @@ it('reports cancellation when Undo interrupts the first stroke with no history',
   await stop(session);
 });
 
+it('says that the drawing is not saved, and that it is once a later save goes through', async () => {
+  const { send, waitFor, events, storage, runtime } = await start({ engine: pixelStroke() });
+  const saveStates = () => events.flatMap((event) => (event.type === 'state' ? [event.saveState] : []));
+  storage.save.mockRejectedValueOnce(new Error('No room.'));
+  send(beginPixelStroke());
+  send({ type: 'end' });
+  await waitFor(() => events.some((event) => event.type === 'error'));
+  expect(events.find((event) => event.type === 'error')).toMatchObject({ message: 'No room.', background: true, unsaved: true });
+  await waitFor(() => saveStates().at(-1) === 'unsaved');
+
+  send(beginPixelStroke());
+  send({ type: 'end' });
+  await waitFor(() => saveStates().at(-1) === 'saved');
+  expect(events.filter((event) => event.type === 'error')).toHaveLength(1);
+  await runtime.terminate();
+});
+
 it('autosaves deleted pixels even if the renderer fails to restore the committed selection', async () => {
   const outline = defineDocumentEdit({
     id: 'outline', modal: 'selection-outline', parse: () => undefined,

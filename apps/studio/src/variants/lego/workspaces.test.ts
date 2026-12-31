@@ -375,7 +375,7 @@ const someBoard: Board = {
 function make(coarse: () => boolean, notice?: (message: string) => void) {
   const workspaces = createRoot((dispose) => {
     disposers.push(dispose);
-    return createWorkspaces(notice, coarse);
+    return createWorkspaces(notice && { failed: (message) => notice(message) }, coarse);
   });
   flush();
   return workspaces;

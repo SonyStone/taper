@@ -334,7 +334,7 @@ type AutosaveRuntime = SaveRuntime & Pick<RuntimeState, 'background' | 'middlewa
 /** Starts the due checkpoint in queue order. Its write can finish while later commands run. */
 export function autosave(runtime: AutosaveRuntime) {
   if (!runtime.save.saved) {
-    startWrite(runtime, runtime.background(() => save(runtime)));
+    startWrite(runtime, runtime.background(() => save(runtime), true));
   }
 }
 

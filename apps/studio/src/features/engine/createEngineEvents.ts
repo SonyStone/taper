@@ -368,5 +368,5 @@ function runtimeError(event: Extract<PaintEvent, { type: 'error' }>): PaintError
     return gpuError(event.code ?? 'lost', event.message, event);
   }
 
-  return engineError('failed', event.message, event);
+  return engineError(event.unsaved ? 'unsaved' : 'failed', event.message, event);
 }

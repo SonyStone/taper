@@ -12,21 +12,21 @@ import {
   type Panel,
   type StretchResolver
 } from './board';
-import { createPartStorage, migrateParts, migrateWindows, storedPanel, withSelect } from './partStorage';
+import { createPartStorage, migrateParts, migrateWindows, storedPanel, withSelect, type SavingReport } from './partStorage';
 import { swatchPanelParts } from './swatchPanelParts';
 
 /**
  * A LEGO board remembered on this device under `key` (the user's own board by default).
  * Missing or hard-corrupt storage starts from `original` (`defaultBoard` by default) after backing up corrupt data
- * and telling `onSavingError` where. Malformed panels and parts remain on the board with safe stand-ins for the
- * fields this version cannot read, and those fields are stored back as they were. Storage failures keep the board until the page closes. `onSavingError`
- * reports refused or failed saves.
+ * and telling `report` where. Malformed panels and parts remain on the board with safe stand-ins for the
+ * fields this version cannot read, and those fields are stored back as they were. Storage failures keep the board until the page closes. `report`
+ * hears of refused or failed saves.
  *
  * A built-in workspace's board (`builtIn`) keeps only the user's edits under its key: `reset` removes them, so the
  * board follows the built-in's `original` as the app updates it. The user's own board resets by storing `original`.
  */
 export function createBoard(
-  onSavingError?: (message: string) => void,
+  report?: SavingReport,
   {
     key = settingsKeys.workspace.board,
     original = defaultBoard,
@@ -35,7 +35,7 @@ export function createBoard(
   }: { key?: string; original?: Board; builtIn?: boolean; initialGrid?: () => InitialGrid | undefined } = {}
 ) {
   // Drags build on the last write, so several in one event compose.
-  const storage = createPartStorage(key, 'board', original, read, onSavingError);
+  const storage = createPartStorage(key, 'board', original, read, report);
   // Measure legacy grids once, without writing a migration or changing anchors on resize.
   const restored = createMemo(() => {
     const grid = initialGrid?.();

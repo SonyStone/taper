@@ -8,7 +8,8 @@ import {
   migrateParts,
   migrateWindows,
   opaqueData,
-  storedPart
+  storedPart,
+  type SavingReport
 } from './partStorage';
 import { swatchPanelParts } from './swatchPanelParts';
 
@@ -34,9 +35,9 @@ export type Kit = {
   floating?: Panel['floating'];
 };
 
-/** The kits on this device, ready ones first. `onSavingError` reports refused or failed local saves. */
-export function createKits(onSavingError?: (message: string) => void) {
-  const storage = createPartStorage('paint.lego.kits', 'kits', [], read, onSavingError);
+/** The kits on this device, ready ones first. `report` hears of refused or failed local saves. */
+export function createKits(report?: SavingReport) {
+  const storage = createPartStorage('paint.lego.kits', 'kits', [], read, report);
   const userKits = createTransactionalStore<{ saved: Kit[] }>({ saved: storage.initial }, { shallow: true });
   /** The user's kits: as saved so far in commands, as published in tracking scopes. */
   const saved = () => userKits.read((s) => s.saved);

@@ -252,7 +252,7 @@ it.each([
   mount();
   expect(document.querySelector('[role="alert"]')?.textContent).toContain(`${label} changes can't be saved`);
   expect(document.querySelector('[role="alert"]')?.textContent).toContain('newer Paint version');
-  expect(wiring.session!.host.error()).toMatchObject({ kind: 'lego', code: 'storage' });
+  expect(wiring.session!.host.errors.latest()).toMatchObject({ kind: 'lego', code: 'storage' });
   expect(button('Edit')).toBeUndefined();
   enterEdit();
   expect(button('Done')).toBeDefined();
@@ -311,7 +311,7 @@ it.each([
   }
 
   flush();
-  const failure = wiring.session!.host.error();
+  const failure = wiring.session!.host.errors.latest();
   const action = kind === 'canvas' ? 'Restore renderer' : 'Restart engine';
   const title = kind === 'canvas' ? 'Canvas paused' : 'Drawing engine stopped';
   expect(document.querySelector('[role="alert"]')?.textContent).toContain(title);
@@ -321,12 +321,11 @@ it.each([
   document.querySelector<HTMLButtonElement>('[data-item="workspaces"]')!.click();
   flush();
   click('Reset workspace');
-  expect(wiring.session!.host.error()).toBe(failure);
-  expect(document.querySelector('[role="alert"]')?.textContent).toContain(title);
+  // Both stand: neither error hides the other or its way out.
+  expect(wiring.session!.host.errors.list().map(({ error }) => error)).toEqual([failure, expect.objectContaining({ kind: 'lego', code: 'storage' })]);
+  const alerts = [...document.querySelectorAll('[role="alert"]')].map((alert) => alert.textContent);
+  expect(alerts).toEqual([expect.stringContaining(title), expect.stringContaining("Board changes can't be saved")]);
   expect(button(action)).toBeDefined();
-  click('Dismiss');
-  click('Reset workspace');
-  expect(wiring.session!.host.error()).toMatchObject({ kind: 'lego', code: 'storage' });
 });
 
 it('mounts no catalog content while closed, including after opening and closing it', () => {
@@ -702,7 +701,7 @@ it('returns a modal refusal when a pending selection blocks layer edits and impo
 
   expect(wiring.posted.filter(({ type }) => type === 'operation')).toEqual([]);
   expect(wiring.posted.filter(({ type }) => type === 'edit')).toHaveLength(1);
-  expect(session.host.error()).toBeUndefined();
+  expect(session.host.errors.latest()).toBeUndefined();
 });
 
 it('waits for the import reply and reports the engine failure', async () => {
@@ -715,7 +714,7 @@ it('waits for the import reply and reports the engine failure', async () => {
     throw new Error('Expected an import request');
   }
 
-  expect(session.host.error()).toBeUndefined();
+  expect(session.host.errors.latest()).toBeUndefined();
   wiring.handlers!.message({
     type: 'operated', requestId: command.requestId,
     result: { ok: true, value: { status: 'rolled-back', reason: 'Corrupt drawing' } }
@@ -723,7 +722,7 @@ it('waits for the import reply and reports the engine failure', async () => {
   wiring.handlers!.message({ type: 'error', recoverable: false, message: 'Corrupt drawing' });
   expect(await outcome).toEqual({ status: 'rolled-back', reason: 'Corrupt drawing', requestId: command.requestId });
   flush();
-  expect(session.host.error()?.message).toBe('Corrupt drawing');
+  expect(session.host.errors.latest()?.message).toBe('Corrupt drawing');
 });
 
 it('posts LEGO opacity and blend changes while the connected engine prepares brushes', () => {

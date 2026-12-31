@@ -21,7 +21,8 @@ export type RuntimeContext = {
   emit: (effects: PhaseEffects) => void;
   /** Presents before the current command can continue or reply. */
   drawInline: (reason: InlineFrame) => Promise<void>;
-  background: (action: () => Promise<unknown>) => Promise<void>;
+  /** Runs work that no command waits for. With `saves`, a failure says that the drawing is not saved. */
+  background: (action: () => Promise<unknown>, saves?: boolean) => Promise<void>;
   failure: ReturnType<typeof createFailureReporter>;
 };
 
@@ -47,13 +48,14 @@ export type Command<Type extends PaintRuntimeCommand['type'], Message = PaintRun
 
 /** Reports command and background failures through the same transport. */
 export function createFailureReporter(post: RuntimeContext['post']) {
-  return (error: unknown, recoverable = false, code = rendererErrorCode(error), background = false) =>
+  return (error: unknown, recoverable = false, code = rendererErrorCode(error), background = false, unsaved = false) =>
     post({
       type: 'error',
       message: errorMessage(error),
       recoverable,
       ...(code ? { code } : {}),
-      ...(background ? { background } : {})
+      ...(background ? { background } : {}),
+      ...(unsaved ? { unsaved } : {})
     });
 }
 

@@ -163,8 +163,8 @@ it.each([
   const raw = JSON.stringify({ version: 7, [field]: value, futureEnvelope: 'keep' });
   localStorage.setItem(key, raw);
   const notice = vi.fn(() => 'callback return value');
-  const storage = field === 'board' ? owned(() => createBoard(notice)) : owned(() => createKits(notice));
-  expect(notice).toHaveBeenCalledWith(expect.stringContaining('newer Paint version'));
+  const storage = field === 'board' ? owned(() => createBoard({ failed: notice })) : owned(() => createKits({ failed: notice }));
+  expect(notice).toHaveBeenCalledWith(expect.stringContaining('newer Paint version'), expect.any(String));
 
   if ('set' in storage) {
     storage.set(defaultBoard);
@@ -274,7 +274,7 @@ it('reports disabled saving when reads or backups fail', () => {
   const get = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
     throw new Error('unavailable');
   });
-  owned(() => createBoard(notice));
+  owned(() => createBoard({ failed: (message) => notice(message) }));
   expect(notice).toHaveBeenCalledWith("Board changes can't be saved on this device.");
   get.mockRestore();
   localStorage.setItem(boardStorageName, '{broken');
@@ -282,16 +282,17 @@ it('reports disabled saving when reads or backups fail', () => {
   const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
     throw new Error('full');
   });
-  const unbacked = owned(() => createBoard(notice));
+  const unbacked = owned(() => createBoard({ failed: (message) => notice(message) }));
   expect(notice).toHaveBeenCalledWith("Board changes can't be saved on this device.");
   set.mockRestore();
   unbacked.reset();
   expect(localStorage.getItem(boardStorageName)).toBe('{broken');
 });
 
-it('reports quota failures, retains in-memory edits and retries a later save', () => {
+it('reports quota failures, retains in-memory edits, and tells once a later save went through', () => {
   const notice = vi.fn();
-  const board = owned(() => createBoard(notice));
+  const saved = vi.fn();
+  const board = owned(() => createBoard({ failed: notice, saved }));
   const edited = boardOf([part('action:undo')]);
   const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
     throw new DOMException('full', 'QuotaExceededError');
@@ -299,10 +300,13 @@ it('reports quota failures, retains in-memory edits and retries a later save', (
   board.set(edited);
   flush();
   expect(board.latest()).toEqual(edited);
-  expect(notice).toHaveBeenCalledWith("Board changes can't be saved on this device.");
+  expect(notice).toHaveBeenCalledWith("Board changes can't be saved on this device.", 'workspace.board');
+  expect(saved).not.toHaveBeenCalled();
   set.mockRestore();
   board.set(board.latest());
+  board.set(board.latest());
   flush();
+  expect(saved.mock.calls).toEqual([['workspace.board']]);
   expect(JSON.parse(localStorage.getItem(boardStorageName)!).board).toEqual(edited);
 });
 
@@ -761,7 +765,7 @@ it.each([
   const stored = { version: 6, board: { panels: [mine, broken] } };
   localStorage.setItem(boardStorageName, JSON.stringify(stored));
   const notice = vi.fn();
-  const board = owned(() => createBoard(notice));
+  const board = owned(() => createBoard({ failed: (message) => notice(message) }));
   expect(board.latest().panels.map((panel) => panel.id)).toEqual(['mine', 'bad']);
   expect(board.latest().panels[1]!.parts.map((part) => part.kind)).toEqual(['action:redo']);
   expect(notice).not.toHaveBeenCalled();
@@ -790,7 +794,7 @@ it.each([
   vi.spyOn(Date, 'now').mockReturnValue(4242);
   localStorage.setItem(key, '{broken');
   const notice = vi.fn();
-  owned(() => (key === boardStorageName ? createBoard(notice) : createKits(notice)));
+  owned(() => (key === boardStorageName ? createBoard({ failed: (message) => notice(message) }) : createKits({ failed: (message) => notice(message) })));
   expect(notice).toHaveBeenCalledTimes(1);
   expect(notice.mock.calls[0]![0]).toContain(label);
   expect(notice.mock.calls[0]![0]).toContain(`${key}.broken-4242`);

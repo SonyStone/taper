@@ -1,14 +1,14 @@
 import { createEventListener } from '@solid-primitives/event-listener';
-import { createSignal, latest, onCleanup } from 'solid-js';
+import { onCleanup } from 'solid-js';
 import type { PaintError } from '../../shared/errors';
+import { drawingSource, type SessionErrors } from './createSessionErrors';
 
 /**
- * Owns the session notice. A visible GPU loss restarts the renderer after the engine has finished
- * pausing. A hidden page waits for visibility. Dismissal, replacement and disposal cancel the retry.
- * Repeated losses within 30 seconds stay available for manual recovery.
+ * Restarts the renderer after a GPU loss, once the engine has finished pausing and the page is visible. Other errors
+ * reported meanwhile do not matter; dismissal, a stopped engine and disposal cancel the retry. Repeated losses within
+ * 30 seconds stay for manual recovery.
  */
-export function createAutoRestore(recover: () => void) {
-  const [error, publish] = createSignal<PaintError>();
+export function createAutoRestore(errors: SessionErrors, recover: () => void) {
   let restoredAt = -Infinity;
   let disposed = false;
 
@@ -17,16 +17,15 @@ export function createAutoRestore(recover: () => void) {
     disposed = true;
   });
 
-  return { error, setError, restoreRenderer };
+  return { report, restoreRenderer };
 
-  /** Functional updates see earlier notices from this turn, including a dismissal. */
-  function setError(next: PaintError | undefined | ((current: PaintError | undefined) => PaintError | undefined)) {
-    const notice = publish(next);
-    if (notice?.kind === 'gpu' && notice.code === 'lost') {
-      // The transport reports the error before it pauses the session. Recheck the latest notice afterwards.
+  /** Reports to `errors`, and looks after a lost GPU. */
+  function report(error: PaintError, source?: string) {
+    errors.report(error, source);
+    if (isLost(error)) {
+      // The transport reports the error before it pauses the session. Whether it still stands is checked afterwards.
       queueMicrotask(retry);
     }
-    return notice;
   }
 
   function retry() {
@@ -34,8 +33,7 @@ export function createAutoRestore(recover: () => void) {
       return;
     }
 
-    const notice = latest(error);
-    if (notice?.kind !== 'gpu' || notice.code !== 'lost' || performance.now() - restoredAt < retryWindowMs) {
+    if (!errors.stands(isLost) || performance.now() - restoredAt < retryWindowMs) {
       return;
     }
 
@@ -45,9 +43,13 @@ export function createAutoRestore(recover: () => void) {
 
   /** Manual recovery bypasses the automatic retry window. */
   function restoreRenderer() {
-    publish(undefined);
+    errors.clear(drawingSource);
     recover();
   }
+}
+
+function isLost(error: PaintError) {
+  return error.kind === 'gpu' && error.code === 'lost';
 }
 
 const retryWindowMs = 30_000;

@@ -437,8 +437,9 @@ export type PaintEvent =
   /**
    * `code` classifies renderer failures, for example `validation` versus a `lost` device. `background` marks a failure
    * of autosave or storage cleanup rather than of a command, so a stroke or checkpoint in progress is unaffected.
+   * `unsaved` says that it is the drawing that could not be saved, which holds until `saveState` is `saved` again.
    */
-  | { type: 'error'; message: string; recoverable: boolean; code?: GpuError['code']; background?: boolean }
+  | { type: 'error'; message: string; recoverable: boolean; code?: GpuError['code']; background?: boolean; unsaved?: boolean }
   /** An exported file; `requestId` repeats the one of the `download` or `png` command that asked for it, if any. */
   | { type: 'download'; blob: Blob; name: string; requestId?: string };
 

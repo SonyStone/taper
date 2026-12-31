@@ -24,8 +24,9 @@ export type EngineError = {
    * - `busy`: another drawing, selection or brush operation must finish first; retrying later can succeed.
    * - `disconnected`: the engine was replaced or closed before it replied.
    * - `timeout`: the engine did not reply within the request budget.
+   * - `unsaved`: the drawing could not be saved; the engine tries again with the next change.
    */
-  code: 'unsupported' | 'stopped' | 'failed' | 'busy' | 'disconnected' | 'timeout';
+  code: 'unsupported' | 'stopped' | 'failed' | 'busy' | 'disconnected' | 'timeout' | 'unsaved';
   message: string;
   cause?: unknown;
 };

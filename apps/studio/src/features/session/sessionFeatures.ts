@@ -6,7 +6,7 @@ export function describePaintFeatures() {
     {
       id: 'host',
       provides: [
-        'setEditor', 'setStage', 'stage', 'setCanvas', 'canvas', 'error', 'setError', 'developer', 'size',
+        'setEditor', 'setStage', 'stage', 'setCanvas', 'canvas', 'errors', 'developer', 'size',
         'monitor', 'keepsSmoothness', 'fullscreen', 'recorder', 'palmSettings', 'penHover', 'palm', 'freshTab', 'nativeShell',
         'windows', 'pressureCalibration', 'penPressure', 'restoreRenderer', 'reload'
       ]

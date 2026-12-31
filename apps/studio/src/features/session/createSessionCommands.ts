@@ -1,7 +1,7 @@
 import { documentOperations, isFileOperation } from '@taperpaint/core/operations/document';
 import { errorMessage } from '@taperpaint/solid-gpu/errors';
 import type { Accessor } from 'solid-js';
-import { brushError, engineError, type PaintError } from '../../shared/errors';
+import { brushError, engineError } from '../../shared/errors';
 import type { createBrushTools, PaintTool } from '../brush';
 import {
   createOperatorDispatcher, createOperatorRegistry, createPaintOperators, createPaintShortcuts,
@@ -11,35 +11,42 @@ import { createPaintProperties } from '../properties';
 import { createToolLoan } from '../tool-loan';
 import type { DeviceGuards } from './createDeviceGuards';
 import type { EditGate } from './createEditGate';
+import { commandSource, type SessionErrors } from './createSessionErrors';
 
 /** Binds the property registry, guarded operator dispatcher and variant shortcuts to one open drawing. */
-export function createSessionCommands({ context, stage, guards, setError }: {
+export function createSessionCommands({ context, stage, guards, errors }: {
   context: PaintOperatorSession & Pick<EditGate, 'active'> & {
     tools: Pick<ReturnType<typeof createBrushTools>, 'preset' | 'paintsClear'>;
     tool: Accessor<PaintTool>;
   };
   stage: Accessor<HTMLElement | undefined>;
   guards: Pick<DeviceGuards, 'nativeShell' | 'setPageBack'>;
-  setError: (error: PaintError) => void;
+  errors: Pick<SessionErrors, 'report' | 'clear' | 'attribute'>;
 }) {
   const properties = createPaintProperties(context, context.engine);
   const operators = createOperatorDispatcher(context, createOperatorRegistry(createPaintOperators()), {
     activeModals: context.active,
     cancelSelectionGesture: context.selection.cancel,
-    onError: (cause) => setError(engineError('failed', errorMessage(cause), cause))
+    onError: (cause) => errors.report(engineError('failed', errorMessage(cause), cause))
   });
-  operators.observe(({ id, source, outcome }) => {
+  operators.observe(({ id, params, source, outcome }) => {
+    if (outcome.status === 'committed') {
+      errors.clear(commandSource(id, params));
+    } else if (outcome.status !== 'noop') {
+      errors.attribute(outcome.reason, commandSource(id, params));
+    }
+
     if (isFileOperation(id) && outcome.status === 'rolled-back') {
-      setError(engineError('failed', outcome.reason));
+      errors.report(engineError('failed', outcome.reason), commandSource(id, params));
     }
 
     if (id === 'brush.importFile' && outcome.status === 'committed' &&
       isBrushImportReport(outcome.value) && outcome.value.rejected.length) {
-      setError(brushError('restore', outcome.value.rejected.join('\n')));
+      errors.report(brushError('invalid-preset', outcome.value.rejected.join('\n')), commandSource(id, params));
     }
 
     if (source === 'part' && outcome.status === 'refused' && outcome.code === 'missing-target') {
-      setError(engineError('failed', outcome.reason));
+      errors.report(engineError('failed', outcome.reason), commandSource(id, params));
     }
   });
 

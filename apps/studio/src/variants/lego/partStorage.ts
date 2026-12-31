@@ -103,8 +103,8 @@ export const opaqueData = Symbol('opaque stored data');
 /**
  * Reads legacy data as version 1 and writes current envelopes without dropping unknown envelope fields.
  * Newer versions are read-only, even if parsing fails. Hard failures are backed up before defaults may replace
- * them, and `onSavingError` is told the backup's key. Failed reads/backups disable writes; failed writes can be retried. `onSavingError` reports each failure
- * or refused write so a dismissed notice can be shown again. Initial notices run after the owner settles; write
+ * them, and `report` is told the backup's key. Failed reads/backups disable writes; failed writes can be retried. `report` hears of each failure
+ * or refused write, so a dismissed notice can be shown again, and of the write that went through after one. Initial notices run after the owner settles; write
  * failures are reported synchronously. Edits always remain available in memory.
  */
 export function createPartStorage<T>(
@@ -112,7 +112,7 @@ export function createPartStorage<T>(
   field: 'board' | 'kits',
   fallback: T,
   parse: (data: unknown, version: number) => T,
-  onSavingError?: (message: string) => void
+  report?: SavingReport
 ) {
   const storageKey = field === 'kits' ? settingsKeys.workspace.kits : boardSettingsKey(key);
   let writable = true;
@@ -164,16 +164,25 @@ export function createPartStorage<T>(
     }
   };
   const initial = read();
+  let failing = false;
+  const failed = () => {
+    failing = true;
+    report?.failed(message, storageKey);
+  };
+  const saved = () => {
+    if (failing) {
+      failing = false;
+      report?.saved?.(storageKey);
+    }
+  };
 
   if (!writable) {
-    onSettled(() => {
-      onSavingError?.(message);
-    });
+    onSettled(failed);
   } else if (kept !== undefined) {
     const what = field === 'board' ? 'Your board' : 'Your kits';
     const notice = `${what} couldn't be read, so the default is shown. A copy was kept on this device as "${kept}".`;
     onSettled(() => {
-      onSavingError?.(notice);
+      report?.failed(notice);
     });
   }
 
@@ -184,7 +193,7 @@ export function createPartStorage<T>(
     /** Stores edits with opaque records intact; reports failures without discarding in-memory edits. */
     write(value: T) {
       if (!writable) {
-        onSavingError?.(message);
+        failed();
         return;
       }
 
@@ -192,35 +201,45 @@ export function createPartStorage<T>(
         const raw = JSON.stringify({ ...envelope, version: currentVersion, [field]: value }, preserveRecord);
         if (settingsStore.writeRaw(storageKey, raw)) {
           present = true;
+          saved();
           return;
         }
       } catch {
         // Retain the feature's current value when serialization fails.
       }
 
-      onSavingError?.(message);
+      failed();
     },
     /**
      * Removes the stored data, unknown envelope fields included, so the next read gives `fallback`. Refused like a
-     * write where writes are, reporting through `onSavingError`; returns whether the data is gone.
+     * write where writes are, reporting it; returns whether the data is gone.
      */
     clear() {
       if (!writable) {
-        onSavingError?.(message);
+        failed();
         return false;
       }
 
       if (!settingsStore.remove(storageKey)) {
-        onSavingError?.(message);
+        failed();
         return false;
       }
 
       envelope = {};
       present = false;
+      saved();
       return true;
     }
   };
 }
+
+/** Hears how keeping something on this device goes. */
+export type SavingReport = {
+  /** `what` could not be kept; without it, what was stored before could not be read. */
+  failed: (message: string, what?: string) => void;
+  /** `what` is kept again, after a failure. */
+  saved?: (what: string) => void;
+};
 
 /** Migrates complete panel layouts, so inline replacements use the same block push rules as an edit. */
 export function migrateParts(parts: Part[], version: number) {

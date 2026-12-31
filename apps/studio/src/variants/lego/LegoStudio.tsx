@@ -63,6 +63,7 @@ import { brushSettingKind, brushSettingPath } from './parts/brushChannels';
 import type { Popup } from './parts/definition';
 import { penPressureKind, pressureCurveSpan } from './parts/pressureCurve';
 import { namedSliderSpan } from './parts/values';
+import type { SavingReport } from './partStorage';
 import { RegionBoundary } from './RegionBoundary';
 import { DeveloperSwitches, FileSessionRows, GallerySection, PenSection, ViewSection } from './SessionSections';
 import { StudioSettingRow } from './StudioSettingRow';
@@ -169,8 +170,11 @@ export function LegoStudio(
   const faceBoard = createFaceBoard(session);
   /** The board's commands, which the studio's rows lift new parts with; set by the board as it is made. */
   const [boardControls, setBoardControls] = createSignal<BoardControls | undefined>(undefined);
-  const reportSavingError = (message: string) =>
-    session.host.setError((current) => current ?? { kind: 'lego', code: 'storage', message });
+  /** Says that the board, the kits or the choice of a workspace could not be kept, until a later change of it could. */
+  const reportSaving: SavingReport = {
+    failed: (message, what) => session.host.errors.report({ kind: 'lego', code: 'storage', message }, what),
+    saved: (what) => session.host.errors.clear(what)
+  };
   /** The editor's options on this device, read before the first layout. */
   const options = createLegoOptions();
   /** Resolved Quiet UI surface, ink, accent, and translucent cutout palette. */
@@ -186,7 +190,7 @@ export function LegoStudio(
     const view = session.host.size();
     return isViewMeasured(view) ? { pitch: grid.pitch(), view, stretch: partStretch } : undefined;
   });
-  const workspaces = createWorkspaces(reportSavingError, undefined, initialGrid);
+  const workspaces = createWorkspaces(reportSaving, undefined, initialGrid);
   const board = workspaces.board;
 
   /**
@@ -335,7 +339,7 @@ export function LegoStudio(
   });
   /** A setting's part as it leaves the studio: a slider with room for its full name and value. */
   const liftedSpan = (kind: string) => namedSliderSpan(kind, services, grid.minimumSpan) ?? studioPartSpan;
-  const kits = createKits(reportSavingError);
+  const kits = createKits(reportSaving);
   /** Workspace cards in Menu switch through the same operator as the board part. */
   const sheetWorkspaces: WorkspaceControls = {
     ...workspaceControls,

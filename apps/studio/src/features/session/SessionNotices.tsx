@@ -1,6 +1,6 @@
 import { documentOperations } from '@taperpaint/core/operations/document';
 import type { JSX } from '@solidjs/web';
-import { createSignal, Show, untrack } from 'solid-js';
+import { createSignal, For, Show, untrack } from 'solid-js';
 import { FolderAccessNotice } from '../drawing-folder';
 import { FreshTabNotice } from '../fresh-tab';
 import { HiddenLayerNotice } from '../hidden-layer';
@@ -31,7 +31,7 @@ export function SessionNotices(props: {
   const session = untrack(() => props.session);
   const { engine, drawingFolder, hiddenLayer } = session.document;
   const { selectionGuard } = session.canvas;
-  const { freshTab, setError } = session.host;
+  const { freshTab, errors } = session.host;
   const { operators } = session.commands;
   /** The count of lost tiles the user last closed the notice at. */
   const [missingSeen, setMissingSeen] = createSignal(0);
@@ -63,16 +63,16 @@ export function SessionNotices(props: {
             />
           )}
         </Show>
-        <Show when={props.session.host.error()}>
+        <For each={errors.list()} keyed={({ error }) => error}>
           {(current) => (
             <ErrorNotice
-              error={current()}
+              error={current().error}
               onRestore={props.session.host.restoreRenderer}
               onRestart={props.session.document.retryDrawing}
-              onDismiss={() => setError(undefined)}
+              onDismiss={() => errors.dismiss(current().error)}
             />
           )}
-        </Show>
+        </For>
         <Show when={drawingFolder.status()?.access === 'prompt' ? drawingFolder.status() : undefined}>
           {(status) => (
             <FolderAccessNotice

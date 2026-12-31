@@ -1,7 +1,7 @@
 import { paintDebugEnabled } from '@taperpaint/core/paintDebugEnabled';
 import { screenToWorld, type Point } from '@taperpaint/core/camera';
 import { errorMessage } from '@taperpaint/solid-gpu/errors';
-import { createSignal, latest, onCleanup } from 'solid-js';
+import { createEffect, createSignal, latest, onCleanup } from 'solid-js';
 import { brushError, engineError, type PaintError } from '../../shared/errors';
 import { placesShapes } from '../../shared/paintTools';
 import { clearAbrBrush } from '../abr';
@@ -35,6 +35,7 @@ import { createBrushStrength } from '../properties';
 import { createSmoothnessLog, createSmoothnessSwitch, weighDrawing } from '../smoothness';
 import { createStrokeRedraw } from '../stroke-redraw';
 import { createAutoRestore } from './createAutoRestore';
+import { commandSource, createSessionErrors, savingSource } from './createSessionErrors';
 import { createCanvasInput, createTouchHistory } from './createCanvasInput';
 import { createDeviceGuards } from './createDeviceGuards';
 import { boundsCorners, createDocumentFeatures, roomInView, visibleAreaOf } from './createDocumentFeatures';
@@ -74,17 +75,18 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
   const { editor, setEditor, stage, setStage, canvas, setCanvas } = createHostRefs();
   const track = createPointerTrack();
   const { cursor } = track;
-  const { error, setError, restoreRenderer } = createAutoRestore(() => editGate.edit({ type: 'recover' }));
+  const errors = createSessionErrors();
+  const { report, restoreRenderer } = createAutoRestore(errors, () => editGate.edit({ type: 'recover' }));
   const size = createViewSize(stage);
   const developer = createDeveloperSettings();
   const smoothnessSwitch = createSmoothnessSwitch();
-  const { library, tools } = createSessionBrushes(setError);
+  const { library, tools } = createSessionBrushes(report);
   const layerThumbnails = createLayerThumbnails();
   const trace = createSessionTrace(options.debugBridge);
   const flightEnabled = paintDebugEnabled && !!options.debugBridge;
   const engine = createPaintEngine({
     settings: developer,
-    onError: setError,
+    onError: (error) => (error ? report(error) : errors.engineStarts()),
     framesEnabled: () =>
       developer.performanceMonitor() ||
       smoothnessSwitch.on() ||
@@ -95,8 +97,13 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
     storageName: options.gallery?.current ?? options.storageName,
     storageWaitMs: arrivalStorageWaitMs(),
     save: (blob, name) => void saveFile(blob, name).catch((cause: unknown) =>
-      setError(engineError('failed', `${name} could not be saved: ${errorMessage(cause)}`, cause))
+      report(engineError('failed', `${name} could not be saved: ${errorMessage(cause)}`, cause))
     )
+  });
+  createEffect(() => engine.saveState() === 'saved', (saved) => {
+    if (saved) {
+      errors.clear(savingSource);
+    }
   });
   const brushSettings = createBrushSettingsEditor({ tools, brush: tools.brush, library, engine });
   const brushCheckpoints = createBrushCheckpoints(brushSettings, tools.currentSelection);
@@ -113,7 +120,7 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
   const overlays = createSessionOverlays({
     engine, camera, size, cursor, tool: tools.tool, areaAt,
     confirmTransform: () => void operators.dispatch('transform.confirm', undefined, { source: 'session' }),
-    onError: setError
+    onError: report
   });
   const { selection, selectionGuard, transform, localUndo, canStartEdit, finishes, activeModals } = overlays;
   engine.events.on('selection', selection.receive);
@@ -126,7 +133,7 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
   const penPressure = createPenPressureProbe();
   const guards = createDeviceGuards({
     editor, canvas, engine, tools, camera, transform, localUndo, selection, developer,
-    pressureCalibration, error, onError: setError, panel: () => options.panel?.(),
+    pressureCalibration, error: errors.latest, onError: report, panel: () => options.panel?.(),
     flight: {
       enabled: flightEnabled,
       inspect: () => ({
@@ -168,16 +175,16 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
     changeShapes: async (command) => {
       const outcome = await operators.dispatch('shape.edit', command, { source: 'session' });
       if (outcome.status === 'rolled-back') {
-        setError(engineError('failed', outcome.reason));
+        report(engineError('failed', outcome.reason), commandSource('shape.edit'));
       }
 
       return outcome;
     },
-    onError: setError
+    onError: report
   });
   engine.onPrepare(toolset.uploads.restore);
   const documentFeatures = createDocumentFeatures({
-    engine, camera, size, cursor, selection, tools, operate: editGate.operate, runEdit: editGate.runEdit, onError: setError
+    engine, camera, size, cursor, selection, tools, operate: editGate.operate, runEdit: editGate.runEdit, onError: report
   });
   const pictures = createPictures({
     engine, frames: documentFeatures.frames, camera, size, visibleArea, runEdit: editGate.runEdit,
@@ -208,7 +215,7 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
     text: createForeignText(toolset.fonts),
     runLayers: (layer, requestId) => editGate.runEdit(placeLayersEdit.command(layer), requestId),
     save: saveFile,
-    onIncomplete: (message) => setError(engineError('failed', message))
+    onIncomplete: (message) => report(engineError('failed', message))
   });
   const textFiles = createTextFiles({
     text: toolset.text,
@@ -217,7 +224,7 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
   });
   const { index } = options.gallery ?? {};
   const gallery = options.gallery && index && createGallery({
-    opened: { ...options.gallery, index }, engine, settle: toolset.text.settle, onError: setError
+    opened: { ...options.gallery, index }, engine, settle: toolset.text.settle, onError: report
   });
   const smoothness = createSmoothnessLog({
     switched: smoothnessSwitch, build: paintBuild?.revision ?? undefined, view: camera.camera, ready: engine.ready,
@@ -242,7 +249,7 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
     },
     stage,
     guards,
-    setError
+    errors: { ...errors, report }
   });
   const { operators, properties } = commands;
   operators.observe(({ id, ms }) => smoothness.command(id, ms));
@@ -274,7 +281,7 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
   }
   if (paintDebugEnabled && trace) {
     installPaintDebug(trace, {
-      engine, canvas, error, hasClipboard: selection.hasClipboard, size, tool: tools.tool, camera: camera.current,
+      engine, canvas, error: errors.latest, hasClipboard: selection.hasClipboard, size, tool: tools.tool, camera: camera.current,
       brush: () => {
         const id = tools.preset();
         const { size: brushSize, color } = tools.brush();
@@ -303,7 +310,7 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
     for (const file of files) {
       const outcome = await operators.dispatch(id, { file }, { source: 'session' });
       if (outcome.status === 'refused' || outcome.status === 'rolled-back') {
-        setError(engineError('failed', outcome.reason));
+        report(engineError('failed', outcome.reason), commandSource(id, { file }));
       }
     }
   };
@@ -349,11 +356,11 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
             await operators.dispatch('text.configure', { font }, { source: 'session' });
           }
         } catch (cause) {
-          setError(engineError('failed', errorMessage(cause), cause));
+          report(engineError('failed', errorMessage(cause), cause));
         }
       }
     },
-    onUnknown: (files) => setError(engineError('failed',
+    onUnknown: (files) => report(engineError('failed',
       `Taper cannot use ${files.map(({ name }) => name).join(', ')}. It takes pictures, SVG, Paint and Photoshop files, brushes, fonts, plain text and Markdown.`))
   });
   return {
@@ -367,10 +374,8 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
       /** Binds the drawing canvas; see `PaintStage`. */
       setCanvas,
       canvas,
-      /** The latest failure to show, until dismissed or restored; see `SessionNotices`. */
-      error,
-      /** Sets or clears the UI notice. Automatic recovery reacts to GPU loss through the edit gate. */
-      setError,
+      /** What went wrong and still matters. A GPU loss reported to it restarts the renderer. */
+      errors: { ...errors, report },
       developer,
       size,
       monitor,
@@ -502,7 +507,7 @@ function createSessionBrushes(onError: (error: PaintError) => void) {
   const storage = createBrushStorage({ onError });
   const library = createBrushLibrary({ storage, onError });
   const tools = createBrushTools({
-    library, storage, onError: (message) => onError(brushError('restore', message)),
+    library, storage, onError: (message) => onError(brushError('storage', message)),
     // Another drawing of the gallery, a page that reloaded for an update and one that moved to a new tab are no new start.
     goesOn: opened || arrivedByUpdate() || arrivedByMove(),
     clear: (brush) => brush.engine?.id === 'abr' ? clearAbrBrush(brush) : clearRoundBrush(brush)

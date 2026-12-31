@@ -62,7 +62,7 @@ export function GallerySection(props: { session: PaintSession; gallery: Gallery;
       drawings={gallery.drawings()}
       currentId={gallery.current()?.id}
       // The session's own notice lies behind the Menu.
-      error={session.host.error()?.message}
+      error={session.host.errors.latest()?.message}
       onOpen={(id) => void leave('gallery.openDrawing', { id })}
       onNew={() => void leave('gallery.new')}
       onRename={(id, name) => void run('gallery.rename', { id, name })}

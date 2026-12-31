@@ -890,10 +890,10 @@ export function assemblePaintKernel(
     return dispatch(input.command);
   }
 
-  function background(action: () => Promise<unknown>) {
+  function background(action: () => Promise<unknown>, saves = false) {
     return attempt(action).then((result) => {
       if (!result.ok) {
-        failure(result.error, false, undefined, true);
+        failure(result.error, false, undefined, true, saves);
       }
     });
   }

@@ -278,3 +278,28 @@ it('stores no pages of tiles that are not in storage themselves, as those a prev
   expect(storage.write).toHaveBeenCalledWith(expect.any(String), expect.any(Uint8Array), ['saved']);
   expect(storage.retain).toHaveBeenCalledOnce();
 });
+
+it('has a page at hand before storage has taken it, and lets whoever makes many wait for that', async () => {
+  const tiles = new Map<string, TileData>([['0,0', { storageId: 'tile', byteLength: 262144 }]]);
+  let save!: () => void;
+  const saving = new Promise<void>((resolve) => (save = resolve));
+  const write = vi.fn(() => saving);
+  const pages = createVirtualPages(async () => new Uint8Array(262144).fill(255), undefined, { read: async () => undefined, write });
+  pages.sync([{ id: 'layer', tiles }]);
+
+  expect((await pages.pagePixels({ layerId: 'layer', level: 2, x: 0, y: 0 }))[0]).toBe(255);
+  expect(write).toHaveBeenCalledTimes(2);
+  const written = vi.fn();
+  const waiting = pages.written().then(written);
+  await Promise.resolve();
+  expect(written).not.toHaveBeenCalled();
+
+  save();
+  await waiting;
+
+  // A write that failed is told once, to whoever waits, and leaves the pages usable.
+  write.mockImplementation(() => Promise.reject(new Error('No room.')));
+  await pages.pagePixels({ layerId: 'layer', level: 3, x: 0, y: 0 });
+  await expect(pages.written()).rejects.toThrow('No room.');
+  await expect(pages.written()).resolves.toBeUndefined();
+});

@@ -308,7 +308,7 @@ export function scheduleCollect(runtime: Pick<RuntimeState, 'clock' | 'runClock'
 
 type CollectRuntime = LiveTilesRuntime & Pick<RuntimeState, 'background' | 'save' | 'stroke'>;
 
-/** Starts a background collection with live tiles read inside the storage transaction. */
+/** Starts a background collection, which reads the live tiles as its turn comes. */
 export function collect(runtime: CollectRuntime) {
   const { background, save, selection, stroke } = runtime;
   const store = save.tileStore;

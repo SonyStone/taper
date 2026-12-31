@@ -82,6 +82,7 @@ export async function storeLayerPages(
       // An overview never takes coarser ones than a layer that has the least share of the atlas.
       for (const page of pages.overview(layer.id, leastOverview)) {
         await pages.pagePixels(page);
+        await pages.written();
       }
     });
   } finally {
@@ -198,12 +199,20 @@ export function createVirtualPages(
     return ids;
   }
 
+  /** What storage is still busy with. */
+  let writing: Promise<unknown> | undefined;
+
   /** Stores a derived page with what it was made of. The parts hashed for `key` answer from memory. */
   async function store(page: VirtualPage, key: string, pixels: Uint8Array) {
     const parts = (await partKeys(page))?.filter((part) => part !== emptyKey);
     // An edit during the wait makes other parts, which must not be taken for those of the old key.
     if (parts && (await contentKey(page)) === key) {
-      await storage!.write(key, pixels, parts);
+      const written = storage!.write(key, pixels, parts);
+      if (written) {
+        writing = Promise.all([writing, written]);
+        // Whoever makes many pages hears of it; see `written`.
+        writing.catch(() => {});
+      }
     }
   }
 
@@ -433,6 +442,20 @@ export function createVirtualPages(
       return index?.counts.has(address(page)) ? index.versions.get(address(page)) : undefined;
     },
     pagePixels,
+    /**
+     * Settles once storage has taken the pages made so far, and rejects if it did not. Pages are there before that, for
+     * input that waits for them; whoever makes many in the background has to wait here, or they pile up in memory.
+     */
+    async written() {
+      const latest = writing;
+      try {
+        await latest;
+      } finally {
+        if (writing === latest) {
+          writing = undefined;
+        }
+      }
+    },
     /** Keeps the current coarse roots durable when older derived versions are pruned. */
     async retain(pages: VirtualPage[], prepared: readonly PreparedOverview[] = []) {
       const keys = storage && (storage.retain || prepared.length) ? await Promise.all(pages.map(contentKey)) : undefined;
@@ -526,7 +549,7 @@ export type OverviewStorage = {
   retain?: (keys: string[]) => void;
   read: (key: string) => Promise<Uint8Array | undefined>;
   /**
-   * Stores a page. `parts` name what it was derived from: finer pages by key, or tiles by `TileReference.storageId`.
+   * Stores a page. A promise asks whoever makes more of them to wait. `parts` name what it was derived from: finer pages by key, or tiles by `TileReference.storageId`.
    * A page is of use only while all of them are.
    */
   write: (key: string, pixels: Uint8Array, parts: readonly string[]) => void | Promise<void>;

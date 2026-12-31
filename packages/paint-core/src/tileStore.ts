@@ -34,6 +34,7 @@ export async function createTileStore(name: string, budget = 64 * 1048576) {
   let protectedOverviews = new Set<string>();
   const overviewWrites = new Map<string, { pixels: Uint8Array; parts: readonly string[] }>();
   let overviewPendingBytes = 0;
+  let overviewRelief: Promise<void> | undefined;
   let overviewReads = 0;
   let overviewSaved = 0;
   /** `stored` is what storage takes for unsaved pixels, where that was given with them. */
@@ -376,7 +377,13 @@ export async function createTileStore(name: string, budget = 64 * 1048576) {
         overviewPendingBytes -= overviewWrites.get(key)?.pixels.byteLength ?? 0;
         overviewWrites.set(key, { pixels, parts });
         overviewPendingBytes += pixels.byteLength;
-        if (overviewPendingBytes >= 8 * 1048576) return flush();
+        if (overviewPendingBytes >= 8 * 1048576) {
+          // One at a time: it takes with it all that is there as it begins.
+          overviewRelief ??= flush().finally(() => {
+            overviewRelief = undefined;
+          });
+          return overviewRelief;
+        }
       }
     },
     /** Serial storage queue is independent from the drawing worker's command queue.
@@ -428,67 +435,66 @@ export async function createTileStore(name: string, budget = 64 * 1048576) {
     },
     /** Removes unreachable historical versions and the overviews made of them after a checkpoint.
      * `live` returns current, undo/redo and clipboard references. It is read when the queued collection
-     * starts, so tiles captured while earlier saves were pending stay protected.
+     * starts, so tiles captured while earlier saves were pending stay protected. Whoever reads a tile meanwhile waits for
+     * no more than the removal itself: what there is gets listed beside other reads.
      */
     collect(live: () => Iterable<TileData>) {
-      const task = queue.run(
-        () =>
-          new Promise<void>((resolve, reject) => {
-            const keep = new Set<string>();
-            for (const tile of live()) {
-              const id = tile instanceof Uint8Array ? identities.get(tile)?.storageId : tile.storageId;
-              if (id) {
-                keep.add(id);
+      const task = queue.run(async () => {
+        const keep = new Set<string>();
+        for (const tile of live()) {
+          const id = tile instanceof Uint8Array ? identities.get(tile)?.storageId : tile.storageId;
+          if (id) {
+            keep.add(id);
+          }
+        }
+
+        // Nothing is written between this and the removal: every write takes its turn in `queue`.
+        const listing = db.transaction(['tiles', 'documents', 'overviewIndex']);
+        const [records, keys, current, tiles] = await Promise.all([
+          idbRequest<OverviewRecord[]>(listing.objectStore('overviewIndex').getAll()),
+          idbRequest(listing.objectStore('overviewIndex').getAllKeys()),
+          idbRequest<unknown>(listing.objectStore('documents').get('current')),
+          idbRequest(listing.objectStore('tiles').getAllKeys())
+        ]);
+        const saved = current as (SavedDocument & { overviewKeys?: string[] }) | undefined;
+        const drawn = new Set(checkpointTiles(saved));
+        for (const id of drawn) {
+          keep.add(id);
+        }
+
+        const pages = records.map((record, i) => ({ ...record, key: String(keys[i]) }));
+        const overviews = uselessOverviews(pages, drawn, keep, new Set([...protectedOverviews, ...(saved?.overviewKeys ?? [])]));
+        const versions = tiles.filter((key) => !keep.has(String(key)) && !cache.get(String(key))?.dirty);
+        if (overviews.length || versions.length) {
+          await new Promise<void>((resolve, reject) => {
+            const tx = db.transaction(['tiles', 'overviews', 'overviewIndex'], 'readwrite');
+            for (const key of overviews) {
+              tx.objectStore('overviews').delete(key);
+              tx.objectStore('overviewIndex').delete(key);
+              overviewKeys.delete(key);
+            }
+
+            for (const key of versions) {
+              tx.objectStore('tiles').delete(key);
+              const entry = cache.get(String(key));
+              if (entry) {
+                bytes -= cachedBytes(entry);
+                cache.delete(String(key));
               }
             }
 
-            const tx = db.transaction(['tiles', 'documents', 'overviews', 'overviewIndex'], 'readwrite');
-            const metadata = tx.objectStore('overviewIndex').getAll();
-            const keys = tx.objectStore('overviewIndex').getAllKeys();
-            const current = tx.objectStore('documents').get('current');
-            current.onsuccess = () => {
-              const saved = current.result as (SavedDocument & { overviewKeys?: string[] }) | undefined;
-              const drawn = new Set(checkpointTiles(saved));
-              for (const id of drawn) {
-                keep.add(id);
-              }
-
-              const pages = metadata.result.map((record: OverviewRecord, i) => ({ ...record, key: String(keys.result[i]) }));
-              const pinned = new Set([...protectedOverviews, ...(saved?.overviewKeys ?? [])]);
-              for (const key of uselessOverviews(pages, drawn, keep, pinned)) {
-                tx.objectStore('overviews').delete(key);
-                tx.objectStore('overviewIndex').delete(key);
-                overviewKeys.delete(key);
-              }
-
-              const request = tx.objectStore('tiles').openKeyCursor();
-              request.onsuccess = () => {
-                const cursor = request.result;
-                if (!cursor) return;
-                if (!keep.has(String(cursor.key)) && !cache.get(String(cursor.key))?.dirty) {
-                  tx.objectStore('tiles').delete(cursor.primaryKey);
-                  const entry = cache.get(String(cursor.key));
-                  if (entry) {
-                    bytes -= entry.pixels.byteLength;
-                    cache.delete(String(cursor.key));
-                  }
-                }
-                cursor.continue();
-              };
-            };
-            tx.oncomplete = () => {
-              // Versions in the folder that neither the saved drawing nor its history refers to go too.
-              const known = folder?.mirroring ? folder.known : undefined;
-              if (known) {
-                pruneCandidates = new Set([...known].filter((id) => !keep.has(id)));
-                mirror();
-              }
-
-              resolve();
-            };
+            tx.oncomplete = () => resolve();
             tx.onerror = tx.onabort = () => reject(tx.error);
-          })
-      );
+          });
+        }
+
+        // Versions in the folder that neither the saved drawing nor its history refers to go too.
+        const known = folder?.mirroring ? folder.known : undefined;
+        if (known) {
+          pruneCandidates = new Set([...known].filter((id) => !keep.has(id)));
+          mirror();
+        }
+      });
       return task.then(unwrapResult);
     },
     /**

@@ -1,3 +1,5 @@
+import { nextTask } from './nextTask';
+
 /** Shares CPU, operation and upload budgets across overview construction and texture streaming.
  * Background budgets use demand-driven 16ms windows, including workers without animation frames.
  * Blocking work keeps bounded chunks but resumes at the next task instead of the next window, and so does all of it
@@ -23,7 +25,7 @@ export function createPageWork(
     uploadBytes = 4 * 258 * 258 * 4,
     windowMs = 16,
     now = () => performance.now(),
-    wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
+    wait = (ms: number) => (ms > 0 ? new Promise<void>((resolve) => setTimeout(resolve, ms)) : nextTask()),
     idle = () => false
   } = options;
   if ([cpuMs, operations, uploadBytes, windowMs].some((value) => !Number.isFinite(value) || value <= 0))

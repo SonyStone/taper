@@ -165,6 +165,7 @@ export function createVirtualTexture(
           setTimeout(pump, 0);
         })
         .then((pixels) => work.run(() => queueRefinement(page, token, pixels, valid), valid, pixels.byteLength))
+        .then(() => pages.written())
         .catch((error: unknown) => {
           if (error instanceof ObsoletePageError) {
             // A view that still misses the page asks for it again as it is drawn.

@@ -39,6 +39,41 @@ it('removes tiles that no live reference or checkpoint uses', async () => {
   await store.close();
 });
 
+it('lets tiles be read while it looks for those to remove, and writes only to remove some', async () => {
+  const store = await createTileStore('collect-readers', 0);
+  const open = vi.spyOn(IDBDatabase.prototype, 'transaction');
+  const writes = () => open.mock.calls.filter(([, mode]) => mode === 'readwrite').length;
+  try {
+    const [kept, unused] = [1, 2].map((value) => store.capture(new Uint8Array(16).fill(value))) as [TileReference, TileReference];
+    await store.flush();
+    open.mockClear();
+    await store.collect(() => [kept, unused]);
+    expect(writes()).toBe(0);
+    await store.collect(() => [kept]);
+    expect(writes()).toBe(1);
+    expect([...(await getRecords('collect-readers', 'tiles')).keys()]).toEqual([kept.storageId]);
+  } finally {
+    open.mockRestore();
+    await store.close();
+  }
+});
+
+it('makes room for many overviews with one write at a time', async () => {
+  const store = await createTileStore('overview-relief', 0);
+  const open = vi.spyOn(IDBDatabase.prototype, 'transaction');
+  try {
+    const page = new Uint8Array(1048576).fill(3);
+    const asked = Array.from({ length: 20 }, (_, index) => store.overviews.write(`page ${index}`, page, ['tile']));
+    expect(asked.filter(Boolean)).toHaveLength(13);
+    await Promise.all(asked);
+    expect(open.mock.calls.filter(([, mode]) => mode === 'readwrite')).toHaveLength(1);
+    expect(store.stats()).toMatchObject({ overviewDirty: 0, overviewWrites: 20 });
+  } finally {
+    open.mockRestore();
+    await store.close();
+  }
+});
+
 it('collects evicted history over repeated checkpoints while preserving undo and the saved drawing', async () => {
   const name = 'checkpoint-endurance';
   const store = await createTileStore(name, 0);

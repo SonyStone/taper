@@ -325,6 +325,7 @@ export function createLayerThumbnailer(options: {
       const page = { layerId, level: shape.level, x, y };
       if (source.pageVersion(page) !== undefined) {
         found.set(`${x},${y}`, await source.pagePixels(page, valid));
+        await source.written();
       }
     }
 

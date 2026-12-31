@@ -1,4 +1,5 @@
 import { TILE_SIZE } from '../brush';
+import { nextTask } from '../nextTask';
 import { TILE_BYTES, tileCoordinates, unpackTile } from '../tilePixels';
 
 /** Bounds of transformed pixels in document pixels, right and bottom exclusive. */
@@ -76,7 +77,7 @@ export function workYield(check?: () => void) {
   let deadline = performance.now() + 8;
   return async () => {
     if (performance.now() >= deadline) {
-      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      await nextTask();
       check?.();
       deadline = performance.now() + 8;
     }

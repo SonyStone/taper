@@ -108,7 +108,7 @@ try {
   await late.goto(url);
   await expect.poll(() => releaseOf(late).catch(() => undefined), { timeout: 30_000 }).toBe('3');
   await opened(late);
-  await expect(late.locator('[role="alert"]')).toHaveCount(0);
+  await expect(late.locator('[role^="alert"]')).toHaveCount(0);
   assert.deepEqual(errors, []);
   console.log('A page in use kept its release until it was left, then updated with its undo history and its tool; a page opened later updated by itself.');
 } finally {

@@ -37,7 +37,7 @@ try {
   await page.locator('[data-part-kind="action:file"] button').first().click();
   await expect(page.getByRole('menuitem', { name: /Save drawing/ })).toBeEnabled().catch(async error => {
     // The item waits for the drawing engine, whose own message names the cause.
-    const notices = await page.locator('[role="alert"]').allInnerTexts();
+    const notices = await page.locator('[role^="alert"]').allInnerTexts();
     throw new Error(`The drawing engine did not start. Taper shows: ${notices.join(' | ') || 'no message'}`, { cause: error });
   });
   await page.keyboard.press('Escape');
@@ -49,7 +49,7 @@ try {
   const panel = page.locator('[data-brush-panel]');
   await expect(panel.getByRole('button', { name: /Basic_3/ }).first()).toBeVisible({ timeout: 10000 });
   await expect(panel.getByRole('option')).toHaveCount(3);
-  await expect(page.locator('[role="alert"]')).toHaveCount(0);
+  await expect(page.locator('[role^="alert"]')).toHaveCount(0);
   assert.equal(await page.evaluate(() => typeof window.__paintDebug), 'undefined');
   assert.deepEqual(errors, []);
   console.log('Production preview opened the editor, enabled Save drawing, and imported an ABR brush pack.');

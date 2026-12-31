@@ -64,7 +64,7 @@ try {
 
   await step('the editor starts without an error notice', async () => {
     await waitForSaved();
-    assert.equal(await session.run(() => document.querySelector('[role="alert"]')?.textContent ?? null), null);
+    assert.equal(await session.run(() => document.querySelector('[role^="alert"]')?.textContent ?? null), null);
   });
 
   await step('touch guards are in effect', async () => {

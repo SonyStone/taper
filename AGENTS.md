@@ -44,6 +44,7 @@ Say everything about a feature in its own folder, and keep one line for it in th
 - What the shape tool does: `defineShapeMode`, listed in `features/shape-modes`. One that is chosen in the bar has its kind in `shapeKinds`.
 - Commands: next to their controller with `defineOperatorsOf`, whose family `features/operators/paintOperators.ts` lists. A host without the controller, such as a test or the catalogue of parts, needs no stand-in.
 - Bars over the canvas: a component that takes its controller and `dispatch`, not a callback for each command. `StageBars` places them.
+- What the user is told: a `NoticeFamily` in the feature's folder, with what holds now (`now`) or what to say after a command (`after`), listed in `features/session/sessionNotices.ts`. Report an error to `session.host.errors` with its source, and clear that source once it works again. No toast, timer or alert of its own.
 - What a shape can have: `vectorShapeSchema`, and an example of it in `packages/paint-core/tests/fixtures/shapeProperties.ts`. The checks over that list say which writer, painter or operation loses it. Take the paint of another shape as a whole: with `placedPaint` for an outline that runs as the lines of that shape do, and with `paintOf` for one that is made anew of its area.
 - What a saved drawing holds that older builds do not know: a named entry of `drawingParts` in `packages/paint-core/src/drawingFormat.ts`. Do not raise a format version.
 

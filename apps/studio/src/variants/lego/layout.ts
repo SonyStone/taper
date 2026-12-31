@@ -525,8 +525,8 @@ export function defaultNoticePlace(pitch: number, board: Board, view: View, stre
 /** Height at the top edge for the bar of the layout editor and the row of panels. */
 const topRow = 74;
 const cornerGap = 12;
-/** The room that the bar of selections takes in the middle, with its row of settings. */
-const selectionBar = { width: 520, bottom: 182 };
+/** The room in the middle for the bar of selections with its row of settings, or the layout editor's on a phone. */
+const selectionBar = { width: 520, bottom: 194 };
 
 /** Remaining continuous space for host popups and notices. Never feeds back into board placement. */
 export function safeArea(pitch: number, board: Board, view: View, stretch: StretchResolver) {

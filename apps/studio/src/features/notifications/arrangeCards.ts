@@ -78,8 +78,10 @@ export function anchorOf(place: NoticePlace, size: Size) {
 
 /** The place of a card with its left top corner there, as near as it can be. */
 export function placeAt({ left, top }: { left: number; top: number }, size: Size): NoticePlace {
+  const beside = size.width - 2 * margin - cardWidth(size);
   return {
-    x: share(left - margin, size.width - 2 * margin - cardWidth(size)),
+    // Where a card takes the whole width, a narrower one lies in the middle.
+    x: beside > 0 ? share(left - margin, beside) : 0.5,
     y: share(top - margin, size.height - 2 * margin - handleHeight)
   };
 }

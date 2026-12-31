@@ -74,4 +74,6 @@ it('finds the place that a card was moved to', () => {
   }
 
   expect(placeAt({ left: -500, top: 5000 }, tablet)).toEqual({ x: 0, y: 1 });
+  // A phone has no room beside a card.
+  expect(placeAt({ left: -500, top: 0 }, phone).x).toBe(0.5);
 });

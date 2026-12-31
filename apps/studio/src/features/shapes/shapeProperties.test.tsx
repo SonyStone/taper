@@ -1,28 +1,28 @@
 // @vitest-environment jsdom
 import { isPaint, nothingLost, shapeExamples, tried } from '@taperpaint/core/testing/shapeProperties';
 import type { VectorShape } from '@taperpaint/core/vectorShapes';
-import { render } from '@solidjs/web';
+import { render, type JSX } from '@solidjs/web';
 import { flush } from 'solid-js';
 import { expect, it } from 'vitest';
 import { combineShapes } from './combineShapes';
 import { styledShape } from './createShapes';
 import { canOutline, outlined } from './outlineShapes';
 import { withAxes } from './shapeAxes';
+import { ShapeOverlay } from './ShapeOverlay';
 import { ShapeSwatch } from './ShapeSwatch';
 
 // Whatever changes how a shape looks on the canvas goes on to what is made of it, or that says that it cannot.
 
 it('shows it in the list of shapes, but for the widths of lines', async () => {
-  const { lost, ...refusals } = await tried((shape) => {
-    const box = document.createElement('div');
-    const dispose = render(() => <ShapeSwatch shape={shape} size={24} />, box);
-    flush();
-    const shown = box.innerHTML.replace(/\bcl-[\w-]+|(?<=id="|url\(#)[^")]+/g, '');
-    dispose();
-    return shown;
-  });
+  const { lost, ...refusals } = await tried((shape) => shown(() => <ShapeSwatch shape={shape} size={24} />));
   expect(lost.filter((change) => !change.startsWith('geometry.path.subpaths.widths.'))).toEqual([]);
   expect(refusals).toEqual({ refuses: [], says: [] });
+});
+
+it('shows it while the shape is drawn', async () => {
+  expect(await tried((shape) => shown(() => (
+    <ShapeOverlay shape={undefined} box={undefined} members={[]} guides={[]} drawing={shape} toScreen={(point) => point} toDocument={(point) => point} scale={1} onDrag={() => undefined} draw={() => {}} />
+  )))).toEqual(nothingLost);
 });
 
 it('keeps it in letters that become paths, and in lines that become areas', async () => {
@@ -47,3 +47,13 @@ it('keeps the paint of shapes that are combined, cut and given another style or 
 });
 
 const texts = ['text', 'lined text', 'hollow text', 'text on a line'];
+
+/** The markup of `content`, without names that differ from one time to the next. */
+function shown(content: () => JSX.Element): string {
+  const box = document.createElement('div');
+  const dispose = render(content, box);
+  flush();
+  const markup = box.innerHTML.replace(/\bcl-[\w-]+|(?<=id="|url\(#)[^")]+/g, '');
+  dispose();
+  return markup;
+}

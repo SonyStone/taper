@@ -1,7 +1,7 @@
 import type { Curve } from '@taperpaint/core/bezier';
 import type { Point } from '@taperpaint/core/camera';
 import type { Paint } from '@taperpaint/core/vectorPaint';
-import { placedOutline, shapeArea, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { paintOf, placedOutline, shapeArea, type ShapePaint, type VectorShape } from '@taperpaint/core/vectorShapes';
 import { areaShape } from '../shapes';
 import type { Divide } from './divideHere';
 import { openAreas } from './divideLines';
@@ -81,7 +81,7 @@ export async function divideShapes(shapes: readonly VectorShape[], gap: number, 
      * `shapes` the ones that are not gone. With `joins` the areas are a shape of their own over them, last in `shapes` and
      * painted as the topmost that covers the first of the areas, or as `paint` where none does.
      */
-    take(picked: ReadonlySet<number>, joins: boolean, paint: Pick<VectorShape, 'fill' | 'stroke' | 'opacity'>): { ids: string[]; shapes: VectorShape[]; joined?: VectorShape } | undefined {
+    take(picked: ReadonlySet<number>, joins: boolean, paint: ShapePaint): { ids: string[]; shapes: VectorShape[]; joined?: VectorShape } | undefined {
       const [first] = picked;
       if (first === undefined) {
         return undefined;
@@ -89,13 +89,13 @@ export async function divideShapes(shapes: readonly VectorShape[], gap: number, 
 
       const touched = shapes.flatMap((shape, index) => (shape.geometry.kind !== 'text' && [...areasOf(index)].some((area) => picked.has(area)) ? [index] : []));
       const top = touched.findLast((index) => covers(index, first));
-      const joined = joins ? areaShape(divided.outline(picked), top === undefined ? paint : shapes[top]!) : undefined;
+      const joined = joins ? areaShape(divided.outline(picked), top === undefined ? paint : paintOf(shapes[top]!)) : undefined;
       if (!touched.length && !joined) {
         return undefined;
       }
 
       const left = touched.flatMap((index) => {
-        const rest = areaShape(divided.outline(new Set([...areasOf(index)].filter((area) => !picked.has(area)))), shapes[index]!);
+        const rest = areaShape(divided.outline(new Set([...areasOf(index)].filter((area) => !picked.has(area)))), paintOf(shapes[index]!));
         return rest ? [{ ...rest, id: shapes[index]!.id }] : [];
       });
       return { ids: touched.map((index) => shapes[index]!.id), shapes: [...left, ...(joined ? [joined] : [])], ...(joined && { joined }) };

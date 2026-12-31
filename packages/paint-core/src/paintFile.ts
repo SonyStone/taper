@@ -154,7 +154,6 @@ export async function readPaintFile(
   const prefix = new Uint8Array(await file.slice(0, 12).arrayBuffer());
   const version = versionOf(prefix);
   if (version !== undefined && version > 3) {
-    checkFormat({ version: version - 1 });
     return readIndexed(file, version, capture, onLayer);
   }
 
@@ -199,6 +198,8 @@ async function readIndexed(file: Blob, version: number, capture: (pixels: Uint8A
   if (length > MAX_HEADER || offset < MAGIC_BYTES || offset + length + TRAILER_BYTES !== file.size)
     throw new Error('Invalid drawing header size.');
   const value: unknown = JSON.parse(await file.slice(offset, offset + length).text());
+  // What a newer build writes may be laid out otherwise, too.
+  checkFormat({ ...(value as object), version: version - 1 });
   const indexed = indexSchema.parse(value);
   if (indexed.version !== version) throw new Error('Unsupported binary drawing version.');
   for (const [entry, tile] of indexed.tiles.entries()) {

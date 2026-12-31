@@ -58,7 +58,7 @@ export function specsOf(file) {
 
   const feature = /^apps\/studio\/src\/features\/([\w-]+)\//.exec(file)?.[1];
   const own = feature ? specsCovering(feature) : [];
-  const { specs = [], features = [] } = (!own.length && topics.find(({ pattern }) => pattern.test(file))) || {};
+  const { specs = [], features = [] } = topics.find(({ pattern }) => pattern.test(file)) ?? {};
   const found = [...new Set([...own, ...specs, ...features.flatMap(specsCovering)])];
   return found.length ? found : smokeSpecs;
 }

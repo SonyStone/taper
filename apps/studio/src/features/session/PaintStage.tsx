@@ -275,7 +275,7 @@ export function StageOverlays(props: {
 
 /** Has the canvas show the marks of the modes of the shape tool; it renders nothing itself. */
 function ShapeModeMarks(props: { modes: PaintSession['tools']['shapeModes']; scale: number; draw: DrawMarks }) {
-  props.draw('shape-modes', () => props.modes.flatMap((mode) => mode.marks(props.scale)));
+  props.draw('shape-modes', () => props.modes.flatMap((mode) => mode.marks(() => props.scale)));
   return null;
 }
 

@@ -93,8 +93,8 @@ type ShapeModeSpec<Mode extends ShapeModeController> = {
    */
   operators?: (operator: DefineOwnedOperator<ShapeModeContext, Mode>) => readonly AnyOperator<ShapeModeContext>[];
   keys?: ShapeModeKeys;
-  /** What the canvas shows of the mode while the tool is active, for a document pixel of `scale` CSS pixels. */
-  marks?: (mode: Mode, scale: number) => readonly CanvasMark[];
+  /** What the canvas shows of the mode while the tool is active. Only marks that ask for the CSS pixels a document pixel takes, `scale`, are made anew while the view zooms. */
+  marks?: (mode: Mode, scale: () => number) => readonly CanvasMark[];
   /** Whether the mode has something of its own to hold, so that the box around the shapes shows no handles. */
   holdsHandles?: (mode: Mode) => unknown;
   /** The shapes a contact is likely to change next, where those are not simply the selected ones. */
@@ -222,7 +222,7 @@ export type OpenShapeMode = {
   picksSeveral: () => boolean;
   hidesPaint: () => boolean;
   hidesBar: () => boolean;
-  marks: (scale: number) => readonly CanvasMark[];
+  marks: (scale: () => number) => readonly CanvasMark[];
   Overlay: (props: ShapeModePlace) => JSX.Element;
   Bar: (props: ShapeModePlace) => JSX.Element;
   Controls: (props: ShapeModePlace) => JSX.Element;

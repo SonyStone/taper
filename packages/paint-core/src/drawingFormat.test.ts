@@ -38,6 +38,12 @@ it('says what a drawing of a newer build has, or that the build is newer, whatev
 
   const newer = await writePaintFile({ ...saved, version: namedVersion + 1 }, read);
   await expect(readPaintFile(newer)).rejects.toThrow('This drawing was saved by a newer version of Taper.');
+
+  // It may keep its layers in another way.
+  const bytes = new Uint8Array(await (await writePaintFile({ ...glowing, layers: [] }, read)).arrayBuffer());
+  const at = String.fromCharCode(...bytes).indexOf('"layers":[]');
+  bytes.set(new TextEncoder().encode('"layers":{}'), at);
+  await expect(readPaintFile(new Blob([bytes]))).rejects.toThrow('glowing edges');
 });
 
 it.each([[4, 'PAINT5\r\n'], [8, 'PAINT9\r\n'], [9, 'PAINT10\n'], [25, 'PAINT26\n'], [26, 'PAINT27\n']])('starts files of version %i as builds before and after it do', async (version, start) => {

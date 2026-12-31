@@ -96,7 +96,7 @@ export function ShapeOverlay(props: {
     <svg ref={svg} class={styles.overlay} aria-label="Shape handles" data-dragging={dragging() ? '' : undefined}>
       <Show when={props.drawing}>
         {(shape) => (
-          <g opacity={shape().opacity}>
+          <g opacity={shape().opacity} style={{ filter: shape().soft ? `blur(${shape().soft! * props.scale}px)` : undefined }}>
             <PaintDefinition id={fillId} paint={shape().fill} toScreen={props.toScreen} />
             <PaintDefinition id={lineId} paint={shape().stroke?.color} toScreen={props.toScreen} />
             <For each={filledParts(shape())}>{({ fill, part }) => <path d={screenPath(part, props.toScreen)} fill={paintName(fill, fillId)} />}</For>

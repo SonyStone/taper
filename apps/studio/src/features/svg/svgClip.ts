@@ -1,4 +1,4 @@
-import { filledParts, placedOutline, shapeBounds, type Curves, type ShapeBounds, type VectorShape } from '@taperpaint/core/vectorShapes';
+import { filledParts, paintOf, placedOutline, shapeBounds, type Curves, type ShapeBounds, type VectorShape } from '@taperpaint/core/vectorShapes';
 import { outlineData } from '@taperpaint/core/vectorTiles';
 import { loadGeometry, type Contour } from '@taperpaint/geometry';
 import { areaShape, outlined } from '../shapes';
@@ -68,7 +68,7 @@ export async function clipped(shapes: readonly VectorShape[], area: ClipArea, on
     const whole = letters ? await outlined(shape, 'letters') : [shape];
     for (const part of shape.stroke ? (await Promise.all(whole.map((own) => outlined(own, 'line')))).flat() : whole) {
       for (const { fill, part: filled } of filledParts(part)) {
-        const cut = areaShape(combine([placedOutline(filled).map(curved), contours], 'intersect'), { ...part, fill });
+        const cut = areaShape(combine([placedOutline(filled).map(curved), contours], 'intersect'), { ...paintOf(part), fill });
         if (cut) {
           left.push(cut);
         }

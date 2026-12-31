@@ -81,7 +81,7 @@ export const penMode = defineShapeMode({
     })
   ],
   keys: { enter: 'pen.finish', escape: 'pen.release', delete: 'pen.delete' },
-  marks: (mode, scale) => (mode.view() ? penMarks(mode.view()!, scale) : []),
+  marks: (mode, scale) => (mode.view() ? penMarks(mode.view()!, scale()) : []),
   holdsHandles: (mode) => mode.works(),
   atHand: (mode) => (mode.works() ? mode.atHand() : undefined),
   picksSeveral: (mode) => mode.works() && !mode.drawing(),

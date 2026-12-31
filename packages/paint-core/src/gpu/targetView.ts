@@ -95,18 +95,25 @@ export function createTargetViews(
     },
 
     /**
-     * Has the targets that show `page` of the atlas or miss it draw its place anew, or everything where an earlier view
-     * covers what is not there yet. Returns whether there are any: many pages load for places that no view shows yet.
+     * Has the targets that show `page` of the atlas or miss it draw its place anew. Where an earlier view covers what is
+     * not there yet, that ends with the last page, and all is drawn then; before it, nothing is where it hides
+     * the page. A page that did not come (`came`) is asked for again by a frame. Returns whether a frame is due: many pages
+     * load for places that no view shows yet.
      */
-    refine(page: VirtualPage) {
+    refine(page: VirtualPage, came: boolean) {
       let any = false;
       for (const target of targets.values()) {
-        if (target.pages()?.showsBetter(page)) {
-          if (target.fallback?.active()) {
+        const pages = target.pages();
+        if (pages?.showsBetter(page)) {
+          const covered = target.fallback?.active();
+          const span = TILE_SIZE * 2 ** page.level;
+          const area = { minX: page.x * span, minY: page.y * span, maxX: (page.x + 1) * span, maxY: (page.y + 1) * span };
+          if (covered && (!came || !pages.waits())) {
             target.damage.refresh();
+          } else if (covered && target.picture && target.fallback!.hides(area, target.picture.camera, target.picture.size)) {
+            continue;
           } else {
-            const span = TILE_SIZE * 2 ** page.level;
-            target.damage.markArea({ minX: page.x * span, minY: page.y * span, maxX: (page.x + 1) * span, maxY: (page.y + 1) * span });
+            target.damage.markArea(area);
           }
 
           any ||= !target.passive;

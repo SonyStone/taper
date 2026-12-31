@@ -21,8 +21,8 @@ import { createCameraMotion } from './cameraMotion';
 export function createVirtualTexture(
   root: TgpuRoot,
   read: (data: TileData) => Promise<Uint8Array>,
-  /** Called when `page` came into the atlas, or will not come as it was asked for. */
-  changed: (page: VirtualPage) => void,
+  /** Called when `page` came into the atlas, or with `came` false when it will not come as it was asked for. */
+  changed: (page: VirtualPage, came: boolean) => void,
   failure: (error: unknown) => void,
   storage?: OverviewStorage,
   /** Whether magnified pixels blend smoothly rather than show as flat squares; see `fragment`. */
@@ -73,6 +73,9 @@ export function createVirtualTexture(
   let frame = 0,
     disposed = false;
   let uploaded = 0;
+  /** A page there was no room for, and how much had come in when a frame was last called for to ask for one again. */
+  let refused: VirtualPage | undefined;
+  let askedAt = 0;
   addBank();
   const id = (page: VirtualPage) => `${page.layerId}/${page.level}/${page.x},${page.y}`;
   /** Writes a loaded page into the atlas. Only a blocking `prepare` may recycle slots other targets display. */
@@ -135,7 +138,7 @@ export function createVirtualTexture(
     entry.token = token;
     entries.set(key, entry);
     uploaded += pixels.byteLength;
-    changed(page);
+    changed(page, true);
     return true;
   };
   const pump = () => {
@@ -162,7 +165,7 @@ export function createVirtualTexture(
         .catch((error: unknown) => {
           if (error instanceof ObsoletePageError) {
             // A view that still misses the page asks for it again as it is drawn.
-            if (!disposed) changed(page);
+            if (!disposed) changed(page, false);
             return;
           }
           failure(error);
@@ -173,8 +176,15 @@ export function createVirtualTexture(
         });
     }
 
-    if (idleWaiters && !inflight.size && !demand.pending()) {
-      idleWaiters.forEach((resolve) => resolve());
+    if (!inflight.size && !demand.pending()) {
+      if (refused && uploaded !== askedAt) {
+        // What came in since may have made room.
+        const page = refused;
+        [refused, askedAt] = [undefined, uploaded];
+        changed(page, false);
+      }
+
+      idleWaiters?.forEach((resolve) => resolve());
       idleWaiters = undefined;
     }
   };
@@ -190,6 +200,10 @@ export function createVirtualTexture(
           // A blocking `prepare` may already have written these pixels; that costs the frame nothing.
           const resident = entries.get(id(page))?.token === token;
           const written = upload(page, token, pixels);
+          if (!written) {
+            refused = page;
+          }
+
           resolve();
           return written && !resident;
         } catch (error) {
@@ -549,6 +563,8 @@ export function createVirtualTexture(
           shown.layerId === page.layerId && (shown.level === page.level ? shown.x === page.x && shown.y === page.y : (!shown.resident || shown.fallback) && overlap(shown, page))
         );
       },
+      /** Whether pages that the latest frame would show are still to come. */
+      waits: () => selected.some((page) => entries.get(id(page))?.token !== pages.token(page)),
       /** Pages selected by this target's latest frame, with residency and fallback flags. */
       debug: () => selected,
       /** Detaches this target; its pending requests no longer keep loads valid. */

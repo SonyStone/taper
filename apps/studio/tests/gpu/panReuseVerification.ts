@@ -90,7 +90,8 @@ export async function verifyPanReuse(report: (message: string) => void) {
 
 /**
  * Opens the same drawing cold, so that its pages come in while the view rests: a frame draws anew only where they lie,
- * and once all are there the view must look as one drawn whole does.
+ * and once all are there the view must look as one drawn whole does. The same goes for one that came closer or turned,
+ * which an earlier view covers until then: where that hides what comes in, no frame is drawn for it.
  */
 export async function verifyPageLoading(report: (message: string) => void) {
   for (const zoom of [1, 0.4]) {
@@ -110,6 +111,30 @@ export async function verifyPageLoading(report: (message: string) => void) {
       const message = `zoom ${zoom}: ${updates.length} frames, ${updates.filter(({ full }) => full).length} of them whole, the others ${(share * 100).toFixed(1)}% of the view; ${difference} from the view drawn whole`;
       report(message);
       if (difference > 1 || updates.filter(({ full }) => full).length > 1 || !partial.length) {
+        throw new Error(message);
+      }
+    } finally {
+      view.destroy();
+    }
+  }
+
+  for (const [what, change] of [['closer', { zoom: 1 }], ['turned', { zoom: 0.25, angle: 0.6 }]] as const) {
+    const { doc } = drawing();
+    const view = await open();
+    try {
+      const from: Camera = { x: 300, y: 260, zoom: 0.3, angle: 0, mirrored: false };
+      await view.settle(doc.layers, from);
+      const camera = { ...from, ...change };
+      const updates: { full: boolean; pixels: number }[] = [];
+      await view.watch(doc.layers, camera, () => updates.push(view.update()));
+      const shown = view.presented();
+      await view.render(doc.layers, { ...camera, zoom: camera.zoom * 1.01 });
+      await view.settle(doc.layers, camera);
+      const difference = largest(shown, view.presented());
+      const views = updates.reduce((sum, { pixels }) => sum + pixels, 0) / side ** 2;
+      const message = `${what}: ${updates.length} frames that drew ${views.toFixed(1)} views; ${difference} from the view drawn whole`;
+      report(message);
+      if (difference > 1 || updates.length < 2 || updates.filter(({ full }) => full).length > 2 || (what === 'closer' && updates.length > 2)) {
         throw new Error(message);
       }
     } finally {

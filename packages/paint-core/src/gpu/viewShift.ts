@@ -52,11 +52,15 @@ export function standsIn(from: Camera, camera: Camera, size: ViewSize): boolean 
 
 /** Whether a picture of `size` drawn at `from` has all that a view of `shown` at `camera` shows, magnified twice at most. */
 export function holdsView(from: Camera, size: ViewSize, camera: Camera, shown: ViewSize): boolean {
-  return camera.mirrored === from.mirrored && camera.zoom <= from.zoom * 2 &&
-    [[0, 0], [shown.width, 0], [0, shown.height], [shown.width, shown.height]].every(([x, y]) => {
-      const at = worldToScreen(screenToWorld({ x: x!, y: y! }, camera, shown), from, size);
-      return at.x >= -0.5 && at.y >= -0.5 && at.x <= size.width + 0.5 && at.y <= size.height + 0.5;
-    });
+  return camera.mirrored === from.mirrored && camera.zoom <= from.zoom * 2 && coversView(from, size, camera, shown);
+}
+
+/** Whether a picture of `size` drawn at `from` reaches all edges of a view of `shown` at `camera`, however magnified. */
+export function coversView(from: Camera, size: ViewSize, camera: Camera, shown: ViewSize): boolean {
+  return [[0, 0], [shown.width, 0], [0, shown.height], [shown.width, shown.height]].every(([x, y]) => {
+    const at = worldToScreen(screenToWorld({ x: x!, y: y! }, camera, shown), from, size);
+    return at.x >= -0.5 && at.y >= -0.5 && at.x <= size.width + 0.5 && at.y <= size.height + 0.5;
+  });
 }
 
 /** The parts of a view of `pixels` that a picture moved by `x` and `y` leaves open, none over another. */

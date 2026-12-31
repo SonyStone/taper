@@ -222,8 +222,8 @@ async function assemblePaintRenderer(
         createVirtualTexture(
           root,
           async (pixels) => (pixels instanceof Uint8Array ? pixels : options.readTile!(pixels)),
-          (page) => {
-            if (targets.refine(page)) {
+          (page, came) => {
+            if (targets.refine(page, came)) {
               options.onRefine?.();
             }
           },
@@ -771,9 +771,9 @@ async function assemblePaintRenderer(
 
       await stroke.current?.solver.flush?.(false);
       const view = targets.attach(target);
-      const drawn = await composer.render(view, layers, camera, size, dpr, exact, { marks: withMarks, pace, due });
-      if (view.view?.refinesShapes()) {
-        // The same shapes, drawn better.
+      const { uncovers, ...drawn } = await composer.render(view, layers, camera, size, dpr, exact, { marks: withMarks, pace, due });
+      if (view.view?.refinesShapes() || uncovers) {
+        // The same shapes, drawn better, or what an earlier view covered until now.
         view.damage.refresh();
         options.onRefine?.();
       }

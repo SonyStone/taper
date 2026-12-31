@@ -76,6 +76,8 @@ type FrameState = {
   shifted: boolean;
   /** Whether the part of the view composited now is the last one of the frame, after which missing pages are asked for. */
   lastPart: boolean;
+  /** Nothing is missing any more, but the earlier view that covers the target has to stay until all of it is drawn. */
+  uncovers: boolean;
   /** Whether fallback reprojection should follow a partial resolve. Snapshotted alongside `held`. */
   reproject: boolean;
 };
@@ -261,7 +263,11 @@ export function createFrameComposer(
       /** Something the layers show is still being made: an earlier view goes on covering them, as while pages load. */
       due?: boolean;
     } = {}
-  ): Promise<{ whole: boolean; settled: boolean; complete: boolean }> {
+  ): Promise<{
+    whole: boolean; settled: boolean; complete: boolean;
+    /** All pages are there, but the frame drew a part only and an earlier view still covers the rest. */
+    uncovers: boolean;
+  }> {
     const start = performance.now();
     const scale = renderScale(size, dpr, device.limits.maxTextureDimension2D);
     const width = Math.max(1, Math.round(size.width * scale));
@@ -341,6 +347,7 @@ export function createFrameComposer(
       refinementUploads: 0,
       refining: due && !exact,
       held: false,
+      uncovers: false,
       reproject: false,
       shifted: open.length > 0,
       lastPart: false
@@ -407,7 +414,7 @@ export function createFrameComposer(
     if (!exact && !overlay && !inHand && !state.held && !standsFor) {
       target.picture = { appearance, camera: { ...camera }, size: { ...size }, pixels };
       // Where a page is missing its place is drawn again as it comes in, but not over an earlier view.
-      target.shown = view.refinesShapes() || (state.refining && target.fallback?.active()) ? undefined : target.picture;
+      target.shown = view.refinesShapes() || state.uncovers || (state.refining && target.fallback?.active()) ? undefined : target.picture;
     }
 
     if (state.swapchain) {
@@ -428,7 +435,7 @@ export function createFrameComposer(
       target.standIn = undefined;
     }
 
-    return { whole: plan.full && !standsFor, settled: !standsFor && !target.mixed, complete: !standsFor && !state.refining };
+    return { whole: plan.full && !standsFor, settled: !standsFor && !target.mixed, complete: !standsFor && !state.refining && !state.uncovers, uncovers: state.uncovers };
   }
 
   /**
@@ -459,7 +466,7 @@ export function createFrameComposer(
       try {
         await uncover.run({
           target: wide, layers, frame, view, plan, pages: wide.pages(), camera, size, scale: width / size.width, exact: false, cameraSignature,
-          overlay: undefined, marks: false, started: performance.now(), refinementUploads: 0, refining: false, held: false, reproject: false,
+          overlay: undefined, marks: false, started: performance.now(), refinementUploads: 0, refining: false, held: false, uncovers: false, reproject: false,
           shifted: false, lastPart: true
         }, { x: 0, y: 0, width, height }, plan.region, {});
       } finally {
@@ -611,7 +618,8 @@ export function createFrameComposer(
       target.complete = undefined;
     }
 
-    if (!refining) {
+    state.uncovers = !refining && !state.plan.full && !!target.fallback?.active();
+    if (!refining && !state.uncovers) {
       target.complete = { camera: { ...camera }, size: { ...size } };
       target.fallback?.clear();
     }

@@ -1,7 +1,9 @@
 import { d, std, tgpu, type TgpuRoot } from 'typegpu';
 import { screenToWorld, worldToScreen, type Camera, type ViewSize } from '../camera';
+import type { DrawingArea } from './dirtyRegion';
 import { fullscreenVertex } from './shaders';
 import type { ViewTextures } from './targetView';
+import { coversView } from './viewShift';
 
 /** Reprojects the last complete viewport during cold page loading, without reading pixels back.
  * Capture only when a transition needs it; normal navigation does not copy or mipmap the viewport.
@@ -24,6 +26,14 @@ export function createViewFallback(root: TgpuRoot) {
   return {
     /** Whether `draw` would put an earlier view over the target. */
     active: () => !!saved,
+    /** Whether `draw` puts it over all that a view shows of a part of the drawing, so that nothing drawn there shows. */
+    hides: ({ minX, minY, maxX, maxY }: DrawingArea, camera: Camera, size: ViewSize) => !!saved && (
+      coversView(saved.camera, saved.size, camera, size) ||
+      [[minX, minY], [maxX, minY], [minX, maxY], [maxX, maxY]].every(([x, y]) => {
+        const at = worldToScreen({ x: x!, y: y! }, saved!.camera, saved!.size);
+        return at.x >= 0 && at.y >= 0 && at.x <= saved!.size.width && at.y <= saved!.size.height;
+      })
+    ),
     /** The source must contain a complete, current document view, never a previous reprojection. */
     capture(source: GPUTexture, camera: Camera, size: ViewSize) {
       clear();

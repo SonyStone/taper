@@ -45,7 +45,7 @@ export function arrangeCards({ cards, size, place, expanded, reserved = 0 }: {
     poses.set(card.key, index === 0
       ? at(base, topOfStack, { front: true })
       : at(base + index * peek, topOfStack - index, {
-          behind: true, scale: 1 - index * 0.05, height: front!.height, ...(index > peeking && { hidden: true })
+          behind: true, scale: 1 - index * 0.05, ...(front!.height && { height: front!.height }), ...(index > peeking && { hidden: true })
         }));
   });
   const stackHeight = expanded ? depth : front ? front.height + peeks + gap : 0;
@@ -107,7 +107,7 @@ export type Pose = {
   layer: number;
   /** The latest of the stack. */
   front?: boolean;
-  /** Only its edge shows, behind the latest one, whose height it takes. */
+  /** Only its edge shows, behind the latest one, whose height it takes once that is known. */
   behind?: boolean;
   height?: number;
   hidden?: boolean;

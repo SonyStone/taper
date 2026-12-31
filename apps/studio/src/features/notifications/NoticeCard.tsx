@@ -79,7 +79,7 @@ export function NoticeCard(props: {
         '--lift': `${-100 * (pose()?.lift ?? 0)}%`,
         '--scale': `${pose()?.scale ?? 1}`,
         'z-index': `${pose()?.layer ?? 0}`,
-        height: pose()?.behind ? `${pose()!.height}px` : undefined
+        height: pose()?.height ? `${pose()!.height}px` : undefined
       }}
       onClick={() => pose()?.behind && props.onExpand()}
       onKeyDown={(event) => decides() && keepFocus(event)}

@@ -55,6 +55,30 @@ test('an error goes by itself once what failed works', async ({ paint }) => {
   await expect(alert).toHaveCount(0);
 });
 
+test('a drawing that could not be saved says so until the next save goes through', async ({ paint }) => {
+  const { page } = paint;
+  await paint.goto('main');
+  paint.expectErrors([{ message: 'No room.' }]);
+  await page.evaluate(() => {
+    const { put } = IDBObjectStore.prototype;
+    IDBObjectStore.prototype.put = function (...args) {
+      if (this.name === 'documents') {
+        IDBObjectStore.prototype.put = put;
+        throw new Error('No room.');
+      }
+
+      return put.apply(this, args);
+    };
+  });
+  await stroke(page);
+  const alert = page.getByRole('alert', { name: 'The drawing is not saved' });
+  await expect(alert).toBeVisible();
+  await expect(alert).toContainText('No room.');
+  await dispatch(page, 'layer.add');
+  await expect(alert).toHaveCount(0);
+  expect(await page.evaluate(() => window.__paintDebug!.getState().saveState)).toBe('saved');
+});
+
 test('nothing comes, goes or moves while the pen draws', async ({ paint }) => {
   const { page } = paint;
   await paint.goto();
@@ -75,6 +99,41 @@ test('nothing comes, goes or moves while the pen draws', async ({ paint }) => {
     (animation.effect as KeyframeEffect).target?.closest('[data-notice]')).length);
   expect(await running()).toBe(0);
   await page.mouse.up();
+});
+
+test('cards move by transform and opacity alone, and only fade for those who asked for less motion', async ({ paint }) => {
+  const { page } = paint;
+  await paint.goto();
+  /** The properties that cards animate as one comes, over another. */
+  const animated = async () => {
+    await dispatch(page, 'smoothness.mark');
+    await settled(page);
+    return page.evaluate(async () => {
+      const seen = new Set<string>();
+      const note = (event: TransitionEvent) => {
+        if ((event.target as Element).closest('[data-notice]')) {
+          seen.add(event.propertyName);
+        }
+      };
+      document.addEventListener('transitionrun', note);
+      const broken = await window.__paintDebug!.dispatch('file.import', { file: new File(['no drawing'], 'Broken.paint') });
+      while (!document.querySelector('[role="alert"][data-notice]')) {
+        await new Promise(requestAnimationFrame);
+      }
+
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      document.removeEventListener('transitionrun', note);
+      return { seen: [...seen].sort(), reason: 'reason' in broken ? broken.reason : '' };
+    });
+  };
+  const { seen, reason } = await animated();
+  paint.expectErrors([{ message: reason }]);
+  expect(seen).toEqual(['opacity', 'transform']);
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.reload();
+  await paint.waitSettled();
+  expect((await animated()).seen).toEqual(['opacity']);
 });
 
 test('a question stands in the middle, has the focus and keeps the keyboard until it is answered', async ({ paint }) => {

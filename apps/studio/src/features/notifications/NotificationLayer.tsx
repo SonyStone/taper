@@ -106,27 +106,30 @@ export function NotificationLayer(props: {
       <Show when={deciding()}>
         <div class={styles.ground} />
       </Show>
-      <For each={cards()} keyed={(card) => card.key}>
-        {(card) => (
-          <NoticeCard
-            entry={card().entry}
-            leaving={!!card().leaving}
-            pose={poses().get(card().key)}
-            flowing={notifications.flowing()}
-            others={stacked() - 1}
-            expanded={expanded()}
-            onExpand={() => open(!opened())}
-            onHeight={(height) => setHeights((before) => new Map(before).set(card().key, height))}
-            onAct={(action) => notifications.act(card().entry.key, action)}
-            onDismiss={() => notifications.dismiss(card().entry.key)}
-            onGone={() => {
-              const { key } = card();
-              setCards((before) => before.filter((other) => other.key !== key || !other.leaving));
-              setHeights((before) => new Map([...before].filter(([other]) => other !== key)));
-            }}
-          />
-        )}
-      </For>
+      {/* Before the layer is measured the cards would come from its corner. */}
+      <Show when={measured.width !== null}>
+        <For each={cards()} keyed={(card) => card.key}>
+          {(card) => (
+            <NoticeCard
+              entry={card().entry}
+              leaving={!!card().leaving}
+              pose={poses().get(card().key)}
+              flowing={notifications.flowing()}
+              others={stacked() - 1}
+              expanded={expanded()}
+              onExpand={() => open(!opened())}
+              onHeight={(height) => setHeights((before) => new Map(before).set(card().key, height))}
+              onAct={(action) => notifications.act(card().entry.key, action)}
+              onDismiss={() => notifications.dismiss(card().entry.key)}
+              onGone={() => {
+                const { key } = card();
+                setCards((before) => before.filter((other) => other.key !== key || !other.leaving));
+                setHeights((before) => new Map([...before].filter(([other]) => other !== key)));
+              }}
+            />
+          )}
+        </For>
+      </Show>
     </div>
   );
 }

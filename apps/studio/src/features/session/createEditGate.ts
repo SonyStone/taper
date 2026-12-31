@@ -36,6 +36,8 @@ export function createEditGate(options: {
   recorder: Pick<ReturnType<typeof createInputRecorder>, 'command'>;
 }) {
   const { active } = options;
+  /** The turn of the latest command that waits for an edit to finish. Those after it follow, as the parts of a stroke have to. */
+  let latestTurn: Promise<void> | undefined;
   return {
     edit,
     operate,
@@ -70,15 +72,25 @@ export function createEditGate(options: {
     }
 
     options.recorder.command(command);
-    return waitsForFinish(operation) && options.finishes.pending() ? dispatchAfterFinish() : dispatch();
+    return waitsForFinish(operation) && (options.finishes.pending() || latestTurn) ? dispatchInTurn() : dispatch();
 
-    async function dispatchAfterFinish() {
+    async function dispatchInTurn() {
+      const turn = afterFinish(latestTurn);
+      latestTurn = turn;
+      await turn;
+      if (latestTurn === turn) {
+        latestTurn = undefined;
+      }
+
+      return await dispatch();
+    }
+
+    async function afterFinish(before: Promise<void> | undefined) {
+      await before;
       let pending: Promise<void> | undefined;
       while ((pending = options.finishes.pending())) {
         await pending;
       }
-
-      return await dispatch();
     }
 
     function dispatch() {

@@ -220,6 +220,49 @@ describe('createEditGate', () => {
     }
   });
 
+  it('keeps a stroke that begins after a layer was let go while that is still being lifted', async () => {
+    const finishes = createModalFinishes();
+    let lifted!: (result: Result<unknown, PaintError>) => void;
+    let applied!: (result: Result<unknown, PaintError>) => void;
+    const run = vi.fn<Parameters<typeof createTransform>[0]['run']>()
+      .mockReturnValueOnce(new Promise((resolve) => { lifted = resolve; }))
+      .mockResolvedValueOnce(ok(undefined))
+      .mockReturnValueOnce(new Promise((resolve) => { applied = resolve; }));
+    const { dispose, transform } = createRoot((dispose) => ({
+      dispose,
+      transform: createTransform({
+        run, canStart: () => true, onError: vi.fn(), trackFinish: finishes.track,
+        engineSession: () => engineSession, onReceipt: () => () => {}
+      })
+    }));
+
+    try {
+      const { gate, send } = setup({
+        active: () => new Set(transform.modalActive() ? ['transform'] : []),
+        transform: { cancel: transform.cancelAndWait, end: transform.end }, finishes
+      });
+      const carried = transform.carry()!;
+      carried.move({ x: 5, y: 0 });
+      expect(transform.canvasAction.enabled({ pointerType: 'pen' })).toBe(true);
+      const kept = carried.end(false);
+      expect(transform.canvasAction.enabled({ pointerType: 'pen' })).toBe(false);
+      const stroke = (['begin', 'samples', 'end'] as const).map((type) => ({ type }) as unknown as EditCommand);
+      void gate.edit(stroke[0]!);
+      lifted(openPreview(1));
+      await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(3));
+      // The hand goes on while the engine puts the layer down.
+      void gate.edit(stroke[1]!);
+      void gate.edit(stroke[2]!);
+      expect(send).not.toHaveBeenCalled();
+      applied(ok(undefined));
+      expect(await kept).toBe(true);
+      await vi.waitFor(() => expect(send.mock.calls.flat()).toEqual(stroke));
+      expect(run.mock.calls.at(-1)![0].command).toMatchObject({ phase: 'end' });
+    } finally {
+      dispose();
+    }
+  });
+
   it('blocks import during begin and makes Undo cancel the opening preview', async () => {
     const opening = Promise.withResolvers<ReturnType<typeof openPreview>>();
     const run = vi.fn<Parameters<typeof createTransform>[0]['run']>()

@@ -229,7 +229,7 @@ export function createTransform(options: {
      */
     canvasAction: {
       enabled: (event: Pick<PointerEvent, 'pointerType'>) =>
-        running !== undefined && !running.finishing && event.pointerType !== 'touch',
+        running !== undefined && !running.finishing && !running.released && event.pointerType !== 'touch',
       run(point: Point) {
         const { box: current, bounds } = view.peek((s) => s);
         outside = {
@@ -304,10 +304,12 @@ export function createTransform(options: {
         move();
       },
       /** Keeps it there, or puts it back; resolves with whether it was kept. */
-      async end(cancelled: boolean): Promise<boolean> {
-        await opened;
-        const ended = owns(preview) ? await finish(cancelled ? 'cancel' : 'end') : undefined;
-        return !cancelled && !!ended?.isOk();
+      end(cancelled: boolean): Promise<boolean> {
+        preview.released = true;
+        // Large pixels may still be on their way into the hand, and what comes next waits for all of it.
+        const ended = opened.then(async () => (owns(preview) ? await finish(cancelled ? 'cancel' : 'end') : undefined));
+        options.trackFinish?.(ended);
+        return ended.then((result) => !cancelled && !!result?.isOk());
       }
     };
   }
@@ -538,7 +540,11 @@ const handleReach = 44;
 const tapSlop = 8;
 
 /** Identity captured by queued work, scoped to the engine that opened the preview. */
-type Preview = { engine: object; opId?: number; finishing?: boolean };
+type Preview = {
+  engine: object; opId?: number; finishing?: boolean;
+  /** The hand let go of what it carried, maybe before that was lifted. */
+  released?: boolean;
+};
 
 const initialBox: BoxState = { offset: { x: 0, y: 0 }, scale: { x: 1, y: 1 }, angle: 0 };
 

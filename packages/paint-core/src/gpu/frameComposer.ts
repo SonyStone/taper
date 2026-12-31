@@ -40,7 +40,8 @@ type TimingSubscription = {
 
 /**
  * What a frame may leave for later: nothing for a view that `rests`; that all of it is equally sharp for one that is
- * `moving`; and for one in a `hurry`, whose whole frames take too long, to show more than an earlier picture of it.
+ * `moving`; and for one in a `hurry`, whose frames take too long, to show more than an earlier picture of it, or a coarse
+ * one of where pixels in the hand go.
  */
 export type FramePace = 'rests' | 'moving' | 'hurry';
 
@@ -55,6 +56,8 @@ type FrameState = {
   camera: Camera;
   size: ViewSize;
   scale: number;
+  /** The scale of the view that a coarse picture is for: pixels in the hand have their smaller copies for that. */
+  carriedScale?: number;
   exact: boolean;
   cameraSignature: string;
   overlay: { mask: LayerMask; strength: number } | undefined;
@@ -308,15 +311,19 @@ export function createFrameComposer(
     const wide = standsFor && streams && !holdsView(source.camera, source.size, camera, size)
       ? await takeWide(target, layers, camera, size, scale)
       : undefined;
-    const region = standsFor ? undefined : plan.region;
+    // Pixels in the hand go on; where they come and leave is drawn as it should be once they rest.
+    const coarse = streams && plan.region && !exact && !overlay && !capture && !stroke.current && !!target.fallback && deps.floating.layerId() !== undefined
+      ? await takeWide(target, layers, camera, size, scale, 1)
+      : undefined;
+    const region = standsFor || coarse ? undefined : plan.region;
     stats.previewTileDraws = 0;
     stats.sourceTileDraws = 0;
     stats.folderLevels = 0;
     stats.scratchTextures = 0;
     stats.blendedPixels = 0;
     stats.reusedLayers = 0;
-    stats.widePixels = wide?.blended ?? 0;
-    stats.viewportUpdate = { full: plan.full && !standsFor, pixels: (open.length ? open : region ? [region] : []).reduce((sum, part) => sum + part.width * part.height, 0) };
+    stats.widePixels = (wide ?? coarse)?.blended ?? 0;
+    stats.viewportUpdate = { full: plan.full && !standsFor && !coarse, pixels: (open.length ? open : region ? [region] : []).reduce((sum, part) => sum + part.width * part.height, 0) };
 
     // Resource recycling and helpers that submit their own work can flush this shared batch early.
     const frame = commandBatch(device);
@@ -333,7 +340,7 @@ export function createFrameComposer(
       frame,
       view,
       // A frame whose picture stands in draws nothing of the view that it would have to wait for.
-      plan: standsFor ? { ...plan, full: false, region: undefined } : plan,
+      plan: standsFor || coarse ? { ...plan, full: false, region: undefined } : plan,
       pages,
       camera,
       size,
@@ -380,7 +387,11 @@ export function createFrameComposer(
         target.presented = '';
       }
 
-      if (shift && open.length) {
+      if (coarse) {
+        target.fallback!.drawImage(coarse.image, coarse.camera, coarse.size, root.unwrap(view.composed), camera, size, plan.region);
+      }
+
+      if (shift && open.length && !coarse) {
         moveComposed(state, shift.x, shift.y);
         for (const part of open.slice(0, -1)) {
           await uncover.run(state, viewport, part, observers);
@@ -419,7 +430,7 @@ export function createFrameComposer(
 
     if (state.swapchain) {
       // A held view shows what it did before, so everything stays due.
-      if (!state.held && !standsFor) {
+      if (!state.held && !standsFor && !coarse) {
         target.damage.presented(plan);
       }
 
@@ -435,17 +446,20 @@ export function createFrameComposer(
       target.standIn = undefined;
     }
 
-    return { whole: plan.full && !standsFor, settled: !standsFor && !target.mixed, complete: !standsFor && !state.refining && !state.uncovers, uncovers: state.uncovers };
+    return {
+      whole: plan.full && !standsFor && !coarse, settled: !standsFor && !coarse && !target.mixed,
+      complete: !standsFor && !coarse && !state.refining && !state.uncovers, uncovers: state.uncovers
+    };
   }
 
   /**
    * A picture of what `target` shows and what is around it, from the pages at hand and so coarse that it takes a quarter
-   * of a whole view. The one from before serves as long as the view stays in it; where the drawing changed since, only
-   * that is drawn anew.
+   * of a whole view; with a `reach` of 1 of just what it shows. The one from before serves as long as the view stays in
+   * it; where the drawing changed since, only that is drawn anew.
    */
-  async function takeWide(target: TargetView, layers: ShownLayer[], camera: Camera, shown: ViewSize, scale: number) {
+  async function takeWide(target: TargetView, layers: ShownLayer[], camera: Camera, shown: ViewSize, scale: number, reach = wideReach) {
     const wide = deps.wideOf(target);
-    const size = { width: shown.width * wideReach, height: shown.height * wideReach };
+    const size = { width: shown.width * reach, height: shown.height * reach };
     const width = Math.max(1, Math.round((shown.width * scale) / 2));
     const height = Math.max(1, Math.round((shown.height * scale) / 2));
     let view = wide.view;
@@ -454,7 +468,7 @@ export function createFrameComposer(
     }
 
     const last = wide.picture;
-    camera = last && holdsView(last.camera, last.size, camera, shown) ? last.camera : camera;
+    camera = last && last.size.width === size.width && holdsView(last.camera, last.size, camera, shown) ? last.camera : camera;
     const cameraSignature = viewSignature(camera, size, width, height);
     const appearance = compositionSignature(layers);
     const plan = wide.damage.plan(`${cameraSignature}|${appearance}`, camera, size, { width, height });
@@ -465,7 +479,7 @@ export function createFrameComposer(
       wide.picture = undefined;
       try {
         await uncover.run({
-          target: wide, layers, frame, view, plan, pages: wide.pages(), camera, size, scale: width / size.width, exact: false, cameraSignature,
+          target: wide, layers, frame, view, plan, pages: wide.pages(), camera, size, scale: width / size.width, carriedScale: scale, exact: false, cameraSignature,
           overlay: undefined, marks: false, started: performance.now(), refinementUploads: 0, refining: false, held: false, uncovers: false, reproject: false,
           shifted: false, lastPart: true
         }, { x: 0, y: 0, width, height }, plan.region, {});
@@ -529,11 +543,11 @@ export function createFrameComposer(
   }
 
   async function compose(state: FrameState, region: RenderClip) {
-    const { target, frame, view, layers, pages, camera, size, scale, exact, overlay, cameraSignature } = state;
+    const { target, frame, view, layers, pages, camera, size, scale, carriedScale, exact, overlay, cameraSignature } = state;
     const stream = !!deps.virtual?.streams(layers);
     const composition = state.composition!;
     pages?.begin(layers, camera, size, scale);
-    const sources = layerSources(frame, view, region, camera, size, scale, exact, pages, stream);
+    const sources = layerSources(frame, view, region, camera, size, scale, exact, pages, stream, carriedScale);
     if ('layer' in composition) {
       // No visible tiles means the damaged area was erased. Never resolve stale layer scratch.
       if (!(await sources.drawLayer(composition.layer))) {

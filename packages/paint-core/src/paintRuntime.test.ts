@@ -303,6 +303,56 @@ it('hurries a movement whose whole frames take long, and draws in full once the 
   expect(paces()).toHaveLength(5);
 });
 
+it('hurries pixels in the hand once a frame of them takes long, until they rest', async () => {
+  const carry = defineDocumentEdit({
+    id: 'carry',
+    parse: (input: unknown) => input as number,
+    async run({ active, floating }, x) {
+      if (x) {
+        floating.move([1, 0, x, 0, 1, 0, 0, 0, 1], 'smooth');
+      } else {
+        floating.show({
+          layerId: active!.id, bounds: { left: 0, top: 0, right: 2, bottom: 2 }, pixels: new Uint8Array(16), matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1], interpolation: 'smooth'
+        });
+      }
+
+      return { changes: [] };
+    }
+  });
+  const { runtime, renderer, waitFor } = await start({ edits: [carry] });
+  const paces = () => renderer.render.mock.calls.map((call) => call[7]);
+  const move = async (x: number) => {
+    const drawn = renderer.render.mock.calls.length;
+    runtime.send(carry.command(x, `at-${x}`));
+    await waitFor(() => renderer.render.mock.calls.length > drawn);
+    await vi.advanceTimersByTimeAsync(50);
+  };
+  let frameMs = 5;
+  renderer.render.mockImplementation(async (...call) => {
+    const sharp = call[7] !== 'hurry';
+    if (sharp) {
+      renderer.submitted.mockImplementationOnce(() => new Promise((resolve) => setTimeout(resolve, frameMs)));
+    }
+
+    return { whole: false, settled: sharp, complete: true };
+  });
+  renderer.render.mockClear();
+  for (const x of [0, 1, 2]) {
+    await move(x);
+  }
+
+  // Quick enough to be drawn as sharp as the view is.
+  expect(paces()).toEqual(['rests', 'moving', 'moving']);
+  frameMs = 45;
+  for (const x of [3, 4, 5]) {
+    await move(x);
+  }
+
+  expect(paces().slice(3)).toEqual(['moving', 'hurry', 'hurry']);
+  await vi.advanceTimersByTimeAsync(300);
+  expect(paces().slice(6)).toEqual(['rests']);
+});
+
 it('settles a movement by the frame that draws the view in full', async () => {
   const { runtime, renderer, events, waitFor } = await start({ debugBridge: true });
   renderer.render.mockImplementation(async (...call) => ({ whole: call[7] === 'rests', settled: call[7] === 'rests', complete: true }));

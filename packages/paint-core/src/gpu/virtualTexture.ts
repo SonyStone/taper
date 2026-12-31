@@ -54,7 +54,8 @@ export function createVirtualTexture(
     idle: () => !painting() && ![...views].some((view) => view.moving(performance.now()))
   });
   const pages = createVirtualPages(read, undefined, storage, work);
-  const entries = new Map<string, { page: VirtualPage; token: string; slot: number; used: number }>();
+  type Entry = { page: VirtualPage; token: string; slot: number; used: number };
+  const entries = new Map<string, Entry>();
   let coverageLayers: readonly Layer[] | undefined;
   /** See `streams`. */
   let streaming = true;
@@ -363,6 +364,8 @@ export function createVirtualTexture(
     /** What this frame shows of them, coarser where there is no room, and at which level each layer is. */
     let chosen = new Map<string, VirtualPage[]>();
     let levels: ReadonlyMap<string, number> = new Map();
+    /** The pages at hand of each layer that this frame had to look for in place of others. */
+    let resident: Map<string, { all: Entry[]; current?: Entry[] }> | undefined;
     /** Where a pan or zoom in progress heads, and what this frame planned, for loading ahead in `end`. */
     const motion = createCameraMotion();
     let planned: { layers: Layer[]; camera: Camera; size: ViewSize; scale: number } | undefined;
@@ -429,6 +432,7 @@ export function createVirtualTexture(
         chosen = new Map([...selections].map(([layer, whole]) => [layer, whole.length <= budget ? whole : pages.visible(layer, camera, size, scale, budget)]));
         levels = new Map([...chosen].flatMap(([layer, [page]]) => (page ? [[layer, page.level] as const] : [])));
         frame++;
+        resident = undefined;
         pageDemand?.begin(pinned);
         draws = 0;
         fallback = 0;
@@ -448,7 +452,6 @@ export function createVirtualTexture(
         planned = { layers: [...(planned?.layers ?? []), layer], camera, size, scale };
         const visible = chosen.get(layer.id) ?? pages.visible(layer.id, camera, size, scale, budget);
         const batch: { source: NonNullable<ReturnType<typeof entries.get>>; region: VirtualPage }[] = [];
-        let resident: NonNullable<ReturnType<typeof entries.get>>[] | undefined;
         let covered = true;
         for (const page of visible) {
           const key = id(page);
@@ -457,10 +460,7 @@ export function createVirtualTexture(
           const exact = entry?.token === pages.token(page);
           let matches = exact ? [{ source: entry, region: page }] : [];
           if (!exact) {
-            resident ??= [...entries.values()].filter(
-              (candidate) => candidate.page.layerId === layer.id && candidate.token === pages.token(candidate.page)
-            );
-            matches = pageFallback(page, resident);
+            matches = pageFallback(page, residentOf(layer.id));
             pageDemand?.request(key, page, matches.length ? 2 : 0);
             if (matches.length) fallback++;
           }
@@ -574,6 +574,23 @@ export function createVirtualTexture(
       }
     };
     return view;
+
+    function residentOf(layerId: string) {
+      if (!resident) {
+        resident = new Map();
+        for (const entry of entries.values()) {
+          const own = resident.get(entry.page.layerId);
+          if (own) {
+            own.all.push(entry);
+          } else {
+            resident.set(entry.page.layerId, { all: [entry] });
+          }
+        }
+      }
+
+      const own = resident.get(layerId);
+      return own ? (own.current ??= own.all.filter(({ page, token }) => token === pages.token(page))) : [];
+    }
   }
   /** Waits for the current targets' queued and in-flight page work. */
   function whenIdle() {

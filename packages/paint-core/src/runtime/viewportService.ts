@@ -309,8 +309,16 @@ export async function draw(runtime: DrawRuntime, exact = false) {
     ? { canvas: viewState.canvas!, revision, epoch }
     : undefined;
   const moved = !!frameState.drawnCamera && !sameView(frameState.drawnCamera, viewState.camera);
-  const pace = exact || (!moved && frameState.restTimer === undefined) ? 'rests' : (frameState.wholeFrameMs ?? 0) > continuousFrameMs ? 'hurry' : 'moving';
+  const { floating } = runtime.edit;
+  const carried = !!floating && !!frameState.drawnFloating && floating !== frameState.drawnFloating;
+  const frameMs = (floating ? frameState.floatingFrameMs : frameState.wholeFrameMs) ?? 0;
+  const pace = exact || (!moved && !carried && frameState.restTimer === undefined) ? 'rests' : frameMs > continuousFrameMs ? 'hurry' : 'moving';
   frameState.drawnCamera = viewState.camera;
+  frameState.drawnFloating = floating;
+  if (!floating) {
+    frameState.floatingFrameMs = undefined;
+  }
+
   let drawn: { whole: boolean; settled: boolean; complete: boolean } | undefined;
   if (viewState.primaryAttached) {
     frameState.primarySubmission = primary;
@@ -334,7 +342,7 @@ export async function draw(runtime: DrawRuntime, exact = false) {
   }
 
   if (drawn && !exact) {
-    drawAtRest(runtime, drawn.settled, moved);
+    drawAtRest(runtime, drawn.settled, moved || carried);
   }
 
   // Present and report the editing view before optional targets can wait or fail.
@@ -371,6 +379,10 @@ export async function draw(runtime: DrawRuntime, exact = false) {
     const done = clock.now();
     if (drawn?.whole && primaryOnly) {
       frameState.wholeFrameMs = done - Math.max(start, frameState.doneAt ?? 0);
+    }
+
+    if (floating && drawn?.settled && primaryOnly) {
+      frameState.floatingFrameMs = done - Math.max(start, frameState.doneAt ?? 0);
     }
 
     frameState.doneAt = done;

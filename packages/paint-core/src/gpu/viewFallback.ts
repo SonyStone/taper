@@ -1,6 +1,6 @@
 import { d, std, tgpu, type TgpuRoot } from 'typegpu';
 import { screenToWorld, worldToScreen, type Camera, type ViewSize } from '../camera';
-import type { DrawingArea } from './dirtyRegion';
+import type { DirtyRegion, DrawingArea } from './dirtyRegion';
 import { fullscreenVertex } from './shaders';
 import type { ViewTextures } from './targetView';
 import { coversView } from './viewShift';
@@ -55,10 +55,10 @@ export function createViewFallback(root: TgpuRoot) {
         put(saved, target, camera, size);
       }
     },
-    /** Does the same with `image`, which shows a view of `shown` at `from`, and does not keep it. */
-    drawImage(image: Image, from: Camera, shown: ViewSize, target: GPUTexture, camera: Camera, size: ViewSize) {
+    /** Does the same with `image`, which shows a view of `shown` at `from`, in `region` or everywhere, and does not keep it. */
+    drawImage(image: Image, from: Camera, shown: ViewSize, target: GPUTexture, camera: Camera, size: ViewSize, region?: DirtyRegion) {
       below = { image, group: below?.image === image ? below.group : groupOf(image), camera: from, size: shown };
-      put(below, target, camera, size);
+      put(below, target, camera, size, region);
     },
     clear,
     bytes: () => (saved ? (saved.image.props.size[0] * saved.image.props.size[1] * 4 * 4) / 3 : 0),
@@ -73,7 +73,7 @@ export function createViewFallback(root: TgpuRoot) {
   }
 
   /** Submits a pass of its own. */
-  function put(picture: Picture, target: GPUTexture, camera: Camera, size: ViewSize) {
+  function put(picture: Picture, target: GPUTexture, camera: Camera, size: ViewSize, region?: DirtyRegion) {
     const project = (x: number, y: number) => {
       const point = worldToScreen(screenToWorld({ x, y }, camera, size), picture.camera, picture.size);
       return d.vec2f(point.x / picture.size.width, point.y / picture.size.height);
@@ -95,7 +95,15 @@ export function createViewFallback(root: TgpuRoot) {
       view = target.createView();
       targets.set(target, view);
     }
-    pipeline.with(picture.group).withColorAttachment({ view, loadOp: 'load' }).draw(3);
+    const encoder = root.device.createCommandEncoder();
+    const pass = encoder.beginRenderPass({ colorAttachments: [{ view, loadOp: 'load', storeOp: 'store' }] });
+    if (region) {
+      pass.setScissorRect(region.x, region.y, region.width, region.height);
+    }
+
+    pipeline.with(pass).with(picture.group).draw(3);
+    pass.end();
+    root.device.queue.submit([encoder.finish()]);
   }
 
   type Picture = { image: Image; group: ReturnType<typeof groupOf>; camera: Camera; size: ViewSize };

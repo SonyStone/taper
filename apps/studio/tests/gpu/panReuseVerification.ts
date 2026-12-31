@@ -323,6 +323,66 @@ export async function verifyMovingBackground(report: (message: string) => void) 
 }
 
 /**
+ * Carries the pixels of a layer over a drawing whose frames take too long: while they go on, where they come and leave is
+ * drawn coarsely for a quarter of the work and the rest stays sharp. Once they rest all is as if they had been put there
+ * at once.
+ */
+export async function verifyCarriedLayer(report: (message: string) => void) {
+  const { doc, ids } = drawing();
+  const view = await open();
+  const fresh = await open();
+  const camera: Camera = { x: 300, y: 260, zoom: 1, angle: 0, mirrored: false };
+  // A plain block, which tells where it is, among fine lines that blur into even color.
+  const block = paint(doc, ids.Top!, [200, 20, 20], (x, y) => (x > 60 && x < 200 && y > 60 && y < 200 ? 255 : 0), ['1,1']);
+  const own = doc.layers.find(({ id }) => id === ids.Top)!;
+  const tiles = new Map(block.map(({ key, after }) => [key, after]));
+  const at = (x: number, y: number) => [1, 0, x, 0, 1, y, 0, 0, 1] as const;
+  const floating = (x: number, y: number) => ({
+    layerId: own.id, bounds: { left: 256, top: 256, right: 512, bottom: 512 }, matrix: at(x, y), interpolation: 'smooth' as const, tiles
+  });
+  try {
+    await view.settle(doc.layers, camera);
+    view.renderer.setFloating(floating(0, 0));
+    await view.settle(doc.layers, camera);
+    let [sharp, coarse] = [0, 0];
+    for (const step of [1, 2, 3, 4]) {
+      view.renderer.moveFloating(at(step * 9, step * -7), 'smooth');
+      const drawn = await view.render(doc.layers, camera, false, 'moving');
+      sharp += view.blended();
+      if (!drawn.settled) {
+        throw new Error('A step that is not in a hurry was drawn coarsely.');
+      }
+    }
+
+    for (const step of [5, 6, 7, 8]) {
+      view.renderer.moveFloating(at(step * 9, step * -7), 'smooth');
+      const drawn = await view.render(doc.layers, camera, false, 'hurry');
+      coarse += view.stats().widePixels;
+      if (drawn.settled || view.blended()) {
+        throw new Error(`A step in a hurry blended ${view.blended()} pixels of layers in full.`);
+      }
+    }
+
+    fresh.renderer.setFloating(floating(36, -28));
+    await fresh.settle(doc.layers, camera);
+    const before = apart(view.presented(), fresh.presented());
+    fresh.renderer.moveFloating(at(72, -56), 'smooth');
+    await fresh.settle(doc.layers, camera);
+    const moving = apart(view.presented(), fresh.presented());
+    await view.settle(doc.layers, camera);
+    const rest = largest(view.presented(), fresh.presented());
+    const message = `A coarse step blends ${((coarse / sharp) * 100).toFixed(0)}% of a sharp one and is ${moving.toFixed(1)} levels from it on average, ${before.toFixed(1)} from where it was four steps before; ${rest} once it rests`;
+    report(message);
+    if (coarse > sharp * 0.5 || !coarse || moving > before / 2 || rest > 1) {
+      throw new Error(message);
+    }
+  } finally {
+    view.destroy();
+    fresh.destroy();
+  }
+}
+
+/**
  * Shows more layers than the atlas has room to keep sharp ahead of time. All of them must come from the atlas, not from
  * their tiles read anew for each frame, and look as an exact render does as long as each has room for its few pages.
  */
@@ -484,6 +544,7 @@ async function open() {
   };
 
   return {
+    renderer,
     render,
     destroy: () => renderer.destroy(),
     restore: renderer.restore,
@@ -523,6 +584,16 @@ async function open() {
       return screen.getImageData(0, 0, side, side).data;
     }
   };
+}
+
+/** The average difference between two images. */
+function apart(a: ArrayLike<number>, b: ArrayLike<number>) {
+  let sum = 0;
+  for (let index = 0; index < a.length; index++) {
+    sum += Math.abs(a[index]! - b[index]!);
+  }
+
+  return sum / a.length;
 }
 
 /** The largest difference between two images in any channel. */

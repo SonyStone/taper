@@ -98,6 +98,10 @@ export type FrameState = {
   surroundTimer?: { timer: Timer; camera: Camera };
   /** The camera of the latest frame. */
   drawnCamera?: Camera;
+  /** Where the latest frame had the pixels in the hand. */
+  drawnFloating?: FloatingPixels;
+  /** How long the latest frame that drew them as sharp as the view is took until the GPU was done, in milliseconds. */
+  floatingFrameMs?: number;
   /**
    * While the flattened image of an opened document covers its layers, which are still loading: the layer revision that it
    * shows.

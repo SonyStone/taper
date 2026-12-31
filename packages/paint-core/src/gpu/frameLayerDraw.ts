@@ -89,7 +89,9 @@ export function createFrameLayerDraw(
     scale: number,
     exact: boolean,
     pages: ReturnType<TargetView['pages']>,
-    stream: boolean
+    stream: boolean,
+    /** The scale whose smaller copies pixels in the hand are taken from. */
+    carriedScale = scale
   ) {
     const { width, height } = view;
     const left = (region.x * size.width) / width,
@@ -138,7 +140,7 @@ export function createFrameLayerDraw(
       const floats = deps.floating.layerId() === layer.id;
       if (floats && deps.floating.masked()) {
         clearAttachment(frame.encoder(), view.layerRender);
-        await deps.floating.render(frame.encoder(), view.layerRender, region, camera, size, bounds, scale);
+        await deps.floating.render(frame.encoder(), view.layerRender, region, camera, size, bounds, carriedScale);
         return {};
       }
 
@@ -213,7 +215,7 @@ export function createFrameLayerDraw(
           (hiding ??= createHiding(root)).draw(frame.encoder(), view.layerRender, region, texture, mask.inverted);
         }
 
-        await deps.floating.render(frame.encoder(), view.layerRender, region, camera, size, bounds, scale);
+        await deps.floating.render(frame.encoder(), view.layerRender, region, camera, size, bounds, carriedScale);
       }
 
       return {};

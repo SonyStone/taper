@@ -379,6 +379,9 @@ it('lays what is in a high section out from the top, with a wheel no higher than
   const list = { id: 'list', kind: 'layers:strip', cell: { column: 0, row: 6 }, span: { columns: 5, rows: 4 } };
   const heights = (parts: Part[]) => contentsIn(parts, 6, partStretch, 20).map(({ cell, span }) => [cell.row, span.rows]);
   expect(heights([wheel, hue])).toEqual([[0, 6], [6, 1]]);
+  // Neither are there more places for used colors than it keeps.
+  const history = { id: 'history', kind: 'color:history', cell: { column: 0, row: 6 }, span: { columns: 5, rows: 1 } };
+  expect(heights([wheel, hue, history])).toEqual([[0, 6], [6, 1], [7, 2]]);
   // What can use the rest has it.
   expect(heights([wheel, hue, list])).toEqual([[0, 6], [6, 1], [7, 13]]);
 });

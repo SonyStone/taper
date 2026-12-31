@@ -26,13 +26,13 @@ export function createRecentColors(): {
   const [colors, setColors] = createSignal<readonly string[]>(settingsStore.read(entry));
   const [painted, setPainted] = createSignal<readonly string[]>([]);
   const toFront = (hex: string) => (previous: readonly string[]) =>
-    previous[0] === hex ? previous : [hex, ...previous.filter((color) => color !== hex)].slice(0, LIMIT);
+    previous[0] === hex ? previous : [hex, ...previous.filter((color) => color !== hex)].slice(0, recentColorLimit);
   const remember = (hex: string) => {
     settingsStore.write(entry, [...setColors(toFront(hex))]);
   };
 
   return {
-    /** Up to {@link LIMIT} distinct lowercase `#rrggbb` colors. */
+    /** Up to {@link recentColorLimit} distinct lowercase `#rrggbb` colors. */
     colors,
     /** Moves `hex` to the front, dropping a duplicate and the oldest entry beyond the limit. */
     remember,
@@ -54,9 +54,9 @@ function read(stored: unknown): string[] {
 
   // Normalizing can turn distinct stored spellings (`#FFF`, `#ffffff`) into the same color.
   const colors = stored.flatMap((value) => (typeof value === 'string' ? (parseHex(value) ?? []) : []));
-  return [...new Set(colors)].slice(0, LIMIT);
+  return [...new Set(colors)].slice(0, recentColorLimit);
 }
 
-const LIMIT = 12;
+export const recentColorLimit = 12;
 
 const entry = jsonSetting(settingsKeys.prefs.recentColors, [], read);

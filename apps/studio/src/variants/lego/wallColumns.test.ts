@@ -143,10 +143,11 @@ describe('groups in one column', () => {
     const both = drop(first, 'more', under(first, 'colours'));
     expect(column(both)).toEqual(['colours', 'more']);
     expect(place(both, 'colours')!.height).toBe(9 * pitch - 4);
-    // A palette has use for it wherever it is.
-    const palette = { panels: [...both.panels, group('palette', 0.1, 0.1, swatchPanelParts)] };
-    const three = drop(palette, 'palette', over(palette, 'colours'));
-    expect(column(three)).toEqual(['palette', 'colours', 'more']);
+    // The overview of the drawing has use for it wherever it is.
+    const overview = [{ id: 'view', kind: 'view:overview', cell: { column: 0, row: 0 }, span: { columns: 4, rows: 3 } }];
+    const large = { panels: [...both.panels, group('overview', 0.1, 0.1, overview)] };
+    const three = drop(large, 'overview', over(large, 'colours'));
+    expect(column(three)).toEqual(['overview', 'colours', 'more']);
     expect(place(three, 'more')!.height).toBe(2 * pitch - 4);
   });
 

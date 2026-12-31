@@ -123,7 +123,7 @@ export function partStretch(part: Pick<Part, 'kind' | 'span' | 'fills'>): Stretc
     columns: partGrows(part, 'columns'),
     rows: partGrows(part, 'rows'),
     fills: part.fills === true || partDefinition(part.kind)?.stretch === 'rows',
-    square: partDefinition(part.kind)?.square
+    mostRows: partDefinition(part.kind)?.mostRows?.(part.span.columns)
   };
 }
 

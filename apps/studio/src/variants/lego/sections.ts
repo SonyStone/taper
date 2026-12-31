@@ -261,7 +261,7 @@ function fillerOf(board: Board, column: readonly Part[], stretch: StretchResolve
   const grows = growing(stretch);
   const use = (section: Part) => {
     const panels = docked(board, section.id);
-    return hasFilling(panels, stretch) ? 2 : panels.some(({ parts }) => parts.some((part) => grows(part, 'rows') && !stretch(part)?.square)) ? 1 : 0;
+    return hasFilling(panels, stretch) ? 2 : panels.some(({ parts }) => parts.some((part) => grows(part, 'rows') && stretch(part)?.mostRows === undefined)) ? 1 : 0;
   };
   const candidates = column
     .map((part, index) => ({ part, use: isSection(part) ? use(part) : 0, under: column.slice(index + 1) }))

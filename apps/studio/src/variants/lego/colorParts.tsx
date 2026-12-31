@@ -670,7 +670,7 @@ function parseHex(text: string) {
 }
 
 /** Procreate-like default palette: neutrals, earth tones, then muted and saturated hues, ten to a row. */
-const defaultPalette = [
+export const defaultPalette = [
   '#000000',
   '#262626',
   '#4d4d4d',

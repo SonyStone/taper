@@ -1,9 +1,11 @@
+import { recentColorLimit } from '../../../features/color';
 import { dispatchPropertyWrite } from '../../../features/operators';
 import { path } from '../../../features/properties';
 import { GpuFace } from '../GpuFace';
 import { createMemo, merge } from 'solid-js';
 import {
   autoWheelLook,
+  defaultPalette,
   HarmonyPart,
   HexPart,
   HistoryPart,
@@ -101,7 +103,7 @@ export const colorParts = [
     takesPoint: true,
     defaultSpan: { columns: 5, rows: 5 },
     grows: 'both',
-    square: true,
+    mostRows: (columns) => columns,
     looks: { looks: wheelLooks, auto: autoWheelLook },
     needs: (s, f) =>
       merge(colorInput(s, f), {
@@ -198,6 +200,8 @@ export const colorParts = [
     label: 'History',
     defaultSpan: { columns: 4, rows: 1 },
     grows: 'both',
+    // A cell holds a color at least.
+    mostRows: (columns) => Math.ceil(recentColorLimit / columns),
     needs: (s, f) =>
       merge(colorInput(s, f), {
         get span() {
@@ -217,6 +221,7 @@ export const colorParts = [
     label: 'Palette',
     defaultSpan: { columns: 4, rows: 2 },
     grows: 'both',
+    mostRows: (columns) => Math.ceil(defaultPalette.length / columns),
     needs: (s, f) =>
       merge(colorInput(s, f), {
         get span() {

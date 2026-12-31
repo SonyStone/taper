@@ -57,14 +57,23 @@ export function contentsIn(parts: readonly Part[], columns: number, stretch: Str
   return partsBounds(high).rows > rows ? fitParts(high, columns, rows) : high;
 }
 
-/** `parts` stretched to `rows` cells, which need not be whole, a square one up to its width: the others have what it leaves. */
+/** `parts` stretched to `rows` cells, which need not be whole, each as far as it has use for them: the others have what it leaves. */
 function withHeight(parts: readonly Part[], rows: number, stretch: StretchResolver): Part[] {
   const grows = growing(stretch);
-  const square = (part: Part) => !!stretch(part)?.square;
-  const most: Limit = (part) => (square(part) ? part.span.columns : Infinity);
-  const squared = fromOrigin(resizeParts(parts, { columns: 0, rows: rows - partsBounds(parts).rows }, grows, undefined, most));
-  const left = Math.max(0, rows - partsBounds(squared).rows);
-  return resizeParts(squared, { columns: 0, rows: left }, (part, axis) => grows(part, axis) && !square(part));
+  const most: Limit = (part) => stretch(part)?.mostRows ?? Infinity;
+  let high = fromOrigin(resizeParts(parts, { columns: 0, rows: rows - partsBounds(parts).rows }, grows, undefined, most));
+
+  for (const _ of parts) {
+    const left = rows - partsBounds(high).rows;
+
+    if (left <= 0) {
+      break;
+    }
+
+    high = resizeParts(high, { columns: 0, rows: left }, (part, axis) => grows(part, axis) && part.span.rows < most(part, 'rows'), undefined, most);
+  }
+
+  return high;
 }
 
 /** The rows a section of `columns` has when one of `panels` lies in it as large as it is by itself. */

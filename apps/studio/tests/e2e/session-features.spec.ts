@@ -137,8 +137,11 @@ test('several frames are ticked, moved, clipped and exported together', async ({
   for (const name of ['Boards', 'Again']) {
     await page.keyboard.press('Escape');
     await openPart(paint, 'action:file');
+    // The second document is like the first, which stays until this one is read.
+    const before = (await state(paint)).layers.map(({ id }) => id);
     const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('menuitem', { name: /Open drawing/ }).click()]);
     await chooser.setFiles({ name: `${name}.psd`, mimeType: 'image/vnd.adobe.photoshop', buffer: await readFile(boards) });
+    await expect.poll(async () => (await state(paint)).layers.some(({ id }) => before.includes(id))).toBe(false);
     await expect.poll(places).toEqual([['One', 0, true], ['Three', 400, true]]);
     await paint.waitSettled();
     expect(await paintedAt(20, 100)).toBe(true);

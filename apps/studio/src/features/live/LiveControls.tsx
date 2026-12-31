@@ -57,15 +57,3 @@ export function LiveControls(props: { live: LiveBroadcast; link: (room: string) 
     </Show>
   );
 }
-
-/** A badge over the canvas while live: the session's state and how many watch. `left` and `top` place it, in CSS pixels. */
-export function LiveBadge(props: { live: LiveBroadcast; left: number; top: number }) {
-  return (
-    <Show when={props.live.session()}>
-      <div class={styles.badge} role="status" style={{ left: `${props.left}px`, top: `${props.top}px` }}>
-        <span class={styles.dot} data-live={props.live.status() === 'open' ? 'true' : 'false'} />
-        <span>{props.live.status() === 'open' ? `Live · ${props.live.viewers()} watching` : 'Live · connecting…'}</span>
-      </div>
-    </Show>
-  );
-}

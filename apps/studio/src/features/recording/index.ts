@@ -2,4 +2,4 @@
 export * from './createFlightRecorder';
 export * from './createInputRecorder';
 export * from './inputRecording';
-export * from './RecordingControls';
+export * from './recordingNotices';

@@ -29,10 +29,4 @@
     BlinkMacSystemFont,
     'Segoe UI',
     sans-serif;
-
-  *,
-  *::before,
-  *::after {
-    box-sizing: border-box;
-  }
 }

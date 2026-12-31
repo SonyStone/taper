@@ -302,7 +302,7 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
     ? () => operators.dispatch('studio.openGallery', undefined, { source: 'session' }) : undefined);
   tellSessionNotices(notifications, {
     engine, errors, drawingFolder: documentFeatures.drawingFolder, hiddenLayer: toolset.hiddenLayer, selectionGuard,
-    freshTab: guards.freshTab,
+    freshTab: guards.freshTab, live: documentFeatures.live, recorder: guards.recorder,
     dispatch: (id: string, params?: unknown) => operators.dispatch(id, params, { source: 'session' }),
     restore: restoreRenderer,
     restart: () => operators.dispatch('document.retryDrawing', undefined, { source: 'session' }),

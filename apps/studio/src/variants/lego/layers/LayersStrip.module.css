@@ -870,37 +870,6 @@
   }
 }
 
-/* Pinch-to-group toast */
-.toast {
-  position: absolute;
-  right: 4px;
-  bottom: 32px;
-  left: 4px;
-  z-index: 4;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  padding: 6px 8px;
-  border-radius: var(--lego-r-inner);
-  background: var(--lego-modal);
-  color: var(--lego-ink);
-  font-size: 11px;
-  font-weight: 600;
-  box-shadow: var(--lego-shadow);
-
-  button {
-    padding: 2px 6px;
-    border: 0;
-    border-radius: var(--lego-r-badge);
-    background: var(--lego-accent);
-    color: var(--lego-accent-on);
-    font-size: 10px;
-    font-weight: 700;
-    cursor: pointer;
-  }
-}
-
 /* Native LEGO Paint Layer Properties popover: floating modal plate with Quiet UI control tiles */
 .popover {
   position: fixed;

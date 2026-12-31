@@ -1,4 +1,4 @@
-// Covers: notifications, storage-lock, smoothness
+// Covers: notifications, storage-lock, smoothness, brush, brush-library
 import type { Locator, Page } from '@playwright/test';
 import { expect, test, type PaintPage } from './support/fixtures';
 
@@ -106,6 +106,41 @@ test('a question stands in the middle, has the focus and keeps the keyboard unti
   await other.keyboard.press('Enter');
   await expect(question).toHaveCount(0);
   await expect(page.getByRole('alertdialog', { name: 'This drawing was opened in another tab' })).toBeVisible();
+});
+
+test('a deleted brush can be brought back for as long as that is offered, and is gone after', async ({ paint }) => {
+  const { page } = paint;
+  await paint.goto();
+  await page.locator('[data-part-kind="action:brush-editor"] button').first().click();
+  const panel = page.locator('[data-brush-panel]');
+  await panel.getByRole('button', { name: 'Save as new brush' }).click();
+  await panel.getByRole('textbox').first().fill('Wet ink');
+  await page.keyboard.press('Enter');
+  const preset = () => page.evaluate(() => window.__paintDebug!.getState().brush.name);
+  await expect.poll(preset).toBe('Wet ink');
+  await panel.getByRole('button', { name: 'Brushes', exact: true }).click();
+  const listed = panel.getByRole('option', { name: 'Wet ink' });
+  await expect(listed).toBeVisible();
+
+  const offer = cards(page).filter({ hasText: 'Wet ink deleted' });
+  await panel.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(listed).toHaveCount(0);
+  await offer.getByRole('button', { name: 'Undo' }).click();
+  await expect(offer).toHaveCount(0);
+  await expect.poll(preset).toBe('Wet ink');
+  await expect(listed).toBeVisible();
+
+  await panel.getByRole('button', { name: 'Delete', exact: true }).click();
+  // The library closes with a press beside it, but the offer to undo stays.
+  await page.mouse.click(700, 600);
+  await expect(panel).toHaveCount(0);
+  await expect(offer).toBeVisible();
+  await offer.getByRole('button', { name: 'Close' }).click();
+  await page.reload();
+  await paint.waitSettled();
+  await page.locator('[data-part-kind="action:brushes"] button').first().click();
+  await expect(panel.getByRole('option').first()).toBeVisible();
+  await expect(listed).toHaveCount(0);
 });
 
 /** Two failures of different causes. */

@@ -1,13 +1,17 @@
 import { folderAccessNotices } from '../drawing-folder';
 import { freshTabNotices } from '../fresh-tab';
 import { hiddenLayerNotices } from '../hidden-layer';
+import { layerNotices } from '../layers';
+import { liveNotices } from '../live';
 import type { CommandOutcome, NoticeFamily, Notifications } from '../notifications';
 import { pictureNotices } from '../pictures';
 import { psdNotices } from '../psd';
+import { recordingNotices } from '../recording';
 import { outsideSelectionNotices } from '../selection';
 import { contentsNotices } from '../smart-objects';
 import { smoothnessNotices } from '../smoothness';
 import { storageNotices } from '../storage-lock';
+import { refiningNotices } from '../stroke-layers';
 import { errorNotices } from './errorNotices';
 
 /** What the features of an open drawing have to tell the user; each describes its notices in its own folder. */
@@ -20,6 +24,10 @@ const sessionNotices = [
   hiddenLayerNotices,
   outsideSelectionNotices,
   freshTabNotices,
+  liveNotices,
+  recordingNotices,
+  refiningNotices,
+  layerNotices,
   pictureNotices,
   smoothnessNotices
 ];

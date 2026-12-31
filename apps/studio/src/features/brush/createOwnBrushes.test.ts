@@ -79,6 +79,18 @@ it('deletes the brush in use at once, moving to the next one, and undo brings it
   expect(library.find(first.id)!.name).toBe('One');
 });
 
+it('brings the only own brush back in use, with nothing to move to when it was deleted', async () => {
+  const { library, tools, own, choose } = await setup({ delay: 10_000 });
+  const only = library.add({ name: 'Only', settings: defaultBrush(), resourceIds: [] });
+  tools.selectPreset(only.id, 'brush');
+  flush();
+  own.remove(only.id);
+  flush();
+  expect(tools.preset()).toBe('builtin:soft-round');
+  own.undo(only.id);
+  expect(choose).toHaveBeenCalledExactlyOnceWith(only.id);
+});
+
 it('leaves the brush in use alone on undo when the tool has moved on since', async () => {
   const { library, tools, own, choose } = await setup({ delay: 10_000 });
   const first = library.add({ name: 'One', settings: defaultBrush(), resourceIds: [] });
@@ -130,6 +142,23 @@ it('makes pending deletions final when its owner is disposed', async () => {
   expect(library.find(added.id)).toBeUndefined();
 });
 
+it('keeps a deletion open for a host that offers the undo itself, until that says it is over', async () => {
+  const { library, own } = await setup({ delay: 'offered' });
+  const [first, second] = ['One', 'Two'].map((name) => library.add({ name, settings: defaultBrush(), resourceIds: [] }));
+  own.remove(first!.id);
+  own.remove(second!.id);
+  flush();
+  expect([...own.deleting()]).toEqual([[first!.id, Infinity], [second!.id, Infinity]]);
+  own.undo(second!.id);
+  // The offer goes as its Undo is taken, which must not delete the brush after all.
+  own.finish(second!.id);
+  own.finish(first!.id);
+  flush();
+  expect(own.deleting().size).toBe(0);
+  expect(library.find(first!.id)).toBeUndefined();
+  expect(library.find(second!.id)).toBeDefined();
+});
+
 const image: BrushResource = {
   id: 'tip-image',
   format: 'r8unorm',
@@ -138,7 +167,7 @@ const image: BrushResource = {
   pixels: Uint8Array.of(0, 64, 128, 255)
 };
 
-async function setup(options: { delay?: number; name?: string } = {}) {
+async function setup(options: { delay?: number | 'offered'; name?: string } = {}) {
   const choose = vi.fn();
   let dispose = () => {};
   const assembled = createRoot((disposeRoot) => {

@@ -41,6 +41,7 @@ export function createLiveBroadcast(options: {
   const [status, setStatus] = createSignal<LiveStatus>('closed');
   const [viewers, setViewers] = createSignal(0);
   const [error, setError] = createSignal<string>();
+  const [stopped, setStopped] = createSignal(false);
   /** Tile versions each viewer has, by `layerId/key`, and the layers it was last sent, as JSON. */
   const sent = new Map<string, { tiles: Map<string, string>; layers: string }>();
   let connection: LiveConnection | undefined;
@@ -119,15 +120,19 @@ export function createLiveBroadcast(options: {
     viewers,
     /** Why the relay refused the room, if it did. */
     error,
+    /** Whether a broadcast to a room that took it was stopped here, until the next one starts. */
+    stopped,
     /** Starts broadcasting to a new room. */
     start() {
       const next = { room: randomId(12), key: randomId(24) };
       writeSession(next);
+      setStopped(false);
       setSession(next);
     },
     /** Stops broadcasting and forgets the room. */
     stop() {
       writeSession(undefined);
+      setStopped(untrack(error) === undefined);
       setSession(undefined);
     }
   };

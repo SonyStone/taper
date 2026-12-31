@@ -12,20 +12,21 @@ import type { createBrushTools } from './createBrushTools';
  * Only then does `tools.deletePreset` delete it from the library with its images, which storage frees with their last
  * reference; until then `undo` puts it back as it was, and makes it the brush in use again (`choose`) when it was and
  * the tool has not moved on since. Pending deletions also become final when the owner is disposed and when the page is
- * hidden (`pagehide`); a page closed before storage commits keeps the brush.
+ * hidden (`pagehide`); a page closed before storage commits keeps the brush. A host that shows the offer to undo in a
+ * place of its own decides itself when it is over (`delay: 'offered'`), and then calls `finish`.
  *
  * `rename` renames a brush in place, keeping its id, its place and its images. Names need not be unique, as elsewhere
  * in the library; a blank name is refused. Must be created within a Solid owner.
  */
 export function createOwnBrushes(options: {
   library: Pick<BrushLibrary, 'find' | 'update'>;
-  tools: Pick<ReturnType<typeof createBrushTools>, 'preset' | 'abandonPreset' | 'deletePreset'>;
+  tools: Pick<ReturnType<typeof createBrushTools>, 'currentSelection' | 'abandonPreset' | 'deletePreset'>;
   /** Makes `id` the brush in use, as choosing it in the library does. */
   choose: (id: string) => void;
-  /** Milliseconds a deletion can be undone. Default `undoTime`. */
-  delay?: number;
+  /** Milliseconds a deletion can be undone, or until `finish` when `offered` by the host. Default `undoTime`. */
+  delay?: number | 'offered';
 }) {
-  const delay = options.delay ?? undoTime;
+  const delay = options.delay === 'offered' ? Infinity : options.delay ?? undoTime;
   /** Deletions not yet final; read and written within one event, so a plain map. */
   const pending = new Map<string, { expires: number; cancel: () => void; chosen?: readonly string[] }>();
   const [deleting, setDeleting] = createSignal<ReadonlyMap<string, number>>(new Map());
@@ -69,15 +70,15 @@ export function createOwnBrushes(options: {
         return false;
       }
 
-      const inUse = options.tools.preset() === id;
+      const inUse = options.tools.currentSelection().preset === id;
       options.tools.abandonPreset(id);
-      const fallback = options.tools.preset();
+      const fallback = options.tools.currentSelection().preset;
       if (inUse && next !== undefined) {
         options.choose(next);
       }
 
       const expires = Date.now() + delay;
-      const cancel = makeTimer(() => finish(id), delay, setTimeout);
+      const cancel = delay === Infinity ? () => {} : makeTimer(() => finish(id), delay, setTimeout);
       pending.set(id, {
         expires,
         cancel,
@@ -86,6 +87,8 @@ export function createOwnBrushes(options: {
       publish();
       return true;
     },
+    /** Makes the pending deletion of `id` final now; nothing if there is none. */
+    finish,
     /** Takes back the pending deletion of `id`; nothing once it is final. */
     undo(id: string) {
       const entry = pending.get(id);
@@ -96,7 +99,7 @@ export function createOwnBrushes(options: {
       entry.cancel();
       pending.delete(id);
       publish();
-      if (entry.chosen?.includes(options.tools.preset())) {
+      if (entry.chosen?.includes(options.tools.currentSelection().preset)) {
         options.choose(id);
       }
     }

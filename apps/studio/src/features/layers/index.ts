@@ -8,3 +8,4 @@ export { BlendModeGrid, BlendPreview } from './BlendModeGrid';
 export { blendModeLabel, BlendModePicker } from './BlendModePicker';
 export { createBlendPictures } from './createBlendPictures';
 export { layerCommand, LayerList, LayerName, type DocumentState, type LayerCommand } from './LayerControls';
+export * from './layerNotices';

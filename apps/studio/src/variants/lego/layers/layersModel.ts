@@ -16,7 +16,7 @@ import { blendModeCatalog } from '../../../features/layers';
  * - a feature with its own state and commands (groups, masks, multi-selection) is a member that is present only when
  *   the model offers it.
  *
- * What a host adds beyond the drawing's own layers (Solo, Paper, favourite blend modes, clearing pixels, a toast Undo
+ * What a host adds beyond the drawing's own layers (Solo, Paper, favourite blend modes, clearing pixels
  * of its own, Fill, Blend If) plugs in through a `LayersStripExtension`.
  *
  * Commands that change the document's structure (add, duplicate, delete, merge, reorder, group) wait for `ready`;

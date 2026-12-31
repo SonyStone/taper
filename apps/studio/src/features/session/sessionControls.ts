@@ -26,7 +26,7 @@ export function toolControls(
   return {
     library: sessionView(library, 'presets', 'find', 'load', 'loadAll', 'resources', 'assets'),
     brushTools: sessionView(tools,
-      'brush', 'tool', 'slot', 'preset', 'selection', 'changes', 'rememberedChanges', 'asDrawn', 'modified',
+      'brush', 'tool', 'slot', 'preset', 'selection', 'currentSelection', 'changes', 'rememberedChanges', 'asDrawn', 'modified',
       'editedResources', 'sharedSize', 'paintsClear', 'canClear'
     ),
     /** Observations of the current brush document, including pending studio edits. */

@@ -3,7 +3,7 @@ import type { NoticeAction, NoticeFamily } from '../notifications';
 import type { createHiddenLayerGuard } from './createHiddenLayerGuard';
 
 type HiddenLayerNoticeContext = {
-  hiddenLayer: Pick<ReturnType<typeof createHiddenLayerGuard>, 'notice' | 'dismiss'>;
+  hiddenLayer: { notice: () => ReturnType<ReturnType<typeof createHiddenLayerGuard>['notice']>; dismiss: () => void };
   dispatch: (id: string, params?: unknown) => unknown;
 };
 

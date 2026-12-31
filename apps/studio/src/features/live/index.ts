@@ -5,3 +5,4 @@ export * from './LiveControls';
 export * from './liveMessages';
 export * from './liveRelay';
 export * from './LiveViewer';
+export * from './liveNotices';

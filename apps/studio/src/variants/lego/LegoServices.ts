@@ -123,7 +123,7 @@ export function createLegoServices(
       }
     },
     tools: {
-      preset: brushTools.preset,
+      currentSelection: brushTools.currentSelection,
       abandonPreset: (id) => {
         void operators.dispatch('brush.managePreset', { action: 'abandon', id }, { source: 'part' });
       },
@@ -131,7 +131,9 @@ export function createLegoServices(
         void operators.dispatch('brush.managePreset', { action: 'delete', id }, { source: 'part' });
       }
     },
-    choose: session.tools.usePreset
+    choose: session.tools.usePreset,
+    // The brush panel offers the undo as a notification, which knows how long it was there to be read.
+    delay: 'offered'
   });
   const favorites = createFavoritePresets();
   const thumbnails = session.document.layerThumbnails;
@@ -313,7 +315,7 @@ export type LegoSession = {
   > & {
     brushTools: Pick<
       PaintSession['tools']['brushTools'],
-      'brush' | 'preset' | 'canClear' | 'paintsClear' | 'editedResources' | 'asDrawn' | 'modified'
+      'brush' | 'preset' | 'currentSelection' | 'canClear' | 'paintsClear' | 'editedResources' | 'asDrawn' | 'modified'
     >;
     library: Pick<PaintSession['tools']['library'], 'presets' | 'resources' | 'find'>;
     quickShape: Pick<PaintSession['tools']['quickShape'], 'settings'>;

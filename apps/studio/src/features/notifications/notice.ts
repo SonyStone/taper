@@ -70,7 +70,7 @@ export type NoticeFamily<Context, Outcome = CommandOutcome> = {
 };
 
 /** What of an ended command the families read. */
-export type CommandOutcome = { id: string; outcome: { status: string } };
+export type CommandOutcome = { id: string; params?: unknown; outcome: { status: string } };
 
 /** `message`, such as one of the browser, with its full stop, for another sentence to follow. */
 export function sentence(message: string) {

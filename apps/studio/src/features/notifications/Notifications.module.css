@@ -7,6 +7,11 @@
   overflow: hidden;
   pointer-events: none;
   font-size: 13px;
+
+  &,
+  * {
+    box-sizing: border-box;
+  }
 }
 
 /* What a question is in front of. */
@@ -88,8 +93,14 @@
   background: color-mix(in srgb, var(--tone) 9%, transparent);
   line-height: 1.4;
 
-  [data-tone='plain'] > & {
+  /* A state lies there for long, so that only its icon has the color. */
+  [data-tone='plain'] > &,
+  [data-kind='state'] > & {
     background: none;
+  }
+
+  &:has(> .ends:empty) {
+    padding-right: 14px;
   }
 
   [data-kind='decision'] > & {
@@ -211,19 +222,21 @@
     margin-top: 6px;
   }
 
-  > button {
-    background: var(--bar-hover, rgb(0 0 0 / 6%));
+}
 
-    &[aria-pressed='true'] {
-      background: var(--bar-active, #dcebf7);
-      color: var(--bar-active-ink, #175c85);
-    }
+/* The buttons of a notice, those of a body of its own among them. */
+.main button {
+  background: var(--bar-hover, rgb(0 0 0 / 6%));
 
-    &[data-primary],
-    &[data-primary]:hover {
-      background: var(--bar-primary, #2779b5) !important;
-      color: var(--bar-primary-ink, #fff);
-    }
+  &[aria-pressed='true'] {
+    background: var(--bar-active, #dcebf7);
+    color: var(--bar-active-ink, #175c85);
+  }
+
+  &[data-primary],
+  &[data-primary]:hover {
+    background: var(--bar-primary, #2779b5) !important;
+    color: var(--bar-primary-ink, #fff);
   }
 }
 

@@ -45,8 +45,8 @@ export function BrushShelf(props: {
   own: {
     deleting: ReadonlyMap<string, number>;
     rename: (id: string, name: string) => void;
-    remove: (id: string, next?: string) => void;
-    undo: (id: string) => void;
+    /** Deletes the copies of a brush, offers to undo that, and takes up `next` in place of the one in use. */
+    remove: (ids: readonly string[], next?: string) => void;
   };
   pin?: { isPinned: (id: string) => boolean; toggle: (id: string) => void };
 }) {
@@ -267,16 +267,6 @@ export function BrushShelf(props: {
           </Show>
         </div>
       </Show>
-      <Show when={[...props.own.deleting.keys()].at(-1)} keyed>
-        {(id) => (
-          <div class={styles.undo} role="status">
-            <span>{brushOwnName(props.presets.find((preset) => preset.id === id)?.name ?? 'Brush')} deleted</span>
-            <button type="button" onClick={() => twins(id).forEach((twin) => props.own.undo(twin))}>
-              Undo
-            </button>
-          </div>
-        )}
-      </Show>
       <Show when={current()?.id} keyed>
         <CurrentBrush
           preset={current()!}
@@ -292,14 +282,7 @@ export function BrushShelf(props: {
           onDelete={() => {
             const ids = shown().presets.map(({ id }) => id);
             const index = ids.indexOf(inUse());
-            const { preset } = props;
-            for (const twin of twins(preset)) {
-              if (twin !== preset) {
-                props.own.remove(twin);
-              }
-            }
-
-            props.own.remove(preset, ids[index + 1] ?? ids[index - 1]);
+            props.own.remove(twins(props.preset), ids[index + 1] ?? ids[index - 1]);
           }}
           onSettings={props.onSettings}
         />

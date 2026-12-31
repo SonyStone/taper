@@ -411,7 +411,7 @@ describe('layers:strip over the drawing', () => {
     expect(document.querySelector<HTMLButtonElement>('[aria-label="New layer"]')!.disabled).toBe(false);
   });
 
-  it('groups the pinched layers in one engine step, with a toast but no undo of its own', () => {
+  it('groups the pinched layers in one engine step', () => {
     const { model, ids, layers } = owned(() => seeded());
     mountStrip(model);
 
@@ -430,8 +430,6 @@ describe('layers:strip over the drawing', () => {
       ['Shadows', undefined],
       ['Flat colors', undefined]
     ]);
-    // The board's Undo takes the grouping back.
-    expect(document.querySelector('[role="status"]')?.textContent).toBe('Grouped 2 layers');
   });
 });
 

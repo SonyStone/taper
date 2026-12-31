@@ -31,7 +31,7 @@ import styles from './LayersStrip.module.css';
  * Tap selects; a second tap, `⋯`, a 480 ms hold, right-click or the pen's side button opens the properties popover.
  * The header adds a layer, a shade layer or a group, and in the wide look deletes the active layer.
  * Drag reorders (pen and mouse after 10 px, touch after a 220 ms hold). Where `model` offers them: right swipe for
- * multi-select, left swipe for the mask, two-finger pinch across tiles to group with a toast, drop into groups (auto-enter on 500 ms hover, auto-exit on `‹ Back` 450 ms hover) and clip drops. A
+ * multi-select, left swipe for the mask, two-finger pinch across tiles to group, drop into groups (auto-enter on 500 ms hover, auto-exit on `‹ Back` 450 ms hover) and clip drops. A
  * gesture or control whose feature `model` does not offer is absent. Structural commands wait for `model.ready()`.
  *
  * Thumbnails are asked for (`model.wantThumbnails`) only while `acquireThumbnails`, which a part sets outside its
@@ -53,7 +53,6 @@ export function LayersStripPart(props: {
     const open = opened();
     return open?.follows ? { ...open, id: props.model.activeId() } : open;
   });
-  const [toast, setToast] = createSignal<string>();
   const [armedId, setArmedId] = createSignal<string>();
   const [draggingId, setDraggingId] = createSignal<string>();
   const [dropTarget, setDropTarget] = createSignal<{ id: string; zone: ReorderZone }>();
@@ -61,7 +60,6 @@ export function LayersStripPart(props: {
   const [pinchRange, setPinchRange] = createSignal<ReadonlySet<string>>(new Set());
 
   const [list, setList] = createSignal<HTMLElement>();
-  let toastTimer: ReturnType<typeof setTimeout> | undefined;
   let eyeLongTimer: ReturnType<typeof setTimeout> | undefined;
   let eyeHeld = false;
   let hoverGroupTimer: ReturnType<typeof setTimeout> | undefined;
@@ -79,19 +77,12 @@ export function LayersStripPart(props: {
   const followPress = createPressFollower();
 
   onCleanup(() => {
-    clearTimeout(toastTimer);
     clearTimeout(eyeLongTimer);
     clearTimeout(hoverGroupTimer);
     clearTimeout(hoverBackTimer);
     clearTimeout(touchArmTimer);
     clearTimeout(longPressPropsTimer);
   });
-
-  const showToast = (message: string) => {
-    clearTimeout(toastTimer);
-    setToast(message);
-    toastTimer = setTimeout(() => setToast(undefined), 3000);
-  };
 
   /** Structural commands (add, reorder, group, delete) run only live and once the model accepts them. */
   const structural = () => props.interactive && props.model.ready();
@@ -224,7 +215,6 @@ export function LayersStripPart(props: {
       setDropTarget(undefined);
       groups.group(range);
       setPinchRange(new Set<string>());
-      showToast(`Grouped ${range.length} layers`);
       return true;
     }
 
@@ -787,9 +777,7 @@ export function LayersStripPart(props: {
                       return;
                     }
 
-                    const ids = selectedIds();
-                    groups().group(ids);
-                    showToast(`Grouped ${ids.length} layers`);
+                    groups().group(selectedIds());
                   }}
                 >
                   Group
@@ -1275,16 +1263,6 @@ export function LayersStripPart(props: {
 
       {/* The host's pinned row, such as Paper */}
       {props.extension?.footer?.({ wide: props.wide, interactive: props.interactive })}
-
-      {/* Pinch-to-group toast, with the host's actions such as an Undo of its own */}
-      <Show when={toast()}>
-        {(message) => (
-          <div class={styles.toast} role="status">
-            <span>{message()}</span>
-            {props.extension?.toastActions?.(() => setToast(undefined))}
-          </div>
-        )}
-      </Show>
 
       {/* Second-tap properties popover */}
       <Show when={props.interactive && popover() && popoverLayer()}>

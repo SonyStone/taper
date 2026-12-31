@@ -65,6 +65,7 @@ export function NoticeCard(props: {
       aria-modal={decides() ? 'true' : undefined}
       tabindex={decides() ? -1 : undefined}
       data-notice={notice().id}
+      data-keeps-panel
       data-kind={notice().kind}
       data-tone={toneOf(notice())}
       data-behind={pose()?.behind ? '' : undefined}

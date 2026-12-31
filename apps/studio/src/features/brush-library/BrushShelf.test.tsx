@@ -85,10 +85,10 @@ it('shows a brush imported twice once, with the copy in use standing for it', ()
   expect(pin.toggle).toHaveBeenCalledWith('b1');
 
   bar('Delete').click();
-  expect(own.remove.mock.calls).toEqual([['b1'], ['old', 'b2']]);
+  expect(own.remove.mock.calls).toEqual([[['b1', 'old'], 'b2']]);
 });
 
-it('renames and deletes the brush in use, and brings a deleted one back', () => {
+it('renames the brush in use, and leaves out those being deleted', () => {
   const { own, setPreset, setDeleting } = mount([round, ...pack]);
   expect(document.querySelector('[aria-label="Rename"]')).toBeNull();
   setPreset('b1');
@@ -103,10 +103,7 @@ it('renames and deletes the brush in use, and brings a deleted one back', () => 
 
   setDeleting(new Map([['b2', 1]]));
   flush();
-  expect(document.querySelector('[role="status"]')!.textContent).toBe('Dry 2 deletedUndo');
   expect(document.querySelector('[role="option"][aria-label="Dry 2"]')).toBeNull();
-  document.querySelector<HTMLButtonElement>('[role="status"] button')!.click();
-  expect(own.undo).toHaveBeenCalledWith('b2');
 });
 
 const round: BrushPreset = { id: 'round', name: 'Round', builtIn: true, settings: {}, resourceIds: [] };
@@ -121,7 +118,7 @@ function mount(initial: readonly BrushPreset[]) {
   const [presets, setPresets] = createSignal(initial);
   const [preset, setPreset] = createSignal('round');
   const [deleting, setDeleting] = createSignal<ReadonlyMap<string, number>>(new Map());
-  const own = { rename: vi.fn(), remove: vi.fn(), undo: vi.fn() };
+  const own = { rename: vi.fn(), remove: vi.fn() };
   const pin = { isPinned: (id: string) => id === 'b1', toggle: vi.fn() };
   dispose = render(
     () => (

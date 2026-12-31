@@ -238,22 +238,9 @@ describe('LayersStripPart', () => {
     }
   );
 
-  it("groups layers on two-finger touch pinch with a toast carrying the host's actions and supports right-swipe multi-select", () => {
+  it('groups layers on two-finger touch pinch and supports right-swipe multi-select', () => {
     const model = createLayers();
-    const undo = vi.fn();
-    mountStrip(model, false, true, {
-      toastActions: (dismiss) => (
-        <button
-          type="button"
-          onClick={() => {
-            undo();
-            dismiss();
-          }}
-        >
-          Undo
-        </button>
-      )
-    });
+    mountStrip(model, false, true);
 
     const glowTile = document.querySelector<HTMLElement>('[data-layer-tile="layer-glow"]')!;
     const curvesTile = document.querySelector<HTMLElement>('[data-layer-tile="layer-curves"]')!;
@@ -266,13 +253,7 @@ describe('LayersStripPart', () => {
     pointerEvent(window, 'pointerup', { x: 30, y: 55, pointerId: 10, pointerType: 'touch' });
     pointerEvent(window, 'pointerup', { x: 30, y: 75, pointerId: 11, pointerType: 'touch' });
 
-    const toast = document.querySelector<HTMLElement>('[role="status"]');
-    expect(toast?.textContent).toContain('Grouped 2 layers');
     expect(model.groups.group).toHaveBeenCalledExactlyOnceWith(['layer-glow', 'layer-curves']);
-    toast!.querySelector<HTMLButtonElement>('button')!.click();
-    flush();
-    expect(undo).toHaveBeenCalledTimes(1);
-    expect(document.querySelector('[role="status"]')).toBeNull();
 
     // Right-swipe on Glow activates multi-select bar.
     const glowAfter = document.querySelector<HTMLElement>('[data-layer-tile="layer-glow"]')!;

@@ -382,6 +382,7 @@ export function createTestServices() {
         brushTools: {
           brush,
           preset: () => '',
+          currentSelection: () => ({ preset: '', generation: 0 }),
           canClear: ready,
           paintsClear: off,
           editedResources: () => undefined,
@@ -424,7 +425,7 @@ export function createTestServices() {
     }
   );
   services.presets.recent = () => [];
-  services.presets.own = { deleting: () => new Map(), rename: vi.fn(() => true), remove: vi.fn(() => true), undo: vi.fn() };
+  services.presets.own = { deleting: () => new Map(), rename: vi.fn(() => true), remove: vi.fn(() => true), undo: vi.fn(), finish: vi.fn() };
   services.document.wantThumbnails = vi.fn(services.document.wantThumbnails);
   services.document.thumbnail = vi.fn(services.document.thumbnail);
 

@@ -5,7 +5,7 @@ import type { BlendModeInfo, LayerNode } from './layersModel';
 
 /**
  * What a host adds to `LayersStripPart` and its properties popover beyond what the drawing keeps,
- * such as further locks, colour tags or a toast Undo of its own. Everything here is optional; without it the strip shows only
+ * such as further locks or colour tags. Everything here is optional; without it the strip shows only
  * the properties of the model's core. Each hook runs once per place it shows, under the strip's or popover's owner, so
  * that a host may keep state of its own in it.
  */
@@ -38,11 +38,6 @@ export type LayersStripExtension = {
    * keeps any popover it opens, and shows none while the strip is not `interactive`.
    */
   footer?: (view: { wide: boolean; interactive: boolean }) => JSX.Element;
-  /**
-   * Buttons at the right of the toast that reports a gesture, such as an Undo of the host's own; `dismiss` hides the
-   * toast. The drawing leaves it out, as its Undo is the board's.
-   */
-  toastActions?: (dismiss: () => void) => JSX.Element;
   /** Action tiles after the popover's own, such as Clear, for the layer the popover follows; `close` closes the popover. */
   actions?: (layer: Accessor<LayerNode>, close: () => void) => JSX.Element;
   /**

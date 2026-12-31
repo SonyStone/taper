@@ -3,7 +3,7 @@ import { createEventListener } from '@solid-primitives/event-listener';
 import { identityPressureCurve, samePressureCurve } from '@taperpaint/core/pressureCurve';
 import { PressureCalibration } from '@taperpaint/pressure-calibration';
 import { createMemo, createSignal, For, Match, Show, Switch, untrack } from 'solid-js';
-import { createPresetImages, SessionStrokePreview } from '../../features/brush';
+import { brushDeletedNotice, createPresetImages, SessionStrokePreview } from '../../features/brush';
 import { BrushShelf, brushOwnName, newPresetName } from '../../features/brush-library';
 import { CompactBrushSettings, DrawingPad } from '../../features/brush-editor';
 import { penPressureStatus } from '../../features/pressure-calibration';
@@ -82,7 +82,7 @@ export function BrushPanel(props: {
     'pointerdown',
     (event) => {
       const { target } = event;
-      const outside = target instanceof Element && !panel()?.contains(target) && !target.closest('[data-part-kind="action:brushes"]');
+      const outside = target instanceof Element && !panel()?.contains(target) && !target.closest('[data-part-kind="action:brushes"], [data-notice]');
       if (outside && untrack(() => props.open.page === 'library' && !props.open.kept)) {
         props.onClose();
       }
@@ -189,7 +189,7 @@ type PageProps = Parameters<typeof BrushPanel>[0] & {
 
 /** The brush library: search and the library's commands behind the header's switches, the shelf under it. */
 function LibraryPage(props: PageProps) {
-  const { services } = untrack(() => props);
+  const { services, session } = untrack(() => props);
   const { presets, operators, tools, workspace } = services;
   const [searching, setSearching] = createSignal(false);
   const [managing, setManaging] = createSignal(false);
@@ -233,8 +233,20 @@ function LibraryPage(props: PageProps) {
         own={{
           deleting: presets.own.deleting(),
           rename: presets.own.rename,
-          remove: presets.own.remove,
-          undo: presets.own.undo
+          remove(ids, next) {
+            const { own } = presets;
+            const id = tools.preset();
+            const name = brushOwnName(presets.listed().find((preset) => preset.id === id)?.name ?? 'Brush');
+            // The one in use goes last, as it is what `next` takes the place of.
+            for (const twin of ids.filter((twin) => twin !== id)) {
+              own.remove(twin);
+            }
+
+            own.remove(id, next);
+            session.host.notifications.show(brushDeletedNotice(id, name, {
+              undo: () => ids.forEach(own.undo), finish: () => ids.forEach(own.finish)
+            }));
+          }
         }}
         pin={
           workspace.togglePart && {

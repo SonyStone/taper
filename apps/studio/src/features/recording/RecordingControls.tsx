@@ -1,67 +1,49 @@
-import { createSignal, Match, Switch } from 'solid-js';
+import { createSignal, Show } from 'solid-js';
 import type { InputRecorder } from './createInputRecorder';
 import styles from './RecordingControls.module.css';
 
-/**
- * Floating controls of an input recording: the elapsed time and Stop while recording, then a note with Save and
- * Discard, then where the recording was saved. Marked `data-input-recorder`, so its own input is not recorded.
- */
-export function RecordingControls(props: { recorder: InputRecorder }) {
+/** How long the recording runs, and Stop. Marked `data-input-recorder`, so its own input is not recorded. */
+export function RecordingTime(props: { recorder: InputRecorder }) {
+  return (
+    <div class={styles.time} data-input-recorder>
+      <span>{clock(props.recorder.elapsed())}</span>
+      <button type="button" onClick={() => props.recorder.stop()}>Stop</button>
+    </div>
+  );
+}
+
+/** What to write about a stopped recording before it is saved, or thrown away. */
+export function RecordingReview(props: { recorder: InputRecorder }) {
   const [note, setNote] = createSignal('');
+  const saving = () => props.recorder.status() === 'saving';
 
   return (
-    <div class={styles.recorder} data-input-recorder role="region" aria-label="Input recording">
-      <Switch>
-        <Match when={props.recorder.status() === 'recording'}>
-          <span class={styles.live} role="status">
-            <span class={styles.dot} />
-            REC {clock(props.recorder.elapsed())}
-          </span>
-          <button onClick={() => props.recorder.stop()}>Stop</button>
-        </Match>
-        <Match when={props.recorder.status() === 'review' || props.recorder.status() === 'saving'}>
-          <form
-            class={styles.review}
-            onSubmit={(event) => {
-              event.preventDefault();
-              void props.recorder.save(note()).then(() => setNote(''));
-            }}
-          >
-            <label>
-              What happened?
-              <textarea
-                rows={3}
-                autofocus
-                placeholder="Expected … but …"
-                value={note()}
-                onInput={(event) => setNote(event.currentTarget.value)}
-              />
-            </label>
-            {props.recorder.failure() && <p role="alert">{props.recorder.failure()}</p>}
-            <div class={styles.actions}>
-              <button
-                type="button"
-                disabled={props.recorder.status() === 'saving'}
-                onClick={() => props.recorder.discard()}
-              >
-                Discard
-              </button>
-              <button type="submit" class={styles.primary} disabled={props.recorder.status() === 'saving'}>
-                {props.recorder.status() === 'saving' ? 'Saving…' : 'Save'}
-              </button>
-            </div>
-          </form>
-        </Match>
-        <Match when={props.recorder.saved()}>
-          {(directory) => (
-            <>
-              <span role="status">Saved to {directory()}</span>
-              <button onClick={() => props.recorder.acknowledge()}>OK</button>
-            </>
-          )}
-        </Match>
-      </Switch>
-    </div>
+    <form
+      class={styles.review}
+      data-input-recorder
+      onSubmit={(event) => {
+        event.preventDefault();
+        void props.recorder.save(note());
+      }}
+    >
+      <textarea
+        rows={3}
+        autofocus
+        aria-label="What happened?"
+        placeholder="Expected … but …"
+        value={note()}
+        onInput={(event) => setNote(event.currentTarget.value)}
+      />
+      <Show when={props.recorder.failure()}>{(failure) => <p role="alert">{failure()}</p>}</Show>
+      <div class={styles.actions}>
+        <button type="button" disabled={saving()} onClick={() => props.recorder.discard()}>
+          Discard
+        </button>
+        <button type="submit" data-primary disabled={saving()}>
+          {saving() ? 'Saving…' : 'Save'}
+        </button>
+      </div>
+    </form>
   );
 }
 

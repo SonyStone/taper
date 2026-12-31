@@ -10,13 +10,10 @@ import { createSideButtonMenu } from '../../features/canvas';
 import { PaintDebugHost } from '../../features/debug';
 import { FrameEditor } from '../../features/frames';
 import type { OpenedGallery } from '../../features/gallery';
-import { LiveBadge } from '../../features/live';
 import { PerspectiveEditor } from '../../features/perspective';
 import { NotificationLayer, type Notifications } from '../../features/notifications';
 import { isPicture } from '../../features/pictures';
 import { path } from '../../features/properties';
-import { RecordingControls } from '../../features/recording';
-import { RefiningNotice } from '../../features/stroke-layers';
 import { createKeyboardInset } from '../../features/text';
 import {
   createPaintSession,
@@ -427,7 +424,7 @@ export function LegoStudio(
     !event.altKey &&
     !untrack(() => session.tools.colorPicker.armed() || session.tools.layerPicker.armed());
 
-  // A press anywhere but in the popup or on the control that opened it closes the popup; the press goes on to draw or to
+  // A press anywhere but in the popup, on the control that opened it or on a notification closes the popup; the press goes on to draw or to
   // press a part. On the drawing only a stroke goes on: a tap just closes (`tapCloses`). The brush panel closes its library itself. The opener is exempt because pressing it again asks for the same popup, so it must not close it first.
   createEventListener(
     window,
@@ -438,7 +435,8 @@ export function LegoStudio(
         event.target instanceof Node && !!container?.contains(event.target);
       pressCloses = coversDrawing(uiStore.peek((s) => s.ui)) || menuPopoverOpen();
       const open = uiStore.peek((s) => s.ui.popup);
-      if (open && !inside(element) && !inside(open.opener)) {
+      const notice = event.target instanceof Element && event.target.closest('[data-notice]');
+      if (open && !notice && !inside(element) && !inside(open.opener)) {
         send({ type: 'closePopup' });
       }
     },
@@ -847,19 +845,6 @@ export function LegoStudio(
                     )}
                   </Show>
                 </RegionBoundary>
-                <div class={styles.featureTokens}>
-                  <LiveBadge live={session.document.live} left={canvasArea().left + 8} top={grid.pitch() + 16} />
-                  <RefiningNotice
-                    refining={session.document.engine.refining()}
-                    right={canvasArea().left + canvasArea().width - 8}
-                    top={grid.pitch() + 16}
-                    canUndo={session.document.engine.state().canUndo}
-                    onUndo={() => void services.operators.dispatch('history.undo', undefined, { source: 'session' })}
-                  />
-                  <Show when={session.host.recorder.status() !== 'idle' || session.host.recorder.saved()}>
-                    <RecordingControls recorder={session.host.recorder} />
-                  </Show>
-                </div>
               </div>
               <RegionBoundary name="The notifications">
                 <NotificationLayer notifications={session.host.notifications} place={noticePlace()} covered={keyboard()} />

@@ -8,3 +8,4 @@ export * from './MixerActions';
 export { BrushStudioDialog, createPresetImages, SessionStrokePreview } from './BrushStudioDialog';
 export { createBrushSettingsEditor, type BrushEdit, type BrushStudioSession } from './createBrushSettingsEditor';
 export { createOwnBrushes } from './createOwnBrushes';
+export * from './brushNotices';

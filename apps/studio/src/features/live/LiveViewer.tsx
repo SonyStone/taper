@@ -5,13 +5,14 @@ import type { PaintError } from '../../shared/errors';
 import { createPaintCamera, createViewSize } from '../camera';
 import { type CanvasInput, PaintCanvas } from '../canvas';
 import { createPaintEngine } from '../engine';
+import { createNotifications, NotificationLayer } from '../notifications';
 import { cursors } from '../pointers';
 import { createLiveWatch, followCamera } from './createLiveWatch';
 import styles from './Live.module.css';
 
 /**
  * Watches an author draw live in room `room`: a canvas of its own engine, whose drawing is kept in memory, showing the
- * author's drawing as the author's view shows it, with the author's pen, and a badge with the session's state. The
+ * author's drawing as the author's view shows it, with the author's pen, and the session's state in the corner. The
  * viewer cannot draw.
  */
 export function LiveViewer(props: { room: string; url: string }) {
@@ -54,17 +55,24 @@ export function LiveViewer(props: { room: string; url: string }) {
     send: () => {},
     cursor: () => {}
   };
-  const state = () => {
-    if (watch.error()) {
-      return watch.error()!;
-    }
-
-    if (watch.status() !== 'open') {
-      return 'Connecting…';
-    }
-
-    return watch.author() ? 'Live' : 'The author is away';
-  };
+  const notifications = createNotifications();
+  notifications.follow(() => {
+    const live = watch.status() === 'open' && watch.author();
+    const refused = watch.error();
+    const failure = error();
+    return [
+      refused
+        ? { id: 'refused', kind: 'error', text: refused, closable: false, concludes: 'live' }
+        : {
+            id: 'live', kind: 'state', icon: 'live', tone: live ? 'bad' : 'plain',
+            text: [
+              watch.status() !== 'open' ? 'Connecting…' : live ? 'Live' : 'The author is away',
+              ...(watch.viewers() > 1 ? [`${watch.viewers()} watching`] : [])
+            ].join(' · ')
+          },
+      ...(failure ? [{ id: 'failure', kind: 'error', text: failure.message, occasion: failure } as const] : [])
+    ];
+  });
 
   return (
     <div class={styles.viewer}>
@@ -97,14 +105,9 @@ export function LiveViewer(props: { room: string; url: string }) {
           }}
         </Show>
       </main>
-      <div class={styles.badge} role="status">
-        <span class={styles.dot} data-live={watch.status() === 'open' && watch.author() ? 'true' : 'false'} />
-        <span>{state()}</span>
-        <Show when={watch.viewers() > 1}>
-          <span>· {watch.viewers()} watching</span>
-        </Show>
-        <Show when={error()}>{(failure) => <span>· {failure().message}</span>}</Show>
-      </div>
+      <NotificationLayer notifications={notifications} place={corner} />
     </div>
   );
 }
+
+const corner = { x: 0, y: 0 };

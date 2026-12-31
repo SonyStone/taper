@@ -1,8 +1,8 @@
 import type { NoticeFamily } from '../notifications';
-import type { createSelectionGuard } from './createSelectionGuard';
 
 type OutsideSelectionNoticeContext = {
-  selectionGuard: Pick<ReturnType<typeof createSelectionGuard>, 'missed' | 'dismiss'>;
+  /** Strokes that missed the selection; see `createSelectionGuard`. */
+  selectionGuard: { missed: () => number | undefined; dismiss: () => void };
   dispatch: (id: string) => unknown;
 };
 

@@ -64,8 +64,8 @@ export type Cargo = {
   spawnAt?: Point;
 };
 
-/** Discriminated pointer state, with positions relative to the board. */
-export type Gesture = { pointer: number; start: Point; point: Point; carried: boolean; scene: Scene } & (
+/** Discriminated pointer state, with positions relative to the board. `finger` tells one of a hand from the pen or mouse. */
+export type Gesture = { pointer: number; finger?: boolean; start: Point; point: Point; carried: boolean; scene: Scene } & (
   | { type: 'select' }
   | { type: 'bar'; origin: Point }
   | {

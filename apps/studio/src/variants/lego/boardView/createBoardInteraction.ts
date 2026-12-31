@@ -411,7 +411,7 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
   function start(e: PointerEvent) {
     const point = local(e);
 
-    return { point, start: point, pointer: e.pointerId, scene: scene(), carried: false };
+    return { point, start: point, pointer: e.pointerId, finger: e.pointerType === 'touch', scene: scene(), carried: false };
   }
 
   function follow(e: PointerEvent) {
@@ -548,6 +548,18 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
     (e) => {
       if (!options.editing() && (e.type !== 'lostpointercapture' || e.target === layer())) {
         follow(e);
+      }
+    },
+    { capture: true }
+  );
+  // A hand that comes down for a pinch, or to draw with the pen, may touch an edge first. Only the next press tells.
+  createEventListener(
+    window,
+    'pointerdown',
+    (e) => {
+      const d = drag();
+      if (d?.finger && (d.type === 'wall' || d.type === 'size') && e.pointerId !== d.pointer && !options.editing()) {
+        cancel();
       }
     },
     { capture: true }

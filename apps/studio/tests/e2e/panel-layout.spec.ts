@@ -60,6 +60,21 @@ test('the edge of the right column resizes it, by the mouse and by a finger, and
   await expect.poll(async () => (await box(layers)).width).toBeCloseTo(before.layers.width + 36);
   expect(await strokes(page)).toBe(0);
 
+  // A second finger means a pinch: the size comes back, and the edge stays there.
+  const width = (await box(layers)).width;
+  const pinch = await page.context().newCDPSession(page);
+  const both = (type: 'touchStart' | 'touchMove' | 'touchEnd', touchPoints: { id: number; x: number; y: number }[]) =>
+    pinch.send('Input.dispatchTouchEvent', { type, touchPoints });
+  const thumb = { id: 1, ...(await middle(edge)) };
+  await both('touchStart', [thumb]);
+  await both('touchMove', [{ ...thumb, x: thumb.x - 80 }]);
+  await expect.poll(async () => (await box(layers)).width).toBeGreaterThan(width);
+  await both('touchStart', [{ ...thumb, x: thumb.x - 80 }, { id: 2, x: 500, y: thumb.y }]);
+  await expect.poll(async () => (await box(layers)).width).toBeCloseTo(width);
+  await both('touchMove', [{ ...thumb, x: thumb.x - 160 }, { id: 2, x: 420, y: thumb.y }]);
+  await both('touchEnd', []);
+  expect((await box(layers)).width).toBeCloseTo(width);
+
   // The pen or the mouse draws from the same place.
   const beside = await middle(edge);
   await drag(page, { x: beside.x - 12, y: beside.y }, { x: -200, y: 40 });

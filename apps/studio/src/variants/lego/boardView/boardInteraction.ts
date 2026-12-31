@@ -280,7 +280,7 @@ export function landing(drag: Gesture): Landing | undefined {
 
 /**
  * Where floating panel `stored`, or the panels `moving` of its stack, comes to rest among the others: as tabs or a section
- * where the pointer has it over a `DockZone`, else flush to what it is near, or beside what it lies over; see `restingMove`.
+ * where it is over a `DockZone`, else flush to what it is near, or beside what it lies over; see `restingMove`.
  * `move` is how far it shows from where it lay, which is where the pointer has it unless it snapped to an edge. What is
  * attached to it goes along.
  */
@@ -322,15 +322,16 @@ function panelLanding(drag: Extract<Gesture, { type: 'panel' }>, stored: Panel, 
 
 /** `drag` with the dock it is over now, which depends on the one it was over; an empty plate goes in none. */
 export function aimed(drag: Extract<Gesture, { type: 'panel' }>): Extract<Gesture, { type: 'panel' }> {
-  const { scene, entry } = drag;
+  const { scene, entry, point, start } = drag;
   const { floating, pen, parts } = scene.board.panels.find(({ id }) => id === entry.panel.id) ?? entry.panel;
 
   if (!floating || pen || parts.length === 0) {
     return drag;
   }
 
-  const docks = drag.docks ?? dockZones({ ...scene, stretch: partStretch }, draggedPanels(drag));
-  return { ...drag, docks, dock: dockAt(docks, drag.point, drag.dock) };
+  const docks = drag.docks ?? dockZones({ ...scene, stretch: partStretch }, draggedPanels(drag), entry);
+  const held = movedRect(entry.frame.rect, { x: point.x - start.x, y: point.y - start.y });
+  return { ...drag, docks, dock: dockAt(docks, point, held, drag.dock) };
 }
 
 /** The panels a drag moves: a folder or a tab alone, or a whole stack with everything attached to it. */
@@ -441,7 +442,7 @@ function localLanding(scene: Scene, panel: Panel, ids: string[], extra: Panel[] 
   const at = shown ? viewFraction({ x: shown.left, y: shown.top }, scene.view, panel.at) : panel.at;
   const section = scene.entries.find((entry) => entry.panel.id === panel.id)?.section;
   const { frame } = section
-    ? inSection(panel, section.id, scene.entries, scene.pitch, partStretch)
+    ? inSection(scene.board, panel, section.id, scene.entries, scene.pitch, partStretch)
     : container({ ...panel, at }, scene.pitch, scene.view, scene.editing, scene.entries);
 
   return {

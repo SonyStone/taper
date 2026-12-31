@@ -4,10 +4,10 @@ import { defaultBoard } from '../createBoard';
 import { fillRows, safeArea, snap } from '../layout';
 import { partStretch } from '../parts';
 import { visiblePanels } from '../windows';
-import { photoshopBoard } from '../workspaces';
+import { tileColumnBoard } from '../testBoards';
 import { grabBlock, landing, selectedBlock, without, type Scene } from './boardInteraction';
 
-function scene(board: Board = photoshopBoard, view = { width: 1280, height: 720 }): Scene {
+function scene(board: Board = tileColumnBoard, view = { width: 1280, height: 720 }): Scene {
   return {
     board,
     entries: visiblePanels(36, board, undefined, true, view, partStretch),
@@ -135,7 +135,7 @@ it('resizing produces a new record without duplicating the original group id', (
 it('keeps a free multi-tile block rigid across viewport rotation and clamping', () => {
   const landscape = { width: 1280, height: 633 };
   const portrait = { width: 700, height: 1000 };
-  const initial = scene(photoshopBoard, landscape);
+  const initial = scene(tileColumnBoard, landscape);
   const groupIds = [
     'ps-move',
     'ps-lasso',
@@ -170,7 +170,7 @@ it('keeps a free multi-tile block rigid across viewport rotation and clamping', 
 it('keeps a tile snapped to a free neighbour glued across rotation', () => {
   const landscape = { width: 1280, height: 633 };
   const portrait = { width: 700, height: 1000 };
-  const first = carry(scene(photoshopBoard, landscape), ['ps-undo'], 420, 260).commit();
+  const first = carry(scene(tileColumnBoard, landscape), ['ps-undo'], 420, 260).commit();
   const undoRect = tile(scene(first, landscape), 'ps-undo');
   const second = carry(scene(first, landscape), ['ps-redo'], undoRect.left + 38, undoRect.top + 1).commit();
   const inLandscape = scene(second, landscape);
@@ -455,7 +455,7 @@ it('cascades a 2-column vertical wall toolbar downward without flinging displace
 
 it('keeps right-wall layers flush when resizing width and preserves its stored natural height', () => {
   const view = { width: 1280, height: 720 };
-  const initial = scene(photoshopBoard, view);
+  const initial = scene(tileColumnBoard, view);
   const entry = initial.entries.find((e) => e.frame.tiles.has('ps-layers'))!;
   const part = entry.panel.parts.find((p) => p.id === 'ps-layers')!;
 
@@ -487,7 +487,7 @@ it('keeps right-wall layers flush when resizing width and preserves its stored n
 });
 
 it('maps grabs on a stretched layers strip proportionally onto its natural-size ghost', () => {
-  const initial = scene(photoshopBoard, { width: 1280, height: 900 });
+  const initial = scene(tileColumnBoard, { width: 1280, height: 900 });
   const block = selectedBlock(initial, new Set(['ps-layers']));
   const middle = { x: block.origin.x + block.rect.width / 2, y: block.origin.y + block.rect.height / 2 };
   const grab = grabBlock(block, middle, 36);

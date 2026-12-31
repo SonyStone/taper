@@ -4,6 +4,7 @@ import { SettingsRow, SettingsRows } from '../../shared/ui/SettingsList';
 import { type Board, type StretchResolver } from './board';
 import { useGrid } from './grid';
 import styles from './LegoStudio.module.css';
+import { isSection } from './sectionFit';
 import { visiblePanels } from './windows';
 import type { WorkspaceControls, WorkspaceId } from './workspaces';
 
@@ -42,7 +43,7 @@ export function WorkspacePreview(props: {
                 />
               )}
             </For>
-            <For each={[...entry.frame.tiles.values()]}>
+            <For each={entry.panel.parts.filter((part) => !isSection(part)).map(({ id }) => entry.frame.tiles.get(id)!)}>
               {(part) => (
                 <rect
                   class={styles.workspaceTile}

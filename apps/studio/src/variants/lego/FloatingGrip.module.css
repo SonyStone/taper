@@ -13,8 +13,17 @@
   position: absolute;
   inset: -14px -10px 0;
 }
+.grip[data-docked]::before {
+  inset: -14px 0 0;
+}
 .grip[data-under]::before {
   inset: 0;
+}
+/* In a column the middle of a seam, where the grip shows, is the grip's for a finger; the seam keeps the rest of its length. */
+@media (any-pointer: coarse) {
+  .grip[data-docked][data-under]::before {
+    inset: -10px 30% 0;
+  }
 }
 .grip:active {
   cursor: grabbing;

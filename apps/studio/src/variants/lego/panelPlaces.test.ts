@@ -66,8 +66,8 @@ function widen(board: Board, by: number) {
 /** Whether no panel lies over another one or over a tile. */
 function apart(board: Board, view = screen) {
   const { entries } = scene(board, view);
-  const panels = entries.filter((entry) => entry.panel.floating);
-  return panels.every((one) => obstacles(entries.filter((other) => other !== one)).every((rect) => !meets(one.frame.rect, rect)));
+  const panels = entries.filter((entry) => entry.panel.floating && !entry.section);
+  return panels.every((one) => obstacles(entries.filter((other) => other !== one && !other.section)).every((rect) => !meets(one.frame.rect, rect)));
 }
 
 const column = rectOf(photoshopBoard, 'ps-panels').left;
@@ -88,7 +88,7 @@ describe('letting a panel go', () => {
     const landed = drag(board, 'a', column - width - 9, 420);
     expect(landed.move!.x).toBe(column - width - 400);
     expect(landed.rest).toBeUndefined();
-    expect(attached(landed.commit(), 'a')).toMatchObject({ to: { tile: 'ps-layers' }, side: 'left' });
+    expect(attached(landed.commit(), 'a')).toMatchObject({ to: { tile: 'ps-layers-section' }, side: 'left' });
   });
 
   it('puts it beside what it was let go over, and marks the place', () => {
@@ -213,7 +213,7 @@ it('draws a panel as one plate with what it lies flush to, but for a while it is
   const free = withPanels(panel('a', 400, 300), panel('b', 700, 640), panel('c', 100, 100));
   /** The floating panels of each plate, the board's first, that has any. */
   const plates = (board: Board, moving: string[] = []) => {
-    const [withBoard, ...others] = platesOf(scene(board).entries, new Set(moving)).map((plate) => plate.flatMap(({ panel }) => (panel.floating ? [panel.id] : [])).sort());
+    const [withBoard, ...others] = platesOf(scene(board).entries, new Set(moving)).map((plate) => plate.flatMap(({ panel, section }) => (panel.floating && !section ? [panel.id] : [])).sort());
     return [withBoard, ...others.sort()];
   };
   expect(plates(free)).toEqual([[], ['a'], ['b'], ['c']]);

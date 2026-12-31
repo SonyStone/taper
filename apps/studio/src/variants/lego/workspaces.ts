@@ -2,7 +2,7 @@ import { getOwner, runWithOwner } from 'solid-js';
 import { z } from 'zod';
 import { createTransactionalStore } from '../../shared/createTransactionalStore';
 import { decodeSetting, jsonSetting, settingsKeys, settingsStore, workspaceBoardKey } from '../../shared/settings/settingsStore';
-import type { Board, Panel, Part, StretchResolver } from './board';
+import { sectionKind, type Board, type Panel, type Part, type StretchResolver } from './board';
 import { createBoard, defaultBoard, type InitialGrid } from './createBoard';
 import { layersPanelParts } from './layersPanelParts';
 import type { SavingReport } from './partStorage';
@@ -288,8 +288,8 @@ export type WorkspaceControls = Pick<
  * the eraser, the fill and the gradient, Smudge, the local undo where Photoshop has its History Brush, the pipette, symmetry, text and shapes); along the top the options strip, starting with the file commands, then the brush's own options as
  * Photoshop's options bar has them (the brush library, Brush settings, then size and opacity as numbers that a drag
  * scrubs, as Photoshop's fields are) with undo and redo; the view's
- * zoom, rotation, full screen, Zen, the frames and the perspective guide at the bottom left, where Photoshop shows the zoom; and on the right edge, docked, the
- * color (fore/back, the clear color, hex and a picker) over the active layer's blend mode and opacity and the layers in their wide tree look, which take every row left. The right
+ * zoom, rotation, full screen, Zen, the frames and the perspective guide at the bottom left, where Photoshop shows the zoom; and on the right edge a column of two groups, the
+ * color (fore/back, the clear color, hex and a picker) over the layers (the active one's blend mode and opacity, and all of them in their wide tree look), which take every row left. The right
  * column is six cells wide, so the tree has its 160 px from a 24 px cell up. Free panels lie at fractions of the view's
  * corners, so they keep their corners as the view turns; the top strip has room between the docked columns of an
  * upright 909 px tablet at a 44 px cell.
@@ -347,14 +347,32 @@ export const photoshopBoard: Board = {
       at: { x: 1, y: 0 },
       dock: 'right',
       parts: [
+        { ...part('ps-color-section', sectionKind, 0, 0, 6, 8), placement: { corner: 'TR', column: 0, row: 0 } },
+        { ...part('ps-layers-section', sectionKind, 0, 8, 6, 10), placement: { corner: 'TR', column: 0, row: 8 }, fills: true }
+      ]
+    },
+    {
+      id: 'ps-color-panel',
+      at: { x: 1, y: 0 },
+      floating: true,
+      docked: 'ps-color-section',
+      parts: [
         part('ps-colors', 'color:pair', 0, 0, 2),
         part('ps-clear', 'color:clear', 2, 0),
         part('ps-hex', 'color:hex', 3, 0, 3),
-        part('ps-picker', 'color:wheel', 0, 1, 6, 6),
-        part('ps-blend', 'layers:blend', 0, 7, 3),
-        { ...part('ps-layer-opacity', 'value:layer-opacity', 3, 7, 2), looks: { '2x1': 'number' } },
-        part('ps-adjust', 'layers:adjust', 5, 7),
-        part('ps-layers', 'layers:strip', 0, 8, 6, 8)
+        part('ps-picker', 'color:wheel', 0, 1, 6, 6)
+      ]
+    },
+    {
+      id: 'ps-layers-panel',
+      at: { x: 1, y: 0.5 },
+      floating: true,
+      docked: 'ps-layers-section',
+      parts: [
+        part('ps-blend', 'layers:blend', 0, 0, 3),
+        { ...part('ps-layer-opacity', 'value:layer-opacity', 3, 0, 2), looks: { '2x1': 'number' } },
+        part('ps-adjust', 'layers:adjust', 5, 0),
+        part('ps-layers', 'layers:strip', 0, 1, 6, 8)
       ]
     }
   ]

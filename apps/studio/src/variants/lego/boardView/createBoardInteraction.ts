@@ -25,7 +25,7 @@ import { nameKit } from '../kitNames';
 import { kitOf, unpackKit, type createKits, type Kit } from '../kits';
 import { boundsOf, safeArea } from '../layout';
 import { leftInPlace, platesOf, shows } from '../panelPlaces';
-import { closePanel, keepFolder, keptPanel, raisePanels, showTab, stackOf, tabShown, withoutTab } from '../panelStacks';
+import { closePanel, keepFolder, keptPanel, raisePanels, removeTab, showTab, stackOf, tabShown, withoutTab } from '../panelStacks';
 import { currentKind, kindLabel, panelTitle, partDefaultSpan, partDefinition, partLooks, partStretch } from '../parts';
 import type { CatalogTarget } from '../PartsTray';
 import { withoutPenMenu } from '../penMenu';
@@ -519,7 +519,7 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
         const { board } = d.scene;
         const panel = board.panels.find(({ id }) => id === d.entry.panel.id) ?? d.entry.panel;
         const gone = new Set(d.tab === undefined ? stackOf(board, panel).map(({ id }) => id) : [d.tab]);
-        const { panels } = d.tab === undefined ? board : withoutTab(board, d.tab);
+        const { panels } = d.tab === undefined ? board : removeTab(board, d.tab);
         commit(pruneOwned({ ...board, panels: panels.filter((p) => !gone.has(p.id)) }), d.scene.entries);
         setSelected(new Set<string>());
       } else if (d.type === 'part' && !d.fromBox) {
@@ -698,12 +698,7 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
     } else if (member && entry.tabs) {
       const { stack: _, front: __, ...alone } = member;
       const { rect } = entry.frame;
-      // It keeps its header, as it would by itself with a name.
-      const panel = {
-        ...alone,
-        at: viewFraction({ x: rect.left, y: rect.top }, base.scene.view, member.at),
-        title: panelTitle(board, member, options.session.tools.library.presets())
-      };
+      const panel = { ...alone, at: viewFraction({ x: rect.left, y: rect.top }, base.scene.view, member.at) };
       begin(e, {
         ...base,
         // The others of the stack stay, which it may be put back among.

@@ -385,10 +385,10 @@ describe('built-in boards', () => {
     const pitch = createGrid(() => 28).pitch();
     const view = { width: 1646, height: 909 };
     const shown = visiblePanels(pitch, photoshopBoard, undefined, false, view, partStretch);
-    const panels = shown.find(({ panel }) => panel.id === 'ps-panels')!;
+    const panels = shown.find(({ panel }) => panel.id === 'ps-layers-panel')!;
     const layers = panels.panel.parts.find((part) => part.kind === 'layers:strip')!;
     expect(createGrid(() => 28).length(layers.span.columns)).toBeGreaterThanOrEqual(160);
-    expect(panels.frame.rect.left + panels.frame.rect.width).toBe(view.width);
+    expect(panels.frame.regions[0]!.left + panels.frame.regions[0]!.width).toBe(view.width);
     expect(panels.frame.origin.y + (layers.cell.row + layers.span.rows) * pitch).toBeGreaterThan(view.height - pitch);
   });
 });
@@ -450,7 +450,9 @@ function expectInside(
     return;
   }
 
-  const tiles=shown.flatMap(({frame})=>[...frame.tiles]);
+  // What lies in a section covers it.
+  const sections = new Set(shown.flatMap(({ section }) => (section ? [section.id] : [])));
+  const tiles = shown.flatMap(({ frame }) => [...frame.tiles].filter(([id]) => !sections.has(id)));
   for (const [index,[a,one]] of tiles.entries()) {
     for (const [b,other] of tiles.slice(index + 1)) {
       const clear =

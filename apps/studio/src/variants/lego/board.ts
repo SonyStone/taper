@@ -193,9 +193,9 @@ export function tabWidth(width: number, count: number) {
   return Math.min(110, Math.max(1, width - closeWidth) / count);
 }
 
-/** Whether a panel has a header in place of the thin grip: a folder, a panel taken out of one, a tab and a section. */
-export function hasHeader({ owner, title, stack, docked, tile }: Pick<Panel, 'owner' | 'title' | 'stack' | 'docked' | 'tile'>) {
-  return [owner, title, stack, docked, tile].some((mark) => mark !== undefined);
+/** Whether a panel has a header in place of the thin grip: a folder, a panel taken out of one, and a tab. */
+export function hasHeader({ owner, title, stack }: Pick<Panel, 'owner' | 'title' | 'stack'>) {
+  return [owner, title, stack].some((mark) => mark !== undefined);
 }
 
 /** Height of what `panel` is held by, above its tiles. */
@@ -297,8 +297,11 @@ export function fromOrigin(parts: readonly Part[]) {
   }));
 }
 
-/** Display geometry in board-local CSS pixels. Tile rectangles include any final partial stretch row. */
-export type PanelFrame = { origin: Point; rect: Rect; regions: Rect[]; tiles: Map<string, Rect>; grip?: Rect };
+/**
+ * Display geometry in board-local CSS pixels. Tile rectangles include any final partial stretch row. `grip` is what the
+ * panel is held by: a thin grip, or with `header` a bar with its name or tabs.
+ */
+export type PanelFrame = { origin: Point; rect: Rect; regions: Rect[]; tiles: Map<string, Rect>; grip?: Rect; header?: true };
 
 /** Frame a local grid. A header is as wide as the panel; a grip follows the longest run on the first occupied row. */
 export function frameAt(pitch: number, panel: Panel, origin: Point, editing = true): PanelFrame {
@@ -335,7 +338,7 @@ export function frameAt(pitch: number, panel: Panel, origin: Point, editing = tr
   if (hasHeader(panel)) {
     const grip = { left: rect.left, top: rect.top, width: rect.width, height: handle };
     regions.push({ ...grip, height: handle + panelPadding });
-    return { origin, rect, tiles, regions, grip };
+    return { origin, rect, tiles, regions, grip, header: true };
   }
 
   const runs: Rect[] = [];
@@ -368,7 +371,8 @@ export function movedFrame(frame: PanelFrame, move: Point): PanelFrame {
     rect: moved(frame.rect),
     regions: frame.regions.map(moved),
     tiles: new Map([...frame.tiles].map(([id, rect]) => [id, moved(rect)])),
-    ...(frame.grip && { grip: moved(frame.grip) })
+    ...(frame.grip && { grip: moved(frame.grip) }),
+    ...(frame.header && { header: true })
   };
 }
 

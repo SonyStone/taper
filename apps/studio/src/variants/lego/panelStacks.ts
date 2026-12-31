@@ -46,10 +46,18 @@ export function takeOut(board: Board, id: string, at: Point, attached?: Attachme
   return settle(raise(rehung(board, [id]), [id], (panel) => placedAt(alone(panel), at, attached)));
 }
 
-/** `board` as the others of the stack of panel `id` show while it is dragged out of it. */
+/**
+ * `board` as the others of the stack of panel `id` show while it is dragged out of it: a last one is still of the stack, so
+ * that it keeps its header, where the tab may be put back.
+ */
 export function withoutTab(board: Board, id: string): Board {
   const { panels, ...rest } = rehung(board, [id]);
-  return settle({ ...rest, panels: panels.filter((panel) => panel.id !== id) });
+  return { ...rest, panels: panels.filter((panel) => panel.id !== id) };
+}
+
+/** `board` without panel `id`, one tab of a stack. */
+export function removeTab(board: Board, id: string): Board {
+  return settle(withoutTab(board, id));
 }
 
 /** `panel` over the drawing in the place `at`, attached to nothing but `attached`. */

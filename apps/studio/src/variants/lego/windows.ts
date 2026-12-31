@@ -23,7 +23,7 @@ import { boardTiles } from './layout';
 import { spreadPanels } from './panelPlaces';
 import { stackOf, tabShown } from './panelStacks';
 import { penStand } from './penMenu';
-import { contentsIn, sectionFrame, sectionOf } from './sectionFit';
+import { docked, layoutIn, sectionOf } from './sectionFit';
 
 /** A visible board surface paired with its computed pixel frame. */
 export type VisiblePanelEntry = {
@@ -33,7 +33,7 @@ export type VisiblePanelEntry = {
   tabs?: readonly Panel[];
   /** The tile of the board it lies in as a section, which draws its plate; absent for one over the drawing. */
   section?: Part;
-  /** Its section has no room for more than the header. */
+  /** Its section has no room for more than a header with its name. */
   folded?: true;
   /** Something lies right over it, so its grip must keep to itself. */
   under?: true;
@@ -69,7 +69,7 @@ export function visiblePanels(
   entries.push(
     ...fronts.flatMap((panel) => {
       const section = sectionOf(board, panel);
-      return section ? [withTabs(panel, inSection(panel, section.id, entries, pitch, stretch))] : [];
+      return section ? [withTabs(panel, inSection(board, panel, section.id, entries, pitch, stretch))] : [];
     })
   );
   const floating = fronts
@@ -145,17 +145,27 @@ function calledPanel(
   };
 }
 
-/** Frames `panel` in the section that is tile `id` of the board. */
-export function inSection(panel: Panel, id: string, entries: readonly VisiblePanelEntry[], pitch: number, stretch: StretchResolver): VisiblePanelEntry {
+/** Frames `panel` in the section that is tile `id` of `board`. */
+export function inSection(
+  board: Board,
+  panel: Panel,
+  id: string,
+  entries: readonly VisiblePanelEntry[],
+  pitch: number,
+  stretch: StretchResolver
+): VisiblePanelEntry {
   const host = entries.find(({ frame }) => frame.tiles.has(id))!;
   const section = host.panel.parts.find((part) => part.id === id)!;
-  const rows = section.span.rows - 1;
-  const parts = rows > 0 ? contentsIn(panel.parts, section.span.columns, stretch, rows) : [];
+  const tile = host.frame.tiles.get(id)!;
+  const folded = section.span.rows < 2;
+  const { parts, frame } = layoutIn(tile, section, panel, docked(board, id).length, folded, pitch, stretch);
   return {
     panel: { ...panel, parts },
     section,
-    frame: sectionFrame(host.frame.tiles.get(id)!, parts, pitch),
-    ...(rows < 1 && { folded: true })
+    frame,
+    // At the top of the screen its grip reaches up to the edge, elsewhere over it is a seam.
+    ...(tile.top > panelPadding && { under: true }),
+    ...(folded && { folded })
   };
 }
 

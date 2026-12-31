@@ -150,8 +150,8 @@ async function open(paint: PaintPage) {
   await paint.page.setViewportSize({ width: 1280, height: 900 });
   await paint.goto();
   await paint.page.evaluate(async (panels) => {
-    const { photoshopBoard } = await import('/src/variants/lego/workspaces.ts' as string);
-    localStorage.setItem('paint:workspace.board', JSON.stringify({ version: 6, board: { panels: [...photoshopBoard.panels, ...panels] } }));
+    const { tileColumnBoard } = await import('/src/variants/lego/testBoards.ts' as string);
+    localStorage.setItem('paint:workspace.board', JSON.stringify({ version: 6, board: { panels: [...tileColumnBoard.panels, ...panels] } }));
     localStorage.setItem('paint:workspace.choice', JSON.stringify({ version: 1, active: 'custom' }));
   }, floating);
   await paint.page.reload();

@@ -11,6 +11,7 @@ import { dockAt, dockZones, tidySections, type Dock } from './sections';
 import { swatchPanelParts } from './swatchPanelParts';
 import { movedEdge, wallEdges } from './wallRuns';
 import { visiblePanels } from './windows';
+import { tileColumnBoard } from './testBoards';
 import { photoshopBoard, procreateBoard } from './workspaces';
 
 const pitch = 36;
@@ -27,7 +28,7 @@ const button = (id: string, row: number): Part => ({ id, kind: `action:${id}`, c
 const colors = panel('colors', swatchPanelParts, { title: 'Color', opener: 'swatch' });
 const layers = panel('layers', layersPanelParts, { title: 'Layers', opener: 'opener', at: { x: 0.5, y: 0.1 } });
 const toolbar = panel('toolbar', ['select', 'transform', 'lasso', 'eraser', 'fill', 'gradient', 'symmetry', 'text', 'shape'].map(button));
-const start: Board = { panels: [...photoshopBoard.panels, colors, layers, toolbar] };
+const start: Board = { panels: [...tileColumnBoard.panels, colors, layers, toolbar] };
 
 function scene(board: Board, view = screen): Scene {
   return { board, entries: visiblePanels(pitch, board, undefined, false, view, partStretch), pitch, view, editing: false };
@@ -267,8 +268,10 @@ describe('tabs in a column', () => {
 });
 
 describe('where a panel goes', () => {
-  const zones = (board: Board, view = screen) => dockZones({ ...scene(board, view), stretch: partStretch }, new Set(['toolbar']));
-  const at = (board: Board, point: Point) => dockAt(zones(board), point)?.dock.kind;
+  const zones = (board: Board, view = screen) => dockZones({ ...scene(board, view), stretch: partStretch }, new Set(['toolbar']), scene(board, view).entries.find(({ panel }) => panel.id === 'toolbar') ?? entryOf(start, 'toolbar')!);
+  /** The toolbar held at its middle, so that it reaches a wall only with the pointer. */
+  const held = ({ x, y }: Point): Rect => ({ left: x - 22, top: y, width: 44, height: 348 });
+  const at = (board: Board, point: Point) => dockAt(zones(board), point, held(point))?.dock.kind;
 
   it('sticks beside the column over buttons, small fields and the drawing next to it', () => {
     expect(at(start, overTile(start, 'ps-blend'))).toBeUndefined();
@@ -302,11 +305,11 @@ describe('where a panel goes', () => {
   it('changes only once the pointer has left it by some pixels', () => {
     const all = zones(start);
     const seam = under(tile(start, 'ps-picker'));
-    const over = dockAt(all, seam)!;
+    const over = dockAt(all, seam, held(seam))!;
     const border = over.rect.top;
     const kinds = (points: number[]) => {
       let current: (typeof all)[number] | undefined;
-      return points.map((y) => (current = dockAt(all, { x: seam.x, y }, current))?.dock.kind);
+      return points.map((y) => (current = dockAt(all, { x: seam.x, y }, held({ x: seam.x, y }), current))?.dock.kind);
     };
     expect(kinds([border - 1, border + 1, border - 1, border + 1])).toEqual(Array(4).fill('tile'));
     expect(kinds([border + 1, border - 1, border + 1, border - 12])).toEqual(['between', 'between', 'between', 'tile']);
@@ -356,7 +359,7 @@ describe('a column without room for its sections', () => {
 });
 
 it('lays a panel out in any width without one part over another, and with room to use it', () => {
-  for (const parts of [swatchPanelParts, layersPanelParts, toolbar.parts, photoshopBoard.panels[1]!.parts]) {
+  for (const parts of [swatchPanelParts, layersPanelParts, toolbar.parts, tileColumnBoard.panels[1]!.parts]) {
     for (const columns of [3, 6, 12]) {
       for (const rows of [undefined, 8, 20]) {
         const laid = contentsIn(parts, columns, partStretch, rows);

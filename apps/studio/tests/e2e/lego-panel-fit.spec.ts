@@ -1,4 +1,5 @@
 import type { CDPSession, Page } from '@playwright/test';
+import { tileColumnBoard } from '../../src/variants/lego/testBoards';
 import { photoshopBoard, procreateBoard } from '../../src/variants/lego/workspaces';
 import { expect, test, type PaintPage } from './support/fixtures';
 
@@ -218,7 +219,7 @@ test('a frosted tile meets its plate without a bright line of canvas between the
 
 test('board stays frozen during layers drag and pushed tiles persist after blocker moves away', async ({ paint }) => {
   const { page } = paint;
-  await seedBoard(paint, structuredClone(photoshopBoard.panels), { width: 1280, height: 720 });
+  await seedBoard(paint, structuredClone(tileColumnBoard.panels), { width: 1280, height: 720 });
   await enterEdit(page);
 
   const pen = await page.context().newCDPSession(page);

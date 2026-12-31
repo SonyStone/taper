@@ -6,6 +6,8 @@ export function FloatingGrip(props: {
   style: Record<string, string>;
   /** Something lies right over the panel, whose presses the grip must leave to it. */
   under?: boolean;
+  /** It holds a section of a column, which has edges of its own beside and over it. */
+  docked?: boolean;
   /** Starts a panel drag; the grip consumes presses before they reach the canvas. */
   onDrag: (event: PointerEvent) => void;
 }) {
@@ -15,6 +17,7 @@ export function FloatingGrip(props: {
       style={props.style}
       data-floating-grip
       data-under={props.under ? '' : undefined}
+      data-docked={props.docked ? '' : undefined}
       aria-label="Move floating panel"
       {...boardPress((event) => props.onDrag(event))}
     >

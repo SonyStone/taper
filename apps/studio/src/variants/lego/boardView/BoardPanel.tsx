@@ -2,7 +2,7 @@ import { paintDebugEnabled } from '@taperpaint/core/paintDebugEnabled';
 import { For, Show, untrack } from 'solid-js';
 import type { BrushPreset } from '../../../features/brush-library';
 import type { ToolLoan } from '../../../features/tool-loan';
-import { hasHeader, partData, sectionKind, type Panel, type Point, type Rect } from '../board';
+import { partData, sectionKind, type Panel, type Point, type Rect } from '../board';
 import { registerSemanticNode, semanticBoardId, semanticPanelId, semanticPartId } from '../debug/semanticTree';
 import { FloatingGrip } from '../FloatingGrip';
 import { useGrid } from '../grid';
@@ -146,8 +146,8 @@ export function BoardPanel(props: {
       <Show when={frame().grip}>
         {(grip) => (
           <Show
-            when={hasHeader(panel())}
-            fallback={<FloatingGrip style={relative(grip())} under={props.entry.under} onDrag={(e) => props.onDrag(e, props.entry)} />}
+            when={frame().header}
+            fallback={<FloatingGrip style={relative(grip())} docked={!!props.entry.section} under={props.entry.under} onDrag={(e) => props.onDrag(e, props.entry)} />}
           >
             <PanelBar
               style={relative(grip())}

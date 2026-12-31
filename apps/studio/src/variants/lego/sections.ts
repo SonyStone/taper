@@ -1,7 +1,9 @@
 import {
+  capacity,
   cellGap,
   newId,
   panelPadding,
+  partsBounds,
   sectionKind,
   tabWidth,
   viewFraction,
@@ -13,8 +15,9 @@ import {
   type StretchResolver
 } from './board';
 import { distanceTo } from './boardView/boardGeometry';
+import { growing } from './panelSize';
 import { raisePanels, placedAt, stackPanels } from './panelStacks';
-import { corneredAt, docked, follows, inColumn, isSection, leastColumns, leastRows, rowsFor, withRows, type Cornered } from './sectionFit';
+import { corneredAt, docked, follows, hasFilling, inColumn, isSection, leastColumns, leastRows, rowsFor, withRows, type Cornered } from './sectionFit';
 import type { VisiblePanelEntry } from './windows';
 import { cornerOf, runRect, upright, wallRuns, type WallRun, type WallScene } from './wallRuns';
 
@@ -22,51 +25,72 @@ import { cornerOf, runRect, upright, wallRuns, type WallRun, type WallScene } fr
  * Panels as parts of a column at a side wall. A section is a tile of the board like its neighbours, so the column gives it
  * room and resizes it as it does them; the floating panels put in it say so (`Panel.docked`) and keep all they had over the
  * drawing, to which they return as they were. A tile that another panel is dropped on becomes the first tab of a section
- * in its place, and that tile again when it is left alone there.
+ * in its place, and that tile again when it is left alone there. A panel brought to a side wall where no column stands makes
+ * one of a single section. A column with sections is as high as its wall lets it be: one of them fills it (`Part.fills`).
  */
 
-/** Where a dragged panel would go: with others as a tab, before a band of tiles of a column, or back where it came from. */
+/**
+ * Where a dragged panel would go: with others as a tab, before a band of tiles of a column, into a column of its own at a
+ * wall, or back where it came from.
+ */
 export type Dock =
   | { kind: 'tabs'; entry: VisiblePanelEntry; /** Over the header, where the pointer chooses the place among the tabs. */ header: boolean }
   | { kind: 'tile'; part: Part; tile: Rect; run: WallRun }
   | { kind: 'between'; run: WallRun; band: number }
+  | { kind: 'wall'; tile: Rect; placement: Cornered; columns: number }
   | { kind: 'stay'; tile: Rect };
 
-/** A place on the screen, in board pixels, over which the pointer puts what it drags into `dock`. */
-export type DockZone = { rect: Rect; dock: Dock };
+/**
+ * A place on the screen, in board pixels, over which the pointer puts what it drags into `dock`. For a column at a wall it
+ * is enough that the dragged panel has come up to that `wall`, with the pointer at the height of the place: the panel is
+ * held by its middle, which is then still far from the wall.
+ */
+export type DockZone = { rect: Rect; dock: Dock; wall?: { side: ColumnWall; at: number } };
+type ColumnWall = 'left' | 'right';
 
 /** What shows where a panel would go: the area it joins, and a line where it comes between others. */
 export type DockMark = { rect: Rect; line: boolean };
 
 /**
- * The zones for the panels `moving`, those that win where two meet first. The header of any panel takes them as tabs. In a
- * column at a side wall so does the rest of a section, and a tile that stretches both ways; between those, and at the ends
- * of the column, they become a section of their own. Buttons and rows of small fields take nothing.
+ * The zones for the panels `moving`, of which `held` is dragged, those that win where two meet first. The header of any
+ * panel takes them as tabs. In a column at a side wall so does the rest of a section, and a tile that stretches both ways;
+ * between those, and at the ends of the column, they become a section of their own. Buttons and rows of small fields take
+ * nothing. At a side wall without a column they become one, unless what is dragged is a toolbar.
  */
-export function dockZones(scene: WallScene, moving: ReadonlySet<string>): DockZone[] {
+export function dockZones(scene: WallScene, moving: ReadonlySet<string>, held: VisiblePanelEntry): DockZone[] {
   const headers = scene.entries
     .toReversed()
     .filter(({ panel, tabs = [panel], frame, called, section }) => panel.floating && !panel.pen && !called && !section && frame.grip && !tabs.every(({ id }) => moving.has(id)))
     .map((entry): DockZone => ({ rect: grown(entry.frame.grip!, headerReach), dock: { kind: 'tabs', entry, header: true } }));
-  return [...headers, ...columnsOf(scene).flatMap((run) => columnZones(scene, run, moving))];
+  return [...headers, ...columnsOf(scene).flatMap((run) => columnZones(scene, run, moving)), ...wallZones(scene, held)];
 }
 
 /**
- * The zone at `point`. The one it was over before, `current`, stays while it is found a little to any side of the pointer, so
- * a hand at a border changes nothing.
+ * The zone for a panel at `held` with the pointer at `point`. The one it was over before, `current`, stays while it is found
+ * a little to any side, so a hand at a border changes nothing.
  */
-export function dockAt(zones: readonly DockZone[], point: Point, current?: DockZone): DockZone | undefined {
-  const found = (x: number, y: number) => zones.find(({ rect }) => distanceTo({ x: point.x + x, y: point.y + y }, rect) === 0);
+export function dockAt(zones: readonly DockZone[], point: Point, held: Rect, current?: DockZone): DockZone | undefined {
+  const found = (x: number, y: number) =>
+    zones.find(({ rect, wall }) => {
+      const room = wall && (wall.side === 'left' ? held.left + x - wall.at : wall.at - held.left - x - held.width);
+      const across = room !== undefined && room <= wallReach ? rect.left : point.x + x;
+      return distanceTo({ x: across, y: point.y + y }, rect) === 0;
+    });
   const near = [[0, -hold], [0, hold], [-hold, 0], [hold, 0]] as const;
   return current && near.some(([x, y]) => found(x, y) === current) ? current : found(0, 0);
 }
 
 /** What to mark for `dock` while the pointer is at `point`. */
-export function dockMarks(dock: Dock, point: Point, { view }: Pick<WallScene, 'view'>): DockMark[] {
+export function dockMarks(dock: Dock, point: Point, { entries, view }: Pick<WallScene, 'entries' | 'view'>): DockMark[] {
   switch (dock.kind) {
     case 'tabs': {
       const { frame, tabs, panel, section } = dock.entry;
       const grip = frame.grip!;
+
+      if (!frame.header) {
+        return [{ rect: section ? frame.rect : grip, line: false }];
+      }
+
       const count = (tabs ?? [panel]).length;
       const left = grip.left + tabIndex(dock, point) * tabWidth(grip.width, count);
       const caret = { ...grip, left: Math.min(left, grip.left + grip.width - markWidth / 2) - markWidth / 2, width: markWidth };
@@ -76,7 +100,10 @@ export function dockMarks(dock: Dock, point: Point, { view }: Pick<WallScene, 'v
     case 'between': {
       const { run, band } = dock;
       const plate = runRect(run, view);
-      const middle = edgeBefore(run, band);
+      const [before] = run.bands[band - 1] ?? [];
+      const section = before && entries.find((entry) => entry.section?.id === before.part.id);
+      // The rest that a section keeps empty is taken by what comes under it.
+      const middle = section && !run.bands[band] ? section.frame.rect.top + usedOf(section) + cellGap / 2 : edgeBefore(run, band);
       const top = Math.max(0, Math.min(view.height - markWidth, middle - markWidth / 2));
       return [{ rect: { left: plate.left + panelPadding, width: plate.width - 2 * panelPadding, top, height: markWidth }, line: true }];
     }
@@ -125,28 +152,50 @@ export function dockPanels(scene: WallScene, ids: readonly string[], dock: Dock,
 
     case 'between': {
       const { board: placed, section } = sectionBefore(scene, dock, board.panels.filter(({ id }) => ids.includes(id)));
-      const raised = raisePanels(placed, ids);
-      const alone = ids.length === 1;
-      return {
-        ...raised,
-        panels: raised.panels.map((panel) => {
-          if (!ids.includes(panel.id)) {
-            return panel;
-          }
+      return dockedIn(placed, ids, section);
+    }
 
-          const { stack: _, front: __, ...single } = panel;
-          return { ...placedAt(alone ? single : panel, panel.at), docked: section };
-        })
-      };
+    case 'wall': {
+      const { tile, placement, columns } = dock;
+      const rows = rowsFor(board.panels.filter(({ id }) => ids.includes(id)), columns, stretch);
+      const section: Part = { id: newId('section'), kind: sectionKind, cell: { column: 0, row: 0 }, span: { columns, rows }, placement, fills: true };
+      return dockedIn({ ...board, panels: [...board.panels, tileRecord(section, tile, view)] }, ids, section.id);
     }
   }
 }
 
+/** `board` with panels `ids`, a whole stack or a panel out of one, in the empty section `section`. */
+function dockedIn(board: Board, ids: readonly string[], section: string): Board {
+  const raised = raisePanels(board, ids);
+  return {
+    ...raised,
+    panels: raised.panels.map((panel) => {
+      if (!ids.includes(panel.id)) {
+        return panel;
+      }
+
+      const { stack: _, front: __, ...single } = panel;
+      return { ...placedAt(ids.length === 1 ? single : panel, panel.at), docked: section };
+    })
+  };
+}
+
+/** The record of a tile of the board by itself, which lies at `at`. */
+function tileRecord(part: Part, at: Pick<Rect, 'left' | 'top'>, view: WallScene['view']): Panel {
+  return { id: newId('panel'), at: viewFraction({ x: at.left, y: at.top }, view, { x: 0, y: 0 }), parts: [part] };
+}
+
 /**
- * `board` without sections that nothing lies in any more, whose rows the column takes back, and with a tile that is alone in
- * its section in the column again. What was attached to one of them is attached to what stands there now.
+ * `board` as an edit leaves it: without sections that nothing lies in any more, whose rows the column takes back, with a
+ * tile that is alone in its section in the column again, and with every column of sections filled. What was attached to a
+ * section or tile that is gone is attached to what stands there now.
  */
 export function tidySections(board: Board, stretch: StretchResolver): Board {
+  // A tile that is one again may leave its column to another section to fill.
+  return filledColumns(settledSections(filledColumns(board, stretch), stretch), stretch);
+}
+
+function settledSections(board: Board, stretch: StretchResolver): Board {
   let current = board;
 
   for (const section of tilesOf(board).filter(isSection)) {
@@ -172,7 +221,7 @@ export function tidySections(board: Board, stretch: StretchResolver): Board {
 
     // It has the height again that it had before; the rows of one that fills its column are what it has elsewhere.
     const tiles = withTiles(current, (parts) =>
-      withRows(parts, shown.fills ? new Map() : new Map([[section.id, part.span.rows]])).map((one) =>
+      withRows(parts, shown.fills && stretch(part)?.fills ? new Map() : new Map([[section.id, part.span.rows]])).map((one) =>
         one.id === section.id
           ? { ...part, cell: one.cell, span: { ...part.span, columns: one.span.columns }, ...(one.placement && { placement: one.placement }) }
           : one
@@ -182,6 +231,76 @@ export function tidySections(board: Board, stretch: StretchResolver): Board {
   }
 
   return current;
+}
+
+/**
+ * `board` with a tile in each column of sections that takes the rows the others leave: the one that fills it already, as a
+ * tile does by its kind, else a section with a list, else one with another part that has use for more rows, else the last,
+ * which keeps them empty under its contents. What is over it counts from the top of the screen, what is under it from the
+ * bottom. Buttons at the lower end of a column stay where they are, and nothing fills it unless it is a list.
+ */
+function filledColumns(board: Board, stretch: StretchResolver): Board {
+  return (['L', 'R'] as const).reduce((current, side) => {
+    const tiles = tilesOf(current);
+    const sections = tiles.filter((part) => isSection(part) && corneredAt(part)?.corner.endsWith(side) && docked(current, part.id).length > 0);
+    const column = tiles
+      .filter((part) => sections.some((section) => inColumn(part, section)))
+      .sort((a, b) => downwards(corneredAt(a)!, corneredAt(b)!));
+    const filler = fillerOf(current, column, stretch);
+    return filler ? withTiles(current, (parts) => filledBy(parts, column, filler, (part) => rowsFor(docked(current, part.id), part.span.columns, stretch))) : current;
+  }, board);
+}
+
+function fillerOf(board: Board, column: readonly Part[], stretch: StretchResolver): Part | undefined {
+  const own = column.find((part) => !isSection(part) && corneredAt(part)!.column === 0 && stretch(part)?.fills);
+
+  if (own) {
+    return own;
+  }
+
+  const grows = growing(stretch);
+  const use = (section: Part) => {
+    const panels = docked(board, section.id);
+    return hasFilling(panels, stretch) ? 2 : panels.some(({ parts }) => parts.some((part) => grows(part, 'rows') && !stretch(part)?.square)) ? 1 : 0;
+  };
+  const candidates = column
+    .map((part, index) => ({ part, use: isSection(part) ? use(part) : 0, under: column.slice(index + 1) }))
+    .filter(({ part, use, under }) => isSection(part) && (use === 2 || !under.some((other) => !isSection(other) && corneredAt(other)!.corner.startsWith('T'))));
+  const most = Math.max(...candidates.map(({ use }) => use));
+  const best = candidates.filter(({ use }) => use === most);
+  return (most > 0 ? best.find(({ part }) => part.fills) ?? best.at(-1) : best.at(-1))?.part;
+}
+
+/** `parts` with those of `column`, from the top down, arranged around `filler`; a section that filled it has the rows it asks for. */
+function filledBy(parts: Part[], column: readonly Part[], filler: Part, asks: (section: Part) => number): Part[] {
+  const freed = column.filter((part) => part !== filler && isSection(part) && part.fills);
+  const sized = new Map(withRows(parts, new Map(freed.map((part) => [part.id, asks(part)]))).map((part) => [part.id, part]));
+  const order = column.map(({ id }) => sized.get(id)!);
+  const at = column.indexOf(filler);
+  const moved = new Map([...countedFrom('T', order.slice(0, at + 1)), ...countedFrom('B', order.slice(at + 1))].map((part) => [part.id, part]));
+
+  return [...sized.values()].map((part) => {
+    const { fills, ...rest } = moved.get(part.id) ?? part;
+    const wants = part.id === filler.id ? isSection(filler) || fills : freed.some(({ id }) => id === part.id) ? undefined : fills;
+    return { ...rest, ...(wants && { fills: true as const }) };
+  });
+}
+
+/** `parts`, which follow one another, all counted from the `edge` of the screen: those that were not come after those that were. */
+function countedFrom(edge: 'T' | 'B', parts: readonly Part[]): Part[] {
+  const taken = Math.max(0, ...fromCorner(parts, edge).map(({ end }) => end));
+  const other = Math.max(0, ...fromCorner(parts, edge === 'T' ? 'B' : 'T').map(({ end }) => end));
+  return parts.map((part) => {
+    const { corner, column, row } = corneredAt(part)!;
+    const side = corner.endsWith('R') ? 'R' : 'L';
+    return corner.startsWith(edge) ? part : { ...part, placement: { corner: `${edge}${side}`, column, row: taken + other - row - part.span.rows } };
+  });
+}
+
+/** Orders places at one side of the screen from its top down. */
+function downwards(a: Cornered, b: Cornered) {
+  const [top, other] = [a.corner.startsWith('T'), b.corner.startsWith('T')];
+  return top !== other ? Number(other) - Number(top) : top ? a.row - b.row : b.row - a.row;
 }
 
 /** Makes a section high enough for what lies in it now. One that fills its column is as high as that lets it be. */
@@ -198,7 +317,8 @@ function grownSection(board: Board, id: string | undefined, stretch: StretchReso
 
 /**
  * The board with an empty section for `panels` before a band of a column, or at its end: in a column that a tile fills, at
- * the bottom of the screen. It has the rows its panels ask for, of which it shows as many as there is room for.
+ * the bottom of the screen. It has the rows its panels ask for, of which it shows as many as there is room for; with a list
+ * it takes at most half from the list that fills the column.
  */
 function sectionBefore(scene: WallScene, { run, band }: Extract<Dock, { kind: 'between' }>, panels: readonly Panel[]) {
   const { stretch, pitch, view } = scene;
@@ -208,10 +328,11 @@ function sectionBefore(scene: WallScene, { run, band }: Extract<Dock, { kind: 'b
   const tiles = new Map(tilesOf(board).map((part) => [part.id, part]));
   const inBand = (stands: WallRun['bands'][number] | undefined) => (stands ?? []).flatMap(({ part }) => tiles.get(part.id) ?? []);
   const [before, after] = [inBand(run.bands[band - 1]), inBand(run.bands[band])];
-  const strip = stands.some(({ part }) => stretch(part)?.fills);
+  const strip = stands.find(({ part }) => stretch(part)?.fills);
   const columns = columnsIn(run, pitch);
-  const rows = rowsFor(panels, columns, stretch);
-  const fills = !strip && after.length === 0 && panels.some(({ parts }) => parts.some((part) => stretch(part)?.fills));
+  const asked = rowsFor(panels, columns, stretch);
+  const shared = strip && hasFilling(panels, stretch) && (!isSection(strip.part) || hasFilling(docked(board, strip.part.id), stretch));
+  const rows = shared ? Math.min(asked, Math.max(leastRows(panels, columns, stretch), Math.floor(rowsIn(strip.rect, pitch) / 2))) : asked;
   const side = run.wall === 'right' ? 'R' : 'L';
   const fromTop = after.length > 0 ? fromCorner(after, 'T') : strip ? [] : fromCorner(before, 'T');
   const fromBottom = fromCorner(after, 'B');
@@ -220,18 +341,11 @@ function sectionBefore(scene: WallScene, { run, band }: Extract<Dock, { kind: 'b
       ? { corner: `T${side}`, column: 0, row: after.length > 0 ? Math.min(...fromTop.map(({ row }) => row)) : Math.max(...fromTop.map(({ end }) => end)) }
       : { corner: `B${side}`, column: 0, row: Math.max(0, ...fromBottom.map(({ end }) => end)) };
   // A thin tile in that place stands for the section while the rest makes room for it.
-  const section: Part = {
-    id: newId('section'),
-    kind: sectionKind,
-    cell: { column: 0, row: 0 },
-    span: { columns, rows: 0 },
-    placement,
-    ...(fills && { fills })
-  };
+  const section: Part = { id: newId('section'), kind: sectionKind, cell: { column: 0, row: 0 }, span: { columns, rows: 0 }, placement };
   const moved = withTiles(board, (parts) =>
     parts.map((part) => (follows(part, section) ? { ...part, placement: { ...corneredAt(part)!, row: corneredAt(part)!.row + rows } } : part))
   );
-  const record: Panel = { id: newId('panel'), at: viewFraction({ x: runRect(run, view).left, y: edgeBefore(run, band) }, view, { x: 0, y: 0 }), parts: [{ ...section, span: { columns, rows } }] };
+  const record = tileRecord({ ...section, span: { columns, rows } }, { left: runRect(run, view).left, top: edgeBefore(run, band) }, view);
   return { board: { ...moved, panels: [...moved.panels, record] }, section: section.id };
 }
 
@@ -241,13 +355,69 @@ function columnsOf(scene: WallScene) {
     (run) =>
       upright(run.wall) &&
       columnsIn(run, scene.pitch) >= leastColumns &&
-      (run.to - run.from >= run.depth - panelPadding || run.bands.some((_, band) => takes(scene, run, band)))
+      (isUpright(run) || run.bands.some((_, band) => takes(scene, run, band)))
   );
+}
+
+/**
+ * A column of its own for the panel `held` at each side wall where none stands: over all the wall between the tiles that
+ * reach into its columns, as bars and buttons in the corners do. A panel of fewer columns than a section has, or of a single
+ * row, is a toolbar, which lies at a wall as it does elsewhere.
+ */
+function wallZones(scene: WallScene, { panel, tabs = [panel] }: VisiblePanelEntry): DockZone[] {
+  const { entries, pitch, view, stretch } = scene;
+  const { columns, rows } = partsBounds(panel.parts);
+
+  if (columns < leastColumns || rows < 2 || columns > capacity(view.width, pitch)) {
+    return [];
+  }
+
+  const columnar = columnsOf(scene);
+  const stands = wallRuns(entries, view).filter(
+    (run) => columnar.some(({ wall, from }) => wall === run.wall && from === run.from) || (run.bands.length > 1 && isUpright(run))
+  );
+  const width = columns * pitch - cellGap;
+  const least = leastRows(tabs, columns, stretch);
+
+  return (['left', 'right'] as const)
+    .filter((side) => !stands.some(({ wall }) => wall === side))
+    .flatMap((side) => {
+      const left = side === 'left' ? panelPadding : view.width - panelPadding - width;
+      const inWay = entries
+        .flatMap(({ panel, frame }) => (panel.floating || panel.owner !== undefined ? [] : [...frame.tiles.values()]))
+        .filter((rect) => rect.left < left + width + cellGap && left < rect.left + rect.width + cellGap)
+        .sort((a, b) => a.top - b.top);
+      const at = side === 'left' ? 0 : view.width;
+      const zones: DockZone[] = [];
+      let from = panelPadding;
+      let above = 0;
+
+      for (const { top: to, height } of [...inWay, { top: view.height - panelPadding + cellGap, height: 0 }]) {
+        const row = Math.ceil((from - panelPadding) / pitch - 0.01);
+        const top = panelPadding + row * pitch;
+        const tile = { left, top, width, height: to - cellGap - top };
+
+        if (rowsIn(tile, pitch) >= least) {
+          const rect = { left: side === 'left' ? 0 : at - wallReach, width: wallReach, top: above, height: to - above };
+          const placement: Cornered = { corner: side === 'left' ? 'TL' : 'TR', column: 0, row };
+          zones.push({ rect, wall: { side, at }, dock: { kind: 'wall', tile, placement, columns } });
+          above = to;
+        }
+
+        from = Math.max(from, to + height + cellGap);
+      }
+
+      return zones.map((zone, index) =>
+        index === zones.length - 1 ? { ...zone, rect: { ...zone.rect, height: view.height - zone.rect.top } } : zone
+      );
+    });
 }
 
 function columnZones(scene: WallScene, run: WallRun, moving: ReadonlySet<string>): DockZone[] {
   const { entries, pitch, view } = scene;
   const plate = runRect(run, view);
+  const side = run.wall === 'left' ? 'left' : 'right';
+  const wall: DockZone['wall'] = { side, at: side === 'left' ? 0 : view.width };
   const across = (top: number, bottom: number): Rect => ({ left: plate.left, width: plate.width, top, height: bottom - top });
   const headers: DockZone[] = [];
   const bodies: DockZone[] = [];
@@ -278,8 +448,15 @@ function columnZones(scene: WallScene, run: WallRun, moving: ReadonlySet<string>
       return;
     }
 
-    reaches[band] = { up: rowsIn(rect, pitch) > 1 ? quarter : headerRim, down: headerRim };
-    headers.push({ rect: across(rect.top + headerRim, rect.top + pitch - (rowsIn(rect, pitch) > 1 ? 0 : headerRim)), dock: { kind: 'tabs', entry, header: true } });
+    // What it leaves empty under its contents belongs to the place under it.
+    const used = usedOf(entry);
+    const beside = Math.max(seamReach, used / 4);
+    reaches[band] = { up: entry.folded ? headerRim : rect.height - used + beside, down: entry.frame.header ? headerRim : beside };
+
+    if (entry.frame.header) {
+      headers.push({ rect: across(rect.top + headerRim, rect.top + pitch - (entry.folded ? headerRim : 0)), dock: { kind: 'tabs', entry, header: true } });
+    }
+
     bodies.push({ rect: across(rect.top, rect.top + rect.height), dock: { kind: 'tabs', entry, header: false } });
   });
 
@@ -299,7 +476,17 @@ function columnZones(scene: WallScene, run: WallRun, moving: ReadonlySet<string>
     return [{ rect: across(Math.max(0, top), bottom), dock: own ? { kind: 'stay', tile: own } : { kind: 'between', run, band } }];
   });
 
-  return [...headers, ...seams, ...bodies];
+  return [...headers, ...seams, ...bodies].map((zone) => ({ ...zone, wall }));
+}
+
+/** The height that the panel of a section has use for, in pixels from its top; all of it where it shows no parts. */
+function usedOf({ frame: { rect, tiles } }: VisiblePanelEntry) {
+  return tiles.size === 0 ? rect.height : Math.max(...[...tiles.values()].map(({ top, height }) => top + height)) - rect.top;
+}
+
+/** Whether `run` is longer along its wall than it reaches from it, as a column is and the end of a bar is not. */
+function isUpright(run: WallRun) {
+  return run.to - run.from >= run.depth - panelPadding;
 }
 
 /** What the tile that has a band of a column to itself makes of a panel dropped on it, if it takes one. */
@@ -380,6 +567,8 @@ function grown(rect: Rect, by: number): Rect {
 const columnsIn = (run: WallRun, pitch: number) => Math.round((run.depth - panelPadding + cellGap) / pitch);
 const rowsIn = (rect: Rect, pitch: number) => Math.floor((rect.height + cellGap + 0.5) / pitch);
 
+/** How near a side wall, in CSS pixels, a dragged panel has come up to it: as near as one comes flush to an edge. */
+const wallReach = 12;
 /** How near the header of a panel over the drawing, in CSS pixels, a carried panel joins it. */
 const headerReach = 6;
 /** How far past its border, in CSS pixels, a zone keeps the pointer. */

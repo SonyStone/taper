@@ -3,6 +3,7 @@ import { onSettled, Show, untrack } from 'solid-js';
 import { MixerActions } from '../../features/brush';
 import { brushKind } from '../../features/brush-library';
 import { DeveloperControls } from '../../features/developer';
+import { SmoothnessControls } from '../../features/smoothness';
 import { DrawingFolderControls } from '../../features/drawing-folder';
 import { FreshTabControls } from '../../features/fresh-tab';
 import { GalleryPage, type Gallery } from '../../features/gallery';
@@ -134,6 +135,7 @@ export function DeveloperSwitches(props: { session: PaintSession; onRecord: () =
             : undefined
         }
       />
+      <SmoothnessControls on={session.host.keepsSmoothness()} dispatch={(id) => void session.commands.operators.dispatch(id, undefined, { source: 'menu' })} />
     </div>
   );
 }

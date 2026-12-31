@@ -252,6 +252,13 @@ export const actionParts = [
     },
     onPress: f.command(() => s.operators.dispatch('studio.toggleZen', undefined, { source: 'part' }))
   })),
+  action('lagged', 'interface', 'It lagged', 'lagged', (s, f) => ({
+    title: 'It lagged: note this moment in the smoothness log',
+    get disabled() {
+      return !s.operators.canRun('smoothness.mark');
+    },
+    onPress: f.command(() => void s.operators.dispatch('smoothness.mark', undefined, { source: 'part' }))
+  })),
   action('fullscreen', 'view', 'Full screen', 'fullscreen', (s, f) => {
     const fullscreen = s.properties.bind(path.view.fullscreen);
     return {

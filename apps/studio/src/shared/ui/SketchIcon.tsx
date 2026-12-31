@@ -61,6 +61,8 @@ const paths = {
   orderForward: 'M12 16V6M8 10l4-4 4 4M4 20h16',
   orderBackward: 'M12 8v10M8 14l4 4 4-4M4 4h16',
   orderBack: 'M12 10v10M8 16l4 4 4-4M4 3h16M4 6h16',
+  /* A snail. */
+  lagged: 'M3 19h15c2 0 3-1.5 3-3.5V9M21 9l-2-3M21 9l1.5-3M15 13a5 5 0 1 0-5 5M10 13a2 2 0 1 0 2 2',
   /* A slanted line, an arrow from it, and the same line level. */
   twoLines: 'M3 11 11 3M4 21h16M13 8c3 0 5 2 5 6M15.5 12l2.5 2.5L20.5 12',
   boxTurned: 'M9 2 22 11 15 22 2 13ZM8.5 12.5c1-4 5-5 7-1',

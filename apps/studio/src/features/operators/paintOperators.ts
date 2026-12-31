@@ -3,6 +3,7 @@ import { shapeModes } from '../shape-modes';
 import { lineArtOperators, type LineArtOperatorContext } from '../line-art';
 import { shapeOperators, type ShapeModeContext, type ShapeOperatorContext } from '../shapes';
 import { strokeBrushOperators, type StrokeBrushOperatorContext } from '../stroke-layers';
+import { smoothnessOperators, type SmoothnessOperatorContext } from '../smoothness';
 import { textOperators, type TextOperatorContext } from '../text';
 import { traceOperators, type TraceOperatorContext } from '../trace';
 import type { AnyOperator } from '../../shared/operators/defineOperator';
@@ -31,6 +32,7 @@ export type PaintOperatorSession = PaintPropertyOwners &
   LineArtOperatorContext &
   TraceOperatorContext &
   TextOperatorContext &
+  SmoothnessOperatorContext &
   LayerOperatorContext &
   BrushOperatorContext &
   ColorOperatorContext &
@@ -61,6 +63,7 @@ export function createPaintOperators(): readonly AnyOperator<PaintOperatorSessio
     ...createFileOperators(),
     ...createGalleryOperators(),
     ...createSessionOperators(),
-    ...createPreferenceOperators()
+    ...createPreferenceOperators(),
+    ...smoothnessOperators
   ];
 }

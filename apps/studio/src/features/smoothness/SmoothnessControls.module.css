@@ -1,0 +1,34 @@
+.controls {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 4px 0 18px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  color: var(--ink);
+
+  legend {
+    padding: 16px 0 2px;
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  label {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 14px;
+  }
+
+  /* Lines up under the switch's name, past the checkbox. */
+  p {
+    margin: 0 0 0 23px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  button {
+    justify-self: start;
+    margin-left: 23px;
+  }
+}

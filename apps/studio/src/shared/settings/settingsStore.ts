@@ -38,7 +38,9 @@ export const settingsKeys = {
     viewOptions: 'prefs.viewOptions',
     windows: 'prefs.windows',
     live: 'prefs.live',
-    lastDrawing: 'prefs.lastDrawing'
+    lastDrawing: 'prefs.lastDrawing',
+    smoothnessLog: 'prefs.smoothnessLog',
+    smoothnessShown: 'prefs.smoothnessShown'
   },
   workspace: {
     board: 'workspace.board',

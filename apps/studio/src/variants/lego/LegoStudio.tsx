@@ -399,10 +399,12 @@ export function LegoStudio(
     }
   });
 
-  // A copy shows nothing of its own, whether the menu or the keyboard asked for it.
+  // These show nothing of their own, whether the menu or the keyboard asked for them.
+  const notes: Partial<Record<string, string>> = { 'file.copyPicture': 'Picture copied.', 'smoothness.mark': 'Noted in the smoothness log.' };
   services.operators.observe(({ id, outcome }) => {
-    if (id === 'file.copyPicture' && outcome.status === 'committed') {
-      send({ type: 'showPopup', popup: { popup: { kind: 'note', text: 'Picture copied.' }, rect: new DOMRect() } });
+    const text = notes[id];
+    if (text && outcome.status === 'committed') {
+      send({ type: 'showPopup', popup: { popup: { kind: 'note', text }, rect: new DOMRect() } });
     }
   });
 

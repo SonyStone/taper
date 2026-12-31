@@ -46,6 +46,8 @@ export type OperatorDispatchEvent = {
   readonly params: unknown;
   readonly outcome: DispatchResult;
   readonly source?: OperatorSource;
+  /** How long it took to settle, in milliseconds. */
+  readonly ms: number;
 };
 
 /**
@@ -206,8 +208,9 @@ export function createOperatorDispatcher<Context>(
       const source = dispatchOptions?.source;
       let parsed: unknown;
       const requestId = crypto.randomUUID();
+      const started = performance.now();
       const finish = (outcome: DispatchResult) => {
-        const event: OperatorDispatchEvent = { id, params: parsed, outcome, ...(source !== undefined ? { source } : {}) };
+        const event: OperatorDispatchEvent = { id, params: parsed, outcome, ms: performance.now() - started, ...(source !== undefined ? { source } : {}) };
         for (const listener of [...listeners]) {
           try {
             untrack(() => listener(event));

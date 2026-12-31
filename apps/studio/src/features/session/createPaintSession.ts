@@ -28,7 +28,9 @@ import { createContentsPress } from '../smart-objects';
 import { createPerformanceMonitor } from '../performance';
 import { createPictures, isPhotoshopFile } from '../pictures';
 import { createPenPressureProbe, createPressureCalibration } from '../pressure-calibration';
+import { paintBuild } from '../pwa';
 import { createBrushStrength } from '../properties';
+import { createSmoothnessLog, createSmoothnessSwitch, weighDrawing } from '../smoothness';
 import { createStrokeRedraw } from '../stroke-redraw';
 import { createAutoRestore } from './createAutoRestore';
 import { createCanvasInput, createTouchHistory } from './createCanvasInput';
@@ -71,6 +73,7 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
   const { error, setError, restoreRenderer } = createAutoRestore(() => editGate.edit({ type: 'recover' }));
   const size = createViewSize(stage);
   const developer = createDeveloperSettings();
+  const smoothnessSwitch = createSmoothnessSwitch();
   const { library, tools } = createSessionBrushes(setError);
   const layerThumbnails = createLayerThumbnails();
   const trace = createSessionTrace(options.debugBridge);
@@ -80,6 +83,7 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
     onError: setError,
     framesEnabled: () =>
       developer.performanceMonitor() ||
+      smoothnessSwitch.on() ||
       flightEnabled ||
       (import.meta.env.DEV && !!trace && paintFrameBreadcrumbsEnabled()),
     observers: [layerThumbnails.observer],
@@ -211,10 +215,17 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
   const gallery = options.gallery && index && createGallery({
     opened: { ...options.gallery, index }, engine, settle: toolset.text.settle, onError: setError
   });
+  const smoothness = createSmoothnessLog({
+    switched: smoothnessSwitch, build: paintBuild?.revision ?? undefined, view: camera.camera, ready: engine.ready,
+    saving: () => engine.saveState() === 'saving', save: saveFile,
+    hand: () => (engine.isDrawing() ? 'stroke' : transform.active() || engine.transaction()?.kind === 'edit' ? 'drag' : undefined),
+    observe: () => weighDrawing({ state: engine.state(), camera: camera.current(), size: size(), tool: tools.tool(), brush: tools.brush(), mode: engine.mode() })
+  });
+  engine.events.on('frame', smoothness.frame);
   const commands = createSessionCommands({
     context: {
       ...editGate, ...toolset, ...documentFeatures, engine, ready: engine.ready, tool: tools.tool, tools, camera,
-      brushSettings, brushCheckpoints, fullscreen: guards.fullscreen, selection, transform, localUndo, recentColors, windows,
+      brushSettings, brushCheckpoints, fullscreen: guards.fullscreen, selection, transform, localUndo, recentColors, windows, smoothness,
       pictures, svg, textFiles, gallery,
       drawingConnection: {
         canSwitchWorker: () => !toolset.uploads.isBusy() && !engine.isCommandBusy(),
@@ -230,6 +241,7 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
     setError
   });
   const { operators, properties } = commands;
+  operators.observe(({ id, ms }) => smoothness.command(id, ms));
   const reload = createReloadGuard({
     engine, transform, localUndo, selection, operators, gallery,
     text: toolset.text, uploads: toolset.uploads, live: documentFeatures.live
@@ -351,6 +363,8 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
       developer,
       size,
       monitor,
+      /** Whether this device notes what was slow; see `createSmoothnessLog`. */
+      keepsSmoothness: smoothness.enabled,
       fullscreen: {
         shown: guards.fullscreen.shown,
         isActive: guards.fullscreen.isActive,

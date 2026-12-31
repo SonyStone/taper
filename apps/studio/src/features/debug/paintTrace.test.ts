@@ -41,7 +41,7 @@ it('keeps bounded ordered traffic, abbreviates payloads and retains GPU errors s
     id: 'tool.choose',
     params: { tool: 'eraser' },
     outcome: { status: 'committed', requestId: 'operation-1' },
-    source: 'debug'
+    source: 'debug', ms: 1
   });
   expect(trace.read().operators).toMatchObject([
     { id: 'tool.choose', source: 'debug', status: 'committed', params: { tool: 'eraser' } }

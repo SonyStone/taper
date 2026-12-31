@@ -19,7 +19,7 @@ export function createNotifications() {
   let entries: readonly Entry[] = [];
   const [published, publish] = createSignal<readonly Entry[]>([], { ownedWrite: true });
   const [past, setPast] = createSignal<readonly PastNotice[]>([], { ownedWrite: true });
-  const [drawing, setDrawing] = createSignal(false);
+  const [drawing, setDrawing] = createSignal(false, { ownedWrite: true });
   const [attended, setAttended] = createSignal(false);
   const visible = createPageVisibility();
   let lastKey = 0;
@@ -48,9 +48,9 @@ export function createNotifications() {
     flowing,
     /** The pen, or a finger, is on the drawing. */
     drawing,
-    setDrawing,
+    setDrawing: (on: boolean) => void setDrawing(on),
     /** Whether someone is at the cards, reading or about to press one. */
-    setAttended,
+    setAttended: (on: boolean) => void setAttended(on),
     /** Tells `notice`, until it runs out, is closed or another takes its place. */
     show: (notice: Notice) => put(notice, undefined),
     follow,
@@ -123,18 +123,28 @@ export function createNotifications() {
   }
 
   function put(notice: Notice, follower: Follower | undefined) {
-    if (notice.concludes && !unconcluded.has(notice.id)) {
+    if (notice.quiet && !unconcluded.has(notice.concludes ?? '')) {
       return;
     }
 
-    const replaced = entries.filter((entry) => entry.notice.id === notice.id || slotOf(entry.notice) === slotOf(notice));
+    const replaced = entries.filter(({ notice: other }) =>
+      other.id === notice.id || other.id === notice.concludes || (other.kind === 'hint' && notice.kind === 'hint'));
     const old = replaced.find((entry) => entry.notice.id === notice.id);
     if (
       old && follower && old.follower === follower &&
       old.notice.kind === notice.kind && old.notice.occasion === notice.occasion
     ) {
-      set(entries.map((entry) => (entry === old ? { ...entry, notice } : entry)));
-      if (old.notice.text !== notice.text || old.notice.title !== notice.title) {
+      const next: Entry = { ...old, notice, waits: notice.after ? old.waits : undefined };
+      if (old.waits && !next.waits) {
+        stopClock(old);
+      }
+
+      set(entries.map((entry) => (entry === old ? next : entry)));
+      if (old.waits) {
+        if (!next.waits) {
+          came(next);
+        }
+      } else if (old.notice.text !== notice.text || old.notice.title !== notice.title) {
         setPast((list) => list.map((item) => (item.key === old.key ? { ...item, ...wordsOf(notice) } : item)));
       }
 
@@ -148,11 +158,11 @@ export function createNotifications() {
     };
     replaced.forEach(stopClock);
     set([...entries.filter((other) => !replaced.includes(other)), entry]);
-    unconcluded.delete(notice.id);
+    unconcluded.delete(notice.concludes ?? notice.id);
     if (notice.after) {
       runClock(entry.key, notice.after, false, () => {
         set(entries.map((other) => (other.key === entry.key ? { ...other, waits: undefined } : other)));
-        came(entry);
+        came(entries.find(({ key }) => key === entry.key)!);
       });
     } else {
       came(entry);
@@ -180,7 +190,7 @@ export function createNotifications() {
     setPast((list) => [
       { key, id: notice.id, kind: notice.kind, tone: notice.tone, at: Date.now(), ...wordsOf(notice) },
       // One line for a thing: how a state ended in place of the state, and the same words not twice.
-      ...list.filter((item) => item.id !== notice.id || !(item.kind === 'state' || item.text === notice.text))
+      ...list.filter((item) => item.id !== notice.concludes && (item.id !== notice.id || item.text !== notice.text))
     ].slice(0, pastLimit));
   }
 
@@ -279,11 +289,6 @@ function createClock(ms: number, done: () => void) {
   };
 }
 
-/** Hints share a place: the latest is about what the user does now. */
-function slotOf({ kind, id }: Notice) {
-  return kind === 'hint' ? 'hint' : `id ${id}`;
-}
-
 function wordsOf({ title, text, icon }: Notice) {
   return { title, text, icon };
 }
@@ -291,7 +296,8 @@ function wordsOf({ title, text, icon }: Notice) {
 /** `before`, with the errors and decisions of `now`. */
 function urgentOnly(before: readonly NoticeEntry[], now: readonly NoticeEntry[]) {
   const urgent = now.filter(({ notice }) => isUrgent(notice));
-  const replaced = before.map((entry) => urgent.find(({ notice }) => slotOf(notice) === slotOf(entry.notice)) ?? entry);
+  const replaced = before.map((entry) =>
+    urgent.find(({ notice }) => notice.id === entry.notice.id || notice.concludes === entry.notice.id) ?? entry);
   return [...replaced, ...urgent.filter((entry) => !replaced.includes(entry))];
 }
 

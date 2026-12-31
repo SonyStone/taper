@@ -30,25 +30,25 @@ test.describe('the fill without a selection', () => {
     expect(await painted()).toBe(0);
     await dispatch('layer.toggleAlphaLock');
 
-    const refuses = async (label: string, message: string) => {
-      const notice = page.getByRole('toolbar', { name: label });
+    const refuses = async (message: string) => {
+      const notice = page.getByRole('status').filter({ hasText: message });
       const { revision } = await settled();
       await tap(at);
-      await expect(notice).toContainText(message);
+      await expect(notice).toBeVisible();
       expect((await settled()).revision).toBe(revision);
       expect(await painted()).toBe(0);
       await notice.getByRole('button', { name: 'Close' }).click();
       await expect(notice).toHaveCount(0);
     };
     await dispatch('layer.setVisibility', { visible: false });
-    await refuses('Hidden layer', 'is hidden, so it cannot be painted on');
+    await refuses('is hidden, so it cannot be painted on');
     await dispatch('layer.setVisibility', { visible: true });
     await dispatch('layer.addGroup');
-    await refuses('Folder selected', 'is a folder: select a layer in it to paint');
+    await refuses('is a folder: select a layer in it to paint');
     await dispatch('layer.delete');
     await dispatch('layer.select', { id: layer });
     await dispatch('layer.action', { type: 'add-adjustment', settings: newAdjustmentSettings('curves'), clipping: true });
-    await refuses('Adjustment selected', 'is an adjustment: paint on its mask');
+    await refuses('is an adjustment: paint on its mask');
   });
 
   test('stays inside a selection while there is one, and fills a mask with Hide', async ({ paint }) => {

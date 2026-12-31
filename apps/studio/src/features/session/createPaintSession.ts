@@ -26,6 +26,7 @@ import { vectorEdit } from '../shapes';
 import { createSvgFiles, placeLayersEdit, readPicturesEdit, type ReadPictures } from '../svg';
 import { createForeignText, createTextFiles } from '../text';
 import { createContentsPress } from '../smart-objects';
+import { createNotifications, type Notifications } from '../notifications';
 import { createPerformanceMonitor } from '../performance';
 import { createPictures, isPhotoshopFile } from '../pictures';
 import { createCanvasPointer, createPointerTrack } from '../pointers';
@@ -46,6 +47,8 @@ import { createSessionOverlays } from './createSessionOverlays';
 import { createSessionTools } from './createSessionTools';
 import { brushStudioControls, canvasControls, createBrushCheckpoints, documentControls, toolControls } from './sessionControls';
 import { createSessionWindows } from './createSessionWindows';
+import { watchPresses } from './watchPresses';
+import { tellSessionNotices } from './sessionNotices';
 
 /** Host configuration shared by all variants of the Paint session. */
 export type PaintSessionOptions = {
@@ -58,6 +61,8 @@ export type PaintSessionOptions = {
   storageName?: string;
   /** The drawings of this device, opened by the host; its current one opens. Without it there is one drawing. */
   gallery?: OpenedGallery;
+  /** Where the session tells the user something; the host's own store, or one that lives as long as the session. */
+  notifications?: Notifications;
   /** The primary standalone editor may expose its dev/test bridge. */
   debugBridge?: boolean;
 };
@@ -75,6 +80,7 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
   const { editor, setEditor, stage, setStage, canvas, setCanvas } = createHostRefs();
   const track = createPointerTrack();
   const { cursor } = track;
+  const notifications = options.notifications ?? createNotifications();
   const errors = createSessionErrors();
   const { report, restoreRenderer } = createAutoRestore(errors, () => editGate.edit({ type: 'recover' }));
   const size = createViewSize(stage);
@@ -291,6 +297,19 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
     });
   }
 
+  watchPresses(canvas, notifications.setDrawing);
+  const openGallery = () => (operators.canRun('studio.openGallery')
+    ? () => operators.dispatch('studio.openGallery', undefined, { source: 'session' }) : undefined);
+  tellSessionNotices(notifications, {
+    engine, errors, drawingFolder: documentFeatures.drawingFolder, hiddenLayer: toolset.hiddenLayer, selectionGuard,
+    freshTab: guards.freshTab,
+    dispatch: (id: string, params?: unknown) => operators.dispatch(id, params, { source: 'session' }),
+    restore: restoreRenderer,
+    restart: () => operators.dispatch('document.retryDrawing', undefined, { source: 'session' }),
+    takeOver: () => operators.dispatch('document.takeOverDrawing', undefined, { source: 'session' }),
+    get openGallery() { return openGallery(); }
+  }, operators.observe);
+
   createContentsPress({
     canvas,
     refused() {
@@ -376,6 +395,8 @@ export function createPaintSession(options: PaintSessionOptions = {}) {
       canvas,
       /** What went wrong and still matters. A GPU loss reported to it restarts the renderer. */
       errors: { ...errors, report },
+      /** What the user is told, of the session and of its host; see `NotificationLayer`. */
+      notifications,
       developer,
       size,
       monitor,

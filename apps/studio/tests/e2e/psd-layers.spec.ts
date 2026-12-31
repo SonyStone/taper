@@ -90,7 +90,7 @@ test('a drawing that cannot be saved as a PSD says why, and is saved once it can
   await page.getByRole('menuitem', { name: 'Export layers' }).click();
   const notice = page.getByText('There is nothing to export yet.');
   await expect(notice).toBeVisible();
-  await page.getByRole('button', { name: 'Dismiss' }).click();
+  await page.getByRole('alert').getByRole('button', { name: 'Close' }).click();
   await expect(notice).toHaveCount(0);
 
   await page.mouse.move(500, 300);

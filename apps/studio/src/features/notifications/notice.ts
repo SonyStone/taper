@@ -29,13 +29,12 @@ export type Notice = {
   closable?: boolean;
   /** It was closed, ran out or gave way to another hint. What it was derived from can go with it. */
   onDismiss?: () => void;
-  /**
-   * The command it is about. The end of a state is told on the card that showed the state, also by an error with an
-   * `id` of its own, if both are about one command.
-   */
+  /** The `id` of the state whose end this tells: it takes the place of that, on the same card. */
+  concludes?: string;
+  /** Left out if the state it concludes never showed, as when that was over at once. */
+  quiet?: true;
+  /** The command it is about: the failure of one is told on the card that showed it at work. */
   about?: string;
-  /** Says how the state of the same `id` ended. Left out if that state never showed, as when it was over at once. */
-  concludes?: true;
   /** A state shows once it has held for this many milliseconds; one that is over sooner would only flicker. */
   after?: number;
   /** For a source that is followed: another value tells the notice anew, also after it was closed. */
@@ -72,6 +71,11 @@ export type NoticeFamily<Context, Outcome = CommandOutcome> = {
 
 /** What of an ended command the families read. */
 export type CommandOutcome = { id: string; outcome: { status: string } };
+
+/** `message`, such as one of the browser, with its full stop, for another sentence to follow. */
+export function sentence(message: string) {
+  return /[.!?…]$/.test(message) ? message : `${message}.`;
+}
 
 /** Whether `notice` goes by itself. */
 export function runsOut({ kind }: Pick<Notice, 'kind'>) {

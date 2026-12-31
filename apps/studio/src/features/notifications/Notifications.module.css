@@ -1,0 +1,278 @@
+/* Fills the editor and lets every press through that is not on a card. */
+.layer {
+  position: absolute;
+  inset: 0;
+  /* Over the panels, popups and floating windows; the Menu is in the browser's top layer. */
+  z-index: 1001;
+  overflow: hidden;
+  pointer-events: none;
+  font-size: 13px;
+}
+
+/* What a question is in front of. */
+.ground {
+  position: absolute;
+  inset: 0;
+  z-index: 102;
+  background: var(--lego-dialog-ground, rgb(0 0 0 / 35%));
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.card {
+  composes: surface from '../../shared/ui/FloatingSurface.module.css';
+  --tone: var(--bar-active-ink, #175c85);
+  position: absolute;
+  top: 0;
+  left: 0;
+  /* The same width for all in the stack, so that the edges behind the latest one line up. */
+  width: min(400px, 100% - 24px);
+  overflow: hidden;
+  pointer-events: auto;
+  touch-action: manipulation;
+  transform-origin: 50% 100%;
+  transform: translate(calc(var(--x) + var(--align)), calc(var(--y) + var(--lift))) scale(var(--scale));
+
+  &[data-up] {
+    transform-origin: 50% 0;
+  }
+
+  &[data-tone='good'] {
+    --tone: var(--lego-done-ink, #1f7a38);
+  }
+
+  &[data-tone='care'] {
+    --tone: var(--lego-care, #8a5a00);
+  }
+
+  &[data-tone='bad'] {
+    --tone: var(--lego-danger, #c93636);
+  }
+
+  /* As wide as it needs: it lies there for long. */
+  &[data-kind='state'] {
+    width: max-content;
+    max-width: min(400px, 100% - 24px);
+  }
+
+  &[data-kind='decision'] {
+    width: min(440px, 100% - 32px);
+  }
+
+  &[data-hidden],
+  &[data-leaving] {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  &[data-behind] {
+    cursor: pointer;
+
+    > * {
+      opacity: 0;
+    }
+  }
+
+  &:focus-visible {
+    outline: none;
+  }
+}
+
+/* A thin wash of its color tells the kinds apart before they are read. */
+.content {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  min-height: 52px;
+  padding: 6px;
+  background: color-mix(in srgb, var(--tone) 9%, transparent);
+  line-height: 1.4;
+
+  [data-tone='plain'] > & {
+    background: none;
+  }
+
+  [data-kind='decision'] > & {
+    padding: 14px;
+  }
+
+  button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    flex: none;
+    min-width: 40px;
+    height: 40px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: var(--lego-r-bar-button, 8px);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+
+    &:has(> svg:only-child) {
+      padding: 0;
+    }
+
+    &:disabled {
+      opacity: 0.4;
+      cursor: default;
+    }
+
+    &:focus-visible {
+      outline: 2px solid currentColor;
+      outline-offset: -3px;
+    }
+
+    &:hover:not(:disabled, [data-pointer='touch'] *, [data-hover-stale] *) {
+      background: var(--bar-hover, rgb(0 0 0 / 6%));
+    }
+  }
+}
+
+.icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 40px;
+  color: var(--tone);
+}
+
+/* The buttons go beside the words where there is room, else under them. */
+.main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.words {
+  flex: 1 1 150px;
+  min-width: 0;
+  padding: 11px 0;
+  overflow-wrap: anywhere;
+
+  [data-kind='state'] & {
+    flex: 1 1 auto;
+  }
+
+  strong {
+    display: block;
+    font-weight: 650;
+
+    [data-kind='decision'] & {
+      font-size: 15px;
+    }
+  }
+
+  p {
+    margin: 0;
+  }
+
+  strong + p {
+    margin-top: 2px;
+    color: var(--muted);
+
+    [data-kind='decision'] & {
+      margin-top: 6px;
+    }
+  }
+}
+
+.progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+
+  progress {
+    width: 96px;
+    accent-color: var(--bar-primary, #2779b5);
+  }
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-left: auto;
+
+  [data-kind='decision'] & {
+    justify-content: flex-end;
+    width: 100%;
+    margin-top: 6px;
+  }
+
+  > button {
+    background: var(--bar-hover, rgb(0 0 0 / 6%));
+
+    &[aria-pressed='true'] {
+      background: var(--bar-active, #dcebf7);
+      color: var(--bar-active-ink, #175c85);
+    }
+
+    &[data-primary],
+    &[data-primary]:hover {
+      background: var(--bar-primary, #2779b5) !important;
+      color: var(--bar-primary-ink, #fff);
+    }
+  }
+}
+
+.ends {
+  display: flex;
+  flex: none;
+
+  &:empty {
+    display: none;
+  }
+
+  > button {
+    color: var(--muted);
+  }
+
+  > .count {
+    min-width: 44px;
+    padding: 0 6px;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.left {
+  display: none;
+}
+
+/* Stands where the cards come up while the layout is edited. */
+.handle {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 101;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 52px;
+  padding: 0 12px;
+  border: 1.5px dashed var(--bar-primary, #2779b5);
+  border-radius: var(--lego-r-plate, 10px);
+  background: var(--bar-bg, #f8f8f8);
+  color: var(--bar-ink, #24262c);
+  font: inherit;
+  font-weight: 600;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: grab;
+
+  &[data-dragging] {
+    cursor: grabbing;
+  }
+}

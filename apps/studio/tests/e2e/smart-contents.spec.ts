@@ -21,7 +21,7 @@ test('contents are painted on in their place, and every copy of the object then 
 
   // The first press says why it does not paint, the second opens the contents.
   await page.mouse.dblclick(right.x, right.y);
-  const bar = page.getByRole('toolbar', { name: 'Contents of the smart object' });
+  const bar = page.getByRole('status').filter({ hasText: 'Contents of “' });
   await expect(bar).toBeVisible();
   await paint.waitSettled();
   expect(await state(paint)).toMatchObject({ contents: { name: 'Sky', width: 600, height: 400, inPlace: true, depth: 1 }, canUndo: false });
@@ -173,7 +173,7 @@ test('a stroke made while contents are being opened lands in neither drawing', a
   await page.mouse.down();
   await page.mouse.move(640, 380, { steps: 3 });
   await page.mouse.up();
-  await expect(page.getByRole('toolbar', { name: 'Contents of the smart object' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Contents of “' })).toBeVisible();
   await paint.waitSettled();
   expect((await state(paint)).canUndo).toBe(false);
   await dispatch(paint, 'smartObject.closeContents');
@@ -280,7 +280,7 @@ async function colorAt({ page }: PaintPage, { x, y }: Spot) {
 async function shown({ page }: PaintPage) {
   await page.mouse.move(600, 100);
   const canvas = page.locator('main canvas').first();
-  const { data, width, height } = PNG.sync.read(await canvas.screenshot());
+  const { data, width, height } = PNG.sync.read(await canvas.screenshot({ style: '[data-notice] { visibility: hidden; }' }));
   const colors: number[][] = [];
   for (let y = 150; y < height - 200; y += 40) {
     for (let x = 250; x < width - 300; x += 40) {

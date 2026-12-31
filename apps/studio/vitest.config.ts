@@ -9,7 +9,10 @@ import { defineConfig } from 'vitest/config';
  */
 export default defineConfig({
   plugins: [solid(), typegpu()],
-  resolve: { conditions: ['development', 'browser'] },
+  resolve: {
+    conditions: ['development', 'browser'],
+    alias: { 'virtual:pwa-register': fileURLToPath(new URL('./tests/unit/pwaRegister.ts', import.meta.url)) }
+  },
   test: {
     environment: 'node',
     // Finds a hang. A busy machine takes many times longer over a test than an idle one, so it says nothing of speed.

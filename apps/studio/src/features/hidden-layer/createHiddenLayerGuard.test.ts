@@ -1,14 +1,9 @@
 // @vitest-environment jsdom
 import { createRoot, createSignal, flush } from 'solid-js';
-import { afterEach, expect, it, vi } from 'vitest';
-import { createHiddenLayerGuard, noticeMs, paintTarget } from './createHiddenLayerGuard';
+import { expect, it } from 'vitest';
+import { createHiddenLayerGuard, paintTarget } from './createHiddenLayerGuard';
 
-afterEach(() => {
-  vi.useRealTimers();
-});
-
-it('refuses pen strokes on a hidden layer with a notice that ends when the layer shows or after a while', () => {
-  vi.useFakeTimers();
+it('refuses pen strokes on a hidden layer with a notice that ends when the layer shows or it is dismissed', () => {
   const [layer, setLayer] = createSignal({ id: 'a', name: 'Sketch', visible: true });
   const [tool, setTool] = createSignal('brush');
   const { guard, dispose } = createRoot((dispose) => ({
@@ -27,17 +22,25 @@ it('refuses pen strokes on a hidden layer with a notice that ends when the layer
   expect(guard.notice()).toBeUndefined();
   guard.canvasAction.run();
   flush();
-  expect(guard.notice()).toEqual({ id: 'a', name: 'Sketch' });
+  expect(guard.notice()).toEqual({ id: 'a', name: 'Sketch', contact: 1 });
+  // Each contact is told anew.
+  guard.canvasAction.run();
+  flush();
+  expect(guard.notice()).toMatchObject({ contact: 2 });
 
   // Showing the layer ends the notice at once.
   setLayer({ id: 'a', name: 'Sketch', visible: true });
   flush();
   expect(guard.notice()).toBeUndefined();
 
+  // Hidden again, it is not told of until it is painted on.
   setLayer({ id: 'a', name: 'Sketch', visible: false });
+  flush();
+  expect(guard.notice()).toBeUndefined();
   guard.canvasAction.run();
   flush();
-  vi.advanceTimersByTime(noticeMs);
+  expect(guard.notice()).toBeDefined();
+  guard.dismiss();
   flush();
   expect(guard.notice()).toBeUndefined();
 
@@ -63,14 +66,14 @@ it('refuses strokes on a folder and on a layer in a hidden folder, naming the fo
   expect(guard.canvasAction.enabled(pen)).toBe(true);
   guard.canvasAction.run();
   flush();
-  expect(guard.notice()).toEqual({ id: 'a', name: 'Lines', hiddenFolder: { id: 'f', name: 'Sketches' } });
+  expect(guard.notice()).toEqual({ contact: 1, id: 'a', name: 'Lines', hiddenFolder: { id: 'f', name: 'Sketches' } });
 
   setState({ nodes: [layer, folder], activeId: 'f' });
   flush();
   expect(guard.notice()).toBeUndefined();
   guard.canvasAction.run();
   flush();
-  expect(guard.notice()).toEqual({ id: 'f', name: 'Sketches', folder: true });
+  expect(guard.notice()).toEqual({ contact: expect.any(Number), id: 'f', name: 'Sketches', folder: true });
   dispose();
 });
 

@@ -1,20 +1,18 @@
 import type { PaintCommand } from '@taperpaint/core/protocol';
 import type { SelectionSummary } from '@taperpaint/core/selectionMask';
-import { makeTimer } from '@solid-primitives/timer';
-import { createMemo, createSignal, onCleanup } from 'solid-js';
+import { createEffect, createMemo, createSignal } from 'solid-js';
 
 /**
  * Watches brush and eraser strokes sent to the engine while a bounded selection is active. When a stroke finishes
- * completely outside the selection bounds (so nothing visibly painted on the canvas), `notice` becomes true so the UI
- * can explain why nothing appeared and offer a one-tap Deselect button. Automatically clears when the user deselects,
- * paints inside the selection, or after {@link outsideSelectionNoticeMs}. Must be created within a Solid owner.
+ * completely outside the selection bounds (so nothing visibly painted on the canvas), `missed` counts it so the UI
+ * can explain why nothing appeared and offer a one-tap Deselect button. Automatically clears when the user deselects or
+ * paints inside the selection. Must be created within a Solid owner.
  */
 export function createSelectionGuard(options: {
   /** Current selection summary reported by the engine. */
   summary: () => SelectionSummary;
 }) {
-  const [flagged, setFlagged] = createSignal(false);
-  let clearTimer: (() => void) | undefined;
+  const [strokes, setStrokes] = createSignal<number>();
   let stroke:
     | {
         bounds: NonNullable<SelectionSummary['bounds']>;
@@ -23,9 +21,15 @@ export function createSelectionGuard(options: {
       }
     | undefined;
 
-  onCleanup(() => clearTimer?.());
-
-  const notice = createMemo(() => flagged() && options.summary().selected && !options.summary().inverted);
+  const limits = createMemo(() => options.summary().selected && !options.summary().inverted);
+  // A later selection has not been missed yet.
+  createEffect(limits, (on) => {
+    if (!on) {
+      setStrokes(undefined);
+    }
+  });
+  /** Strokes that missed in a row, while the last of them still needs explaining. */
+  const missed = createMemo(() => (limits() ? strokes() : undefined));
 
   /** Inspects a stroke command (`begin`, `samples`, `end`, `cancel`) to see whether it touched the active selection. */
   function observe(command: PaintCommand) {
@@ -67,24 +71,18 @@ export function createSelectionGuard(options: {
       const finished = stroke;
       stroke = undefined;
       if (finished && !finished.touched && options.summary().selected && !options.summary().inverted) {
-        clearTimer?.();
-        setFlagged(true);
-        clearTimer = makeTimer(() => setFlagged(false), outsideSelectionNoticeMs, setTimeout);
+        setStrokes((count) => (count ?? 0) + 1);
       }
     }
   }
 
-  /** Hides the notice immediately. */
+  /** Nothing needs explaining any more. */
   function dismiss() {
-    clearTimer?.();
-    setFlagged(false);
+    setStrokes(undefined);
   }
 
-  return { notice, observe, dismiss };
+  return { missed, observe, dismiss };
 }
-
-/** How long the outside-selection notice stays visible after a missed stroke, in milliseconds. */
-export const outsideSelectionNoticeMs = 6000;
 
 function touches(
   samples: readonly { x: number; y: number }[],

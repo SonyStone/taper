@@ -188,12 +188,11 @@ export type LegoUiEvent =
 
 /**
  * Whether a panel lies over the drawing that a press on the drawing puts away: a popup, a swatch's panel, the pen menu or
- * the brush library. A library kept beside the drawing stays, and a note only tells something.
+ * the brush library. A library kept beside the drawing stays.
  */
 export function coversDrawing(state: LegoUi) {
-  const popup = state.popup && state.popup.popup.kind !== 'note';
   const library = state.brushPanel?.page === 'library' && !state.brushPanel.kept;
-  return state.layout === 'live' && (!!popup || library || state.openPanel !== undefined || state.penMenu !== undefined);
+  return state.layout === 'live' && (!!state.popup || library || state.openPanel !== undefined || state.penMenu !== undefined);
 }
 
 /** The UI as the studio opens: live, nothing open. */

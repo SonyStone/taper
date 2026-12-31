@@ -47,6 +47,7 @@
   --lego-chip-hover: rgb(255 255 255 / 0.22);
   --lego-danger: #f06464;
   --lego-done-ink: #7fd18b;
+  --lego-care: #eab955;
   --lego-brush-card: #2a2b30;
   /* Embedded color disc reads these; always opaque and neutral so canvas colors never bias color picking. */
   --zen-surface: var(--lego-well);

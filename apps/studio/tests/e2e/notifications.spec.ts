@@ -1,0 +1,149 @@
+// Covers: notifications, storage-lock, smoothness
+import type { Locator, Page } from '@playwright/test';
+import { expect, test, type PaintPage } from './support/fixtures';
+
+const cards = (page: Page) => page.locator('[data-notice]:not([data-leaving])');
+
+test('errors stack without hiding one another, open by their count or a mouse, and not by a pen passing over', async ({ paint }) => {
+  const { page } = paint;
+  await paint.goto();
+  await fail(paint);
+  await expect(cards(page)).toHaveCount(2);
+  const front = cards(page).last();
+  await settled(page);
+  const closed = await heights(page);
+  expect(closed).toBeLessThan(110);
+  const { x, y } = await middle(front);
+
+  const client = await page.context().newCDPSession(page);
+  await client.send('Input.dispatchMouseEvent', { type: 'mouseMoved', pointerType: 'pen', x, y });
+  await settled(page);
+  expect(await heights(page)).toBe(closed);
+
+  await page.mouse.move(x, y + 1);
+  await expect.poll(() => heights(page)).toBeGreaterThan(closed + 40);
+  await page.mouse.move(x, y + 500);
+  await expect.poll(() => heights(page)).toBe(closed);
+
+  await page.getByRole('button', { name: 'Show all 2 notifications' }).click();
+  await page.mouse.move(x, y + 500);
+  await settled(page);
+  expect(await heights(page)).toBeGreaterThan(closed + 40);
+  await page.mouse.click(x, y + 500);
+  await expect.poll(() => heights(page)).toBe(closed);
+
+  // Each is closed by itself.
+  await page.getByRole('button', { name: 'Show all 2 notifications' }).click();
+  const empty = page.getByRole('alert').filter({ hasText: 'The active layer is empty.' });
+  await empty.getByRole('button', { name: 'Close' }).click();
+  await expect(empty).toHaveCount(0);
+  await expect(cards(page)).toHaveCount(1);
+});
+
+test('an error goes by itself once what failed works', async ({ paint }) => {
+  const { page } = paint;
+  await paint.goto();
+  paint.expectErrors([{ message: 'The active layer is empty.' }]);
+  await dispatch(page, 'transform.toggle');
+  const alert = page.getByRole('alert').filter({ hasText: 'The active layer is empty.' });
+  await expect(alert).toBeVisible();
+  await stroke(page);
+  await paint.waitSettled();
+  await expect(alert).toBeVisible();
+  await dispatch(page, 'transform.toggle');
+  await expect(alert).toHaveCount(0);
+});
+
+test('nothing comes, goes or moves while the pen draws', async ({ paint }) => {
+  const { page } = paint;
+  await paint.goto();
+  await page.mouse.move(500, 500);
+  await page.mouse.down();
+  await page.mouse.move(600, 520, { steps: 4 });
+  await dispatch(page, 'smoothness.mark');
+  await page.mouse.move(700, 540, { steps: 4 });
+  await expect(cards(page)).toHaveCount(0);
+  await page.mouse.up();
+  await expect(cards(page).filter({ hasText: 'Noted in the smoothness log' })).toBeVisible();
+
+  await page.mouse.move(500, 600);
+  await page.mouse.down();
+  await page.mouse.move(600, 620, { steps: 4 });
+  const running = () => page.evaluate(() => document.getAnimations().filter((animation) =>
+    animation.playState === 'running' && (animation as CSSAnimation).effect instanceof KeyframeEffect &&
+    (animation.effect as KeyframeEffect).target?.closest('[data-notice]')).length);
+  expect(await running()).toBe(0);
+  await page.mouse.up();
+});
+
+test('a question stands in the middle, has the focus and keeps the keyboard until it is answered', async ({ paint }) => {
+  const { page } = paint;
+  await paint.goto();
+  await stroke(page);
+  await paint.waitSettled();
+  const other = await page.context().newPage();
+  await other.goto('/');
+  const question = other.getByRole('alertdialog', { name: 'This drawing is open in another tab' });
+  await expect(question).toBeVisible();
+  const here = question.getByRole('button', { name: 'Draw here' });
+  await expect(here).toBeFocused();
+  await settled(other);
+  const box = (await question.boundingBox())!;
+  const view = other.viewportSize()!;
+  expect(Math.abs(box.x + box.width / 2 - view.width / 2)).toBeLessThan(1);
+  expect(Math.abs(box.y + box.height / 2 - view.height / 2)).toBeLessThan(1);
+
+  await other.keyboard.press('Tab');
+  await expect(question.getByRole('button', { name: 'Gallery' })).toBeFocused();
+  await other.keyboard.press('Tab');
+  await expect(here).toBeFocused();
+  await other.keyboard.press('Escape');
+  await expect(question).toBeVisible();
+  // Nothing behind it can be pressed.
+  const reached = await other.evaluate(() => document.elementFromPoint(20, 20)?.closest('button') ?? null);
+  expect(reached).toBeNull();
+
+  await other.keyboard.press('Enter');
+  await expect(question).toHaveCount(0);
+  await expect(page.getByRole('alertdialog', { name: 'This drawing was opened in another tab' })).toBeVisible();
+});
+
+/** Two failures of different causes. */
+async function fail(paint: PaintPage) {
+  const { page } = paint;
+  await dispatch(page, 'transform.toggle');
+  const broken = await page.evaluate(() => window.__paintDebug!.dispatch('file.import', { file: new File(['no drawing'], 'Broken.paint') }));
+  paint.expectErrors([{ message: 'The active layer is empty.' }, { message: 'reason' in broken ? broken.reason : '' }]);
+}
+
+function dispatch(page: Page, id: string, params?: unknown) {
+  return page.evaluate(([id, params]) => window.__paintDebug!.dispatch(id as string, params), [id, params] as const);
+}
+
+async function stroke(page: Page) {
+  await page.mouse.move(420, 360);
+  await page.mouse.down();
+  await page.mouse.move(700, 420, { steps: 6 });
+  await page.mouse.up();
+}
+
+/** From the top of the first card to the bottom of the last, in CSS pixels. */
+function heights(page: Page) {
+  return cards(page).evaluateAll((elements) => {
+    const boxes = elements.map((element) => element.getBoundingClientRect());
+    return Math.round(Math.max(...boxes.map(({ bottom }) => bottom)) - Math.min(...boxes.map(({ top }) => top)));
+  });
+}
+
+async function middle(card: Locator) {
+  const { x, y, width, height } = (await card.boundingBox())!;
+  return { x: x + width / 2, y: y + height / 2 };
+}
+
+/** Waits until the cards lie where they are going to. */
+function settled(page: Page) {
+  return page.evaluate(async () => {
+    const all = [...document.querySelectorAll('[data-notice]')].flatMap((card) => card.getAnimations());
+    await Promise.all(all.map(({ finished }) => finished.catch(() => {})));
+  });
+}

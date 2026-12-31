@@ -76,6 +76,11 @@ export function commandSource(id: string, params?: unknown) {
   return `${id}${file instanceof File ? ` ${file.name}` : ''}`;
 }
 
+/** The command of a `source` made by {@link commandSource}. */
+export function commandOf(source: string) {
+  return source.split(' ')[0]!;
+}
+
 /** Whether `error` keeps the drawing from going on until something is done about it. */
 export function stopsDrawing(error: PaintError) {
   return isRestorable(error) || isRestartable(error) || (error.kind === 'engine' && error.code === 'unsupported');

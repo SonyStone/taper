@@ -231,6 +231,10 @@ const paths = {
   /* A text field holding a T, a caret standing out of it: a name to type. */
   rename: 'M13 7H3v10h10M19 7h2v10h-2M6 10h5M8.5 10v4.5M16 4.5v15M14.5 4.5h3M14.5 19.5h3',
   /* A clock turned back: the colors used before. */
+  penLost: 'M4 20l1-4L16 5a2 2 0 0 1 3 3L8 19ZM3 4l18 17',
+  info: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 11v5.5M12 7.5v.01',
+  warning: 'M12 3.5 22 20.5H2ZM12 10v5M12 17.8v.01',
+  bell: 'M6 16.5V11a6 6 0 0 1 12 0v5.5l2 2H4ZM10 21h4',
   recent: 'M4 12a8 8 0 1 0 2.3-5.7M4 4v4h4M12 8v4.5l3 2',
   /* A screen laid out as a workspace: a bar along the top, a tool column at the left and a panel at the right. */
   workspace: 'M3 4h18v16H3ZM3 8h18M7 8v12M16 8v12'

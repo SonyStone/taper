@@ -1,11 +1,10 @@
-import { makeTimer } from '@solid-primitives/timer';
-import { createMemo, createSignal, onCleanup } from 'solid-js';
+import { createEffect, createMemo, createSignal } from 'solid-js';
 
 /**
  * Refuses contacts of the tools that put down color while the active layer cannot take paint, which the drawing engine would ignore
  * without a word, and says why instead: the layer is hidden, a folder it is in is hidden, the layer holds shapes, or the
- * active node is a folder or an adjustment, which have no pixels of their own. `notice` names the layer, and the hidden folder, until that changes, the
- * notice is dismissed, or {@link noticeMs} pass. Pen and mouse contacts only; touch keeps navigating and Alt/Option
+ * active node is a folder or an adjustment, which have no pixels of their own. `notice` names the layer, and the hidden folder, until that changes or the
+ * notice is dismissed. Pen and mouse contacts only; touch keeps navigating and Alt/Option
  * is left to color picking. Must be created within a Solid owner.
  */
 export function createHiddenLayerGuard(options: {
@@ -14,17 +13,25 @@ export function createHiddenLayerGuard(options: {
   /** The active node, if any, as {@link paintTarget} reads it from the engine state. */
   layer: () => PaintTarget | undefined;
 }) {
-  const [refused, setRefused] = createSignal<string>();
-  let clearTimer: (() => void) | undefined;
-  onCleanup(() => clearTimer?.());
+  const [refused, setRefused] = createSignal<{ id: string; contact: number }>();
+  const refusing = createMemo(() => refuses(options.layer()));
+  // A layer that could be painted on in between is not still refused once it is hidden again.
+  createEffect(refusing, (on) => {
+    if (!on) {
+      setRefused(undefined);
+    }
+  });
   /** The layer or folder a contact was refused on, while it is still active and still cannot take paint. */
   const notice = createMemo(() => {
     const layer = options.layer();
-    if (!layer || !refuses(layer) || layer.id !== refused()) {
+    const at = refused();
+    if (!layer || !refuses(layer) || !at || layer.id !== at.id) {
       return undefined;
     }
 
     return {
+      /** Another number for each refused contact. */
+      contact: at.contact,
       id: layer.id,
       name: layer.name,
       ...(layer.folder ? { folder: true } : {}),
@@ -40,23 +47,18 @@ export function createHiddenLayerGuard(options: {
     notice,
     /** Hides the notice. */
     dismiss() {
-      clearTimer?.();
       setRefused(undefined);
     },
     canvasAction: {
       enabled: (event: Pick<PointerEvent, 'altKey' | 'pointerType'>) =>
         options.paints() && !event.altKey && event.pointerType !== 'touch' && refuses(options.layer()),
       run() {
-        clearTimer?.();
-        setRefused(options.layer()?.id);
-        clearTimer = makeTimer(() => setRefused(undefined), noticeMs, setTimeout);
+        const id = options.layer()?.id;
+        setRefused((before) => id === undefined ? undefined : { id, contact: (before?.contact ?? 0) + 1 });
       }
     }
   };
 }
-
-/** How long the notice stays after the last refused contact, in milliseconds. */
-export const noticeMs = 5000;
 
 /** What a stroke would paint on, and what stops it; see {@link paintTarget}. */
 export type PaintTarget = {

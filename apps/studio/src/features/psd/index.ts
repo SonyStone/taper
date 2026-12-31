@@ -1,1 +1,1 @@
-export { PsdOpenedNotice } from './PsdOpenedNotice';
+export { psdNotices } from './psdNotices';

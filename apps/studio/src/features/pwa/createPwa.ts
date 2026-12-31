@@ -102,7 +102,7 @@ export function createPwa(register: typeof registerSW, page: Parameters<typeof c
      */
     homeScreenHint: isIosBrowserTab(),
     installing,
-    /** Whether Taper has just updated itself, until the page is touched. */
+    /** Whether Taper has just updated itself. */
     updated: update.updated,
     /** Offline readiness and update status for the drawing menu. */
     status,

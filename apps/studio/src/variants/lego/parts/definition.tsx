@@ -21,7 +21,7 @@ export type PartProperty =
 export type PartMode = 'live' | 'edit' | 'preview';
 
 /** Transient board UI; part popups resolve from the same definition as their tile. */
-export type Popup = { kind: 'part'; partKind: string } | { kind: 'looks'; id: string } | { kind: 'note'; text: string };
+export type Popup = { kind: 'part'; partKind: string } | { kind: 'looks'; id: string };
 
 /** Host presentation and guarded callbacks, supplied to a binding under its frame owner. */
 export type PartBinding = {

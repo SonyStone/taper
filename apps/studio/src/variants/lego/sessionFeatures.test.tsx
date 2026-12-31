@@ -101,13 +101,13 @@ it('gets palm rejection, pen hover, the move to a new tab and the storage lock f
   expect(reached).toEqual(['touch']);
 
   // The pen touches down after hovering, then twice more without hover: Chrome lost it in this tab.
-  expect(document.querySelector('[aria-label="Pen hover lost"]')).toBeNull();
+  expect(document.querySelector('[data-notice="pen-hover"]')).toBeNull();
   for (let contact = 0; contact < 3; contact++) {
     pointer('pointerdown', 'pen', 500);
     pointer('pointerup', 'pen', 500);
   }
 
-  expect(document.querySelector('[aria-label="Pen hover lost"]')?.textContent).toContain('Fix pen');
+  expect(document.querySelector('[data-notice="pen-hover"]')?.textContent).toContain('Fix pen');
 
   reply(transport, { type: 'storage-lock', state: 'lost' });
   expect(document.body.textContent).toContain('This drawing was opened in another tab');

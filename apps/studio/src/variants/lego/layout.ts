@@ -1,3 +1,4 @@
+import { cardWidth, handleHeight, placeAt, type NoticePlace } from '../../features/notifications';
 import {
   cellGap,
   clamp,
@@ -492,6 +493,40 @@ export function boundsOf(rects: Rect[]): Rect {
     height: Math.max(...rects.map((r) => r.top + r.height)) - top
   };
 }
+
+/**
+ * Where notifications come up while the user has not chosen a place: in the upper right corner of the drawing, under
+ * the panels there. The bars of the tools lie in the middle at the bottom and, for selections, at the top; where the
+ * drawing is too narrow to pass beside that one, they come up under it.
+ */
+export function defaultNoticePlace(pitch: number, board: Board, view: View, stretch: StretchResolver): NoticePlace {
+  const area = safeArea(pitch, board, view, stretch);
+  const width = cardWidth(view);
+  const left = Math.max(0, area.left + area.width - width - cornerGap);
+  const beside = left >= area.left + area.width / 2 + selectionBar.width / 2;
+  const highest = beside ? topRow : selectionBar.bottom;
+  const plates = boardTiles(board, pitch, view, stretch).flatMap(({ frame }) => frame.regions);
+  let top = highest;
+
+  for (;;) {
+    const plate = plates.find((other) => conflict(other, { left, top, width, height: handleHeight }));
+    if (!plate) {
+      return placeAt({ left, top }, view);
+    }
+
+    top = plate.top + plate.height + cellGap + 1;
+    if (top + handleHeight > view.height / 2) {
+      // No room between the panels, as on a phone: over them.
+      return placeAt({ left, top: highest }, view);
+    }
+  }
+}
+
+/** Height at the top edge for the bar of the layout editor and the row of panels. */
+const topRow = 74;
+const cornerGap = 12;
+/** The room that the bar of selections takes in the middle, with its row of settings. */
+const selectionBar = { width: 520, bottom: 182 };
 
 /** Remaining continuous space for host popups and notices. Never feeds back into board placement. */
 export function safeArea(pitch: number, board: Board, view: View, stretch: StretchResolver) {

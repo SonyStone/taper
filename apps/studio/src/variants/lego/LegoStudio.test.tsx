@@ -256,8 +256,8 @@ it.each([
   expect(button('Edit')).toBeUndefined();
   enterEdit();
   expect(button('Done')).toBeDefined();
-  click('Dismiss');
-  expect(document.querySelector('[role="alert"]')).toBeNull();
+  closeNotice();
+  expect(document.querySelector('[role="alert"]:not([data-leaving])')).toBeNull();
   click('Done');
   expect(document.querySelector('[aria-label="Edit layout"]')).toBeNull();
   expect(localStorage.getItem(key)).toBe(raw);
@@ -297,7 +297,7 @@ it.each([
   mount();
 
   if (saving === 'read-only') {
-    click('Dismiss');
+    closeNotice();
   } else {
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new DOMException('full', 'QuotaExceededError');
@@ -314,7 +314,9 @@ it.each([
   const failure = wiring.session!.host.errors.latest();
   const action = kind === 'canvas' ? 'Restore renderer' : 'Restart engine';
   const title = kind === 'canvas' ? 'Canvas paused' : 'Drawing engine stopped';
-  expect(document.querySelector('[role="alert"]')?.textContent).toContain(title);
+  // Without the engine nothing goes on until something is done, so that is asked in the middle of the screen.
+  const role = kind === 'canvas' ? 'alert' : 'alertdialog';
+  expect(document.querySelector(`[role="${role}"][aria-label="${title}"]`)).not.toBeNull();
   expect(button(action)).toBeDefined();
   wiring.services!.operators.dispatch('studio.openOptions');
   flush();
@@ -323,8 +325,9 @@ it.each([
   click('Reset workspace');
   // Both stand: neither error hides the other or its way out.
   expect(wiring.session!.host.errors.list().map(({ error }) => error)).toEqual([failure, expect.objectContaining({ kind: 'lego', code: 'storage' })]);
-  const alerts = [...document.querySelectorAll('[role="alert"]')].map((alert) => alert.textContent);
-  expect(alerts).toEqual([expect.stringContaining(title), expect.stringContaining("Board changes can't be saved")]);
+  const alerts = [...document.querySelectorAll('[role^="alert"]:not([data-leaving])')].map((alert) => alert.textContent);
+  expect(alerts).toHaveLength(2);
+  expect(alerts).toEqual(expect.arrayContaining([expect.stringContaining(title), expect.stringContaining("Board changes can't be saved")]));
   expect(button(action)).toBeDefined();
 });
 
@@ -2144,6 +2147,12 @@ function click(text: string) {
   const element = button(text);
   expect(element).toBeDefined();
   element!.click();
+  flush();
+}
+
+/** Closes the notification that shows. */
+function closeNotice() {
+  document.querySelector<HTMLButtonElement>('[data-notice] [aria-label="Close"]')!.click();
   flush();
 }
 

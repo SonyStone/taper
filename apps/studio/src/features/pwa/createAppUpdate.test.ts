@@ -111,18 +111,12 @@ it('does not take the first version ever installed for an update', async () => {
   expect(worker.postMessage).not.toHaveBeenCalled();
 });
 
-it('tells of an update that left another build, until the page is touched', async () => {
+it('tells of an update that left another build', async () => {
   sessionStorage.setItem('taper:updated-from', '2020-01-01T00:00:00.000Z');
   const { update } = openTab();
-  expect(update.updated()).toBe(true);
-  window.dispatchEvent(new Event('pointerdown'));
-  flush();
-  expect(update.updated()).toBe(false);
-  hide();
-  flush();
-  expect(update.updated()).toBe(false);
+  expect(update.updated).toBe(true);
   // A page opened later is not the one after the update.
-  expect(openTab().update.updated()).toBe(false);
+  expect(openTab().update.updated).toBe(false);
 });
 
 /** A tab of its own; those of one test share the locks and the worker container. */

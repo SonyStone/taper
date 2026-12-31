@@ -187,6 +187,7 @@ export function resolveLegoTheme(luminance: number, accentId: LegoAccent): LegoT
   const chipHover = !isLight ? 'rgb(255 255 255 / 0.22)' : 'rgb(0 0 0 / 0.13)';
   const danger = !isLight ? '#f06464' : '#c93636';
   const doneInk = !isLight ? '#7fd18b' : '#1f7a38';
+  const care = !isLight ? '#eab955' : '#8a5a00';
   const okOutside = `rgb(${wellRgb[0]} ${wellRgb[1]} ${wellRgb[2]} / 0.78)`;
   const brushCardBg = !isLight ? '#2a2b30' : '#3a3c42';
 
@@ -235,6 +236,7 @@ export function resolveLegoTheme(luminance: number, accentId: LegoAccent): LegoT
     '--lego-chip-hover': chipHover,
     '--lego-danger': danger,
     '--lego-done-ink': doneInk,
+    '--lego-care': care,
     '--lego-brush-card': brushCardBg,
     '--zen-surface': well,
     '--zen-line': 'transparent',

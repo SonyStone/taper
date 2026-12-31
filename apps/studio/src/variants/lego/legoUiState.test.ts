@@ -10,7 +10,7 @@ import {
   type LegoUiEvent
 } from './legoUiState';
 
-const popup: LegoPopup = { popup: { kind: 'note', text: 'Hi' }, rect: { left: 1, top: 2, width: 3, height: 4 } as DOMRect };
+const popup: LegoPopup = { popup: { kind: 'looks', id: 'size' }, rect: { left: 1, top: 2, width: 3, height: 4 } as DOMRect };
 const catalog = (target: 'gallery' | 'interface' | 'parts' = 'parts'): LegoModal => ({ kind: 'catalog', target });
 
 function ui(patch: Partial<LegoUi> = {}): LegoUi {
@@ -169,8 +169,8 @@ describe('reduceLegoUi', () => {
     const from = ui({ popup });
     const moved = reduceLegoUi(from, { type: 'showPopup', popup: { ...popup, rect: { ...popup.rect, left: 9 } as DOMRect } });
     expect(moved.popup?.rect.left).toBe(9);
-    const other = reduceLegoUi(from, { type: 'showPopup', popup: { ...popup, popup: { kind: 'note', text: 'Bye' } } });
-    expect(other.popup?.popup).toEqual({ kind: 'note', text: 'Bye' });
+    const other = reduceLegoUi(from, { type: 'showPopup', popup: { ...popup, popup: { kind: 'looks', id: 'opacity' } } });
+    expect(other.popup?.popup).toEqual({ kind: 'looks', id: 'opacity' });
     const kind = reduceLegoUi(from, { type: 'showPopup', popup: { ...popup, popup: { kind: 'part', partKind: 'x' } } });
     expect(kind.popup?.popup).toEqual({ kind: 'part', partKind: 'x' });
   });

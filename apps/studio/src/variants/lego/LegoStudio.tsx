@@ -12,6 +12,7 @@ import { FrameEditor } from '../../features/frames';
 import type { OpenedGallery } from '../../features/gallery';
 import { LiveBadge } from '../../features/live';
 import { PerspectiveEditor } from '../../features/perspective';
+import { NotificationLayer, type Notifications } from '../../features/notifications';
 import { isPicture } from '../../features/pictures';
 import { path } from '../../features/properties';
 import { RecordingControls } from '../../features/recording';
@@ -21,16 +22,13 @@ import {
   createPaintSession,
   PaintEditor,
   PaintStage,
-  SessionNotices,
   type ReloadGuard,
   StageBars,
   StageDiagnostics,
   StageGuides,
   StageOverlays
 } from '../../features/session';
-import { NoticeBar } from '../../shared/ui/FloatingBar';
 import { menuPopoverOpen } from '../../shared/ui/menuPopoverOpen';
-import { SketchIcon } from '../../shared/ui/SketchIcon';
 import { besideRect, clamp, findPart, placeBeside, type Board, type Rect, type Span } from './board';
 import { BoardView, type BoardControls } from './BoardView';
 import { BrushPanel } from './BrushPanel';
@@ -48,7 +46,7 @@ import { legoKeymap } from './legoKeymap';
 import { createFaceBoard, FaceBoardContext } from './GpuFace';
 import { cellGap, createGrid, GridContext, plateRadius, referenceCell } from './grid';
 import { createKits } from './kits';
-import { safeArea } from './layout';
+import { defaultNoticePlace, safeArea } from './layout';
 import { coversDrawing, initialLegoUi, openLegoModal, reduceLegoUi, type LegoModalName, type LegoUi, type LegoUiEvent } from './legoUiState';
 import { createLegoServices, LegoServicesContext } from './LegoServices';
 import styles from './LegoStudio.module.css';
@@ -115,8 +113,8 @@ export function LegoStudio(
     gallery?: OpenedGallery;
     /** Host-owned installation, offline status and build identity in the File menu. */
     applicationControls?: JSX.Element;
-    /** A notice of the host, shown with the session's own. */
-    notice?: JSX.Element;
+    /** Where the editor tells the user something, if the host shows it also once the editor has failed. */
+    notifications?: Notifications;
     /** Gives the host the open drawing's say in reloading the page, and nothing once the editor is gone. */
     onDrawing?: (drawing: ReloadGuard | undefined) => void;
   }
@@ -157,6 +155,7 @@ export function LegoStudio(
   const session = createPaintSession({
     debugBridge: debugHost,
     gallery: untrack(() => props.gallery),
+    notifications: untrack(() => props.notifications),
     panel: () => {
       const open = popup()?.popup;
       const page = ui().brushPanel?.page;
@@ -240,7 +239,7 @@ export function LegoStudio(
       workspaces.toggleZen();
       if (entering && !settingsStore.read(zenHintSeen)) {
         settingsStore.write(zenHintSeen, true);
-        send({ type: 'showPopup', popup: { popup: { kind: 'note', text: zenHint }, rect: new DOMRect() } });
+        session.host.notifications.show({ id: 'zen', kind: 'brief', tone: 'plain', icon: 'zen', title: 'Zen', text: zenHint });
       }
     },
     saveAs(name) {
@@ -398,17 +397,15 @@ export function LegoStudio(
 
   onSettled(() => {
     if (props.gallery?.missing) {
-      const text = 'The linked drawing is not on this device.';
-      send({ type: 'showPopup', popup: { popup: { kind: 'note', text }, rect: new DOMRect() } });
+      session.host.notifications.show({ id: 'missing-drawing', kind: 'error', text: 'The linked drawing is not on this device.' });
     }
   });
 
-  // These show nothing of their own, whether the menu or the keyboard asked for them.
-  const notes: Partial<Record<string, string>> = { 'file.copyPicture': 'Picture copied.', 'smoothness.mark': 'Noted in the smoothness log.' };
-  services.operators.observe(({ id, outcome }) => {
-    const text = notes[id];
-    if (text && outcome.status === 'committed') {
-      send({ type: 'showPopup', popup: { popup: { kind: 'note', text }, rect: new DOMRect() } });
+  // A question comes before what the Menu is open for, and would lie behind it.
+  const question = createMemo(() => session.host.notifications.entries().findLast(({ notice }) => notice.kind === 'decision')?.key);
+  createEffect(question, (asked) => {
+    if (asked !== undefined) {
+      send({ type: 'closeCatalog' });
     }
   });
 
@@ -451,32 +448,28 @@ export function LegoStudio(
   // The library lists the user's presets for the board and the catalog.
   void session.tools.library.loadAll();
 
-  /** Keep toolbars and notices clear of the occupied side columns. */
+  /** Keep toolbars clear of the occupied side columns. */
   const canvasArea = createMemo(() =>
     safeArea(grid.pitch(), board.board(), session.host.size(), partStretch)
   );
-  const [noticeStack, setNoticeStack] = createSignal<HTMLElement>();
-  const notices = createElementSize(noticeStack);
   const keyboard = createKeyboardInset();
   const actionArea = createMemo(() => {
     const area = canvasArea();
-    const bottom = Math.min(area.height - (notices.height ?? 0), session.host.size().height - keyboard());
+    const bottom = Math.min(area.height, session.host.size().height - keyboard());
     return { ...area, height: Math.max(0, bottom) };
   });
+  const noticePlace = createMemo(() =>
+    defaultNoticePlace(grid.pitch(), board.board(), session.host.size(), partStretch)
+  );
   const [shapeBar, setShapeBar] = createSignal<HTMLElement>();
   const shapeBarSize = createElementSize(shapeBar);
   const rightInset = () => Math.max(0, session.host.size().width - canvasArea().left - canvasArea().width);
 
   /** The edge of the hand that does not hold the pen. */
   const freeSide = () => (session.host.palmSettings.settings().hand === 'left' ? 'right' : 'left');
-  const note = () => {
-    const open = popup()?.popup;
-    return open?.kind === 'note' ? open.text : undefined;
-  };
-
   const popupPlace = () => {
     const open = popup();
-    if (!open || open.popup.kind === 'note') {
+    if (!open) {
       return undefined;
     }
 
@@ -782,7 +775,7 @@ export function LegoStudio(
                           const origin = boardControls()?.debug?.overlay() ?? { x: 0, y: 0 };
                           return { left: origin.x + place.x, top: origin.y + place.y, width, height };
                         },
-                        zTier: () => latestUi().popup?.popup.kind === 'note' ? 80 : 950,
+                        zTier: () => 950,
                         meta: () => popupMeta(overlayName, latestUi().popup?.popup),
                         ready: () => popupElement() !== undefined,
                         actions: {
@@ -867,22 +860,10 @@ export function LegoStudio(
                     <RecordingControls recorder={session.host.recorder} />
                   </Show>
                 </div>
-                <RegionBoundary name="The notices">
-                  <SessionNotices session={session} area={canvasArea()} ref={setNoticeStack}>
-                    {props.notice}
-                    <Show when={note()}>
-                      {(text) => (
-                        <NoticeBar ref={setPopupElement} label="Note" role="dialog">
-                          <span role="status">{text()}</span>
-                          <button aria-label="Close note" onClick={() => send({ type: 'closePopup' })}>
-                            <SketchIcon name="close" size={20} />
-                          </button>
-                        </NoticeBar>
-                      )}
-                    </Show>
-                  </SessionNotices>
-                </RegionBoundary>
               </div>
+              <RegionBoundary name="The notifications">
+                <NotificationLayer notifications={session.host.notifications} place={noticePlace()} covered={keyboard()} />
+              </RegionBoundary>
             </PaintEditor>
           </FileSessionControls>
           </LegoServicesContext>
@@ -901,7 +882,7 @@ export function LegoStudio(
 const workedOn = 160;
 
 const zenHint =
-  "Zen. The pen's side button, the right mouse button, Q or the button at the edge opens the menu; drag a panel by its header to keep it here; Tab goes back.";
+  "The pen's side button, the right mouse button, Q or the button at the edge opens the menu; drag a panel by its header to keep it here; Tab goes back.";
 
 /** Names the popup in the semantic tree. The File menu has its own overlay ID. */
 function popupOverlay(open: Popup | undefined): 'fileMenu' | 'popup' {
@@ -910,7 +891,7 @@ function popupOverlay(open: Popup | undefined): 'fileMenu' | 'popup' {
 
 /**
  * ARIA role for the transient `.popup` container: `group` for `kind: 'part'` popups so part contents that render their
- * own `role="dialog"` (e.g. value keypad or size grid) do not nest dialogs, and `dialog` for looks and note popups.
+ * own `role="dialog"` (e.g. value keypad or size grid) do not nest dialogs, and `dialog` for looks popups.
  */
 function popupRole(open: Popup | undefined): 'group' | 'dialog' {
   return open?.kind === 'part' ? 'group' : 'dialog';
@@ -924,10 +905,6 @@ function popupLabel(open: Popup | undefined, presets: readonly BrushPreset[]): s
 
   if (open.kind === 'looks') {
     return 'Look chooser';
-  }
-
-  if (open.kind === 'note') {
-    return 'Note';
   }
 
   if (open.partKind === 'action:file') {
@@ -947,11 +924,7 @@ function popupMeta(overlayName: 'fileMenu' | 'popup', open: Popup | undefined): 
     return { overlay: overlayName, kind: 'popup', popupKind: 'part', partKind: open.partKind };
   }
 
-  if (open.kind === 'looks') {
-    return { overlay: overlayName, kind: 'popup', popupKind: 'looks', partId: open.id };
-  }
-
-  return { overlay: overlayName, kind: 'popup', popupKind: 'note', text: open.text };
+  return { overlay: overlayName, kind: 'popup', popupKind: 'looks', partId: open.id };
 }
 
 /** Finds a modal `<dialog>` by `aria-label`, scoped to this studio's `.ui` container first. */

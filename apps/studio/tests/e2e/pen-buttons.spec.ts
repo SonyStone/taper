@@ -19,17 +19,20 @@ test('a failed transform leaves the selection bar readable and usable on a table
   await paint.goto();
   paint.expectErrors([{ message: 'The active layer is empty.' }]);
   await penTap(page.getByRole('button', { name: 'Lasso', exact: true }));
-  await penTap(page.getByRole('button', { name: 'Transform', exact: true }));
-
   const alert = page.getByRole('alert');
   const bar = page.getByRole('toolbar', { name: 'Selection actions' });
+  const before = await bar.boundingBox();
+  await penTap(page.getByRole('button', { name: 'Transform', exact: true }));
   await expect(alert).toContainText('The active layer is empty.');
   const bounds = (target: Locator) => target.evaluate((element) => {
     const { left, right, top, bottom } = element.getBoundingClientRect();
     return { left, right, top, bottom, background: getComputedStyle(element).backgroundColor };
   });
+  await settled(alert);
   const notice = await bounds(alert);
   const actions = await bounds(bar);
+  // The notice has a place of its own, and the bar stays where the pen is about to press it.
+  expect(await bar.boundingBox()).toEqual(before);
   expect(notice.top).toBeGreaterThan(actions.bottom);
   expect(notice.background).toBe(actions.background);
   const dock = await bounds(page.locator('[data-panel="ps-panels"]'));
@@ -40,10 +43,15 @@ test('a failed transform leaves the selection bar readable and usable on a table
   await penTap(page.getByRole('menuitemradio', { name: /Magic wand/ }));
   await penTap(page.getByRole('button', { name: 'Fill', exact: true }));
   await expect(bar.getByRole('status')).toContainText('Tap an area to fill it');
-  await penTap(alert.getByRole('button', { name: 'Dismiss' }), 3);
+  await penTap(alert.getByRole('button', { name: 'Close' }), 3);
   await expect(alert).toBeHidden();
   await expect(bar).toBeVisible();
 });
+
+/** Waits until `card` lies where it is going to. */
+function settled(card: Locator) {
+  return card.evaluate((element) => Promise.all(element.getAnimations().map(({ finished }) => finished.catch(() => {}))));
+}
 
 /** A Chromium pen event sequence starting just inside the button when testing drift past the bottom edge. */
 async function penTap(button: Locator, slip?: number) {

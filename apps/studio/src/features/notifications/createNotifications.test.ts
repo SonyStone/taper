@@ -74,7 +74,7 @@ it('follows a state for as long as it holds, and tells how it ended only if it s
     dispose = end;
     notifications.follow(() => (loading() ? { id: 'file', kind: 'state', text: 'Loading…', after: 500 } : undefined));
   });
-  const done: Notice = { id: 'file', kind: 'brief', text: 'Opened', concludes: true };
+  const done: Notice = { id: 'opened', kind: 'brief', text: 'Opened', concludes: 'file', quiet: true };
 
   setLoading(true);
   wait(300);
@@ -93,6 +93,40 @@ it('follows a state for as long as it holds, and tells how it ended only if it s
   expect(texts()).toEqual(['Opened']);
   notifications.show(done);
   expect(notifications.entries()).toHaveLength(1);
+});
+
+it('shows a state at once when it goes on to something that does not wait', () => {
+  const { notifications, texts, wait } = make();
+  const [opened, setOpened] = createSignal(false);
+  createRoot((end) => {
+    dispose = end;
+    notifications.follow(() => (opened()
+      ? { id: 'contents', kind: 'state', text: 'Contents' } : { id: 'contents', kind: 'state', text: 'Opening…', after: 500 }));
+  });
+  wait(100);
+  expect(texts()).toEqual([]);
+  setOpened(true);
+  expect(texts()).toEqual(['Contents']);
+  wait(1000);
+  expect(texts()).toEqual(['Contents']);
+  expect(notifications.past().map(({ text }) => text)).toEqual(['Contents']);
+});
+
+it('does not bring a state back that was told to have ended, though its source has yet to hear of it', () => {
+  const { notifications, texts } = make();
+  const [contents, setContents] = createSignal<string | undefined>('Logo');
+  createRoot((end) => {
+    dispose = end;
+    notifications.follow(() => (contents() ? { id: 'contents', kind: 'state', text: contents()! } : undefined));
+  });
+  expect(texts()).toEqual(['Logo']);
+  notifications.show({ id: 'back', kind: 'brief', text: 'Back in the drawing.', concludes: 'contents', quiet: true });
+  setContents('Logo, closing');
+  expect(texts()).toEqual(['Back in the drawing.']);
+  setContents(undefined);
+  flush();
+  setContents('Logo');
+  expect(texts()).toEqual(['Back in the drawing.', 'Logo']);
 });
 
 it('keeps a followed notice closed until it is told anew', () => {
@@ -163,7 +197,7 @@ it('remembers what was told: the end of a state in its place, and the same words
     return notifications.past().map(({ text }) => text);
   };
   notifications.show({ id: 'file', kind: 'state', text: 'Loading…' });
-  notifications.show({ id: 'file', kind: 'brief', text: 'Opened', concludes: true });
+  notifications.show({ id: 'opened', kind: 'brief', text: 'Opened', concludes: 'file' });
   notifications.show({ id: 'copied', kind: 'brief', text: 'Picture copied.' });
   wait(10_000);
   notifications.show({ id: 'copied', kind: 'brief', text: 'Picture copied.' });

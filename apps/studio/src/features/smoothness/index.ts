@@ -3,3 +3,4 @@ export * from './createSmoothnessLog';
 export * from './SmoothnessControls';
 export * from './smoothnessOperators';
 export { weighDrawing } from './weighDrawing';
+export * from './smoothnessNotices';

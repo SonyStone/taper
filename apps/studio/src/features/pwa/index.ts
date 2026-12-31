@@ -3,4 +3,4 @@ export { paintBuild, type PaintBuild } from './buildInfo';
 export { arrivedByUpdate } from './createAppUpdate';
 export { createPwa } from './createPwa';
 export { PwaControls } from './PwaControls';
-export { UpdatedNotice } from './UpdatedNotice';
+export { updatedNotice } from './updatedNotice';

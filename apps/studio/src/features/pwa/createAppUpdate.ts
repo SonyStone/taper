@@ -28,8 +28,8 @@ export function createAppUpdate(options: {
     waiting: { worker: ServiceWorker } | undefined;
     /** The next load of the page brings a new version; see `bring`. */
     loadable: boolean;
-    updated: boolean;
-  }>({ touched: false, waiting: undefined, loadable: false, updated: takeUpdateMark() }, { shallow: true });
+  }>({ touched: false, waiting: undefined, loadable: false }, { shallow: true });
+  const updated = takeUpdateMark();
   let restarting = false;
   let disposed = false;
   /** Settles once this tab's hold on the lock has ended. */
@@ -42,7 +42,6 @@ export function createAppUpdate(options: {
     if (!store.peek((s) => s.touched)) {
       store.transact((s) => {
         s.touched = true;
-        s.updated = false;
       });
     }
   }, { capture: true, passive: true });
@@ -94,8 +93,8 @@ export function createAppUpdate(options: {
     bring() {
       store.transact((s) => { s.loadable = true; });
     },
-    /** Whether this page is the one after an update, until it is touched. */
-    updated: () => store.read((s) => s.updated),
+    /** Whether this page is the one after an update. */
+    updated,
     restart
   };
 

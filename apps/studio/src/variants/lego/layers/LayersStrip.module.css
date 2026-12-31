@@ -361,16 +361,17 @@
   display: block;
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   pointer-events: none;
 }
 
-/* A layer the engine has not pictured yet, or a strip whose thumbnails are not wanted (catalog preview). */
+/* A layer without paint or that has no pixels, one not pictured yet, or a strip whose thumbnails are not wanted. */
 .thumbEmpty {
   display: grid;
   place-items: center;
   width: 100%;
   height: 100%;
+  background: var(--lego-tile);
   color: var(--lego-ink);
   opacity: 0.45;
   pointer-events: none;
@@ -541,7 +542,7 @@
     display: block;
     width: 100%;
     height: 100%;
-    object-fit: cover;
+    object-fit: contain;
     pointer-events: none;
   }
 }
@@ -686,6 +687,12 @@
   color: var(--lego-ink);
   cursor: pointer;
 
+  /* Only the icon of what has no picture: squares would look like one of nothing. */
+  &:not(:has(img)) {
+    background: none;
+    color: var(--lego-quiet);
+  }
+
   /* Which of a masked layer's two pictures the brush paints on. */
   &:is([data-target], [data-mask-target])::after {
     position: absolute;
@@ -711,7 +718,7 @@
     inset: 0;
     width: 100%;
     height: 100%;
-    object-fit: cover;
+    object-fit: contain;
     pointer-events: none;
   }
 }
@@ -927,11 +934,15 @@
   overflow: hidden;
   background: repeating-conic-gradient(var(--lego-checker-a) 0 25%, var(--lego-checker-b) 0 50%) 0 / 8px 8px;
 
+  &:not(:has(img)) {
+    background: none;
+  }
+
   img {
     display: block;
     width: 100%;
     height: 100%;
-    object-fit: cover;
+    object-fit: contain;
   }
 }
 
@@ -1551,11 +1562,17 @@
   overflow: hidden;
   background: repeating-conic-gradient(var(--lego-checker-a) 0 25%, var(--lego-checker-b) 0 50%) 0 / 8px 8px;
 
+  &:not(:has(img)) {
+    display: grid;
+    place-items: center;
+    background: none;
+  }
+
   img {
     display: block;
     width: 100%;
     height: 100%;
-    object-fit: cover;
+    object-fit: contain;
   }
 }
 

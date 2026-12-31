@@ -57,7 +57,9 @@ export function LayerOpenerPart(props: {
         <WantOpenerThumbnails model={props.model} />
       </Show>
       <div class={styles.openerThumb}>
-        <Show when={thumb()}>{(src) => <img src={src()} alt="" />}</Show>
+        <Show when={thumb()} fallback={<SketchIcon name={active()?.icon ?? 'layers'} size={20} />}>
+          {(src) => <img src={src()} alt="" />}
+        </Show>
       </div>
       <span class={styles.openerCount}>{props.model.totalCount()}</span>
       <Show when={badge()}>

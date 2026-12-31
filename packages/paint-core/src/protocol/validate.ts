@@ -126,7 +126,7 @@ export function validOutput(value: unknown): value is PaintConnectionEvent {
       return nonnegative(value.renderMs) && nonnegative(value.queueWaitMs) && optional(value.processedInputTime, finite) &&
         optional(value.oldestInputTime, finite) && optional(value.receivedInputTime, finite);
     case 'selection': return record(value.selection) && bool(value.hasClipboard) && optional(value.source, id);
-    case 'layer-thumbnails': return rect(value.frame) && list(value.layerIds, id) && Array.isArray(value.thumbnails);
+    case 'layer-thumbnails': return list(value.layerIds, id) && Array.isArray(value.thumbnails);
     case 'receipt':
       if ('lifecycle' in value) {
         return value.receipt === undefined && milestone(value.lifecycle);

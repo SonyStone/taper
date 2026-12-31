@@ -9,11 +9,11 @@ import { unpackTile, type TileData } from './tilePixels';
 import { createVirtualPages, MAX_LEVEL, type OverviewStorage } from './virtualPages';
 
 /**
- * Makes small images of every layer's own pixels for layer panels, all showing the same document rectangle (see
- * `thumbnailFrame`), so they line up. A layer with an enabled mask shows its pixels with the mask applied, and every
- * mask of `masks` gets an image of its own, keyed by the mask's id: opaque grey, its effective coverage, white where
- * it reveals. Off until `resize` gives a size; then each update re-renders only the layers
- * whose pixels under that rectangle, or the rectangle itself, changed, and posts their images in one batch.
+ * Makes small images of every layer's own pixels for layer panels, each filled by the paint of its layer wherever that
+ * lies in the drawing; a layer without any gets none. A layer with an enabled mask shows its pixels with the mask
+ * applied, and every mask of `masks` gets an image of its own, keyed by the mask's id: opaque grey, its effective
+ * coverage, white where it reveals, over the same place as the image of its layer. Off until `resize` gives a size; then
+ * each update re-renders only what changed and posts those images in one batch.
  *
  * Thumbnails come from a sparse overview pyramid of their own (`createVirtualPages`): the level just finer than the
  * thumbnail is resampled with an exact box filter. It shares the renderer's content-addressed overview `storage`, so
@@ -64,11 +64,11 @@ export function createLayerThumbnailer(options: {
   );
   /** Longer side of the thumbnails in pixels; undefined while off. */
   let size: number | undefined;
-  /** The latest rendered image of each layer and what it shows, posted or not. */
-  const rendered = new Map<string, { signature: string; image: LayerThumbnailImage }>();
-  /** The signature of each layer's posted image, and the frame and layer order last posted. */
+  /** The latest rendered image of each layer and what it shows, posted or not; no image for a layer without paint. */
+  const rendered = new Map<string, { signature: string; image?: LayerThumbnailImage }>();
+  /** The signature of each layer's posted image, and the ids last posted, if any batch was. */
   const sent = new Map<string, string>();
-  let sentLayout = '';
+  let sentOrder: string | undefined;
   let timer: ReturnType<typeof clock.setTimeout> | undefined;
   /** Advances on every change, so an update that started earlier is abandoned. */
   let generation = 0;
@@ -134,7 +134,7 @@ export function createLayerThumbnailer(options: {
     timer = undefined;
     rendered.clear();
     sent.clear();
-    sentLayout = '';
+    sentOrder = undefined;
     pages.clear();
     resolveIdle();
   }
@@ -182,12 +182,11 @@ export function createLayerThumbnailer(options: {
     }
   }
 
-  /** Renders the layers whose pixels or frame changed and posts them with the frame and the current layer order. */
+  /** Renders what changed and posts it with the ids of everything that has an image. */
   async function refresh(target: number, valid: () => boolean) {
     const layers = options.layers();
     const masks = options.masks?.() ?? [];
     const coverageAt = coverageReader(options.read);
-    const planes = [...layers, ...masks.map(maskLayer)];
     pages.invalidate();
     const maskSources = new Map(masks.map(mask => [mask.id, mask]));
     for (const layer of layers) {
@@ -197,28 +196,24 @@ export function createLayerThumbnailer(options: {
     }
 
     pages.sync([...layers, ...Array.from(maskSources.values(), maskLayer)]);
-    const frame = thumbnailFrame(layers);
-    const shape = thumbnailShape(frame, target);
-    const layout = `${frame.left},${frame.top},${frame.width},${frame.height}/${shape.width}x${shape.height}`;
-    const covering = coveringPages(frame, shape.level);
-    const versionsOf = (id: string) =>
-      covering.map(({ x, y }) => pages.pageVersion({ layerId: id, level: shape.level, x, y })).join(',');
-    const maskSignature = (mask: LayerMask) => `${versionsOf(mask.id)}|${mask.outside},${mask.inverted}`;
-    /** Effective coverage of each mask's thumbnail made in this update, one byte per thumbnail pixel. */
-    const coverages = new Map<string, Promise<Uint8Array>>();
-    const coverageOf = (mask: LayerMask) => {
-      let coverage = coverages.get(mask.id);
-      if (!coverage) {
-        coverage = renderLayer(mask.id, frame, shape, covering, valid).then((pixels) => coverageImage(pixels, mask));
-        coverages.set(mask.id, coverage);
-      }
-
-      return coverage;
+    /** The versions of the pages that show plane `id` over `frame`, which name its image there. */
+    const versionsOf = (id: string, frame: DocumentRect) => {
+      const { level } = thumbnailShape(frame, target);
+      return coveringPages(frame, level).map(({ x, y }) => pages.pageVersion({ layerId: id, level, x, y })).join(',');
     };
+    const maskSignature = (mask: LayerMask, frame: DocumentRect) =>
+      `${rectName(frame)}|${versionsOf(mask.id, frame)}|${mask.outside},${mask.inverted}`;
     for (const layer of layers) {
       const mask = shownMask(layer);
-      const signature = `${layout}|${versionsOf(layer.id)}${mask ? `|${maskSignature(mask)}` : ''}`;
+      const tiles = thumbnailFrame([layer]);
+      const signature = `${target}|${rectName(tiles)}|${versionsOf(layer.id, tiles)}|${mask ? maskSignature(mask, tiles) : ''}`;
       if (rendered.get(layer.id)?.signature === signature) {
+        continue;
+      }
+
+      const frame = layer.tiles.size ? await paintedFrame(layer.id, tiles, target, valid) : undefined;
+      if (!frame) {
+        rendered.set(layer.id, { signature });
         continue;
       }
 
@@ -229,40 +224,44 @@ export function createLayerThumbnailer(options: {
         return work.run(() => maskPixels(rgba, coverage, mask.inverted), valid);
       }, pyramidBudget, undefined, work);
       source?.sync([layer]);
-      const pixels = await renderLayer(layer.id, frame, shape, covering, valid, source);
-      await keep(layer.id, signature, unpremultiply(pixels), shape, valid);
+      await keep(layer.id, signature, unpremultiply(await renderLayer(layer.id, frame, target, valid, source)), frame, target, valid);
     }
 
+    const owners = new Map(layers.flatMap((layer) => (layer.mask ? [[layer.mask.id, layer.id] as const] : [])));
     for (const mask of masks) {
-      const signature = `${layout}|${maskSignature(mask)}`;
+      const frame = rendered.get(owners.get(mask.id) ?? '')?.image?.frame ?? thumbnailFrame([mask]);
+      const signature = `${target}|${maskSignature(mask, frame)}`;
       if (rendered.get(mask.id)?.signature !== signature) {
-        await keep(mask.id, signature, greyImage(await coverageOf(mask)), shape, valid);
+        const coverage = coverageImage(await renderLayer(mask.id, frame, target, valid), mask);
+        await keep(mask.id, signature, greyImage(coverage), frame, target, valid);
       }
     }
 
-    const ids = new Set(planes.map((layer) => layer.id));
+    const planes = [...layers, ...masks].map(({ id }) => id);
     for (const id of [...rendered.keys()]) {
-      if (!ids.has(id)) {
+      if (!planes.includes(id)) {
         rendered.delete(id);
-        sent.delete(id);
       }
     }
 
-    const fresh = planes.flatMap((layer) => {
-      const entry = rendered.get(layer.id)!;
-      return sent.get(layer.id) === entry.signature ? [] : [entry];
+    const shown = planes.flatMap((id) => {
+      const { signature, image } = rendered.get(id)!;
+      return image ? [{ signature, image }] : [];
     });
-    const order = `${layout}|${[...ids].join('\n')}`;
-    if (!fresh.length && order === sentLayout) {
+    const ids = shown.map(({ image }) => image.layerId);
+    const order = ids.join('\n');
+    const fresh = shown.filter(({ signature, image }) => sent.get(image.layerId) !== signature);
+    if (!fresh.length && order === sentOrder) {
       return;
     }
 
-    for (const entry of fresh) {
-      sent.set(entry.image.layerId, entry.signature);
+    sent.clear();
+    for (const { signature, image } of shown) {
+      sent.set(image.layerId, signature);
     }
 
-    sentLayout = order;
-    options.post({ frame, layerIds: [...ids], thumbnails: fresh.map((entry) => entry.image) });
+    sentOrder = order;
+    options.post({ layerIds: ids, thumbnails: fresh.map(({ image }) => image) });
   }
 
   /** Encodes `pixels`, the new image of plane `id` that `signature` describes, and keeps it for posting. */
@@ -270,28 +269,59 @@ export function createLayerThumbnailer(options: {
     id: string,
     signature: string,
     pixels: Uint8ClampedArray<ArrayBuffer>,
-    shape: ThumbnailShape,
+    frame: DocumentRect,
+    target: number,
     valid: () => boolean
   ) {
-    const image = await encode(pixels, shape.width, shape.height);
+    const { width, height } = thumbnailShape(frame, target);
+    const image = await encode(pixels, width, height);
     if (!valid()) {
       throw new ObsoletePageError();
     }
 
-    rendered.set(id, { signature, image: { layerId: id, width: shape.width, height: shape.height, image } });
+    rendered.set(id, { signature, image: { layerId: id, frame, width, height, image } });
+  }
+
+  /**
+   * The part of `tiles`, the bounds of a layer's tiles, that its paint takes up, as exactly as the overview level tells
+   * that a thumbnail of all of `tiles` comes from; `undefined` when nothing would show there.
+   */
+  async function paintedFrame(layerId: string, tiles: DocumentRect, target: number, valid: () => boolean) {
+    const { level } = thumbnailShape(tiles, target);
+    let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+    for (const { x, y } of coveringPages(tiles, level)) {
+      const page = { layerId, level, x, y };
+      if (pages.pageVersion(page) === undefined) {
+        continue;
+      }
+
+      const pixels = await pages.pagePixels(page, valid);
+      const own = await work.run(() => paintBounds(pixels), valid);
+      if (own) {
+        left = Math.min(left, x * TILE_SIZE + own.left);
+        top = Math.min(top, y * TILE_SIZE + own.top);
+        right = Math.max(right, x * TILE_SIZE + own.right);
+        bottom = Math.max(bottom, y * TILE_SIZE + own.bottom);
+      }
+    }
+
+    const unit = 2 ** level;
+    return left === Infinity
+      ? undefined
+      : { left: left * unit, top: top * unit, width: (right - left) * unit, height: (bottom - top) * unit };
   }
 
   /** Premultiplied RGBA pixels of one layer's thumbnail, resampled in bounded bands of rows. */
   async function renderLayer(
     layerId: string,
     frame: DocumentRect,
-    shape: ThumbnailShape,
-    covering: readonly { x: number; y: number }[],
+    target: number,
     valid: () => boolean,
     source = pages
   ) {
+    const shape = thumbnailShape(frame, target);
     const found = new Map<string, Uint8Array>();
-    for (const { x, y } of covering) {
+    for (const { x, y } of coveringPages(frame, shape.level)) {
       const page = { layerId, level: shape.level, x, y };
       if (source.pageVersion(page) !== undefined) {
         found.set(`${x},${y}`, await source.pagePixels(page, valid));
@@ -316,18 +346,14 @@ export function createLayerThumbnailer(options: {
   }
 }
 
-/** New images of some layers, with the rectangle every thumbnail shows and the ids of all current layers. */
+/** New images of some layers, with the ids of all that have one. */
 export type LayerThumbnailsUpdate = {
   /**
-   * The document rectangle every thumbnail shows, in document pixels: the tile-aligned bounds of the paint of all
-   * layers; see `thumbnailFrame`. Images posted earlier for another frame are replaced in the same batch.
-   */
-  frame: DocumentRect;
-  /**
-   * Ids of every layer, bottom to top, then of every mask; thumbnails of other ids belong to deleted layers and masks.
+   * Ids of every layer that shows any paint, bottom to top, then of every mask; thumbnails of other ids belong to deleted
+   * layers and masks and to layers that are empty now.
    */
   layerIds: string[];
-  /** Images of the layers whose pixels or frame changed since the previous batch; empty layers get transparent ones. */
+  /** Images of the layers and masks that changed since the previous batch. */
   thumbnails: LayerThumbnailImage[];
 };
 
@@ -338,7 +364,9 @@ export type LayerThumbnailsUpdate = {
 export type LayerThumbnailImage = {
   /** The layer's id, or the mask's for a mask's thumbnail. */
   layerId: string;
-  /** Image size in pixels; the frame's aspect, with `size` pixels on the longer side. */
+  /** What it shows, in document pixels: the bounds of the layer's paint, also for the mask of a layer with paint. */
+  frame: DocumentRect;
+  /** Image size in pixels; the frame's aspect, with `size` pixels on the longer side or as many as the frame has. */
   width: number;
   height: number;
   /** A PNG of the layer's unpremultiplied sRGB pixels, transparent where the layer has none. */
@@ -346,9 +374,8 @@ export type LayerThumbnailImage = {
 };
 
 /**
- * The document rectangle the thumbnails show: the bounds of the tiles of every layer, so a layer's thumbnail shows
- * where its paint lies in the whole drawing. An empty drawing gives the tile around the origin, where a new view is
- * centered. Tile-aligned, so it changes only when paint reaches a new tile.
+ * The bounds of the tiles of all `layers`, in document pixels; without any, the tile around the origin, where a new view
+ * is centered.
  */
 export function thumbnailFrame(layers: readonly Pick<Layer, 'tiles'>[]): DocumentRect {
   let left = Infinity,
@@ -472,6 +499,38 @@ export async function encodeThumbnailPng(
 
   context.putImageData(new ImageData(pixels, width, height), 0, 0);
   return canvas.convertToBlob({ type: 'image/png' });
+}
+
+/** Bounds of the pixels of a page that are not fully transparent, `right` and `bottom` past the last; none when all are. */
+function paintBounds(pixels: Uint8Array) {
+  let left = TILE_SIZE, right = 0, top = TILE_SIZE, bottom = 0;
+  for (let y = 0; y < TILE_SIZE; y++) {
+    const start = y * TILE_SIZE * 4 + 3;
+    let first = 0;
+    while (first < TILE_SIZE && !pixels[start + first * 4]) {
+      first++;
+    }
+
+    if (first === TILE_SIZE) {
+      continue;
+    }
+
+    let last = TILE_SIZE - 1;
+    while (!pixels[start + last * 4]) {
+      last--;
+    }
+
+    left = Math.min(left, first);
+    right = Math.max(right, last + 1);
+    top = Math.min(top, y);
+    bottom = y + 1;
+  }
+
+  return bottom ? { left, right, top, bottom } : undefined;
+}
+
+function rectName({ left, top, width, height }: DocumentRect) {
+  return `${left},${top},${width},${height}`;
 }
 
 /** Page coordinates at `level` of every page that `frame` overlaps. */

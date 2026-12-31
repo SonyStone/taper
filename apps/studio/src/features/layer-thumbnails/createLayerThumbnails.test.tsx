@@ -79,11 +79,10 @@ it('shows each batch, revoking replaced and deleted images, and drops everything
   const thumbnails = mount();
   const release = thumbnails.want();
   flush();
-  thumbnails.receive(batch(['a', 'b'], ['a', 'b'], { left: 0, top: 0, width: 512, height: 256 }));
+  thumbnails.receive(batch(['a', 'b'], ['a', 'b']));
   flush();
   expect(thumbnails.thumbnail('a')).toEqual({ src: 'blob:1', width: 64, height: 32 });
   expect(thumbnails.thumbnail('b')).toEqual({ src: 'blob:2', width: 64, height: 32 });
-  expect(thumbnails.frame()).toEqual({ left: 0, top: 0, width: 512, height: 256 });
 
   // A new image of `a`; `b` was deleted.
   thumbnails.receive(batch(['a'], ['a']));
@@ -164,13 +163,11 @@ function mount() {
 /** An engine batch with new images of `changed` among `layerIds`. */
 function batch(
   changed: string[],
-  layerIds: string[],
-  frame = { left: 0, top: 0, width: 512, height: 256 }
+  layerIds: string[]
 ): LayerThumbnailsEvent & PaintEvent {
   return {
     type: 'layer-thumbnails',
-    frame,
     layerIds,
-    thumbnails: changed.map((layerId) => ({ layerId, width: 64, height: 32, image: new Blob([]) }))
+    thumbnails: changed.map((layerId) => ({ layerId, frame: { left: 0, top: 0, width: 512, height: 256 }, width: 64, height: 32, image: new Blob([]) }))
   };
 }

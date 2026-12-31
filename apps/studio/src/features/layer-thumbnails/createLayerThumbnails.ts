@@ -1,5 +1,3 @@
-import { thumbnailFrame } from '@taperpaint/core/layerThumbnails';
-import type { DocumentRect } from '@taperpaint/core/layersInView';
 import { createEffect, createMemo, createSignal, createStore, onCleanup } from 'solid-js';
 import type { ObserverEvent } from '@taperpaint/core/protocol';
 import type {} from '@taperpaint/core/composition/layerThumbnailObserver';
@@ -10,8 +8,8 @@ export type LayerThumbnailsEvent = Extract<ObserverEvent, { type: 'layer-thumbna
 /**
  * Small images of every layer's own pixels for layer panels, made by the drawing engine between strokes. They are
  * made only while some UI wants them (`want`), so variants that never show them pay nothing; the engine then sends
- * every layer's image, and later only those that changed. All thumbnails show the same document rectangle, `frame`,
- * so they line up.
+ * every layer's image, and later only those that changed. A thumbnail shows its layer's paint from edge to edge, and a
+ * layer without paint has none.
  *
  * Register `observer` with the engine connection. Must be created within a Solid
  * owner; disposing it releases every image.
@@ -20,7 +18,6 @@ export function createLayerThumbnails() {
   /** Demand releases run during subtree disposal, including disposal inside an owned computation. */
   const [wanted, setWanted] = createSignal<readonly number[]>([], { ownedWrite: true });
   const size = createMemo(() => (wanted().length ? Math.max(...wanted()) : undefined));
-  const [frame, setFrame] = createSignal<DocumentRect>(emptyFrame, { equals: sameRect });
   const [images, setImages] = createStore<Record<string, LayerThumbnail>>({});
   /** The object URL shown for each layer, kept outside the store so replaced ones can be revoked. */
   const urls = new Map<string, string>();
@@ -40,13 +37,11 @@ export function createLayerThumbnails() {
   });
 
   return {
-    /** The thumbnail of layer `layerId`; undefined until the engine has sent one, and while nothing wants them. */
-    thumbnail: (layerId: string): LayerThumbnail | undefined => images[layerId],
     /**
-     * The document rectangle, in document pixels, that every thumbnail shows: the tile-aligned bounds of all paint,
-     * or the tile around the origin for an empty drawing.
+     * The thumbnail of layer `layerId`; undefined until the engine has sent one, for a layer
+     * without paint, and while nothing wants them.
      */
-    frame,
+    thumbnail: (layerId: string): LayerThumbnail | undefined => images[layerId],
     want,
     /** The size, in device pixels on the longer side, the engine makes thumbnails at; undefined while not wanted. */
     size,
@@ -107,7 +102,6 @@ export function createLayerThumbnails() {
       urls.delete(id);
     }
 
-    setFrame(event.frame);
     setImages((draft) => {
       for (const id of removed) {
         delete draft[id];
@@ -135,7 +129,6 @@ export function createLayerThumbnails() {
         delete draft[id];
       }
     });
-    setFrame(emptyFrame);
     for (const [, url] of shown) {
       URL.revokeObjectURL(url);
     }
@@ -146,17 +139,10 @@ export function createLayerThumbnails() {
 export type LayerThumbnail = Readonly<{
   /** An object URL of a PNG of the layer's own pixels, transparent where it has none; revoked once replaced. */
   src: string;
-  /** Image size in device pixels, with the aspect of `frame`; scale it to the CSS size shown. */
+  /** Image size in device pixels, with the aspect of the layer's paint; scale it to the CSS size shown. */
   width: number;
   height: number;
 }>;
 
 /** The thumbnails' size asked for by `want` without a size, in CSS pixels: Infinite Painter's layer strip. */
 const defaultCssSize = 64;
-
-/** The frame of an empty drawing, as the engine reports it. */
-const emptyFrame = thumbnailFrame([]);
-
-function sameRect(a: DocumentRect, b: DocumentRect) {
-  return a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height;
-}

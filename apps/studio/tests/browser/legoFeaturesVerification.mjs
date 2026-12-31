@@ -536,9 +536,8 @@ async function verifyLayers(page, context, url, output) {
       })
     )
     .toBe(true);
-  await expect(panel.locator('img')).toHaveCount(
-    await page.evaluate(() => window.__paintDebug.getState().layers.filter((layer) => layer.kind === 'raster').length)
-  );
+  // Of all layers one has paint, and the others show an icon.
+  await expect(panel.locator('img')).toHaveCount(1);
   const thumbnails = await panel.locator('img').evaluateAll((images) => images.map((image) => image.src));
   await panel.locator('img').evaluateAll((images) =>
     images.forEach((image) => {
@@ -654,9 +653,8 @@ async function verifyLayers(page, context, url, output) {
   await expect(freeWindow.locator('[data-floating-grip]')).toBeVisible();
   await page.waitForFunction(() => window.__paintDebug?.getState().ready);
   // Finish the initial thumbnail batch before measuring work produced by the next stroke.
-  await expect(panel.locator('img')).toHaveCount(
-    await page.evaluate(() => window.__paintDebug.getState().layers.filter((layer) => layer.kind === 'raster').length)
-  );
+  // Of all layers one has paint, and the others show an icon.
+  await expect(panel.locator('img')).toHaveCount(1);
   const stroke = await page.locator('canvas[aria-label^="Drawing canvas."]').evaluate((canvas) => {
     const rect = canvas.getBoundingClientRect();
     for (let y = rect.bottom - 100; y >= rect.top + 100; y -= 40) {

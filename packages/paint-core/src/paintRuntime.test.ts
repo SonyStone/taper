@@ -1908,16 +1908,15 @@ it('sends layer thumbnails while asked for, again after edits, and stops when as
     await waitFor(() => thumbnails().length === 1);
     const layerId = document.active.id;
     expect(thumbnails()[0]).toMatchObject({
-      frame: { left: -128, top: -128, width: 256, height: 256 },
-      layerIds: [layerId],
-      thumbnails: [{ layerId, width: 48, height: 48 }]
+      layerIds: [],
+      thumbnails: []
     });
 
     runtime.send(paint.command('1,0'));
     await waitFor(() => thumbnails().length === 2);
     expect(thumbnails()[1]).toMatchObject({
-      frame: { left: 256, top: 0, width: 256, height: 256 },
-      thumbnails: [{ layerId, width: 48, height: 48 }]
+      layerIds: [layerId],
+      thumbnails: [{ layerId, frame: { left: 256, top: 0, width: 256, height: 256 }, width: 48, height: 48 }]
     });
 
     runtime.send({ type: 'layer-thumbnails' });

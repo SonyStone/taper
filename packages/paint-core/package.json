@@ -44,7 +44,6 @@
     "./layerMask": "./src/layerMask.ts",
     "./layerMerge": "./src/layerMerge.ts",
     "./layerStack": "./src/layerStack.ts",
-    "./layerThumbnails": "./src/layerThumbnails.ts",
     "./layerTree": "./src/layerTree.ts",
     "./imageTiles": "./src/imageTiles.ts",
     "./smartObject": "./src/smartObject.ts",

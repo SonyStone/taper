@@ -21,7 +21,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it('frames the tiles of every layer, and the tile around the origin for an empty drawing', () => {
+it('frames the tiles of all given layers, and the tile around the origin without any', () => {
   expect(thumbnailFrame([layer('a'), layer('b')])).toEqual({ left: -128, top: -128, width: 256, height: 256 });
   expect(thumbnailFrame([layer('a', { '-1,0': solid(0) }), layer('b', { '2,3': solid(0) })])).toEqual({
     left: -TILE_SIZE,
@@ -74,14 +74,13 @@ it('makes nothing until asked, then images of every layer, and later only of the
   thumbnailer.resize(64);
   await vi.advanceTimersByTimeAsync(1000);
   expect(posts).toHaveLength(1);
-  expect(posts[0]).toMatchObject({ frame: { left: 0, top: 0, width: 256, height: 256 }, layerIds: ['a', 'b'] });
-  expect(posts[0]!.thumbnails.map(({ layerId, width, height }) => ({ layerId, width, height }))).toEqual([
-    { layerId: 'a', width: 64, height: 64 },
-    { layerId: 'b', width: 64, height: 64 }
-  ]);
-  // The red tile downsamples to red; the empty layer is transparent.
+  // The empty layer has no image.
+  expect(posts[0]).toMatchObject({
+    layerIds: ['a'],
+    thumbnails: [{ layerId: 'a', frame: { left: 0, top: 0, width: 256, height: 256 }, width: 64, height: 64 }]
+  });
+  // The red tile downsamples to red.
   expect([...encoded[0]!.subarray(0, 4)]).toEqual([255, 0, 0, 255]);
-  expect(encoded[1]!.every((value) => value === 0)).toBe(true);
 
   // Repeating the size and changes that leave the pixels alone send nothing.
   thumbnailer.resize(64);
@@ -93,23 +92,50 @@ it('makes nothing until asked, then images of every layer, and later only of the
   thumbnailer.changed();
   await vi.advanceTimersByTimeAsync(1000);
   expect(posts).toHaveLength(2);
+  expect(posts[1]!.layerIds).toEqual(['a', 'b']);
   expect(posts[1]!.thumbnails.map((image) => image.layerId)).toEqual(['b']);
 
-  // Paint in a new tile moves the frame, so every layer is drawn again.
+  // Paint in a new tile makes the image of that layer wider and leaves the others alone.
   layers[0]!.tiles.set('1,0', solid(255));
   thumbnailer.changed();
   await vi.advanceTimersByTimeAsync(1000);
-  expect(posts[2]).toMatchObject({ frame: { left: 0, top: 0, width: 512, height: 256 } });
-  expect(posts[2]!.thumbnails.map(({ layerId, width, height }) => ({ layerId, width, height }))).toEqual([
-    { layerId: 'a', width: 64, height: 32 },
-    { layerId: 'b', width: 64, height: 32 }
+  expect(posts[2]!.thumbnails).toMatchObject([
+    { layerId: 'a', frame: { left: 0, top: 0, width: 512, height: 256 }, width: 64, height: 32 }
   ]);
 
-  // A deleted layer only changes the ids.
+  // An emptied layer loses its image, as a deleted one does.
+  layers[0]!.tiles.clear();
+  thumbnailer.changed();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(posts[3]).toMatchObject({ layerIds: ['b'], thumbnails: [] });
   layers.splice(1, 1);
   thumbnailer.changed();
   await vi.advanceTimersByTimeAsync(1000);
-  expect(posts[3]).toMatchObject({ layerIds: ['a'], thumbnails: [] });
+  expect(posts[4]).toMatchObject({ layerIds: [], thumbnails: [] });
+  thumbnailer.dispose();
+});
+
+it('fills the image of a layer with its paint, however small it is and far from the rest', async () => {
+  const dot = new Uint8Array(TILE_BYTES);
+  for (let y = 32; y < 64; y++) {
+    for (let x = 64; x < 128; x++) {
+      dot.set([0, 0, 255, 255], (y * TILE_SIZE + x) * 4);
+    }
+  }
+
+  const { thumbnailer, posts, encoded } = setup([
+    layer('wide', { '0,0': solid(255), '40,40': solid(255) }),
+    layer('small', { '20,20': dot })
+  ]);
+  thumbnailer.resize(16);
+  await waitFor(() => posts.length === 1);
+  expect(posts[0]!.thumbnails[1]).toMatchObject({
+    layerId: 'small',
+    frame: { left: 20 * TILE_SIZE + 64, top: 20 * TILE_SIZE + 32, width: 64, height: 32 },
+    width: 16,
+    height: 8
+  });
+  expect(encoded[1]!.every((value, index) => value === [0, 0, 255, 255][index % 4])).toBe(true);
   thumbnailer.dispose();
 });
 
@@ -209,7 +235,7 @@ it('masks alternating paint pixels before averaging a thumbnail', async () => {
   thumbnailer.dispose();
 });
 
-it('shows a layer through its enabled mask, and every mask on its own, keyed by its id', async () => {
+it('shows a layer through its enabled mask, and every mask over the same place, keyed by its id', async () => {
   const half = packMaskTile(new Uint8Array(MASK_TILE_PIXELS).fill(128));
   const mask = { ...newMask('m'), tiles: new Map<string, TileData>([['0,0', half]]) };
   const masked = { ...layer('a', { '0,0': solid(255), '1,0': solid(255) }), mask };

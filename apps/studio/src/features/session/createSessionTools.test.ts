@@ -76,6 +76,8 @@ function setup() {
       },
       transform: {
         active: transformActive,
+        carried: () => false,
+        carry: () => undefined,
         box: () => ({ offset: { x: 0, y: 0 }, scale: { x: 1, y: 1 }, angle: 0 }),
         start: startTransform,
         end: endTransform

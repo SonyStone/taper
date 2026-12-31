@@ -174,11 +174,24 @@ function leaveUpdateMark() {
   }
 }
 
+/** Whether this page is one that reloaded by itself for an update, also after the mark of that was taken. */
+export function arrivedByUpdate() {
+  try {
+    return marked || sessionStorage.getItem(updateMark) !== null;
+  } catch {
+    return false;
+  }
+}
+
+/** `takeUpdateMark` found the mark in this page. */
+let marked = false;
+
 /** Whether the page before this one was another build that reloaded for an update. */
 function takeUpdateMark() {
   try {
     const from = sessionStorage.getItem(updateMark);
     sessionStorage.removeItem(updateMark);
+    marked = from !== null;
     return from !== null && from !== paintBuild?.builtAt;
   } catch {
     return false;

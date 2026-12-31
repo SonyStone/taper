@@ -234,7 +234,7 @@ export function createCatalogueFixture() {
     canvas: {
       blockCursor: off,
       camera: context.camera,
-      transform: context.transform
+      transform: { ...context.transform, carried: off }
     },
     commands: {
       operators,

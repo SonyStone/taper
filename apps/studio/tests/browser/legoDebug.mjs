@@ -138,7 +138,7 @@ export async function verifyLegoDebug(browser, url) {
         ]
       }
     ];
-    await storeBoard(page, 5, stackPanels);
+    await storeBoard(page, 6, stackPanels);
     await page.reload();
     await waitForBoard(page);
     await waitForDebugApi(page);
@@ -252,7 +252,7 @@ export async function verifyLegoDebug(browser, url) {
     ];
 
     // --- Run A: Real Playwright mouse gestures ---
-    await storeBoard(page, 5, gestureFixture);
+    await storeBoard(page, 6, gestureFixture);
     await page.reload();
     await waitForBoard(page);
     await waitForDebugApi(page);
@@ -301,7 +301,7 @@ export async function verifyLegoDebug(browser, url) {
     const userAfterSpawn = normalizeBoard(await page.evaluate(() => window.__paintLegoDebug.getUiState()));
 
     // --- Run B: Equivalent `act()` calls on the exact same fixture ---
-    await storeBoard(page, 5, gestureFixture);
+    await storeBoard(page, 6, gestureFixture);
     await page.reload();
     await waitForBoard(page);
     await waitForDebugApi(page);

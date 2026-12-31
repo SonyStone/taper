@@ -137,9 +137,18 @@ function createPaintPage(page: Page) {
         checkTraceErrors(trace!.errors);
       }
     },
-    /** Opens the shipped LEGO editor with the selected execution mode and waits for its checkpoint. */
-    async goto(mode: ExecutionMode = 'worker') {
+    /**
+     * Opens the shipped LEGO editor with the selected execution mode and waits for its checkpoint. A new editor begins
+     * with the tool that selects; most specs draw, so they get the brush unless `brush` is false.
+     */
+    async goto(mode: ExecutionMode = 'worker', { brush = true } = {}) {
       await page.goto(mode === 'worker' ? '/' : '/?paintThread=main');
+      const state = await waitSettled();
+      if (!brush || state.tool !== 'select') {
+        return state;
+      }
+
+      await page.evaluate(() => window.__paintDebug!.dispatch('tool.choose', { tool: 'brush' }));
       return waitSettled();
     }
   };

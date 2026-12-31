@@ -313,7 +313,7 @@ it('cancels a kit rename with Escape without closing the dialog or keeping the t
   localStorage.setItem(
     kitsStorageName,
     JSON.stringify({
-      version: 5,
+      version: 6,
       kits: [
         {
           id: 'mine',

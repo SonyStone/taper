@@ -242,10 +242,10 @@ afterEach(() => {
 });
 
 it.each([
-  { key: boardStorageName, payload: { version: 6, board: { panels: [] } }, label: 'Board' },
-  { key: boardStorageName, payload: { version: 6 }, label: 'Board' },
-  { key: kitsStorageName, payload: { version: 6, kits: [] }, label: 'Kit' },
-  { key: kitsStorageName, payload: { version: 6 }, label: 'Kit' }
+  { key: boardStorageName, payload: { version: 7, board: { panels: [] } }, label: 'Board' },
+  { key: boardStorageName, payload: { version: 7 }, label: 'Board' },
+  { key: kitsStorageName, payload: { version: 7, kits: [] }, label: 'Kit' },
+  { key: kitsStorageName, payload: { version: 7 }, label: 'Kit' }
 ])('shows the real session notice for future $key data and keeps Edit reactive', ({ key, payload, label }) => {
   const raw = JSON.stringify(payload);
   localStorage.setItem(key, raw);
@@ -264,8 +264,8 @@ it.each([
 });
 
 it('keeps the app reactive with both future board and kit data', () => {
-  localStorage.setItem(boardStorageName, '{"version":6}');
-  localStorage.setItem(kitsStorageName, '{"version":6}');
+  localStorage.setItem(boardStorageName, '{"version":7}');
+  localStorage.setItem(kitsStorageName, '{"version":7}');
   mount();
   expect(document.querySelector('[role="alert"]')?.textContent).toContain('newer Paint version');
   enterEdit();
@@ -291,7 +291,7 @@ it.each([
   { kind: 'engine', saving: 'failed' }
 ])('keeps an existing $kind failure and its recovery action when saving is $saving', ({ kind, saving }) => {
   if (saving === 'read-only') {
-    localStorage.setItem(boardStorageName, JSON.stringify({ version: 6, board: { panels: [] } }));
+    localStorage.setItem(boardStorageName, JSON.stringify({ version: 7, board: { panels: [] } }));
   }
 
   mount();
@@ -409,7 +409,7 @@ it('closes the Menu with a press beside its plate, not on it', () => {
 it('resets the active built-in workspace to its original from Workspaces', () => {
   const undo = { id: 'mine-undo', kind: 'action:undo', cell: { column: 0, row: 0 }, span: { columns: 1, rows: 1 } };
   const edited = { panels: [{ id: 'mine', at: { x: 0.5, y: 0.5 }, parts: [undo] }] };
-  localStorage.setItem(procreateStorageName, JSON.stringify({ version: 5, board: edited }));
+  localStorage.setItem(procreateStorageName, JSON.stringify({ version: 6, board: edited }));
   localStorage.setItem(choiceStorageName, JSON.stringify({ version: 1, active: 'procreate' }));
   mount();
   expect(document.querySelector('[data-part="mine-undo"]')).not.toBeNull();
@@ -520,6 +520,7 @@ it('closes a polygon outline on Deselect while the Select All reply is pending',
 it('sets the wand subtool immediately and keeps the current paint tool during a pending selection', async () => {
   mount();
   await readyEngine();
+  pressShortcut('b');
   pressShortcut('a', { ctrlKey: true });
   pressShortcut('w');
   expect(wiring.session!.canvas.selection.tool()).toBe('wand');
@@ -529,6 +530,7 @@ it('sets the wand subtool immediately and keeps the current paint tool during a 
 it('applies the current transform before a pending selection can block a tool switch', async () => {
   mount();
   await readyEngine();
+  pressShortcut('b');
   const session = wiring.session!;
   const starting = session.commands.operators.dispatch('transform.toggle');
   const request = wiring.posted.findLast((command) => command.type === 'edit' && command.edit === 'transform');
@@ -1071,6 +1073,8 @@ it('applies a centered Mandala through the LEGO selector and debug with one feat
 it.each(['file', 'brushes'])('records the actual %s part popup name', (name) => {
   storeParts([`action:${name}`]);
   mount();
+  // With another tool in hand the brushes are taken up first.
+  pressShortcut('b');
   expect(wiring.panel?.()).toBeUndefined();
   document.querySelector<HTMLButtonElement>(`[data-part-kind="action:${name}"] button`)!.click();
   flush();
@@ -2217,7 +2221,7 @@ it('places the floating Edit bar on a freeSpot clear of panels and lets its grip
   localStorage.setItem(
     boardStorageName,
     JSON.stringify({
-      version: 5,
+      version: 6,
       board: {
         panels: [
           {
@@ -2426,7 +2430,7 @@ it('starts at the default cell size, with the plate radius the same share of the
 });
 
 it('composes the default board at 28 px with every caption the 44 px board showed, in less room', () => {
-  localStorage.setItem(boardStorageName, JSON.stringify({ version: 5, board: boardAt44 }));
+  localStorage.setItem(boardStorageName, JSON.stringify({ version: 6, board: boardAt44 }));
   dispose = render(() => <LegoStudio cellSize={44} />, document.body);
   flush();
   const before = boardText();
@@ -2453,7 +2457,7 @@ it('composes the default board at 28 px with every caption the 44 px board showe
 });
 
 it('opens a board stored before the 28 px cells as it was stored, with no part missing, broken or overlapping', () => {
-  const stored = JSON.stringify({ version: 5, board: boardAt44 });
+  const stored = JSON.stringify({ version: 6, board: boardAt44 });
   localStorage.setItem(boardStorageName, stored);
   mount(28);
   expect(document.querySelector('[aria-label^="Missing part"], [aria-label^="Broken part"]')).toBeNull();
@@ -2635,6 +2639,8 @@ it('redraws a brush tile with the brush as edited in the studio, marked modified
 it('switches to the eraser for the Eraser brush chosen on the brush tool, rather than make the brush erase', () => {
   mount();
   const { session } = wiring;
+  session!.tools.chooseTool('brush');
+  flush();
   expect(session!.tools.tool()).toBe('brush');
   session!.tools.usePreset('builtin:eraser');
   flush();
@@ -2755,7 +2761,7 @@ it('opens a saved board with the retired prototype strip and preserves its other
     at: { x: 0.1 + index * 0.4, y: 0.1 },
     parts: [{ id: `part-${index}`, kind, cell: { column: 0, row: 0 }, span: { columns: 2, rows: 2 } }]
   }));
-  const saved = JSON.stringify({ version: 5, board: { panels } });
+  const saved = JSON.stringify({ version: 6, board: { panels } });
   localStorage.setItem(boardStorageName, saved);
   mount();
 

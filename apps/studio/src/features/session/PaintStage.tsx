@@ -15,6 +15,7 @@ import { PalmRejectionDebug } from '../palm-rejection';
 import { PerformancePanel } from '../performance';
 import { QuickShapeHint } from '../quickshape';
 import { selectionClipPath } from '../selection';
+import { SelectedLayer } from '../select-tool';
 import { ShapeOverlay } from '../shapes';
 import { SymmetryGuide } from '../symmetry';
 import { TextOverlay } from '../text';
@@ -161,7 +162,7 @@ export function StageOverlays(props: {
           />
         )}
       </Show>
-      <Show when={transform.bounds()}>
+      <Show when={!transform.carried() && transform.bounds()}>
         {(bounds) => (
           <TransformOverlay
             bounds={bounds()}
@@ -209,6 +210,7 @@ export function StageOverlays(props: {
           />
         )}
       </Show>
+      <SelectedLayer tool={session.tools.select} draw={marks} />
       <Show when={placesShapes(session.tools.tool()) && !transform.active()}>
         <ShapeOverlay
           // With the text tool a shape is there to be written on, and its handles would be in the way.

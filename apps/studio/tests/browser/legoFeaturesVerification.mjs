@@ -48,6 +48,8 @@ async function verifyControls(page, context, url, output) {
   await page.goto(`${url}/`);
   await waitForBoard(page);
   await page.waitForFunction(() => window.__paintDebug?.getState().ready);
+  // A new editor begins with the tool that selects.
+  await page.keyboard.press('b');
   await enterEdit(page);
   const box = page.getByRole('dialog', { name: 'Add parts' });
   // Each placement closes the sheet. Drag the actual box tiles into free board space.

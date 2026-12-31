@@ -41,6 +41,8 @@ try {
     throw new Error(`The drawing engine did not start. Taper shows: ${notices.join(' | ') || 'no message'}`, { cause: error });
   });
   await page.keyboard.press('Escape');
+  // A new editor begins with the tool that selects; with the brush in hand its part opens the library.
+  await page.keyboard.press('b');
   await page.locator('[data-part-kind="action:brushes"] button').first().click();
   await page.getByRole('button', { name: 'Library commands' }).click();
   await page.locator('input[accept=".paintbrush,.abr"]').setInputFiles(sampleAbr);

@@ -14,6 +14,7 @@ import { fillEdit } from '../fill/fillEdit';
 import { gradientEdit } from '../gradient/gradientEdit';
 import { localUndoEdit } from '../local-undo/localUndoEdit';
 import { perspectiveFeature } from '../perspective/perspective';
+import { layerBoundsEdit } from '../select-tool/layerBoundsEdit';
 import { selectionEdit } from '../selection/selectionEdit';
 import { vectorEdit } from '../shapes/vectorEdit';
 import { placeLayersEdit } from '../svg/placeLayersEdit';
@@ -52,7 +53,7 @@ export function createStudioRuntime(
     resources: createBrushResources,
     observers: [layerThumbnailObserver],
     features: [symmetryFeature, perspectiveFeature],
-    edits: [placeImageEdit, selectionEdit, fillEdit, gradientEdit, transformEdit, vectorEdit, traceEdit, placeLayersEdit, readPicturesEdit, localUndoEdit]
+    edits: [placeImageEdit, selectionEdit, fillEdit, gradientEdit, transformEdit, vectorEdit, traceEdit, placeLayersEdit, readPicturesEdit, layerBoundsEdit, localUndoEdit]
   });
 }
 

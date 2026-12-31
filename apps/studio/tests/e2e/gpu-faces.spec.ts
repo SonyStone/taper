@@ -167,7 +167,7 @@ async function seedWorkspace(page: Page, extraPanels: readonly (typeof coverPane
     for (const [key, value] of Object.entries(settings)) {
       localStorage.setItem(key, JSON.stringify(value));
     }
-  }, { ...faceWorkspace, [boardKey]: { version: 5, board: { panels: [...faceWorkspace[boardKey].board.panels, ...extraPanels] } } });
+  }, { ...faceWorkspace, [boardKey]: { version: 6, board: { panels: [...faceWorkspace[boardKey].board.panels, ...extraPanels] } } });
 }
 
 async function drawOverviewInk(page: Page) {
@@ -207,7 +207,7 @@ const faceWorkspace = {
   [settingsStorageName(settingsKeys.prefs.windows)]: { pen: { open: false, position: { x: 205, y: 40 } } },
   [settingsStorageName(settingsKeys.workspace.choice)]: { version: 1, active: 'custom' },
   [boardKey]: {
-    version: 5,
+    version: 6,
     board: {
       panels: [{
         id: 'face-parts',

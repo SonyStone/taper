@@ -30,7 +30,7 @@ it('preserves a retired strip when another panel moves and the board is saved', 
       parts: [{ id: 'undo', kind: 'action:undo', cell: { column: 0, row: 0 }, span: { columns: 1, rows: 1 } }]
     }
   ];
-  settingsStore.writeRaw(key, JSON.stringify({ version: 5, board: { panels } }));
+  settingsStore.writeRaw(key, JSON.stringify({ version: 6, board: { panels } }));
   const board = createRoot((stop) => {
     dispose = stop;
     return createBoard();
@@ -44,7 +44,7 @@ it('preserves a retired strip when another panel moves and the board is saved', 
 it('preserves a retired strip when its saved kit is renamed', () => {
   const key = settingsKeys.workspace.kits;
   const kit = { id: 'saved-kit', name: 'Layers', parts: [retired], owned: [] };
-  settingsStore.writeRaw(key, JSON.stringify({ version: 5, kits: [kit] }));
+  settingsStore.writeRaw(key, JSON.stringify({ version: 6, kits: [kit] }));
   const kits = createRoot((stop) => {
     dispose = stop;
     return createKits();

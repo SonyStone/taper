@@ -1,6 +1,7 @@
 import type { OperationSettlement } from '@taperpaint/core/operations/document';
 import type { PaintCommand } from '@taperpaint/core/protocol';
 import { maxStabilizerLevel } from '@taperpaint/core/strokeSettings';
+import { untrack } from 'solid-js';
 import { z } from 'zod';
 import { defineDocumentOperator, type AnyOperator } from '../../shared/operators/defineOperator';
 import { defineOperatorsOf } from '../../shared/operators/defineOperatorsOf';
@@ -38,13 +39,20 @@ export const shapeOperators: readonly AnyOperator<ShapeOperatorContext>[] = [
     operator({
       id: 'shape.configure',
       label: 'Configure shapes',
-      description: 'Chooses what the shape tool draws and how the next shape looks.',
+      description: 'Chooses what the shape tool draws and how the next shape looks. The kind select is the tool that takes hold of shapes.',
       params: z.object({
         kind: z.enum(shapeKinds), snaps: z.boolean(), filled: z.boolean(), stroked: z.boolean(), penFilled: z.boolean(), penStroked: z.boolean(),
         width: z.number(), radius: z.number(), smoothing: z.number().int().min(0).max(maxStabilizerLevel), pressure: z.boolean(),
         reach: z.number().min(reaches.min).max(reaches.max), areas: z.enum(areaUses), gap: z.number().min(0).max(maxGap), comb: z.boolean()
       }).partial(),
-      run: (shapes, patch) => shapes.update(patch)
+      run: (shapes, { kind, ...patch }, { chooseTool }) => {
+        shapes.update({ ...patch, ...(kind && kind !== 'select' && { kind }) });
+        if (kind === 'select') {
+          chooseTool('select');
+        } else if (kind && untrack(shapes.settings).kind === 'select') {
+          chooseTool('shape');
+        }
+      }
     }),
     operator({
       id: 'shape.delete',
@@ -63,11 +71,11 @@ export const shapeOperators: readonly AnyOperator<ShapeOperatorContext>[] = [
     operator({
       id: 'shape.select',
       label: 'Select shape',
-      description: 'Selects a shape by its layer and id, with the shape tool where no tool for shapes is chosen; adds puts it to the selected ones or takes it from them.',
+      description: 'Selects a shape by its layer and id, with the tool that selects where no tool for shapes is chosen; adds puts it to the selected ones or takes it from them.',
       params: z.object({ layerId: z.string(), id: z.string(), adds: z.boolean().optional() }),
       run: (shapes, { layerId, id, adds }, { chooseTool }) => {
         if (!shapes.active()) {
-          chooseTool('shape');
+          chooseTool('select');
         }
 
         shapes.pick(layerId, id, adds);
@@ -120,8 +128,7 @@ export const shapeOperators: readonly AnyOperator<ShapeOperatorContext>[] = [
         const settled = await shapes.outline(of);
         // The letters are no text any more, and are changed with the tool of shapes.
         if (of === 'letters' && settled?.status === 'committed') {
-          shapes.update({ kind: 'select' });
-          chooseTool('shape');
+          chooseTool('select');
         }
       }
     }),

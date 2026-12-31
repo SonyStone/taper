@@ -239,7 +239,8 @@ export function createLegoServices(
       /** The next canvas contact picks a layer; see `createLayerPicker`. */
       pickingLayer: session.tools.layerPicker.armed,
       quickShape: createMemo(() => session.tools.quickShape.settings().enabled),
-      transforming: session.canvas.transform.active,
+      /** The box of a transform is there; a layer that a drag carries has none. */
+      transforming: () => session.canvas.transform.active() && !session.canvas.transform.carried(),
       /** Live pen pressure telemetry beside the `pen.pressureCurve` property. */
       pen: {
         calibrated: () => !!session.host.pressureCalibration.calibration(),
@@ -321,7 +322,7 @@ export type LegoSession = {
   };
   canvas: Pick<PaintSession['canvas'], 'blockCursor'> & {
     camera: { camera: () => Point };
-    transform: Pick<PaintSession['canvas']['transform'], 'active'>;
+    transform: Pick<PaintSession['canvas']['transform'], 'active' | 'carried'>;
   };
   commands: Pick<PaintSession['commands'], 'operators' | 'properties'> &
     /** Without it a held Pen menu button lends no tool. */

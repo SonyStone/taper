@@ -160,6 +160,7 @@ export const paintKeymap: readonly ShortcutBinding[] = [
     match: ({ plain, event, key }) => plain && (event.shiftKey || !choice.key!.shift) && key === choice.key!.letter,
     operator: choice.operator
   }] : [])),
+  { match: ({ plain, key }) => plain && key === 'v', operator: 'tool.choose', params: { tool: 'select' }, lends: true },
   { match: ({ plain, key }) => plain && key === 'b', operator: 'tool.choose', params: { tool: 'brush' }, lends: true },
   { match: ({ plain, key }) => plain && key === 'e', operator: 'tool.choose', params: { tool: 'eraser' }, lends: true },
   { match: ({ plain, key }) => plain && key === 'l', operator: 'tool.choose', params: { tool: 'lasso' }, lends: true },

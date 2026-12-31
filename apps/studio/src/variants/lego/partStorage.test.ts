@@ -23,7 +23,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it.each([1, 2, 3, 4, 5])('retains opaque data when editing a version %i workspace and renaming its kit', (version) => {
+it.each([1, 2, 3, 4, 5, 6])('retains opaque data when editing a version %i workspace and renaming its kit', (version) => {
   const parts = [{ ...part('action:future'), extra: ['opaque'] }, part('action:redo')];
   const panel = { ...boardOf(parts).panels[0]!, dock: 'left', panelExtra: 27 };
   const board = { boardExtra: true, panels: [panel] };
@@ -39,13 +39,13 @@ it.each([1, 2, 3, 4, 5])('retains opaque data when editing a version %i workspac
 
   const placement = { corner: 'TL', column: 0, row: 0 };
   expect(JSON.parse(localStorage.getItem(boardStorageName)!)).toMatchObject({
-    version: 5,
+    version: 6,
     future: 'board',
     board: { boardExtra: true, panels: [{ panelExtra: 27, parts: [{ ...parts[0], placement }] }] }
   });
   expect(owned(createBoard).latest().panels[0]!.parts[0]!.placement).toEqual(placement);
   expect(JSON.parse(localStorage.getItem(kitsStorageName)!)).toMatchObject({
-    version: 5,
+    version: 6,
     future: 'kits',
     kits: [{ ...kit, name: 'Edited' }]
   });
@@ -59,9 +59,9 @@ it('loads unknown kinds in boards and kits and keeps their data on save', () => 
   const kits = owned(createKits);
   board.set(board.latest());
   kits.rename('saved', 'Renamed');
-  expect(JSON.parse(localStorage.getItem(boardStorageName)!)).toEqual({ version: 5, board: boardOf(parts) });
+  expect(JSON.parse(localStorage.getItem(boardStorageName)!)).toEqual({ version: 6, board: boardOf(parts) });
   expect(JSON.parse(localStorage.getItem(kitsStorageName)!)).toMatchObject({
-    version: 5,
+    version: 6,
     kits: [{ name: 'Renamed', parts }]
   });
 });
@@ -124,7 +124,7 @@ it.each([boardStorageName, kitsStorageName])('backs up hard-corrupt %s before de
   expect(board.latest()).toEqual(defaultBoard);
   board.set(board.latest());
   kits.rename('unused', 'unused');
-  expect(JSON.parse(localStorage.getItem(key)!)).toHaveProperty('version', 5);
+  expect(JSON.parse(localStorage.getItem(key)!)).toHaveProperty('version', 6);
 });
 
 it('does not overwrite corrupt data when its backup cannot be stored', () => {
@@ -160,7 +160,7 @@ it.each([
   { key: kitsStorageName, field: 'kits', value: [{ id: 'future', name: 'Future', parts: [], owned: [] }] },
   { key: kitsStorageName, field: 'kits', value: { futureShape: [] } }
 ])('keeps newer $key data read-only and reports it, including incompatible shapes', ({ key, field, value }) => {
-  const raw = JSON.stringify({ version: 6, [field]: value, futureEnvelope: 'keep' });
+  const raw = JSON.stringify({ version: 7, [field]: value, futureEnvelope: 'keep' });
   localStorage.setItem(key, raw);
   const notice = vi.fn(() => 'callback return value');
   const storage = field === 'board' ? owned(() => createBoard(notice)) : owned(() => createKits(notice));
@@ -189,8 +189,8 @@ it('retains envelope, board, panel, kit and owned-panel fields through edits', (
     owned: [{ owner: 'owner', parts: [], futureOwned: 42 }],
     futureKitField: ['keep']
   };
-  localStorage.setItem(boardStorageName, JSON.stringify({ version: 5, board: boardData, futureEnvelope: 23 }));
-  localStorage.setItem(kitsStorageName, JSON.stringify({ version: 5, kits: [kitData], futureEnvelope: 24 }));
+  localStorage.setItem(boardStorageName, JSON.stringify({ version: 6, board: boardData, futureEnvelope: 23 }));
+  localStorage.setItem(kitsStorageName, JSON.stringify({ version: 6, kits: [kitData], futureEnvelope: 24 }));
   const board = owned(createBoard);
   const kits = owned(createKits);
   const current = board.latest().panels[0]!;
@@ -199,7 +199,7 @@ it('retains envelope, board, panel, kit and owned-panel fields through edits', (
   board.set(putPanel(next, { ...next.panels[0]!, at: { x: 0.5, y: 0.5 } }));
   kits.rename('saved', 'Renamed');
   expect(JSON.parse(localStorage.getItem(boardStorageName)!)).toEqual({
-    version: 5,
+    version: 6,
     board: {
       ...boardData,
       panels: [{ ...panel, parts: [{ ...part('action:undo'), cell: { column: 3, row: 4 } }], at: { x: 0.5, y: 0.5 } }]
@@ -207,7 +207,7 @@ it('retains envelope, board, panel, kit and owned-panel fields through edits', (
     futureEnvelope: 23
   });
   expect(JSON.parse(localStorage.getItem(kitsStorageName)!)).toEqual({
-    version: 5,
+    version: 6,
     kits: [{ ...kitData, name: 'Renamed' }],
     futureEnvelope: 24
   });
@@ -218,7 +218,7 @@ it('retains board fields when parts and their owned panels are removed or new pa
   const ownedPanel = { id: 'owned', owner: 'color:swatch', at: { x: 0, y: 0 }, parts: [part('action:undo')] };
   localStorage.setItem(
     boardStorageName,
-    JSON.stringify({ version: 5, board: { panels: [main, ownedPanel], futureBoardField: 'keep' } })
+    JSON.stringify({ version: 6, board: { panels: [main, ownedPanel], futureBoardField: 'keep' } })
   );
   const board = owned(createBoard);
   const removed = pruneOwned(removePart(board.latest(), 'color:swatch'));
@@ -236,7 +236,7 @@ it('loads each kit independently and preserves opaque records when a healthy kit
     ['future kit'],
     { id: 'good', name: 'Good', parts: [part('action:undo')], owned: [] }
   ];
-  localStorage.setItem(kitsStorageName, JSON.stringify({ version: 5, kits: records }));
+  localStorage.setItem(kitsStorageName, JSON.stringify({ version: 6, kits: records }));
   const kits = owned(createKits);
   expect(kits.kits().find((kit) => kit.id === 'good')!.parts).toHaveLength(1);
   expect(kits.kits().find((kit) => kit.id === 'bad')!.parts).toEqual([]);
@@ -308,7 +308,7 @@ it('reports quota failures, retains in-memory edits and retries a later save', (
 
 it('keeps opaque kits unchanged until explicitly removed', () => {
   const broken = { id: 'broken', name: 'Broken kit', parts: 'unreadable', owned: [], future: 42 };
-  localStorage.setItem(kitsStorageName, JSON.stringify({ version: 5, kits: [broken] }));
+  localStorage.setItem(kitsStorageName, JSON.stringify({ version: 6, kits: [broken] }));
   const kits = owned(createKits);
   kits.rename('broken', 'Lost rename');
   flush();
@@ -483,7 +483,7 @@ it('migrates v3 owned windows, placed windows, folders and orphan openers once',
   expect(converted.find((panel) => panel.id === 'folder')!.floating).toBeUndefined();
   board.set(board.latest());
   const saved = JSON.parse(localStorage.getItem(boardStorageName)!);
-  expect(saved).toMatchObject({ version: 5, futureEnvelope: 12, board: { future: 11 } });
+  expect(saved).toMatchObject({ version: 6, futureEnvelope: 12, board: { future: 11 } });
   expect(saved.board.panels.find((panel: { id: string }) => panel.id === 'placed')).toMatchObject({
     futurePanel: 'placed',
     legacyWindow: { futureWindow: 42 }
@@ -740,7 +740,7 @@ it.each([1, 2, 3, 4])(
     }
     board.set(board.latest());
     kits.rename(records[0]!.id, 'Renamed kit');
-    expect(JSON.parse(localStorage.getItem(boardStorageName)!)).toMatchObject({ version: 5, futureEnvelope: 7 });
+    expect(JSON.parse(localStorage.getItem(boardStorageName)!)).toMatchObject({ version: 6, futureEnvelope: 7 });
     expect(JSON.parse(JSON.stringify(owned(createBoard).latest()))).toEqual(JSON.parse(JSON.stringify(board.latest())));
     expect(
       owned(createKits)
@@ -758,7 +758,7 @@ it.each([
 ])('keeps the other panels and the bad one when one panel has $label', ({ bad }) => {
   const mine = { id: 'mine', at: { x: 0.2, y: 0.3 }, parts: [part('action:undo')], future: 'keep' };
   const broken = { id: 'bad', at: { x: 0.4, y: 0.1 }, parts: [part('action:redo')], ...bad, extra: 'keep' };
-  const stored = { version: 5, board: { panels: [mine, broken] } };
+  const stored = { version: 6, board: { panels: [mine, broken] } };
   localStorage.setItem(boardStorageName, JSON.stringify(stored));
   const notice = vi.fn();
   const board = owned(() => createBoard(notice));
@@ -771,7 +771,7 @@ it.each([
 
 it('stores a repaired panel field once the user changes it and keeps the unreadable rest', () => {
   const broken = { id: 'bad', at: { x: null, y: 0.1 }, parts: [], dock: 'bottom', extra: 'keep' };
-  localStorage.setItem(boardStorageName, JSON.stringify({ version: 5, board: { panels: [broken] } }));
+  localStorage.setItem(boardStorageName, JSON.stringify({ version: 6, board: { panels: [broken] } }));
   const board = owned(createBoard);
   const panel = board.latest().panels[0]!;
   expect(Number.isFinite(panel.at.x)).toBe(true);
@@ -806,7 +806,7 @@ it.each(['left', 'right'] as const)(
       span: { columns: 4, rows: 2 }
     };
     const original = JSON.stringify({
-      version: 5,
+      version: 6,
       board: { panels: [{ id: 'rail', at: { x: 0, y: 0 }, dock, dockY: 1, parts: [top, card] }] }
     });
     localStorage.setItem(boardStorageName, original);
@@ -846,7 +846,7 @@ it('round-trips free placements with cell offsets and clears stale readable plac
       }
     ]
   };
-  localStorage.setItem(boardStorageName, JSON.stringify({ version: 5, board: initialBoard }));
+  localStorage.setItem(boardStorageName, JSON.stringify({ version: 6, board: initialBoard }));
   const loaded = owned(createBoard);
   const freeParts = loaded.latest().panels[0]!.parts;
   expect(freeParts[0]!.placement).toEqual({ at: groupAnchor });
@@ -861,4 +861,31 @@ it('round-trips free placements with cell offsets and clears stale readable plac
   expect(saved.board.panels[0].parts[1].placement).toEqual({ at: groupAnchor, column: -1, row: 2 });
   expect(saved.board.panels[1].parts[0].placement).toBeUndefined();
   expect(saved.board.panels[1].parts[1].placement).toEqual({ futureAnchor: true });
+});
+
+it.each([
+  { label: 'a column', cells: [[0, 0], [0, 1]], select: [0, 0, 1], moved: [[0, 1], [0, 2]] },
+  { label: 'a bar', cells: [[0, 0], [1, 0], [2, 0]], select: [0, 0, 1], moved: [[1, 0], [2, 0], [3, 0]] },
+  { label: 'a wide panel', cells: [[0, 0], [3, 3]], select: [0, 0, 3], moved: [[0, 1], [3, 4]] }
+])('puts the tool that selects at the head of the tools of a board from before it, in $label, once', ({ cells, select, moved }) => {
+  const tools = cells.map(([column, row], index) => ({ ...part(['action:eraser', 'action:lasso', 'action:fill'][index]!), cell: { column: column!, row: row! } }));
+  const other = { id: 'other', at: { x: 0.5, y: 0.5 }, parts: [part('action:undo'), { ...part('action:transform'), cell: { column: 1, row: 0 } }] };
+  const stored = { panels: [other, { id: 'tools', at: { x: 0, y: 0 }, parts: tools }] };
+  localStorage.setItem(boardStorageName, JSON.stringify({ version: 5, board: stored }));
+  const board = owned(() => createBoard());
+  const [undo, panel] = board.latest().panels;
+  expect(undo!.parts).toHaveLength(2);
+  expect(panel!.parts.map(({ kind }) => kind)).toEqual(['action:select', ...tools.map(({ kind }) => kind)]);
+  expect(panel!.parts[0]).toMatchObject({ cell: { column: select[0], row: select[1] }, span: { columns: select[2], rows: 1 } });
+  expect(panel!.parts.slice(1).map(({ cell }) => [cell.column, cell.row])).toEqual(moved);
+
+  // Taken off by the user, it stays off.
+  board.set(removePart(board.latest(), panel!.parts[0]!.id));
+  expect(owned(() => createBoard()).latest().panels[1]!.parts).toHaveLength(tools.length);
+});
+
+it('adds nothing to a board without tools', () => {
+  const stored = { panels: [{ id: 'menu', at: { x: 0, y: 0 }, parts: [part('action:pen-menu')] }] };
+  localStorage.setItem(boardStorageName, JSON.stringify({ version: 5, board: stored }));
+  expect(owned(() => createBoard()).latest().panels[0]!.parts).toHaveLength(1);
 });

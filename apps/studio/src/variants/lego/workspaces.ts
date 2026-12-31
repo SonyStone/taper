@@ -282,7 +282,7 @@ export type WorkspaceControls = Pick<
 };
 
 /**
- * Photoshop's layout at the reference cells: in the corner the menu, under it the tools in a column docked to the left edge (move, lasso, the brush,
+ * Photoshop's layout at the reference cells: in the corner the menu, under it the tools in a column docked to the left edge (select, move, lasso, the brush,
  * the eraser, the fill and the gradient, Smudge, the local undo where Photoshop has its History Brush, the pipette, symmetry, text and shapes); along the top the options strip, starting with the file commands, then the brush's own options as
  * Photoshop's options bar has them (the brush library, Brush settings, then size and opacity as numbers that a drag
  * scrubs, as Photoshop's fields are) with undo and redo; the view's
@@ -300,18 +300,19 @@ export const photoshopBoard: Board = {
       dock: 'left',
       parts: [
         part('ps-menu', 'action:options', 0, 0),
-        part('ps-move', 'action:transform', 0, 1),
-        part('ps-lasso', 'action:lasso', 0, 2),
-        part('ps-brush', 'preset:builtin:soft-round', 0, 3),
-        part('ps-eraser', 'action:eraser', 0, 4),
-        part('ps-fill', 'action:fill', 0, 5),
-        part('ps-gradient', 'action:gradient', 0, 6),
-        part('ps-smudge', 'preset:builtin:smudge', 0, 7),
-        part('ps-history', 'action:local-undo', 0, 8),
-        part('ps-pipette', 'color:here', 0, 9),
-        part('ps-symmetry', 'action:symmetry', 0, 10),
-        part('ps-text', 'action:text', 0, 11),
-        part('ps-shape', 'action:shape', 0, 12)
+        part('ps-select', 'action:select', 0, 1),
+        part('ps-move', 'action:transform', 0, 2),
+        part('ps-lasso', 'action:lasso', 0, 3),
+        part('ps-brush', 'preset:builtin:soft-round', 0, 4),
+        part('ps-eraser', 'action:eraser', 0, 5),
+        part('ps-fill', 'action:fill', 0, 6),
+        part('ps-gradient', 'action:gradient', 0, 7),
+        part('ps-smudge', 'preset:builtin:smudge', 0, 8),
+        part('ps-history', 'action:local-undo', 0, 9),
+        part('ps-pipette', 'color:here', 0, 10),
+        part('ps-symmetry', 'action:symmetry', 0, 11),
+        part('ps-text', 'action:text', 0, 12),
+        part('ps-shape', 'action:shape', 0, 13)
       ]
     },
     {
@@ -380,7 +381,7 @@ const moreToolsParts = [
 ];
 
 /**
- * Procreate's layout: a slim bar across the top, at its left the menu, the file commands, the selection and transform tools, undo and
+ * Procreate's layout: a slim bar across the top, at its left the menu, the file commands, the tool that selects, the lasso and Transform, undo and
  * redo and a drawer with the other tools, at its right the brush library, Smudge, the eraser, the layers button and the color swatch, as Procreate orders them;
  * and on the left edge the size slider over the opacity slider, as Procreate's sidebar, with the clear color between
  * them, where Procreate has the button the free hand holds while the pen draws. Nothing else lies on the canvas: the layers button opens the layers in their wide tree look, and the swatch the pickers, each dropping down
@@ -394,11 +395,12 @@ export const procreateBoard: Board = {
       parts: [
         part('pc-menu', 'action:options', 0, 0),
         part('pc-file', 'action:file', 1, 0),
-        part('pc-lasso', 'action:lasso', 2, 0),
-        part('pc-transform', 'action:transform', 3, 0),
-        part('pc-undo', 'action:undo', 4, 0),
-        part('pc-redo', 'action:redo', 5, 0),
-        part('pc-more', 'action:folder', 6, 0)
+        part('pc-select', 'action:select', 2, 0),
+        part('pc-lasso', 'action:lasso', 3, 0),
+        part('pc-transform', 'action:transform', 4, 0),
+        part('pc-undo', 'action:undo', 5, 0),
+        part('pc-redo', 'action:redo', 6, 0),
+        part('pc-more', 'action:folder', 7, 0)
       ]
     },
     {

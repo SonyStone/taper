@@ -19,6 +19,8 @@ function mount(layers: VectorLayerView[] = [], held = false, frames: ShapeBounds
   const [drawing, setDrawing] = createSignal<{ layers: readonly VectorLayerView[]; activeId: string }>({
     layers, activeId: layers.at(-1)?.id ?? 'pixels'
   });
+  /** The tool in use takes hold of shapes instead of drawing them. */
+  const [selects, setSelects] = createSignal(false);
   const waiting: (() => void)[] = [];
   const settled = () => new Promise<void>((resolve) => (held ? void waiting.push(resolve) : resolve()));
   const commands: VectorCommand[] = [];
@@ -27,6 +29,7 @@ function mount(layers: VectorLayerView[] = [], held = false, frames: ShapeBounds
     dispose = stop;
     return createShapes({
       active: () => true,
+      selects,
       colors: () => ({ foreground: '#112233', background: '#ffffff' }),
       layers: () => drawing().layers,
       activeLayer: () => drawing().activeId,
@@ -64,7 +67,7 @@ function mount(layers: VectorLayerView[] = [], held = false, frames: ShapeBounds
     flush();
   };
   return {
-    shapes, commands, previews, drag, layers: () => drawing().layers,
+    shapes, commands, previews, drag, setSelects, layers: () => drawing().layers,
     async settle() {
       waiting.shift()?.();
       await new Promise((resolve) => setTimeout(resolve, 0));
@@ -135,22 +138,22 @@ it('selects with a tap, also on another layer, moves the selected shape and lets
 });
 
 it('takes hold of a shape with one drag only while selecting, and draws over it with a shape chosen', async () => {
-  const { shapes, commands, drag } = mount([{ id: 'a', shapes: [square('one', 0, 0)] }]);
+  const { shapes, commands, drag, setSelects } = mount([{ id: 'a', shapes: [square('one', 0, 0)] }]);
   await drag([10, 10], [30, 30]);
   expect(commands.map(({ action }) => action)).toEqual(['add']);
   // Choosing a shape lets go of the one just drawn, so that the next drag draws too.
   shapes.update({ kind: 'ellipse' });
   flush();
   await drag([12, 12], [30, 30]);
-  shapes.update({ kind: 'select' });
+  setSelects(true);
   flush();
   await drag([2, 2], [6, 2]);
   expect(commands.map(({ action }) => action)).toEqual(['add', 'add', 'put']);
 });
 
 it('shows a drag as fast as the engine draws, skipping what was passed by, and keeps the last one', async () => {
-  const { shapes, commands, previews, settle } = mount([{ id: 'a', shapes: [square('one', 0, 0)] }], true);
-  shapes.update({ kind: 'select' });
+  const { shapes, commands, previews, settle, setSelects } = mount([{ id: 'a', shapes: [square('one', 0, 0)] }], true);
+  setSelects(true);
   flush();
   shapes.canvasAction.run({ x: 10, y: 10 });
   for (const x of [20, 30, 40, 50]) {
@@ -173,8 +176,8 @@ it('shows a drag as fast as the engine draws, skipping what was passed by, and k
 });
 
 it('drops a cancelled move', async () => {
-  const { shapes, commands, previews } = mount([{ id: 'a', shapes: [square('one', 0, 0)] }]);
-  shapes.update({ kind: 'select' });
+  const { shapes, commands, previews, setSelects } = mount([{ id: 'a', shapes: [square('one', 0, 0)] }]);
+  setSelects(true);
   flush();
   shapes.canvasAction.run({ x: 10, y: 10 });
   shapes.canvasAction.move({ x: 40, y: 10 }, pen);
@@ -235,8 +238,8 @@ it('puts a copy on top and removes the selected shape', async () => {
 });
 
 it('selects several with a box, Shift or the switch, and moves, colors, copies and deletes them together', async () => {
-  const { shapes, commands, drag, layers } = mount([{ id: 'a', shapes: [square('one', 0, 0), square('two', 40, 0), square('far', 200, 0)] }]);
-  shapes.update({ kind: 'select' });
+  const { shapes, commands, drag, layers, setSelects } = mount([{ id: 'a', shapes: [square('one', 0, 0), square('two', 40, 0), square('far', 200, 0)] }]);
+  setSelects(true);
   flush();
   const ids = () => shapes.chosen().map(({ id }) => id);
   // The box reaches into both.
@@ -272,8 +275,8 @@ it('selects several with a box, Shift or the switch, and moves, colors, copies a
 
 it('resizes several by the box around them, their lines staying as wide', async () => {
   const lined = { ...square('two', 40, 0), stroke: { color: '#000000', width: 3 } };
-  const { shapes, drag, layers } = mount([{ id: 'a', shapes: [square('one', 0, 0), lined] }]);
-  shapes.update({ kind: 'select' });
+  const { shapes, drag, layers, setSelects } = mount([{ id: 'a', shapes: [square('one', 0, 0), lined] }]);
+  setSelects(true);
   flush();
   await drag([-5, 30], [70, -5]);
   expect(shapes.chosen()).toHaveLength(2);
@@ -292,8 +295,8 @@ it('turns the box around paths to where it fits, in one step, and back upright, 
     id: 'path', matrix: [1, 0, 0, 1, 100, 100], stroke: { color: '#000000', width: 2 },
     geometry: { kind: 'path', subpaths: [{ closed: true, nodes: [{ x: 0, y: 0 }, { x: 80, y: 60 }, { x: 74, y: 68 }, { x: -6, y: 8 }] }] }
   };
-  const { shapes, commands, layers } = mount([{ id: 'a', shapes: [square('one', 0, 0), slanted] }]);
-  shapes.update({ kind: 'select' });
+  const { shapes, commands, layers, setSelects } = mount([{ id: 'a', shapes: [square('one', 0, 0), slanted] }]);
+  setSelects(true);
   await shapes.choose('a', ['one']);
   flush();
   expect([shapes.canTurnBox(), shapes.hasTurnedBox()]).toEqual([false, false]);
@@ -318,8 +321,8 @@ it('turns the box around paths to where it fits, in one step, and back upright, 
 });
 
 it('makes one shape of several, and says so where nothing would be left', async () => {
-  const { shapes, commands, drag, layers } = mount([{ id: 'a', shapes: [square('one', 0, 0), square('two', 10, 0), square('far', 200, 0)] }]);
-  shapes.update({ kind: 'select' });
+  const { shapes, commands, drag, layers, setSelects } = mount([{ id: 'a', shapes: [square('one', 0, 0), square('two', 10, 0), square('far', 200, 0)] }]);
+  setSelects(true);
   flush();
   await drag([-5, -5], [35, 25]);
   await shapes.combine('unite');
@@ -333,8 +336,8 @@ it('makes one shape of several, and says so where nothing would be left', async 
 });
 
 it('snaps what is moved, resized and drawn to other shapes and frames, unless told not to', async () => {
-  const { shapes, drag, layers } = mount([{ id: 'a', shapes: [square('one', 0, 0), square('two', 100, 50)] }], false, [{ left: 0, top: 0, right: 300, bottom: 200 }]);
-  shapes.update({ kind: 'select' });
+  const { shapes, drag, layers, setSelects } = mount([{ id: 'a', shapes: [square('one', 0, 0), square('two', 100, 50)] }], false, [{ left: 0, top: 0, right: 300, bottom: 200 }]);
+  setSelects(true);
   flush();
   const [one, two] = [0, 1].map((index) => () => corner(layers()[0]!.shapes[index])) as [() => object, () => object];
   // Its top comes within 3 px, 6 on the screen, of the top of the other one, and its left is far from anything.
@@ -356,12 +359,14 @@ it('snaps what is moved, resized and drawn to other shapes and frames, unless to
   handle.done(false);
   await vi.waitFor(() => expect(layers()[0]!.shapes[1]).toMatchObject({ geometry: { width: 200, height: 20 } }));
 
+  setSelects(false);
   shapes.update({ kind: 'rect' });
   flush();
   await drag([2, 101], [51, 198]);
   expect(layers()[0]!.shapes[2]).toMatchObject({ geometry: { width: 50, height: 100 }, matrix: [1, 0, 0, 1, 0, 100] });
 
-  shapes.update({ kind: 'select', snaps: false });
+  setSelects(true);
+  shapes.update({ snaps: false });
   flush();
   await drag([110, 60], [111, 64]);
   expect(two()).toEqual({ x: 101, y: 54 });
@@ -394,8 +399,8 @@ it('selects shapes picked from a list, on another layer too, and several of one'
 });
 
 it('lines up the selected shapes and keeps them selected', async () => {
-  const { shapes, commands, drag, layers } = mount([{ id: 'a', shapes: [square('one', 0, 0), square('two', 40, 30)] }]);
-  shapes.update({ kind: 'select' });
+  const { shapes, commands, drag, layers, setSelects } = mount([{ id: 'a', shapes: [square('one', 0, 0), square('two', 40, 30)] }]);
+  setSelects(true);
   flush();
   await drag([-5, -5], [65, 55]);
   await shapes.align('bottom');

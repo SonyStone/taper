@@ -4,13 +4,14 @@ import type { CanvasMark } from '@taperpaint/core/canvasMarks';
 import type { attachInput } from '@taperpaint/core/input';
 import type { OperationSettlement } from '@taperpaint/core/operations/document';
 import type { VectorShape } from '@taperpaint/core/vectorShapes';
+import { flush } from 'solid-js';
 import type { PaintError } from '../../shared/errors';
 import type { AnyOperator } from '../../shared/operators/defineOperator';
 import { defineOperatorsOf, type DefineOwnedOperator } from '../../shared/operators/defineOperatorsOf';
 import type { PaintTool } from '../../shared/paintTools';
 import type { SketchIconName } from '../../shared/ui/SketchIcon';
 import type { CursorName } from '../pointers';
-import type { Shapes, ShapeSettings, VectorLayerView } from './createShapes';
+import type { Shapes, ShapeSettings, ShapeToolKind, VectorLayerView } from './createShapes';
 import type { VectorCommand } from './vectorEdit';
 
 /**
@@ -47,9 +48,10 @@ export function defineShapeMode<Mode extends ShapeModeController>(spec: ShapeMod
         id: start.operator, label: start.command ?? start.label, description: start.description,
         when: (_mode, _params, { shapes }) => !!shapes?.chosen().some(({ stroke }) => forStrokes || !stroke?.brush),
         // The selected shapes are what it is about, whichever tool selected them.
-        run: (mode, _params, { shapes, chooseTool }) => {
-          shapes!.update({ kind: 'select' });
-          chooseTool('shape');
+        run: (mode, _params, { chooseTool }) => {
+          chooseTool('select');
+          // The mode asks whether that tool is in use.
+          flush();
           return start.begin(mode);
         }
       })]) : []),
@@ -130,9 +132,9 @@ type CanvasAction = NonNullable<Parameters<typeof attachInput>[1]['canvasAction'
 /** What a session offers its modes. */
 export type ShapeModeHost = {
   shapes: Shapes;
-  /** Whether the shape tool is active with `kind` chosen in its bar. */
+  /** Whether the shape tool is active with `kind` chosen in its bar, or for `select` the tool of that name. */
   chosen: (kind: ShapeSettings['kind']) => boolean;
-  /** Whether the shape tool is active and takes hold of shapes, which nothing transforms now. */
+  /** Whether the tool that takes hold of shapes is active, and nothing transforms them now. */
   takesHold: () => boolean;
   /** The vector layers that show, bottom to top. */
   layers: () => readonly VectorLayerView[];
@@ -156,7 +158,7 @@ export type ShapeModeHost = {
 
 /** A button that chooses the mode, and the command it is. */
 export type ShapeModeChoice = {
-  kind: ShapeSettings['kind'];
+  kind: ShapeToolKind;
   operator: string;
   label: string;
   /** What the command is called where the button is not by it; `label` by default. */

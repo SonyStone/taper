@@ -116,6 +116,7 @@ async function withWorkspace(
     }, workspace);
     await page.goto('/?engine=worker');
     await page.waitForFunction(() => Boolean(window.__paintDebug?.getState().ready), undefined, { timeout: 25_000 });
+    await page.evaluate(() => window.__paintDebug!.dispatch('tool.choose', { tool: 'brush' }));
     await page.evaluate(() => window.__paintDebug!.waitSettled());
     await paintSeedStroke(page);
     await run(page);

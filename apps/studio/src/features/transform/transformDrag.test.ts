@@ -140,3 +140,42 @@ it('applies for a tap well beside the box, not for one near a handle, a drag or 
   // 30 CSS pixels above the box, where the handle that turns it is.
   expect(press({ x: 50, y: -60 })).toBe(0);
 });
+
+it('carries pixels along with a drag that is over before the engine has them, without a box', async () => {
+  let open!: () => void;
+  const opened = new Promise<void>((resolve) => { open = resolve; });
+  const phases: TransformCommand[] = [];
+  const session = {};
+  const transform = createRoot(() =>
+    createTransform({
+      run: async ({ command }) => {
+        phases.push(command as TransformCommand);
+        await opened;
+        return Object.assign(ok({ bounds }), { previewOpId: 1 });
+      },
+      canStart: () => true,
+      onReceipt: () => () => {},
+      engineSession: () => session,
+      onError: () => {}
+    })
+  );
+  const carried = transform.carry()!;
+  carried.move({ x: 7, y: 0 });
+  carried.move({ x: 12, y: -3 });
+  // Nothing else can take the pixels meanwhile.
+  expect(transform.carry()).toBeUndefined();
+  const kept = carried.end(false);
+  open();
+  expect(await kept).toBe(true);
+  expect(phases.map(({ phase }) => phase)).toEqual(['begin', 'update', 'end']);
+  const [, update] = phases;
+  expect(update?.phase === 'update' && update.matrix.map((value) => value + 0)).toEqual([1, 0, 12, 0, 1, -3, 0, 0, 1]);
+
+  const back = transform.carry()!;
+  await vi.waitFor(() => (flush(), expect(transform.carried()).toBe(true)));
+  back.move({ x: 1, y: 1 });
+  expect(await back.end(true)).toBe(false);
+  expect(phases.at(-1)).toEqual({ phase: 'cancel' });
+  flush();
+  expect([transform.active(), transform.carried()]).toEqual([false, false]);
+});

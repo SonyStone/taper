@@ -5,6 +5,7 @@ test('reports latency for fresh pen input through the editor', async ({ paint },
   const { page } = paint;
   await page.goto('/?performance');
   await paint.waitSettled();
+  await page.evaluate(() => window.__paintDebug!.dispatch('tool.choose', { tool: 'brush' }));
   await page.evaluate(async () => {
     const canvas = document.querySelector<HTMLCanvasElement>('canvas[aria-label^="Drawing canvas"]')!;
     const rect = canvas.getBoundingClientRect();

@@ -647,7 +647,7 @@ async function seedBoard(
   await page.addInitScript((seeded) => {
     if (!localStorage.getItem('paint:workspace.board')) {
       localStorage.setItem('paint:workspace.choice', JSON.stringify({ version: 1, active: 'custom' }));
-      localStorage.setItem('paint:workspace.board', JSON.stringify({ version: 5, board: { panels: seeded } }));
+      localStorage.setItem('paint:workspace.board', JSON.stringify({ version: 6, board: { panels: seeded } }));
       localStorage.setItem('paint:workspace.options', JSON.stringify({ cell: 32 }));
     }
   }, panels);

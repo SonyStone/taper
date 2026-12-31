@@ -73,13 +73,13 @@ export function StageBars(props: {
           </Show>
         )}
       </For>
-      <Show when={placesShapes(tool()) && !transform.active() && !trace.view() && !session.tools.shapeModes.some((mode) => mode.hidesBar())}>
+      <Show when={(tool() !== 'select' || shapes.chosen().length > 0) && placesShapes(tool()) && !transform.active() && !trace.view() && !session.tools.shapeModes.some((mode) => mode.hidesBar())}>
         <ShapeBar
           ref={props.onShapeBar}
           label={tool() === 'text' ? 'Text' : 'Shapes'}
           shapes={shapes}
           dispatch={dispatch}
-          kind={tool() === 'shape' && !writing() ? shapes.settings().kind : undefined}
+          kind={tool() !== 'text' && !writing() ? shapes.settings().kind : undefined}
           look={look()}
           color={session.tools.current().color}
           paints={(tool() === 'shape' && !session.tools.shapeModes.some((mode) => mode.hidesPaint())) || !!writing() || shapes.chosen().length > 0}

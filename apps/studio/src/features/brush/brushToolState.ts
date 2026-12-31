@@ -1,6 +1,6 @@
 import type { BrushResource } from '@taperpaint/abr-paint/resources';
 import { defaultBrush, type Brush } from '@taperpaint/core/brush';
-import type { PaintTool } from '../../shared/paintTools';
+import { firstTool, type PaintTool } from '../../shared/paintTools';
 import { applyPreset, type BrushPreset } from '../brush-library';
 
 /** An accepted edit of a preset's document; see `setDocumentEdit`. `base` is the saved document it edits. */
@@ -109,7 +109,7 @@ export function initialState(): ToolState {
   const brush = { ...defaultBrush(), backgroundColor: '#ffffff' };
   return {
     version: 2,
-    tool: 'brush',
+    tool: firstTool,
     slot: 'brush',
     slots: {
       brush: { preset: defaultPresets.brush, brush },

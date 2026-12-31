@@ -9,6 +9,7 @@ import {
   panelData,
   panelFrame,
   partData,
+  partsBounds,
   placeBlock,
   type Board,
   type Panel,
@@ -258,6 +259,33 @@ export function migrateWindows(board: Board, version: number): Board {
 }
 
 /**
+ * Version 6 puts the tool that selects at the head of the panel with the most tools: the editor begins with it, so a
+ * board from before it has to show it. One taken off again stays off. A board without tools, such as Zen's, gets none.
+ */
+export function withSelect(board: Board, version: number): Board {
+  const count = ({ parts }: Panel) => parts.filter(({ kind }) => toolParts.has(kind)).length;
+  const panel = board.panels
+    .filter((panel) => !panel.pen && !panel.owner && count(panel) > 0)
+    .reduce<Panel | undefined>((most, panel) => (most && count(most) >= count(panel) ? most : panel), undefined);
+  if (version >= 6 || !panel || board.panels.some(({ parts }) => parts.some(({ kind }) => kind === selectPart))) {
+    return board;
+  }
+
+  const { column, row, columns, rows } = partsBounds(panel.parts);
+  const [right, down] = columns > rows ? [1, 0] : [0, 1];
+  const parts: Part[] = [
+    { id: newId('select'), kind: selectPart, cell: { column, row }, span: { columns: down ? Math.min(columns, 3) : 1, rows: 1 } },
+    ...panel.parts.map((part) => ({ ...part, cell: { column: part.cell.column + right, row: part.cell.row + down } }))
+  ];
+  return { ...board, panels: board.panels.map((other) => (other === panel ? { ...panel, parts } : other)) };
+}
+
+const selectPart = 'action:select';
+const toolParts: ReadonlySet<string> = new Set(
+  ['brushes', 'eraser', 'lasso', 'fill', 'gradient', 'shape', 'text', 'transform', 'local-undo'].map((tool) => `action:${tool}`)
+);
+
+/**
  * Converts a legacy window at its stored top-left, discarding its name, icon and visibility state.
  * Unknown window fields survive under `legacyWindow`; unknown panel fields remain in place.
  */
@@ -393,7 +421,7 @@ function closeOpenerGaps(parts: Part[], removed: ReadonlySet<string>) {
 /** Migration output shared by board panels and kit-owned panels. */
 type OwnedPanel = Pick<LegacyPanel, 'owner' | 'parts' | 'window' | 'offset'> & { owner: string };
 
-const currentVersion = 5;
+const currentVersion = 6;
 
 /** Version 4 used a 36px handle when converting cell-origin positions into stored top-left positions. */
 function legacyFrame(panel: LegacyPanel) {

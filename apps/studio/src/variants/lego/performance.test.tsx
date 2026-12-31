@@ -124,6 +124,7 @@ it.each([undefined, true] as const)(
     const fixture = owned(createCatalogueFixture);
     await fixture.tools.loaded;
     const session = owned(createPaintSession);
+    session.tools.chooseTool('brush');
     const [layerState, setLayerState] = owned(() => createSignal(session.document.engine.state()));
     const services = owned(() =>
       createLegoServices({

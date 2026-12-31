@@ -610,6 +610,7 @@ test('streams breadcrumbs through the binding and bridge while page RPCs are hun
     await observePaintPage(page, testInfo, (event) => { bound.push(event); });
     await page.goto('/');
     await page.waitForFunction(() => window.__paintDebug?.getState().ready);
+    await page.evaluate(() => window.__paintDebug!.dispatch('tool.choose', { tool: 'brush' }));
     const opened = await page.evaluate(() => window.__paintDebug!.waitSettled());
     mcp = await connectMcp(baseURL);
     await drawCenterStroke(mcp, opened.canvas);

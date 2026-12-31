@@ -271,7 +271,7 @@ async function openStudio(tab, url) {
  * first otherwise), waiting for fonts, layout and actual brush preview rendering.
  */
 async function seed(tab, parts, sharedPreview = true) {
-  await storeBoard(tab, 5, [{ id: 'matrix', at: { x: 0.01, y: 0.02 }, parts }]);
+  await storeBoard(tab, 6, [{ id: 'matrix', at: { x: 0.01, y: 0.02 }, parts }]);
   await tab.evaluate(() =>
     localStorage.setItem('paint:prefs.recentColors', JSON.stringify(['#c4463a', '#3d6a8c', '#e6b93d']))
   );

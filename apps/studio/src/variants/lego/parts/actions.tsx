@@ -319,6 +319,13 @@ export const actionParts = [
   action('pressure', 'pen', 'Pressure calibration', 'pressure', (s, f) => ({
     onPress: f.command(() => s.operators.dispatch('studio.openPen', undefined, { source: 'part' }))
   })),
+  // Not a toggle: what a second press would go back to is no other tool of this kind.
+  action('select', 'tools', 'Select', 'select', (s, f) => ({
+    get active() {
+      return s.tools.current() === 'select';
+    },
+    onPress: f.command(() => s.operators.dispatch('tool.choose', { tool: 'select' }, { source: 'part' }))
+  }), undefined, { columns: 3, rows: 1 }),
   tool('eraser', 'Eraser', 'erase', { columns: 3, rows: 1 }),
   tool('lasso', 'Lasso', 'lasso'),
   tool('fill', 'Fill', 'fill'),

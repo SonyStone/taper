@@ -105,6 +105,7 @@ it('erases with the eraser’s own preset and size whatever the brush is', async
 it('paints with the clear color as the brush it is, until a color is chosen', async () => {
   const clear = (brush: Brush) => (brush.engine?.id === 'mixer' ? undefined : clearRoundBrush(brush));
   const { tools, library } = await setup(undefined, clear);
+  tools.chooseTool('brush');
   tools.updateBrush({ size: 40, hardness: 0.9, color: '#ff0000' });
   tools.setClear(true);
   flush();

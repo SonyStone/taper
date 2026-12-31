@@ -88,6 +88,11 @@ export function createBrushTools(options: {
   onError?: (message: string) => void;
   storage?: Pick<BrushStorage, 'readState' | 'writeState'>;
   /**
+   * The work goes on that was stored, as in a page that reloaded by itself, so any tool comes back. A new start brings back
+   * the brush and the eraser, and the tool that selects in place of all others.
+   */
+  goesOn?: boolean;
+  /**
    * The erasing version of a brush, with the same tip and dynamics; `undefined` when its engine cannot erase with it.
    * Default {@link clearRoundBrush}, for the round engines.
    */

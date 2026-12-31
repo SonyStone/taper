@@ -153,6 +153,9 @@ it('turns a stroke held at its end into a shape', async () => {
   const canvas = transport.canvas;
   canvas.setPointerCapture = () => {};
   canvas.hasPointerCapture = () => true;
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'b' }));
+  window.dispatchEvent(new KeyboardEvent('keyup', { key: 'b' }));
+  flush();
 
   vi.useFakeTimers();
   try {

@@ -312,7 +312,7 @@ it('drops legacy workbench panels and their owned folders when loading a stored 
   localStorage.setItem(
     boardStorageName,
     JSON.stringify({
-      version: 5,
+      version: 6,
       board: {
         panels: [
           {

@@ -43,6 +43,8 @@ try {
   author.on('pageerror', (error) => errors.push(`author: ${error.message}`));
   await author.goto(`${baseURL}/`);
   await saved(author);
+  // A new editor begins with the tool that selects.
+  await author.keyboard.press('b');
   const workspace = await author.getByRole('main', { name: 'Drawing workspace' }).boundingBox();
   const cx = workspace.x + workspace.width / 2,
     cy = workspace.y + workspace.height / 2;

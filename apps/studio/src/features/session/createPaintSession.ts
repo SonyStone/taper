@@ -17,7 +17,8 @@ import { createDeveloperSettings } from '../developer';
 import { createDroppedFiles } from '../dropped-files';
 import { createPaintEngine } from '../engine';
 import { activeFrameOf, workArea } from '../frames';
-import { arrivalStorageWaitMs } from '../fresh-tab';
+import { arrivalStorageWaitMs, arrivedByMove } from '../fresh-tab';
+import { arrivedByUpdate } from '../pwa';
 import { createGallery, type OpenedGallery } from '../gallery';
 import { createLayerThumbnails } from '../layer-thumbnails';
 import { saveFile } from '../native-shell';
@@ -502,10 +503,16 @@ function createSessionBrushes(onError: (error: PaintError) => void) {
   const library = createBrushLibrary({ storage, onError });
   const tools = createBrushTools({
     library, storage, onError: (message) => onError(brushError('restore', message)),
+    // Another drawing of the gallery, a page that reloaded for an update and one that moved to a new tab are no new start.
+    goesOn: opened || arrivedByUpdate() || arrivedByMove(),
     clear: (brush) => brush.engine?.id === 'abr' ? clearAbrBrush(brush) : clearRoundBrush(brush)
   });
+  opened = true;
   return { library, tools };
 }
+
+/** This page had a session before. */
+let opened = false;
 
 function createSessionTrace(enabled: boolean | undefined) {
   const trace = paintDebugEnabled && enabled ? createPaintTrace(500, import.meta.env.DEV) : undefined;

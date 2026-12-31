@@ -34,6 +34,8 @@ import type { VectorCommand } from './vectorEdit';
 export function createShapes(options: {
   /** A tool that works with shapes is active: this one, or the text tool. */
   active: () => boolean;
+  /** The active one takes hold of shapes and draws none: the kind of the settings is `select` then, whatever is stored. */
+  selects?: () => boolean;
   /** Foreground and background colors, `#rrggbb`. */
   colors: () => { foreground: string; background: string };
   /** The vector layers that show, bottom to top. */
@@ -63,7 +65,12 @@ export function createShapes(options: {
   /** What a drag of a handle makes of a shape that has more to it than its size; undefined leaves it to `dragShape`. */
   reflow?: (shape: VectorShape, handle: ShapeHandle, start: Point, end: Point) => VectorShape | undefined;
 }) {
-  const { settings, current: currentSettings, update } = createStoredSettings<ShapeSettings>(entry);
+  const stored = createStoredSettings<ShapeSettings>(entry);
+  const { update } = stored;
+  const withTool = (settings: ShapeSettings): ShapeSettings => (options.selects?.() ? { ...settings, kind: 'select' } : settings);
+  const inUse = createMemo(() => withTool(stored.settings()));
+  const settings = (): ShapeSettings => inUse();
+  const currentSettings = () => withTool(stored.current());
   const [selection, setSelection] = createSignal<{ layerId: string; ids: readonly string[] }>();
   /** The selected shapes as a change in progress has them, until the drawing has them too, and the box around them. */
   const [draft, setDraft] = createSignal<PlacedShapes & { box?: VectorShape }>();
@@ -87,14 +94,14 @@ export function createShapes(options: {
   onCleanup(() => clearTimeout(resting));
 
   const chosen = createMemo((): (PlacedShapes & { box?: VectorShape }) | undefined => {
-    return options.active() ? (draft() ?? stored()) : undefined;
+    return options.active() ? (draft() ?? inDrawing()) : undefined;
   });
   const selected = () => only(chosen());
   /** Whether the active layer holds strokes of brushes, which is what is drawn on it then. */
   const onStrokes = () => !!options.layers().find(({ id }) => id === options.activeLayer())?.strokes;
   /** Where the selected shapes can go among the others of their layer, and the order that makes. A drag does not ask for it anew. */
   const orders = createMemo(() => {
-    const at = options.active() ? stored() : undefined;
+    const at = options.active() ? inDrawing() : undefined;
     const layer = at && options.layers().find(({ id }) => id === at.layerId)!;
     const ids = new Set(at?.shapes.map(({ id }) => id));
     return new Map(orderSteps.flatMap((step) => {
@@ -107,9 +114,11 @@ export function createShapes(options: {
     onStrokes,
     /** Whether a tool that works with shapes is chosen. */
     active: options.active,
+    /** Whether a press at a point is on one of the selected shapes. */
+    holds: (point: Point) => !!shapeAt(heldAll()?.shapes ?? [], point, pressReach / options.scale()),
     settings,
     /** Changes what the tool draws next and remembers it. Choosing a shape to draw lets go of the selected one, unless it is one for shapes there are. */
-    update(patch: Partial<ShapeSettings>) {
+    update(patch: Partial<Omit<ShapeSettings, 'kind'> & { kind: ShapeToolKind }>) {
       if (patch.kind !== undefined && !keepsSelection.has(patch.kind)) {
         setSelection(undefined);
       }
@@ -492,7 +501,7 @@ export function createShapes(options: {
   };
 
   /** The selected shapes as the drawing has them. */
-  function stored(): PlacedShapes | undefined {
+  function inDrawing(): PlacedShapes | undefined {
     const at = selection();
     const layer = at?.layerId === options.activeLayer() ? options.layers().find(({ id }) => id === at.layerId) : undefined;
     const shapes = layer?.shapes.filter(({ id }) => at!.ids.includes(id));
@@ -501,7 +510,7 @@ export function createShapes(options: {
 
   /** The selected shapes that a change starts from, whatever is shown of them. */
   function heldAll(): PlacedShapes | undefined {
-    return kept ?? stored();
+    return kept ?? inDrawing();
   }
 
   /** `at` as `matrix` puts all of its shapes elsewhere. Lines and rounded corners stay as wide as they are, but for those that a brush painted. */
@@ -859,8 +868,11 @@ export type ShapeStyle = {
   fill?: string | null; stroke?: string | null; width?: number; radius?: number; opacity?: number; soft?: number; dash?: LineDash | null; cap?: LineCap | null; art?: LineArt | null; brush?: StrokeBrush;
 };
 
-/** What the tool can do, in the order the bar lists it: a mode of the tool that is chosen there has its kind here. */
+/** What the tool can do, in the order the bar lists it: a mode of the tool that is chosen there has its kind here. `select` is a tool of its own. */
 export const shapeKinds = ['select', 'pen', 'pencil', 'width', 'reshape', 'gradient', 'areas', 'rect', 'ellipse', 'line'] as const;
+
+/** What the shape tool itself does. */
+export type ShapeToolKind = Exclude<(typeof shapeKinds)[number], 'select'>;
 
 /** The kinds that work on the selected shape. */
 const keepsSelection: ReadonlySet<ShapeSettings['kind']> = new Set(['select', 'pen', 'width', 'reshape', 'gradient', 'areas']);
@@ -973,7 +985,8 @@ function readSettings(parsed: unknown): ShapeSettings {
     return typeof value === 'boolean' ? value : defaultSettings[key];
   };
   return {
-    kind: shapeKinds.find((kind) => kind === stored.kind) ?? defaultSettings.kind,
+    // Taking hold of shapes was a kind here before it was a tool.
+    kind: shapeKinds.find((kind) => kind === stored.kind && kind !== 'select') ?? defaultSettings.kind,
     snaps: flag('snaps'),
     comb: flag('comb'),
     filled: flag('filled'),

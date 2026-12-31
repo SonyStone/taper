@@ -4,7 +4,7 @@ import { expect, test } from './support/fixtures';
 test('applies legacy board and preferences, then remembers an edited preference across reloads', async ({ paint }) => {
   const { page } = paint;
   const board = JSON.stringify({
-    version: 5,
+    version: 6,
     board: {
       panels: [
         {

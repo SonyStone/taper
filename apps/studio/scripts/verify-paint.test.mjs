@@ -29,7 +29,7 @@ test('tiers deduplicate suites, and expose the bundle gate in build and all', ()
 
 test('changed files run their topic in the browser, and the GPU only where they can change pixels', () => {
   assert.deepEqual(e2eOf(planned('apps/studio/src/features/transform/createTransform.ts')), [
-    'large-transform.spec.ts', 'pen-buttons.spec.ts', 'shapes.spec.ts', 'smart-objects.spec.ts', 'there-and-back.spec.ts',
+    'large-transform.spec.ts', 'pen-buttons.spec.ts', 'select-tool.spec.ts', 'shapes.spec.ts', 'smart-objects.spec.ts', 'there-and-back.spec.ts',
     'transform-mask.spec.ts', 'transform-stamp.spec.ts'
   ]);
   assert.deepEqual(e2eOf(planned('apps/studio/tests/e2e/pictures.spec.ts')), ['pictures.spec.ts']);

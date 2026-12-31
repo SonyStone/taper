@@ -6,8 +6,8 @@ export const brushSlots = ['brush', 'eraser'] as const satisfies readonly Brush[
 /** These tools apply the current color, and only inside the selection while there is one. */
 const selectionPainters = ['fill', 'gradient'] as const;
 
-/** These tools put shapes and text on vector layers. */
-const shapeTools = ['shape', 'text'] as const;
+/** These tools put shapes and text on vector layers, or take hold of what is there. */
+const shapeTools = ['select', 'shape', 'text'] as const;
 
 /** Tools offered by the selection bar, including the tool that creates a selection. */
 export type SelectionBarTool = 'lasso' | (typeof selectionPainters)[number];
@@ -18,9 +18,12 @@ export const paintTools = [...brushSlots, 'lasso', ...selectionPainters, ...shap
 export type PaintTool = (typeof paintTools)[number];
 
 /** Toggle commands return to the previous slot. */
-export const toggleTools = ['eraser', 'lasso', ...selectionPainters, ...shapeTools, 'local-undo'] as const satisfies readonly PaintTool[];
+export const toggleTools = ['eraser', 'lasso', ...selectionPainters, 'shape', 'text', 'local-undo'] as const satisfies readonly PaintTool[];
 
 export type ToggleTool = (typeof toggleTools)[number];
+
+/** The tool of an editor that nothing was painted with yet, and of one opened again after work with anything but a brush. */
+export const firstTool = 'select' satisfies PaintTool;
 
 /** Narrows a stored value before using it to select a preset slot. */
 export function isBrushSlot(value: unknown): value is (typeof brushSlots)[number] {

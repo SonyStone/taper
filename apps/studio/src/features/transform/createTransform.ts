@@ -50,6 +50,7 @@ export function createTransform(options: {
     smartObject: boolean;
     box: BoxState;
     starting: boolean;
+    carried: boolean;
     settings: TransformSettings;
   }>({
     bounds: undefined,
@@ -57,6 +58,7 @@ export function createTransform(options: {
     smartObject: false,
     box: initialBox,
     starting: false,
+    carried: false,
     settings: { proportional: true, interpolation: 'smooth', perspective: true }
   }, { shallow: true });
   const bounds = () => read('bounds');
@@ -91,6 +93,8 @@ export function createTransform(options: {
   return {
     /** A transform session is open. */
     active: () => bounds() !== undefined,
+    /** What is transformed is carried by a drag that began on it, without a box; see `carry`. */
+    carried: () => read('carried') && bounds() !== undefined,
     /** The engine is opening the preview and the box is still hidden. */
     starting: () => read('starting'),
     /** Whether the modal gate should treat Transform as open, including a begin in the current turn. */
@@ -113,7 +117,8 @@ export function createTransform(options: {
         change(box());
       }
     },
-    start,
+    start: (requestId?: string) => start(requestId),
+    carry,
     setBox: change,
     /** Mirrors the pixels horizontally or vertically within the box. */
     flip(axis: 'x' | 'y') {
@@ -261,17 +266,50 @@ export function createTransform(options: {
   }
 
   /** Starts a session over the selection, or the whole active layer; reports why it cannot start. */
-  function start(requestId?: string) {
+  function start(requestId?: string, carried = false) {
     if (running || !options.canStart()) {
       return;
     }
 
     const current: Preview = { engine: options.engineSession() };
     running = current;
-    view.transact((s) => { s.starting = true; });
+    view.transact((s) => { s.starting = true; s.carried = carried; });
     const opening = begin(current, requestId);
     chain = opening.catch(() => {});
     return opening;
+  }
+
+  /**
+   * Moves the selection or the active layer along with a drag, as one undo step at its end: a session without a box, which
+   * may be moved and ended before it is open. Undefined where none can start.
+   */
+  function carry() {
+    const opening = start(undefined, true);
+    const preview = running;
+    if (!opening || !preview) {
+      return undefined;
+    }
+
+    let offset: Point | undefined;
+    const move = () => {
+      if (offset && owns(preview)) {
+        change({ ...initialBox, offset });
+      }
+    };
+    const opened = opening.then(move);
+    return {
+      /** Puts it this far from where it began, in document pixels. */
+      move(by: Point) {
+        offset = by;
+        move();
+      },
+      /** Keeps it there, or puts it back; resolves with whether it was kept. */
+      async end(cancelled: boolean): Promise<boolean> {
+        await opened;
+        const ended = owns(preview) ? await finish(cancelled ? 'cancel' : 'end') : undefined;
+        return !cancelled && !!ended?.isOk();
+      }
+    };
   }
 
   async function begin(current: Preview, requestId?: string) {

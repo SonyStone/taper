@@ -1,7 +1,7 @@
 import { defaultBrush, type Brush } from '@taperpaint/core/brush';
 import { brushSchema, parseDocument } from '@taperpaint/core/paintbrush/document';
 import { normalizeStrokeSettings } from '@taperpaint/core/strokeSettings';
-import { isBrushSlot, paintTools } from '../../shared/paintTools';
+import { firstTool, isBrushSlot, paintTools } from '../../shared/paintTools';
 import {
   hostExtension,
   hostSettings,
@@ -26,6 +26,8 @@ import {
 type RestoreOptions = {
   library: Pick<BrushLibrary, 'find' | 'load'> & Partial<Pick<BrushLibrary, 'assets'>>;
   onError?: (message: string) => void;
+  /** The work goes on that the state was stored in; see `createBrushTools`. */
+  goesOn?: boolean;
 };
 
 /** Loads only presets referenced by the saved slots and drafts. The caller merges against concurrent writes. */
@@ -46,7 +48,7 @@ export async function readBrushTools(options: RestoreOptions & { storage?: Pick<
     }
   }
 
-  const restored = restoredState(stored, options.library.find, options.onError);
+  const restored = restoredState(stored, options.library.find, options.onError, options.goesOn);
   if (restored) {
     for (const slot of brushSlots) {
       await restoreSampledSlot(options, restored.state.slots[slot], slot, stored);
@@ -165,12 +167,14 @@ function storedPresetIds(stored: unknown): string[] {
  * Validates a stored tool state against the current brush shape and library. Brushes gain settings added since they
  * were stored; a tool whose preset no longer exists returns to its default preset, since its engine settings may
  * refer to resources that are gone. Changes of other presets are kept without checking them, since those presets are
- * not loaded yet.
+ * not loaded yet. Of the tools a new start brings back only those that paint with a brush, unless the work `goesOn`: a
+ * press with any other would do something that is long forgotten.
  */
 function restoredState(
   stored: unknown,
   find: (id: string) => BrushPreset | undefined,
-  onError?: (message: string) => void
+  onError?: (message: string) => void,
+  goesOn = false
 ): RestoredTools | undefined {
   if (!isRecord(stored) || stored.version !== 2 || !isRecord(stored.slots) || !isRecord(stored.colors)) {
     return undefined;
@@ -216,7 +220,7 @@ function restoredState(
     }
   }
 
-  const tool = paintTools.find((id) => id === stored.tool) ?? 'brush';
+  const tool = paintTools.find((id) => id === stored.tool && (goesOn || isBrushSlot(id))) ?? firstTool;
   const slot = isBrushSlot(stored.slot) ? stored.slot : 'brush';
   const changes: ToolState['changes'] = Object.create(null);
   for (const [id, patch] of Object.entries(isRecord(stored.changes) ? stored.changes : {})) {

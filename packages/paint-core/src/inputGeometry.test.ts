@@ -74,7 +74,7 @@ it.each([false, true])('shares one fresh rect across real, coalesced and predict
       samples: [expect.objectContaining({ x: 10, y: 10 }), expect.objectContaining({ x: 20, y: 10 })]
     })
   );
-  expect(cursor).toHaveBeenLastCalledWith({ x: 420, y: 310 });
+  expect(cursor).toHaveBeenLastCalledWith({ x: 420, y: 310 }, 'pen');
   if (raw) {
     rect.mockClear();
     const prediction = event('pointermove', 430);
@@ -94,7 +94,7 @@ it.each([false, true])('shares one fresh rect across real, coalesced and predict
   expect(send).toHaveBeenCalledWith(
     expect.objectContaining({ type: 'samples', samples: [expect.objectContaining({ x: 30, y: 0, pressure: 0.5 })] })
   );
-  expect(cursor).toHaveBeenLastCalledWith({ x: 430, y: 300 });
+  expect(cursor).toHaveBeenLastCalledWith({ x: 430, y: 300 }, 'pen');
 });
 
 it('rests a twist at quarter turns and leaves them without a jump', () => {

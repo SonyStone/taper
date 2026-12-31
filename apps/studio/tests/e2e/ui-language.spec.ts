@@ -354,7 +354,7 @@ async function start(paint: PaintPage, options: Record<string, unknown>, board?:
     localStorage.setItem('paint:workspace.options', JSON.stringify(options));
     localStorage.setItem('paint:workspace.choice', JSON.stringify({ version: 1, active: board ? 'custom' : 'photoshop' }));
     if (board) {
-      localStorage.setItem('paint:workspace.board', JSON.stringify({ version: 5, board }));
+      localStorage.setItem('paint:workspace.board', JSON.stringify({ version: 6, board }));
     }
   }, [options, board] as const);
   await paint.goto('worker');

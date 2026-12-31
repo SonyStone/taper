@@ -30,6 +30,7 @@ import type { Selection } from '../selection';
 import { createTrace, openTracer, traceEdit } from '../trace';
 import { createLineArt } from '../line-art';
 import { createRefineNear, createStrokeBrushes, createStrokesAtHand, toolRefusal } from '../stroke-layers';
+import { createSelectTool, layerBoundsEdit, type LayerBounds } from '../select-tool';
 import { shapeModes } from '../shape-modes';
 import { createShapes, vectorEdit, vectorLayersOf, type ShapeModeHost, type VectorCommand } from '../shapes';
 import { createFonts } from '../fonts';
@@ -60,7 +61,7 @@ export function createSessionTools(options: {
   /** Whether a frame is worked in. */
   framed: () => boolean;
   selection: Pick<Selection, 'busy' | 'isBusy' | 'selected' | 'tool' | 'setTool' | 'cancel'>;
-  transform: Pick<Transform, 'active' | 'box' | 'start' | 'end'>;
+  transform: Pick<Transform, 'active' | 'carried' | 'carry' | 'box' | 'start' | 'end'>;
   localUndo: { settings: () => ReturnType<LocalUndo['settings']> };
   windows: Pick<ReturnType<typeof createSessionWindows>, 'open'>;
   library: ReturnType<typeof createBrushLibrary>;
@@ -159,6 +160,7 @@ export function createSessionTools(options: {
 
   const shapes = createShapes({
     active: () => placesShapes(tool()),
+    selects: () => tool() === 'select',
     colors: () => ({ foreground: brush().color, background: brush().backgroundColor ?? '#ffffff' }),
     layers: () => vectorLayersOf(latest(engine.state)),
     toScreen: (point) => worldToScreen(point, camera.current(), options.size()),
@@ -183,8 +185,9 @@ export function createSessionTools(options: {
         return true;
       }
 
-      if (tool() === 'shape' && shapes.settings().kind === 'select') {
+      if (tool() === 'select') {
         shapes.update({ kind: 'pen' });
+        chooseTool('shape');
         return true;
       }
 
@@ -205,7 +208,7 @@ export function createSessionTools(options: {
   };
   const host: ShapeModeHost = {
     shapes,
-    chosen: (kind) => tool() === 'shape' && shapes.settings().kind === kind,
+    chosen: (kind) => (tool() === 'shape' || tool() === 'select') && shapes.settings().kind === kind,
     takesHold: () => host.chosen('select') && !transform.active(),
     layers: () => vectorLayersOf(latest(engine.state)),
     activeLayer: () => latest(engine.state).activeId,
@@ -220,6 +223,25 @@ export function createSessionTools(options: {
     onError: options.onError
   };
   const openModes = shapeModes.map((mode) => mode.open(host));
+
+  const select = createSelectTool({
+    chosen: () => tool() === 'select',
+    shapes,
+    nodes: () => latest(engine.state).nodes,
+    activeLayer: () => latest(engine.state).activeId,
+    revision: () => engine.state().layerRevision,
+    layersAt: engine.layersAt,
+    async boundsOf(id) {
+      const read = await engine.runEdit(layerBoundsEdit.command({ id }));
+      return read.isOk() ? (read.value as LayerBounds | undefined) : undefined;
+    },
+    selectLayer: options.selectLayer,
+    transform,
+    toScreen: (point) => worldToScreen(point, camera.current(), options.size()),
+    scale: () => camera.current().zoom,
+    canEdit: options.canStartEdit,
+    onError: options.onError
+  });
 
   createRefineNear({
     refining: () => engine.refining() !== undefined,
@@ -261,8 +283,7 @@ export function createSessionTools(options: {
 
   const hiddenLayer = createHiddenLayerGuard({
     paints: () =>
-      paintsWithBrush() || paintsSelection(tool()) || tool() === 'text' ||
-      (tool() === 'shape' && shapes.settings().kind !== 'select'),
+      paintsWithBrush() || paintsSelection(tool()) || tool() === 'text' || tool() === 'shape',
     layer: () => paintTarget(engine.state(), { shapes: placesShapes(tool()), strokes: paintsWithBrush() })
   });
 
@@ -292,6 +313,7 @@ export function createSessionTools(options: {
     fill,
     gradient,
     shapes,
+    select,
     trace: {
       ...trace,
       /** Whether the active layer, or `id`, is one of pixels that shows. */
@@ -572,10 +594,10 @@ export function createSessionTools(options: {
 
     if (tool() === 'shape') {
       const { kind } = shapes.settings();
-      return kind === 'select' ? 'arrow' : (shapeModes.find(({ choice }) => choice?.kind === kind)?.pointer ?? 'cross');
+      return shapeModes.find(({ choice }) => choice?.kind === kind)?.pointer ?? 'cross';
     }
 
-    return 'cross';
+    return tool() === 'select' ? 'arrow' : 'cross';
   }
 
   /** The brush is an ABR block eraser, which erases a fixed square in screen pixels. */

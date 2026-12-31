@@ -32,7 +32,7 @@ afterEach(() => {
 
 describe('storage', () => {
   it('makes an existing board the Custom workspace, unchanged and in front', () => {
-    const stored = JSON.stringify({ version: 5, board: someBoard, futureField: 1 });
+    const stored = JSON.stringify({ version: 6, board: someBoard, futureField: 1 });
     localStorage.setItem(boardStorageName, stored);
     const workspaces = make(() => true);
 
@@ -58,7 +58,7 @@ describe('storage', () => {
       expect(JSON.parse(localStorage.getItem(choiceStorageName)!)).toEqual({ version: 1, active: first });
 
       // A board stored later does not turn the device into an existing user's.
-      localStorage.setItem(boardStorageName, JSON.stringify({ version: 5, board: someBoard }));
+      localStorage.setItem(boardStorageName, JSON.stringify({ version: 6, board: someBoard }));
       expect(make(() => !coarse).active()).toBe(first);
     }
   );
@@ -149,7 +149,7 @@ describe('storage', () => {
   });
 
   it('resets a built-in to its original by forgetting its edits, and Custom to the default board', () => {
-    localStorage.setItem(boardStorageName, JSON.stringify({ version: 5, board: someBoard }));
+    localStorage.setItem(boardStorageName, JSON.stringify({ version: 6, board: someBoard }));
     const workspaces = make(() => false);
     workspaces.switchTo('procreate');
     workspaces.board.set(withPanel(procreateBoard, 'mine'));

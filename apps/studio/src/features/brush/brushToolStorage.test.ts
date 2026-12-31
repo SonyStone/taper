@@ -22,13 +22,15 @@ it('restores published slot settings without loading presets used only by rememb
   expect(restored?.state.changes.unused).toEqual({ size: 52 });
 });
 
-it.each([...paintTools, 'unknown-tool'])('restores %s or falls back to the brush for unknown tools', async (tool) => {
+it.each([...paintTools, 'unknown-tool'])('has %s back where the work goes on, and on a new start only what paints with a brush', async (tool) => {
   const find = (id: string) => builtInPresets.find((preset) => preset.id === id);
   const saved = { ...storedBrushTools(initialState(), {}, find), tool };
-  const { restored } = await readBrushTools({
+  const restored = async (goesOn: boolean) => (await readBrushTools({
     library: { find, load: async (id) => find(id) },
-    storage: { readState: async () => saved }
-  });
+    storage: { readState: async () => saved },
+    goesOn
+  })).restored?.state.tool;
 
-  expect(restored?.state.tool).toBe(tool === 'unknown-tool' ? 'brush' : tool);
+  expect(await restored(true)).toBe(tool === 'unknown-tool' ? 'select' : tool);
+  expect(await restored(false)).toBe(tool === 'brush' || tool === 'eraser' ? tool : 'select');
 });

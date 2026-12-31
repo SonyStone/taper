@@ -111,6 +111,72 @@ describe('createBoardInteraction', () => {
     expect(b.committed).toHaveLength(0);
     b.dispose();
   });
+  it('while an edge is dragged, lays out once a frame only what changes its size, and stores the board once at the end', () => {
+    // Without the bar that stands in the way of the column on this small screen.
+    const b = setup({ panels: photoshopBoard.panels.filter(({ id }) => id !== 'ps-options') }, { editing: false });
+    flush();
+    const { visible, edges, startWallSize, isSizing } = b.interaction;
+    const frames = new Map<number, FrameRequestCallback>();
+    let next = 0;
+    vi.stubGlobal('requestAnimationFrame', (run: FrameRequestCallback) => (frames.set(++next, run), next));
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => frames.delete(id));
+    const frame = () => {
+      const due = [...frames.values()];
+      frames.clear();
+      flush(() => due.forEach((run) => run(0)));
+      return due.length;
+    };
+    const move = (type: string, x: number, y = 400) =>
+      flush(() => window.dispatchEvent(Object.assign(new MouseEvent(type, { clientX: x, clientY: y, buttons: 1 }), { pointerId: 1, pointerType: 'mouse' })));
+    /** The parts by id, each as the object that everything drawn of it reads. */
+    const shown = () => new Map(visible().flatMap(({ panel, frame }) => panel.parts.map((part) => [part.id, frame.tiles.get(part.id)!] as const)));
+    const changed = (before: ReturnType<typeof shown>) => [...shown()].filter(([id, rect]) => before.get(id) !== rect).map(([id]) => id).sort();
+
+    const edge = edges().find(({ id }) => id.startsWith('right:edge'))!;
+    flush(() => startWallSize(press(edge.rect.left, 400), edge));
+    move('pointermove', edge.rect.left - 10);
+    expect(frame()).toBe(1);
+    expect(isSizing()).toBe(true);
+
+    const others = visible().filter(({ panel }) => ['ps-tools', 'ps-view'].includes(panel.id));
+    let before = shown();
+    for (const x of [12, 15, 19]) {
+      move('pointermove', edge.rect.left - x);
+    }
+
+    expect(changed(before)).toEqual([]);
+    expect(frame()).toBe(1);
+    expect(visible().flatMap(({ panel }) => panel.parts)).toHaveLength(before.size);
+    expect(changed(before)).toEqual(['ps-blend', 'ps-clear', 'ps-color-section', 'ps-colors', 'ps-hex', 'ps-layers', 'ps-layers-section', 'ps-picker']);
+    // The bars at the other walls are the very objects they were.
+    expect(others.every((entry) => visible().includes(entry))).toBe(true);
+    expect(edges().map(({ rect }) => rect.left)).toEqual([edge.rect.left - 19]);
+
+    // Down the edge, nothing changes.
+    before = shown();
+    const all = visible();
+    move('pointermove', edge.rect.left - 19, 460);
+    frame();
+    expect(visible()).toBe(all);
+    expect(b.committed).toHaveLength(0);
+    move('pointerup', edge.rect.left - 21);
+    expect(b.committed).toHaveLength(1);
+    expect(isSizing()).toBe(false);
+    expect(frame()).toBe(0);
+    expect(b.committed[0]!.panels.flatMap(({ parts }) => parts).find(({ id }) => id === 'ps-color-section')!.size!.columns).toBeCloseTo(6 + 21 / 36, 3);
+
+    // A finger that is given up, or an edge only pressed, writes nothing.
+    const [again] = edges().filter(({ id }) => id.startsWith('right:edge'));
+    flush(() => startWallSize(press(again!.rect.left, 400), again!));
+    move('pointermove', again!.rect.left + 30);
+    frame();
+    flush(pressEscape);
+    move('pointerup', again!.rect.left + 30);
+    expect(b.committed).toHaveLength(1);
+    vi.unstubAllGlobals();
+    b.dispose();
+  });
+
   it('long press opens the spawn menu only until the gesture leaves its tap threshold', () => {
     vi.useFakeTimers();
     const b = setup(twoPartBoard());

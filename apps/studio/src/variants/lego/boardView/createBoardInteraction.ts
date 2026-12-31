@@ -4,6 +4,7 @@ import { createElementSize } from '@solid-primitives/resize-observer';
 import { makeTimer } from '@solid-primitives/timer';
 import { createEffect, createMemo, createSignal, onCleanup, untrack } from 'solid-js';
 import type { PaintSession } from '../../../features/session';
+import { shareStructure } from '../../../shared/shareStructure';
 import { jsonSetting, settingsKeys, settingsStore, textSetting } from '../../../shared/settings/settingsStore';
 import {
   findPart,
@@ -30,7 +31,7 @@ import { currentKind, kindLabel, panelTitle, partDefaultSpan, partDefinition, pa
 import type { CatalogTarget } from '../PartsTray';
 import { withoutPenMenu } from '../penMenu';
 import { tidySections } from '../sections';
-import { wallEdges, type WallEdge } from '../wallRuns';
+import { edgeMovedBy, wallEdges, type WallEdge } from '../wallRuns';
 import { container, openChain, visiblePanels, type VisiblePanelEntry } from '../windows';
 import type { BoardStore, WorkspaceControls } from '../workspaces';
 import {
@@ -47,6 +48,7 @@ import {
 import {
   aimed,
   draggedPanels,
+  edgeSteps,
   grabBlock,
   landing,
   selectedBlock,
@@ -94,6 +96,9 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
   const [editBar, setEditBar] = createSignal<HTMLElement>();
   const measured = createElementSize(editBar);
 
+  /** The screen with the pixels of the device, whose number changes with the size: both do as the page is zoomed. */
+  const screen = createMemo(() => ({ ...options.session.host.size(), scale: globalThis.devicePixelRatio || 1 }));
+
   function view() {
     const rect = layer()?.getBoundingClientRect();
 
@@ -109,7 +114,7 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
   const [drag, setDrag] = createSignal<Gesture>();
   /** Where the board lay on the page as the drag began, so that no move of the pointer measures the page. */
   let corner: Point = { x: 0, y: 0 };
-  /** What stretches a panel or the tiles at a wall, which changes only from one cell to the next. */
+  /** What stretches a panel or the tiles at a wall, which changes only from one pixel of the device to the next. */
   const sizing = createMemo(
     () => {
       const d = drag();
@@ -122,6 +127,7 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
       }
     }
   );
+  const isSizing = createMemo(() => sizing() !== undefined);
   /** The board as it is, or while something is stretched, as it becomes. */
   const shown = createMemo(() => {
     const d = sizing();
@@ -133,7 +139,7 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
       board,
       options.openPanel(),
       options.editing(),
-      options.session.host.size(),
+      screen(),
       partStretch,
       options.penMenu?.()
     );
@@ -148,19 +154,21 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
     },
     { equals: (a, b) => a?.scene === b?.scene }
   );
-  const visible = createMemo(() => {
+  /** While something is stretched, what keeps its size and place is the same as before, so that nothing of it is drawn anew. */
+  const visible = createMemo<VisiblePanelEntry[]>((before) => {
     const d = apart();
-    return d ? [...d.scene.entries, d.entry] : show(shown());
+    return d ? [...d.scene.entries, d.entry] : shareStructure(before, show(shown()));
   });
-  const chain = createMemo(() => openChain(shown(), options.openPanel()));
+  const chain = createMemo(() => openChain(shown(), options.openPanel()), { equals: sameIds });
   /** The buttons whose panels are out: the open folder's, and those of the panels kept over the drawing. */
   const opened = createMemo(
-    () => new Set([...chain(), ...shown().panels.flatMap(({ floating, opener }) => (floating && opener !== undefined ? [opener] : []))])
+    () => new Set([...chain(), ...shown().panels.flatMap(({ floating, opener }) => (floating && opener !== undefined ? [opener] : []))]),
+    { equals: sameIds }
   );
   const scene = (): Scene => ({
     board: options.board.latest(),
     entries: visible(),
-    view: view(),
+    view: { ...view(), scale: screen().scale },
     pitch: grid.pitch(),
     editing: options.editing()
   });
@@ -251,21 +259,21 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
   /** How far panel `id` shows from its place while it is dragged. */
   const panelMove = (id: string) => (carriedPanels()?.ids.has(id) ? carriedBy() : undefined);
   /** What is drawn as one plate; see `platesOf`. */
-  const plates = createMemo(() => platesOf(visible(), carriedPanels()?.ids));
+  const plates = createMemo<ReturnType<typeof platesOf>>((before) => shareStructure(before, platesOf(visible(), carriedPanels()?.ids)));
   /** What panel `id` draws the plate of: itself, those that have grown together with it, or nothing where another does. */
   const plateOf = (id: string) => plates().slice(1).find(([first]) => first!.panel.id === id);
-  /** What the tiles at the walls are resized by. */
-  const edges = createMemo((): WallEdge[] =>
-    options.editing() || options.session.host.size().width === 0
+  /** What the tiles at the walls are resized by: while something is, only the edge that is held. */
+  const edges = createMemo((): WallEdge[] => {
+    const d = sizing();
+
+    if (d) {
+      return d.type === 'wall' ? [edgeMovedBy(d.edge, edgeSteps(d), d.scene.pitch)] : [];
+    }
+
+    return options.editing() || screen().width === 0
       ? []
-      : wallEdges({
-          board: shown(),
-          entries: visible(),
-          pitch: grid.pitch(),
-          view: options.session.host.size(),
-          stretch: partStretch
-        })
-  );
+      : wallEdges({ board: shown(), entries: visible(), pitch: grid.pitch(), view: screen(), stretch: partStretch });
+  });
   /** The edge being dragged, which keeps its mark also where the pointer has left it. */
   const heldEdge = createMemo(() => {
     const d = drag();
@@ -274,6 +282,7 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
   const [flashKit, setFlashKit] = createSignal<string>();
   let clearFlash = () => {};
   let clearHold = () => {};
+  let clearFrame = () => {};
   const learned = settingsStore.read(editHintSeen);
   const hinted = createMemo<boolean>((prev) => learned || prev || selected().size > 0);
 
@@ -336,7 +345,6 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
 
     return clampEditBar({ x, y: autoBarY() }, size, viewport);
   });
-  const boardSafeArea = createMemo(() => safeArea(grid.pitch(), shown(), options.session.host.size(), partStretch));
 
   function isPointOverDiscard(point: Point, active = previewDrag()) {
     if (active?.type !== 'part' && !(active?.type === 'panel' && options.editing() && active.entry.panel.floating && !active.entry.panel.pen)) {
@@ -455,7 +463,8 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
     }
 
     const point = { x: e.clientX - corner.x, y: e.clientY - corner.y };
-    const carried = d.carried || Math.hypot(point.x - d.start.x, point.y - d.start.y) >= tapDistance;
+    const sizes = d.type === 'wall' || d.type === 'size';
+    const carried = d.carried || Math.hypot(point.x - d.start.x, point.y - d.start.y) >= (sizes && !d.finger ? sizeDistance : tapDistance);
 
     if (carried) {
       clearHold();
@@ -463,6 +472,12 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
 
     if (e.type === 'pointermove') {
       const next = { ...d, point, carried };
+
+      if (sizes) {
+        followNextFrame(next);
+        return;
+      }
+
       setDrag(next.type === 'panel' && carried ? aimed(next) : next);
       return;
     }
@@ -510,7 +525,7 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
     }
 
     // A round trip back to the original press must not migrate storage or reorder collisions.
-    if ((d.type !== 'part' || !d.fromBox) && Math.hypot(point.x - d.start.x, point.y - d.start.y) < tapDistance) {
+    if (!sizes && (d.type !== 'part' || !d.fromBox) && Math.hypot(point.x - d.start.x, point.y - d.start.y) < tapDistance) {
       return;
     }
 
@@ -532,8 +547,16 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
     drop({ ...d, point });
   }
 
+  /** Shows where a drag that stretches something has come to in the next frame, however often the pointer moves until then. */
+  function followNextFrame(next: Gesture) {
+    clearFrame();
+    const frame = requestAnimationFrame(() => setDrag(next));
+    clearFrame = () => cancelAnimationFrame(frame);
+  }
+
   function cancel() {
     clearHold();
+    clearFrame();
     setDrag(undefined);
   }
 
@@ -679,6 +702,7 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
   );
   onCleanup(() => {
     clearHold();
+    clearFrame();
     clearFlash();
   });
 
@@ -727,7 +751,7 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
    */
   function heldAt(point: Point, { frame, section }: VisiblePanelEntry, panel: Panel): VisiblePanelEntry {
     const { docked: _, ...free } = panel;
-    const entry = container(section ? free : panel, grid.pitch(), view(), options.editing(), []);
+    const entry = container(section ? free : panel, grid.pitch(), view(), options.editing(), [], partStretch);
     const [from, to] = [frame.grip, entry.frame.grip];
 
     if (!section || !from || !to) {
@@ -760,7 +784,7 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
     return (
       kept && {
         scene: { ...scene, board: kept.board },
-        entry: container(kept.panel, scene.pitch, scene.view, false, []),
+        entry: container(kept.panel, scene.pitch, scene.view, false, [], partStretch),
         folder: panel.id
       }
     );
@@ -959,6 +983,7 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
     view,
     overlay,
     previewDrag,
+    isSizing,
     lifted,
     slots,
     rest,
@@ -984,7 +1009,7 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
     duplicateSelected,
     keepSelected,
     putAwaySelected: () => putAwayParts(new Set(selected())),
-    onBoardKinds: createMemo(() => new Set(withoutPenMenu(shown()).panels.flatMap((p) => p.parts.map((t) => currentKind(t.kind))))),
+    onBoardKinds: createMemo(() => new Set(withoutPenMenu(options.board.board()).panels.flatMap((p) => p.parts.map((t) => currentKind(t.kind))))),
     surfaceProps: {
       ref: setSurface,
       onPointerDown: press,
@@ -1038,7 +1063,7 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
             shown,
             selection,
             sizable,
-            boardSafeArea,
+            boardSafeArea: () => safeArea(grid.pitch(), shown(), screen(), partStretch),
             isCarried,
             editBarSize,
             openSpawn,
@@ -1067,6 +1092,11 @@ const nameRoom = 56;
 
 /** How far from the pen menu, in CSS pixels, the pen has left it: past a slip over its edge. */
 const leaveDistance = 40;
+
+/** How far, in CSS pixels, a pen or mouse moves an edge before it resizes: a tap on one does nothing, so this is no wait for one. */
+const sizeDistance = 2;
+
+const sameIds = (a: ReadonlySet<string> | undefined, b: ReadonlySet<string>) => a?.size === b.size && [...b].every((id) => a.has(id));
 
 /** How far beside the edge of the tiles at a wall, in CSS pixels, a finger still takes it. */
 const fingerReach = 22;

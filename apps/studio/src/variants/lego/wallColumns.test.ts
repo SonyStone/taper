@@ -22,6 +22,8 @@ const group = (id: string, x: number, y: number, parts: readonly Part[], more: P
   id, at: { x, y }, floating: true, parts: parts.map((one) => ({ ...one, id: `${id}-${one.id}` })), ...more
 });
 const wheel = [part('pair', 'color:pair', 0, 0, 2), part('hex', 'color:hex', 2, 0, 5), part('wheel', 'color:wheel', 0, 1, 7, 7)];
+/** Of a section with just the row of the colours, the wheel under it and the grip they are held by. */
+const wheelHeight = floatingGripHeight + 8 * pitch - 4;
 const buttons = ['undo', 'redo', 'lasso', 'eraser', 'fill', 'text'].map((id, index) => part(id, `action:${id}`, index % 3, Math.floor(index / 3)));
 const colours = group('colours', 0.3, 0.1, wheel);
 const layers = group('layers', 0.5, 0.2, layersPanelParts);
@@ -66,6 +68,8 @@ function column(board: Board, view = screen, from = 0) {
   let top = from + 6;
 
   for (const rect of rects) {
+    // They share the edge towards the drawing too.
+    expect(rect.left).toBeCloseTo(rects[0]!.left);
     expect(rect.top).toBeCloseTo(top);
     expect(rect.left + rect.width).toBeCloseTo(view.width - 6);
     top = rect.top + rect.height + 4;
@@ -129,12 +133,12 @@ describe('a panel brought to an empty side wall', () => {
 describe('groups in one column', () => {
   it('share its height: what has use for the rest takes it, and the wheel keeps its rows', () => {
     expect(column(two)).toEqual(['colours', 'layers']);
-    // Its rows and one for the grip.
-    expect(place(two, 'colours')!.height).toBe(9 * pitch - 4);
+    // Its rows under the grip, and nothing more.
+    expect(place(two, 'colours')!.height).toBe(wheelHeight);
     expect(find(two, 'colours').parts).toEqual(colours.parts);
     const above = drop(one, 'layers', over(one, 'colours'));
     expect(column(above)).toEqual(['layers', 'colours']);
-    expect(place(above, 'colours')!.height).toBe(9 * pitch - 4);
+    expect(place(above, 'colours')!.height).toBe(wheelHeight);
   });
 
   it('keep the rest empty under the last one where none has use for it', () => {
@@ -142,21 +146,21 @@ describe('groups in one column', () => {
     const first = drop(board, 'colours', toWall(board, 'colours'));
     const both = drop(first, 'more', under(first, 'colours'));
     expect(column(both)).toEqual(['colours', 'more']);
-    expect(place(both, 'colours')!.height).toBe(9 * pitch - 4);
+    expect(place(both, 'colours')!.height).toBe(wheelHeight);
     // The overview of the drawing has use for it wherever it is.
     const overview = [{ id: 'view', kind: 'view:overview', cell: { column: 0, row: 0 }, span: { columns: 4, rows: 3 } }];
     const large = { panels: [...both.panels, group('overview', 0.1, 0.1, overview)] };
     const three = drop(large, 'overview', over(large, 'colours'));
     expect(column(three)).toEqual(['overview', 'colours', 'more']);
-    expect(place(three, 'more')!.height).toBe(2 * pitch - 4);
+    expect(place(three, 'more')!.height).toBe(floatingGripHeight + pitch - 4);
   });
 
   it('halve what two lists have', () => {
     const board = { panels: [...two.panels, group('again', 0.1, 0.1, layersPanelParts.map((one) => (one.id === 'strip' ? { ...one, span: { columns: 6, rows: 20 } } : one)))] };
     const both = drop(board, 'again', under(board, 'layers'));
     expect(column(both)).toEqual(['colours', 'layers', 'again']);
-    expect(Math.abs(place(both, 'again')!.height - place(both, 'layers')!.height)).toBeLessThan(2 * pitch);
-    expect(place(both, 'colours')!.height).toBe(9 * pitch - 4);
+    expect(Math.abs(place(both, 'again')!.height - place(both, 'layers')!.height)).toBeLessThan(3 * pitch);
+    expect(place(both, 'colours')!.height).toBe(wheelHeight);
   });
 
   it('are resized together by the inner edge, and between them by the seam', () => {
@@ -168,7 +172,7 @@ describe('groups in one column', () => {
       expect(place(wide, id)!.width).toBe(10 * pitch - 4);
     }
     const low = movedEdge(stored, walls, edges.find(({ seam }) => seam === 0)!, 4);
-    expect(place(low, 'colours')!.height).toBe(13 * pitch - 4);
+    expect(place(low, 'colours')!.height).toBe(wheelHeight + 4 * pitch);
     expect(column(low)).toEqual(['colours', 'layers']);
     expect(column(movedEdge(stored, walls, edges.find(({ seam }) => seam === 0)!, -20))).toEqual(['colours', 'layers']);
   });
@@ -188,11 +192,11 @@ describe('groups in one column', () => {
     const heights = [900, 720, 600, 480, 360].map((height) => {
       const view = { width: 1440, height };
       expect(column(two, view)).toEqual(['colours', 'layers']);
-      return Math.round((place(two, 'colours', view)!.height + 4) / pitch);
+      return place(two, 'colours', view)!.height;
     });
-    expect(heights.slice(0, 2)).toEqual([9, 9]);
+    expect(heights.slice(0, 2)).toEqual([wheelHeight, wheelHeight]);
     expect(heights).toEqual([...heights].sort((a, b) => b - a));
-    expect(heights.at(-1)).toBeLessThan(9);
+    expect(heights.at(-1)).toBeLessThan(wheelHeight);
     expect(JSON.stringify(two)).toBe(before);
     expect(column(two, { width: 900, height: 1440 })).toEqual(['colours', 'layers']);
   });
@@ -230,7 +234,7 @@ describe('what a group is held by in a column', () => {
   });
 });
 
-it('keeps every group and leaves no hole, in whatever order they are put together and taken apart', () => {
+it('keeps every group and leaves no hole, in whatever order they are put together, stretched and taken apart', () => {
   let seed = 7;
   const random = (count: number) => (seed = (seed * 48271) % 2147483647) % count;
   const groups = [colours, layers, group('more', 0.1, 0.1, buttons), group('palette', 0.2, 0.2, swatchPanelParts, { title: 'Palette', opener: 'x' }), group('list', 0.3, 0.3, layersPanelParts)];
@@ -242,8 +246,22 @@ it('keeps every group and leaves no hole, in whatever order they are put togethe
     for (let step = 0; step < 25; step++) {
       const shown = scene(board).entries.filter(({ panel }) => panel.floating);
       const { panel } = shown[random(shown.length)]!;
-      const point = random(5) === 0 ? { x: 200 + random(500), y: random(800) } : toWall(board, panel.id, 0, random(900));
-      board = drop(board, panel.id, point);
+      const from = scene(board);
+      const edges = wallEdges({ ...from, stretch: partStretch }).filter(({ run }) => run.wall === 'right');
+
+      if (random(2) === 0 && edges.length > 0) {
+        const edge = edges[random(edges.length)]!;
+        const point = { x: random(300) / 1.75, y: random(500) / 1.75 };
+        const pulled = landing({ type: 'wall', edge, scene: from, pointer: 1, carried: true, start: { x: 90, y: 140 }, point })!.commit();
+        board = tidySections(pulled, partStretch);
+        // It is let go as it showed.
+        const rects = (of: Board) => scene(of).entries.map(({ frame }) => frame.rect);
+        expect(rects(board)).toEqual(rects(pulled));
+      } else {
+        const point = random(5) === 0 ? { x: 200 + random(500), y: random(800) } : toWall(board, panel.id, 0, random(900));
+        board = drop(board, panel.id, point);
+      }
+
       expect(board.panels.filter(({ floating }) => floating).map(({ id }) => id).sort()).toEqual(groups.map(({ id }) => id).sort());
       expect(tidySections(board, partStretch).panels.map((one) => JSON.stringify(one)).sort()).toEqual(board.panels.map((one) => JSON.stringify(one)).sort());
 

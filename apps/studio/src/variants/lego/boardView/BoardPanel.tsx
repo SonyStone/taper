@@ -1,8 +1,8 @@
 import { paintDebugEnabled } from '@taperpaint/core/paintDebugEnabled';
-import { For, Show, untrack } from 'solid-js';
+import { createMemo, For, Show, untrack } from 'solid-js';
 import type { BrushPreset } from '../../../features/brush-library';
 import type { ToolLoan } from '../../../features/tool-loan';
-import { partData, sectionKind, type Panel, type Point, type Rect } from '../board';
+import { cellsIn, partData, sectionKind, type Panel, type Point, type Rect } from '../board';
 import { registerSemanticNode, semanticBoardId, semanticPanelId, semanticPartId } from '../debug/semanticTree';
 import { FloatingGrip } from '../FloatingGrip';
 import { useGrid } from '../grid';
@@ -180,6 +180,11 @@ export function BoardPanel(props: {
         {(part) => {
           // The lifted part, or a carried block's parts, show only where they would land.
           const rect = () => frame().tiles.get(part().id)!;
+          /** The cells it shows with, which need not be whole where it was stretched: what is in it has all its pixels. */
+          const span = createMemo(() => ({ columns: cellsIn(rect().width, grid.pitch()), rows: cellsIn(rect().height, grid.pitch()) }), {
+            equals: (a, b) => a?.columns === b.columns && a.rows === b.rows
+          });
+          const look = () => lookOf(part(), grid.room(span()));
           let partElement: HTMLDivElement | undefined;
           const isLifted = () => props.isCarried(part().id);
           const isSelected = () => props.editing && !isLifted() && props.selection.has(part().id);
@@ -217,7 +222,7 @@ export function BoardPanel(props: {
                     columns: current.span.columns,
                     rows: current.span.rows
                   },
-                  look: lookOf(current, grid.room(current.span)) ?? null,
+                  look: look() ?? null,
                   floating: currentPanel.floating === true,
                   ...(currentPanel.owner !== undefined ? { owner: currentPanel.owner } : {}),
                   visible: true,
@@ -304,8 +309,8 @@ export function BoardPanel(props: {
                 mode={props.editing ? 'edit' : 'live'}
                 kind={part().kind}
                 missing={!!part()[partData]?.invalid}
-                span={part().span}
-                look={lookOf(part(), grid.room(part().span))}
+                span={span()}
+                look={look()}
                 onPopup={props.onPopup}
                 open={props.opened.has(part().id)}
                 onOpen={() => props.onToggleOpen(part().id)}

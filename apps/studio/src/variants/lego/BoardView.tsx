@@ -2,6 +2,7 @@ import { paintDebugEnabled } from '@taperpaint/core/paintDebugEnabled';
 import { createEffect, createMemo, For, onSettled, Show, useContext } from 'solid-js';
 import { isViewMeasured } from '../../features/camera';
 import type { PaintSession } from '../../features/session';
+import { PickerResizing } from '../../shared/ui/createPickerPixels';
 import { findPart, ownedPanel, partData, type Point, type Rect, type Span } from './board';
 import { DiscardCapsule, LayoutEditorBar } from './boardView/BoardEditChrome';
 import { insideRect, rectStyle, resizeAxis } from './boardView/boardGeometry';
@@ -196,7 +197,7 @@ export function BoardView(props: {
     return d?.type === 'part' || (d?.type === 'panel' && props.editing && d.entry.panel.floating && !d.entry.panel.pen) ? d : undefined;
   };
   return (
-    <>
+    <PickerResizing value={interaction.isSizing}>
       <div
         ref={
           paintDebugEnabled
@@ -213,6 +214,7 @@ export function BoardView(props: {
         data-editing={props.editing ? '' : undefined}
         data-carrying={interaction.lifted()?.carried ? '' : undefined}
         data-dragging={dragCursor(interaction.previewDrag())}
+        data-sizing={interaction.isSizing() ? '' : undefined}
       >
         <Plate
           entries={interaction.boardPlate()}
@@ -518,7 +520,7 @@ export function BoardView(props: {
           );
         }}
       </Show>
-    </>
+    </PickerResizing>
   );
 }
 

@@ -21,6 +21,7 @@ import {
 import { fitParts } from './fitParts';
 import { boardTiles } from './layout';
 import { spreadPanels } from './panelPlaces';
+import { growing, shownParts } from './panelSize';
 import { stackOf, tabShown } from './panelStacks';
 import { penStand } from './penMenu';
 import { docked, layoutIn, sectionOf } from './sectionFit';
@@ -74,7 +75,7 @@ export function visiblePanels(
   );
   const floating = fronts
     .filter((panel) => !sectionOf(board, panel))
-    .map((panel) => withTabs(panel, container(panel, pitch, view, editing, entries)));
+    .map((panel) => withTabs(panel, container(panel, pitch, view, editing, entries, stretch)));
   const spread = spreadPanels(entries, floating.filter(({ panel }) => !panel.pen), pitch, view);
   entries.push(...floating.map((entry) => spread.find(({ panel }) => panel.id === entry.panel.id) ?? entry));
 
@@ -105,7 +106,8 @@ export function visiblePanels(
               pitch,
               view,
               editing,
-              entries
+              entries,
+              stretch
             ),
             ...(host.called && { called: true })
           }
@@ -157,8 +159,8 @@ export function inSection(
   const host = entries.find(({ frame }) => frame.tiles.has(id))!;
   const section = host.panel.parts.find((part) => part.id === id)!;
   const tile = host.frame.tiles.get(id)!;
-  const folded = section.span.rows < 2;
-  const { parts, frame } = layoutIn(tile, section, panel, docked(board, id).length, folded, pitch, stretch);
+  const folded = tile.height < pitch;
+  const { parts, frame } = layoutIn(tile, panel, docked(board, id).length, folded, pitch, stretch);
   return {
     panel: { ...panel, parts },
     section,
@@ -175,21 +177,25 @@ function middleOf(parts: readonly Part[]): Point {
 }
 
 /**
- * Frame a movable floating plate or owned folder as a fitted local grid. Stored parts are copied and fitted for the
- * current viewport without mutating the board record.
+ * Frame a movable floating plate or owned folder as a fitted local grid, at the size it was stretched to where the viewport
+ * has room for it. Stored parts are copied and fitted without mutating the board record.
  */
 export function container(
   stored: Panel,
   pitch: number,
   view: View,
   editing: boolean,
-  entries: VisiblePanelEntry[]
+  entries: VisiblePanelEntry[],
+  stretch: StretchResolver
 ): VisiblePanelEntry {
   const margin = stored.owner ? 4 : 0;
   const columns = capacity(view.width - 2 * margin, pitch);
   const rows = capacity(view.height - 2 * margin - handleHeight(stored), pitch);
-  const parts = fitParts(fromOrigin(stored.parts), columns, rows);
+  const own = fromOrigin(stored.parts);
+  const parts = fitParts(own, columns, rows);
   const panel = { ...stored, parts };
+  // Its parts keep whole cells, which an edit goes by; where they show has the pixels it was stretched by.
+  const shown = parts === own ? { ...panel, parts: shownParts(parts, stored.size, growing(stretch)) } : panel;
   const host = panel.owner === undefined ? undefined : entries.find((e) => e.frame.tiles.has(panel.owner!));
   const tile = panel.owner === undefined ? undefined : host?.frame.tiles.get(panel.owner);
   // A folder of the pen menu's plate opens beside the whole plate, so that it covers none of it.
@@ -197,10 +203,10 @@ export function container(
     tile && host?.panel.pen ? { ...tile, left: host.frame.rect.left, width: host.frame.rect.width } : tile;
 
   if (!anchor) {
-    return { panel, frame: panelFrame(pitch, panel, view, editing) };
+    return { panel, frame: panelFrame(pitch, shown, view, editing) };
   }
 
-  const { rect } = frameAt(pitch, panel, { x: 0, y: 0 });
+  const { rect } = frameAt(pitch, shown, { x: 0, y: 0 });
   const spot = panel.offset
     ? {
         x: anchor.left + panel.offset.column * pitch - panelPadding,
@@ -212,7 +218,7 @@ export function container(
 
   return {
     panel,
-    frame: frameAt(pitch, panel, {
+    frame: frameAt(pitch, shown, {
       x: inset(spot.x, view.width - rect.width),
       y: inset(spot.y, view.height - rect.height) + handleHeight(panel)
     })

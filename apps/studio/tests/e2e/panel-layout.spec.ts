@@ -28,36 +28,36 @@ test('the edge of the right column resizes it, by the mouse and by a finger, and
   const edge = page.locator('[data-wall-edge="right:edge:ps-colors"]');
 
   await drag(page, await middle(edge), { x: -115, y: 30 });
-  await expect.poll(async () => (await box(layers)).width).toBeCloseTo(before.layers.width + 108);
-  expect((await box(layers)).x).toBeCloseTo(before.layers.x - 108);
+  await expect.poll(async () => (await box(layers)).width).toBeCloseTo(before.layers.width + 115);
+  expect((await box(layers)).x).toBeCloseTo(before.layers.x - 115);
   expect(await box(button)).toEqual(before.button);
   expect(await box(page.locator('[data-part="ps-brush"]'))).toEqual(before.tools);
   await page.reload();
   await paint.waitSettled();
-  expect((await box(layers)).width).toBeCloseTo(before.layers.width + 108);
+  expect((await box(layers)).width).toBeCloseTo(before.layers.width + 115);
 
   // Given up half way, by the key or by the browser.
   const at = await middle(edge);
   await page.mouse.move(at.x, at.y);
   await page.mouse.down();
   await page.mouse.move(at.x + 80, at.y, { steps: 4 });
-  await expect.poll(async () => (await box(layers)).width).toBeCloseTo(before.layers.width + 36);
+  await expect.poll(async () => (await box(layers)).width).toBeCloseTo(before.layers.width + 35);
   await page.keyboard.press('Escape');
   await page.mouse.up();
-  await expect.poll(async () => (await box(layers)).width).toBeCloseTo(before.layers.width + 108);
+  await expect.poll(async () => (await box(layers)).width).toBeCloseTo(before.layers.width + 115);
   const touch = await fingers(page);
   await touch('touchStart', at.x - 12, at.y);
   await touch('touchMove', at.x + 60, at.y);
-  await expect.poll(async () => (await box(layers)).width).toBeCloseTo(before.layers.width + 36);
+  await expect.poll(async () => (await box(layers)).width).toBeCloseTo(before.layers.width + 43);
   await touch('touchCancel');
-  await expect.poll(async () => (await box(layers)).width).toBeCloseTo(before.layers.width + 108);
+  await expect.poll(async () => (await box(layers)).width).toBeCloseTo(before.layers.width + 115);
 
   // A finger takes the edge from beside it, and draws nothing.
   await touch('touchStart', at.x - 12, at.y);
   await touch('touchMove', at.x + 30, at.y);
   await touch('touchMove', at.x + 60, at.y);
   await touch('touchEnd');
-  await expect.poll(async () => (await box(layers)).width).toBeCloseTo(before.layers.width + 36);
+  await expect.poll(async () => (await box(layers)).width).toBeCloseTo(before.layers.width + 43);
   expect(await strokes(page)).toBe(0);
 
   // A second finger means a pinch: the size comes back, and the edge stays there.
@@ -79,7 +79,7 @@ test('the edge of the right column resizes it, by the mouse and by a finger, and
   const beside = await middle(edge);
   await drag(page, { x: beside.x - 12, y: beside.y }, { x: -200, y: 40 });
   await expect.poll(() => strokes(page)).toBeGreaterThan(0);
-  expect((await box(layers)).width).toBeCloseTo(before.layers.width + 36);
+  expect((await box(layers)).width).toBeCloseTo(before.layers.width + 43);
 });
 
 test('a dragged toolbar looks as it does at rest, and comes to lie beside the panels, not over them', async ({ paint }) => {

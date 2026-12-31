@@ -19,7 +19,7 @@ import {
   type View
 } from './board';
 import { legacyTiles } from './legacyTiles';
-import { sectionRows, withRows } from './sectionFit';
+import { shownSpans, tileScreen, withSpans } from './sectionFit';
 
 type Corner = 'TL' | 'TR' | 'BL' | 'BR';
 
@@ -28,7 +28,8 @@ export type SnapTarget = Rect & { placement?: Placement };
 
 /**
  * Each normal tile has one independent position. Panel IDs group storage and semantic nodes only. The sections among them
- * are as high as their column has room for (`sectionRows`), which changes nothing that is stored.
+ * are as high as their column has room for, and a tile that was stretched has its size to the pixel (`shownSpans`), which
+ * changes nothing that is stored.
  */
 export function boardTiles(
   board: Board,
@@ -38,7 +39,7 @@ export function boardTiles(
   fixedPanelId?: string
 ) {
   const stored = legacyTiles(board, pitch, view, stretch);
-  const { records, placements } = withSections(stored, board, pitch, view, stretch);
+  const { records, placements } = withShownSpans(stored, board, pitch, view, stretch);
   const allParts = records.flatMap((panel) => panel.parts);
   const bases = freeGroupBases(allParts, pitch, view, stretch);
   const desired = new Map<string, Rect>(allParts.map((part) => [part.id, tileBox(part, pitch, view, stretch, bases)]));
@@ -98,17 +99,17 @@ export function boardTiles(
   });
 }
 
-/** The records of `stored` with each section as high as it shows, and the stored places of the tiles that moved for it. */
-function withSections(stored: Panel[], board: Board, pitch: number, view: View, stretch: StretchResolver) {
+/** The records of `stored` with each tile in the size it shows at, and the stored places of the tiles that moved for it. */
+function withShownSpans(stored: Panel[], board: Board, pitch: number, view: View, stretch: StretchResolver) {
   const before = stored.flatMap(({ parts }) => parts);
   const placements = new Map<string, Placement>();
-  const sizes = sectionRows(before, board, pitch, view, stretch);
+  const spans = shownSpans(before, board, pitch, view, stretch);
 
-  if (sizes.size === 0) {
+  if (spans.size === 0) {
     return { records: stored, placements };
   }
 
-  const shown = new Map(withRows(before, sizes).map((part) => [part.id, part]));
+  const shown = new Map(withSpans(before, spans, tileScreen(pitch, view, stretch)).map((part) => [part.id, part]));
   before.forEach(({ id, placement }) => placement && placements.set(id, placement));
   return {
     records: stored.flatMap((panel) => {

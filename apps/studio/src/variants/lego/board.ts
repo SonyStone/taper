@@ -15,8 +15,9 @@ export type Board = {
 export type Stretch = { columns: boolean; rows: boolean; fills: boolean; mostRows?: number };
 /** Tells how a part stretches; nothing for one that keeps its size. */
 export type StretchResolver = (part: Pick<Part, 'kind' | 'span' | 'fills'>) => Stretch | undefined;
-export type View = { width: number; height: number };
-export type Rect = View & { left: number; top: number };
+/** `scale` is how many pixels of the device one CSS pixel has, on which sizes that are not whole cells begin and end. */
+export type View = { width: number; height: number; scale?: number };
+export type Rect = { left: number; top: number; width: number; height: number };
 
 /**
  * Inward grid distances leave the viewport remainder between opposite anchors. Free placements store a viewport
@@ -38,6 +39,9 @@ export type Panel = {
   id: string;
   at: Point;
   parts: Part[];
+
+  /** The size a floating panel was stretched to, in cells that need not be whole; the bounds of `parts` round it, as `Part.size`. */
+  size?: Partial<Span>;
 
   /** The swatch whose transient folder this is. Floating panels are always free panels. */
   owner?: string;
@@ -143,6 +147,9 @@ export type Part = {
   cell: Cell;
   span: Span;
 
+  /** On a tile of the board, the size it was stretched to, which `span` has in whole cells. */
+  size?: TileSize;
+
   /** Restore a wide brush card when its compact toolbar icon is dragged back out. */
   cardSpan?: Span;
 
@@ -155,6 +162,13 @@ export type Part = {
   /** Original persisted data, retained across moves and copies, including fields this version cannot read. */
   [partData]?: { record: unknown; invalid: boolean; initial?: Pick<Part, 'id' | 'cell' | 'span'> };
 };
+
+/**
+ * A size in cells that need not be whole. A section is as high as its `contents` until its height is set. Everything that
+ * counts in cells goes by the rounded size beside it, and so does an older version, which may change that one alone: an axis
+ * holds only while the two agree. One that is absent is as many whole cells.
+ */
+export type TileSize = { columns?: number; rows?: number | 'contents' };
 
 /** The kind of a tile of the board that holds floating panels, as the sections of a column at a wall do; see `Panel.docked`. */
 export const sectionKind = 'section';
@@ -405,6 +419,16 @@ export function padded(r: Rect): Rect {
 
 /** Extra plate width or height beyond `cells * pitch` (padding on both sides minus one trailing cell gap). */
 export const rim = 2 * panelPadding - cellGap;
+
+/** The cells that `length` CSS pixels of a tile take with the gap after them, which need not be whole. */
+export function cellsIn(length: number, pitch: number) {
+  return Math.round(((length + cellGap) / pitch) * 1e6) / 1e6;
+}
+
+/** `exact` while `whole` is that size rounded, else `whole`; see `TileSize`. */
+export function agreed(exact: number | undefined, whole: number) {
+  return exact !== undefined && Math.abs(exact - whole) <= 0.5 + 1e-6 ? exact : whole;
+}
 
 /** Whole grid cells that fit inside `length` CSS pixels after subtracting the outer plate rim; at least 1. */
 export function capacity(length: number, pitch: number) {

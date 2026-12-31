@@ -451,10 +451,13 @@ function legacyFrame(panel: LegacyPanel) {
   };
 }
 
+const cellCount = z.number().positive().max(maxSpan);
+
 const panelSchema = z.looseObject({
   id: z.string(),
   at: z.looseObject({ x: z.number(), y: z.number() }),
   parts: z.array(storedPart),
+  size: z.object({ columns: cellCount, rows: cellCount }).partial().optional().catch(undefined),
   owner: z.string().optional(),
   dock: z.enum(['left', 'right']).optional(),
   dockY: z.number().optional(),
@@ -513,6 +516,11 @@ const partSchema = z.looseObject({
   cell: cellSchema,
   span: spanSchema,
   placement: placementSchema.optional(),
+  size: z
+    .object({ columns: cellCount, rows: z.union([cellCount, z.literal('contents')]) })
+    .partial()
+    .optional()
+    .catch(undefined),
   cardSpan: spanSchema.transform(clampSpan).optional().catch(undefined),
   fills: z.literal(true).optional().catch(undefined),
   looks: z.record(z.string(), z.string()).optional().catch(undefined)

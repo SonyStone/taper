@@ -347,8 +347,8 @@ export const photoshopBoard: Board = {
       at: { x: 1, y: 0 },
       dock: 'right',
       parts: [
-        { ...part('ps-color-section', sectionKind, 0, 0, 6, 8), placement: { corner: 'TR', column: 0, row: 0 } },
-        { ...part('ps-layers-section', sectionKind, 0, 8, 6, 10), placement: { corner: 'TR', column: 0, row: 8 }, fills: true }
+        { ...part('ps-color-section', sectionKind, 0, 0, 6, 8), size: { rows: 'contents' }, placement: { corner: 'TR', column: 0, row: 0 } },
+        { ...part('ps-layers-section', sectionKind, 0, 8, 6, 10), size: { rows: 'contents' }, placement: { corner: 'TR', column: 0, row: 8 }, fills: true }
       ]
     },
     {

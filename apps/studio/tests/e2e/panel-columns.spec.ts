@@ -76,6 +76,63 @@ for (const hand of ['mouse', 'finger'] as const) {
   });
 }
 
+for (const hand of ['mouse', 'finger'] as const) {
+  test(`the edge of a column and the seams in it follow the ${hand} by the pixel, what stretches with them, and the buttons keep their size`, async ({ paint }) => {
+    const { page } = paint;
+    await openColumn(paint);
+    const part = (id: string) => page.locator(`[data-part="${id}"]`);
+    const [colours, layers] = [page.locator('[data-panel="ps-color-panel"]'), page.locator('[data-panel="ps-layers-panel"]')];
+    const buttons = async () => Promise.all(['ps-colors', 'ps-clear', 'ps-adjust'].map(async (id) => size(part(id))));
+    const [kept, wheel, list, upper, lower] = [await buttons(), await box(part('ps-picker')), await box(part('ps-layers')), await box(colours), await box(layers)];
+    // Nothing is left empty between the wheel and the grip under it.
+    expect(bottom(wheel)).toBeCloseTo(bottom(upper));
+    const drag = hand === 'mouse' ? byMouse(page) : await byFinger(page);
+
+    const edge = await middle(page.locator('[data-wall-edge^="right:edge:"]'));
+    for (const x of [-31, -50]) {
+      const before = await box(part('ps-layers'));
+      const from = { x: (await middle(page.locator('[data-wall-edge^="right:edge:"]'))).x, y: 800 };
+      await drag(from, { x: from.x + x, y: 800 }, async () => {
+        await expect.poll(async () => (await box(part('ps-layers'))).width).toBeCloseTo(before.width - x);
+        await expect.poll(async () => (await box(part('ps-picker'))).width).toBeCloseTo(before.width - x);
+        expect((await middle(page.locator('[data-wall-edge^="right:edge:"]'))).x).toBeCloseTo(from.x + x);
+        expect(await buttons()).toEqual(kept);
+      });
+    }
+
+    expect((await middle(page.locator('[data-wall-edge^="right:edge:"]'))).x).toBeCloseTo(edge.x - 81);
+    const seam = await box(page.locator('[data-wall-edge^="right:seam:"]'));
+    const from = { x: seam.x + 30, y: seam.y + seam.height / 2 };
+    await drag(from, { x: from.x, y: from.y + 53 }, async () => {
+      await expect.poll(async () => (await box(layers)).y).toBeCloseTo(lower.y + 53);
+      expect((await box(part('ps-picker'))).height).toBeCloseTo(wheel.height + 53);
+      expect(bottom(await box(part('ps-layers')))).toBeCloseTo(bottom(list));
+    });
+
+    // The canvas of the wheel was scaled along the way, and has the pixels of its size now.
+    await expect.poll(() => part('ps-picker').locator('canvas').evaluate((canvas: HTMLCanvasElement) => Math.abs(canvas.width - canvas.getBoundingClientRect().width * devicePixelRatio))).toBeLessThan(1.5);
+    const shown = await Promise.all(['ps-picker', 'ps-layers', 'ps-hex', 'ps-adjust'].map((id) => box(part(id))));
+    await page.reload();
+    await paint.waitSettled();
+    expect(await Promise.all(['ps-picker', 'ps-layers', 'ps-hex', 'ps-adjust'].map((id) => box(part(id))))).toEqual(shown);
+    expect(await strokes(page)).toBe(0);
+  });
+}
+
+test('a floating panel is stretched by the pixel too, and is so after a reload', async ({ paint }) => {
+  const { page } = paint;
+  await open(paint, groups);
+  const colours = page.locator('[data-panel="colours"]');
+  const before = await box(colours);
+  const corner = { x: before.x + before.width - 2, y: before.y + before.height - 2 };
+  await byMouse(page)(corner, { x: corner.x + 47, y: corner.y + 29 });
+  await expect.poll(() => size(colours)).toEqual([expect.closeTo(before.width + 47), expect.closeTo(before.height + 29)]);
+  expect((await box(page.locator('[data-part="wheel"]'))).width).toBeCloseTo(before.width + 47 - 12);
+  await page.reload();
+  await paint.waitSettled();
+  expect(await size(colours)).toEqual([expect.closeTo(before.width + 47), expect.closeTo(before.height + 29)]);
+});
+
 test('a toolbar sticks to the wall as before, and the layout editor makes columns too', async ({ paint }) => {
   const { page } = paint;
   await open(paint, groups);
@@ -94,11 +151,7 @@ test('a toolbar sticks to the wall as before, and the layout editor makes column
 
 test('the Photoshop-like layout has its colours and layers as two groups, which a new screen keeps in order', async ({ paint }) => {
   const { page } = paint;
-  await page.setViewportSize(view);
-  await paint.goto();
-  await page.evaluate(() => localStorage.setItem('paint:workspace.choice', JSON.stringify({ version: 1, active: 'photoshop' })));
-  await page.reload();
-  await paint.waitSettled();
+  await openColumn(paint);
   await expectColumn(page, ['ps-color-panel', 'ps-layers-panel']);
 
   for (const size of [{ width: 900, height: 1280 }, { width: 1280, height: 560 }, view]) {
@@ -106,6 +159,15 @@ test('the Photoshop-like layout has its colours and layers as two groups, which 
     await expectColumn(page, ['ps-color-panel', 'ps-layers-panel']);
   }
 });
+
+/** The Photoshop-like layout, whose column at the right wall is of two groups. */
+async function openColumn(paint: PaintPage) {
+  await paint.page.setViewportSize(view);
+  await paint.goto();
+  await paint.page.evaluate(() => localStorage.setItem('paint:workspace.choice', JSON.stringify({ version: 1, active: 'photoshop' })));
+  await paint.page.reload();
+  await paint.waitSettled();
+}
 
 async function open(paint: PaintPage, panels: unknown[]) {
   await paint.page.setViewportSize(view);

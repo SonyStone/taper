@@ -18,7 +18,6 @@ import {
   putPanel,
   spanAfter,
   viewFraction,
-  maxSpan,
   movedRect,
   type Board,
   type Panel,
@@ -40,7 +39,7 @@ import {
   vacancy,
   type SnapTarget
 } from '../layout';
-import { resizeParts } from '../panelSize';
+import { resizedPanel, shownSize } from '../panelSize';
 import { attachmentOf, meets, obstacles, restingMove, surroundings, withAttached } from '../panelPlaces';
 import { movePanels, placedAt, stackOf, takeOut } from '../panelStacks';
 import { partGrows, partStretch } from '../parts';
@@ -190,7 +189,7 @@ export function landing(drag: Gesture): Landing | undefined {
       if (stored.attached) {
         // The edge away from the drag stays, also where that is not the one the panel was attached by.
         const { rect } = entry.frame;
-        const size = container(local, pitch, view, scene.editing, entries).frame.rect;
+        const size = container(local, pitch, view, scene.editing, entries, partStretch).frame.rect;
         const corner = {
           left: rect.left + (dirX === -1 ? rect.width - size.width : 0),
           top: rect.top + (dirY === -1 ? rect.height - size.height : 0)
@@ -212,14 +211,14 @@ export function landing(drag: Gesture): Landing | undefined {
     const dRows = span.rows - baseSpan.rows;
     const anchored = anchoredResizePlacement(placement, dCols, dRows, dirX, dirY);
 
-    return boardResizeLanding(scene, entry, { ...storedPart, span, placement: anchored });
+    return boardResizeLanding(scene, entry, { ...storedPart, size: undefined, span, placement: anchored });
   }
 
   const origin = { x: point.x - drag.grab.x, y: point.y - drag.grab.y };
 
   if (drag.floating) {
     const plate: Panel = { id: drag.panelId, floating: true, at: { x: 0, y: 0 }, parts: drag.parts };
-    const { rect } = container(plate, pitch, view, scene.editing, entries).frame;
+    const { rect } = container(plate, pitch, view, scene.editing, entries, partStretch).frame;
     const by = { x: origin.x - panelPadding - rect.left, y: origin.y - panelPadding - rect.top };
     const { move } = restingMove([rect], by, obstaclesAround(scene, [plate.id]), view);
 
@@ -356,73 +355,88 @@ function obstaclesAround({ entries, pitch, view }: Scene, ids: readonly string[]
   return obstacles([...tiles, ...panels]);
 }
 
-/** The whole cells a panel or a wall's tiles are asked to be stretched by, across the screen and down it. */
-export function sizeSteps({ point, start, scene }: Gesture): Span {
-  return { columns: Math.round((point.x - start.x) / scene.pitch), rows: Math.round((point.y - start.y) / scene.pitch) };
+/** How far the pointer that stretches something has gone, in cells across the screen and down it, to a pixel of the device. */
+export function sizeSteps({ point, start, scene: { pitch, view } }: Gesture): Span {
+  const { scale = 1 } = view;
+  const cells = (pixels: number) => Math.round(pixels * scale) / scale / pitch;
+  return { columns: cells(point.x - start.x), rows: cells(point.y - start.y) };
 }
+
+/** How far the edge of the tiles at a wall is moved by a drag, in cells: a seam comes to where a section fits what is in it. */
+export function edgeSteps(drag: Extract<Gesture, { type: 'wall' }>) {
+  const { edge, scene } = drag;
+  const steps = sizeSteps(drag);
+
+  if (edge.seam === undefined) {
+    return { left: steps.columns, right: -steps.columns, top: steps.rows, bottom: -steps.rows }[edge.run.wall];
+  }
+
+  const distance = (by: number) => Math.abs(by - steps.rows) * scene.pitch;
+  const [fit] = [...edge.fits].sort((a, b) => distance(a) - distance(b));
+  return fit !== undefined && distance(fit) <= fitReach ? fit : steps.rows;
+}
+
+/** How near the height of its contents, in CSS pixels, a section is given just that. */
+const fitReach = 5;
 
 /** The board while a panel or a wall's tiles are stretched, with the edges away from the drag where they were. */
 export function sizedBoard(drag: Extract<Gesture, { type: 'size' | 'wall' }>): Board {
   const { scene } = drag;
   const { pitch, view, board, entries } = scene;
-  const steps = sizeSteps(drag);
 
   if (drag.type === 'wall') {
-    const { edge } = drag;
-    const { wall } = edge.run;
-    const by = edge.seam !== undefined ? steps.rows : { left: steps.columns, right: -steps.columns, top: steps.rows, bottom: -steps.rows }[wall];
-    return by === 0
-      ? board
-      : movedEdge(withPlacements(scene), { board, entries, pitch, view, stretch: partStretch }, edge, by);
+    const by = edgeSteps(drag);
+    return by === 0 ? board : movedEdge(withPlacements(scene), { board, entries, pitch, view, stretch: partStretch }, drag.edge, by);
   }
 
   const { entry, dirX, dirY } = drag;
   const { rect } = entry.frame;
-  const { parts } = entry.panel;
-  const before = partsBounds(parts);
-  const stack = stackOf(board, board.panels.find(({ id }) => id === entry.panel.id) ?? entry.panel).map(({ id }) => id);
-  const along = withAttached(board, stack);
-  const taken = obstaclesAround(scene, [...along]);
-  const sizedBy = (by: Span) => {
-    const sized = fromOrigin(resizeParts(parts, by, partGrows));
-    const { columns, rows } = partsBounds(sized);
-    const width = rect.width + (columns - before.columns) * pitch;
-    return {
-      parts: sized,
-      rect: { ...rect, left: rect.left - (dirX < 0 ? width - rect.width : 0), width, height: rect.height + (rows - before.rows) * pitch }
-    };
-  };
-  /** It grows up to the edges of the screen and what lies beside it, but for what is attached to it, which goes along. */
-  const fits = (by: Span) => {
-    const { rect, parts } = sizedBy(by);
-    return (
-      rect.left >= -0.5 &&
-      rect.left + rect.width <= view.width + 0.5 &&
-      rect.top + rect.height <= view.height + 0.5 &&
-      parts.every(({ span }) => span.columns <= maxSpan && span.rows <= maxSpan) &&
-      !taken.some((other) => meets(rect, other))
-    );
-  };
-  const by = { columns: 0, rows: 0 };
+  const steps = sizeSteps(drag);
 
-  for (const [axis, wanted] of [['columns', steps.columns * dirX], ['rows', steps.rows * dirY]] as const) {
-    by[axis] = wanted;
-
-    while (by[axis] > 0 && !fits(by)) {
-      by[axis]--;
-    }
+  if (steps.columns * dirX === 0 && steps.rows * dirY === 0) {
+    return board;
   }
 
-  const sized = sizedBy(by);
-  const { at, attached } = restingAt(scene, entry.panel, sized.rect, along);
+  const stack = stackOf(board, board.panels.find(({ id }) => id === entry.panel.id) ?? entry.panel).map(({ id }) => id);
+  const along = withAttached(board, stack);
+  // It grows up to the edges of the screen and what lies beside it, but for what is attached to it, which goes along.
+  const taken = obstaclesAround(scene, [...along]).filter((other) => !meets(rect, other));
+  const before = shownSize(entry.panel, partGrows);
+  const wide = panelStretched(entry.panel, { columns: before.columns + Math.min(steps.columns * dirX, roomBeside(rect, taken, view, dirX) / pitch) }, dirX);
+  const width = rect.width + (shownSize(wide, partGrows).columns - before.columns) * pitch;
+  const across = { ...rect, left: rect.left - (dirX < 0 ? width - rect.width : 0), width };
+  const sized = panelStretched(wide, { rows: before.rows + Math.min(steps.rows, roomUnder(across, taken, view) / pitch) }, dirY);
+  const lands = { ...across, height: rect.height + (shownSize(sized, partGrows).rows - before.rows) * pitch };
+  const { at, attached } = restingAt(scene, entry.panel, lands, along);
   return {
     ...board,
     panels: board.panels.map((panel) =>
       stack.includes(panel.id)
-        ? { ...placedAt(panel, at, attached), ...(panel.id === entry.panel.id && { parts: sized.parts }) }
+        ? { ...placedAt(panel, at, attached), ...(panel.id === entry.panel.id && { parts: sized.parts, size: sized.size }) }
         : panel
     )
   };
+}
+
+/** `panel` stretched to `size` along the axis that has one, unless `along` is 0. */
+function panelStretched(panel: Panel, size: Partial<Span>, along: number): Panel {
+  return along === 0 ? panel : resizedPanel(panel, size, partGrows);
+}
+
+/** The pixels between `rect` and what is beside it, at its left end where `dirX` is negative. */
+function roomBeside(rect: Rect, taken: readonly Rect[], view: View, dirX: number) {
+  const right = rect.left + rect.width;
+  const inRows = taken.filter(({ top, height }) => top < rect.top + rect.height - 0.5 && rect.top < top + height - 0.5);
+  const ways = dirX < 0
+    ? [rect.left, ...inRows.map((other) => rect.left - other.left - other.width)]
+    : [view.width - right, ...inRows.map((other) => other.left - right)];
+  return Math.min(...ways.filter((way) => way >= -0.5));
+}
+
+function roomUnder(rect: Rect, taken: readonly Rect[], view: View) {
+  const bottom = rect.top + rect.height;
+  const inColumns = taken.filter(({ left, width }) => left < rect.left + rect.width - 0.5 && rect.left < left + width - 0.5);
+  return Math.min(...[view.height - bottom, ...inColumns.map(({ top }) => top - bottom)].filter((way) => way >= -0.5));
 }
 
 /** The scene's board with every part's placement kept, as an edit leaves it. */
@@ -443,7 +457,7 @@ function localLanding(scene: Scene, panel: Panel, ids: string[], extra: Panel[] 
   const section = scene.entries.find((entry) => entry.panel.id === panel.id)?.section;
   const { frame } = section
     ? inSection(scene.board, panel, section.id, scene.entries, scene.pitch, partStretch)
-    : container({ ...panel, at }, scene.pitch, scene.view, scene.editing, scene.entries);
+    : container({ ...panel, at }, scene.pitch, scene.view, scene.editing, scene.entries, partStretch);
 
   return {
     slots: ids.length
@@ -490,7 +504,8 @@ function boardLanding(scene: Scene, parts: Part[], origin: Point, panelId: strin
             row: anchor.row + (anchor.corner.startsWith('B') ? bounds.rows - row - part.span.rows : row)
           }
         : freePlacement(anchor.at, (anchor.column ?? 0) + column, (anchor.row ?? 0) + row);
-    const next: Part = { ...part, placement };
+    // It comes in whole cells.
+    const next: Part = { ...part, placement, size: undefined };
 
     // A bottom-aligned strip still expands downward from its first visible row.
     if ('corner' in placement && placement.column === 0 && partStretch(part).fills) {

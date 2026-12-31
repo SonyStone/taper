@@ -1,6 +1,7 @@
 import {
   capacity,
   cellGap,
+  cellsIn,
   newId,
   panelPadding,
   partsBounds,
@@ -17,7 +18,7 @@ import {
 import { distanceTo } from './boardView/boardGeometry';
 import { growing } from './panelSize';
 import { raisePanels, placedAt, stackPanels } from './panelStacks';
-import { corneredAt, docked, follows, hasFilling, inColumn, isSection, leastColumns, leastRows, rowsFor, withRows, type Cornered } from './sectionFit';
+import { corneredAt, docked, exactly, follows, hasFilling, inColumn, isSection, leastColumns, leastRows, rowsFor, withRows, type Cornered } from './sectionFit';
 import type { VisiblePanelEntry } from './windows';
 import { cornerOf, runRect, upright, wallRuns, type WallRun, type WallScene } from './wallRuns';
 
@@ -129,11 +130,14 @@ export function dockPanels(scene: WallScene, ids: readonly string[], dock: Dock,
       const placement = corneredAt(stored) ?? cornerOf({ part, rect: tile }, scene) ?? corner(tile, scene, run.wall === 'right');
       const fills = !!stretch(stored)?.fills;
       const rows = stored.span.rows + (fills ? 0 : 1);
+      const { rows: high } = stored.size ?? {};
+      const { span, size } = widthOf(run, pitch);
       const section: Part = {
         id: newId('section'),
         kind: sectionKind,
         cell: stored.cell,
-        span: { columns: columnsIn(run, pitch), rows: stored.span.rows },
+        span: { ...span, rows: stored.span.rows },
+        size: { ...size, rows: typeof high === 'number' && !fills ? high + 1 : 'contents' },
         placement,
         ...(fills && { fills })
       };
@@ -158,7 +162,7 @@ export function dockPanels(scene: WallScene, ids: readonly string[], dock: Dock,
     case 'wall': {
       const { tile, placement, columns } = dock;
       const rows = rowsFor(board.panels.filter(({ id }) => ids.includes(id)), columns, stretch);
-      const section: Part = { id: newId('section'), kind: sectionKind, cell: { column: 0, row: 0 }, span: { columns, rows }, placement, fills: true };
+      const section: Part = { id: newId('section'), kind: sectionKind, cell: { column: 0, row: 0 }, span: { columns, rows }, size: { rows: 'contents' }, placement, fills: true };
       return dockedIn({ ...board, panels: [...board.panels, tileRecord(section, tile, view)] }, ids, section.id);
     }
   }
@@ -223,7 +227,13 @@ function settledSections(board: Board, stretch: StretchResolver): Board {
     const tiles = withTiles(current, (parts) =>
       withRows(parts, shown.fills && stretch(part)?.fills ? new Map() : new Map([[section.id, part.span.rows]])).map((one) =>
         one.id === section.id
-          ? { ...part, cell: one.cell, span: { ...part.span, columns: one.span.columns }, ...(one.placement && { placement: one.placement }) }
+          ? {
+              ...part,
+              cell: one.cell,
+              span: { ...part.span, columns: one.span.columns },
+              size: { ...part.size, columns: one.size?.columns },
+              ...(one.placement && { placement: one.placement })
+            }
           : one
       )
     );
@@ -247,7 +257,7 @@ function filledColumns(board: Board, stretch: StretchResolver): Board {
       .filter((part) => sections.some((section) => inColumn(part, section)))
       .sort((a, b) => downwards(corneredAt(a)!, corneredAt(b)!));
     const filler = fillerOf(current, column, stretch);
-    return filler ? withTiles(current, (parts) => filledBy(parts, column, filler, (part) => rowsFor(docked(current, part.id), part.span.columns, stretch))) : current;
+    return filler ? withTiles(current, (parts) => filledBy(parts, column, filler, (part) => rowsFor(docked(current, part.id), exactly(part, 'columns'), stretch))) : current;
   }, board);
 }
 
@@ -280,9 +290,14 @@ function filledBy(parts: Part[], column: readonly Part[], filler: Part, asks: (s
   const moved = new Map([...countedFrom('T', order.slice(0, at + 1)), ...countedFrom('B', order.slice(at + 1))].map((part) => [part.id, part]));
 
   return [...sized.values()].map((part) => {
-    const { fills, ...rest } = moved.get(part.id) ?? part;
-    const wants = part.id === filler.id ? isSection(filler) || fills : freed.some(({ id }) => id === part.id) ? undefined : fills;
-    return { ...rest, ...(wants && { fills: true as const }) };
+    const placed = moved.get(part.id) ?? part;
+
+    if (freed.some(({ id }) => id === part.id)) {
+      const { fills: _, ...rest } = placed;
+      return { ...rest, size: { ...rest.size, rows: 'contents' } };
+    }
+
+    return part.id === filler.id && isSection(filler) && !placed.fills ? { ...placed, fills: true } : placed;
   });
 }
 
@@ -311,7 +326,7 @@ function grownSection(board: Board, id: string | undefined, stretch: StretchReso
     return board;
   }
 
-  const least = leastRows(docked(board, section.id), section.span.columns, stretch);
+  const least = leastRows(docked(board, section.id), exactly(section, 'columns'), stretch);
   return least <= section.span.rows ? board : withTiles(board, (parts) => withRows(parts, new Map([[section.id, least]])));
 }
 
@@ -329,10 +344,11 @@ function sectionBefore(scene: WallScene, { run, band }: Extract<Dock, { kind: 'b
   const inBand = (stands: WallRun['bands'][number] | undefined) => (stands ?? []).flatMap(({ part }) => tiles.get(part.id) ?? []);
   const [before, after] = [inBand(run.bands[band - 1]), inBand(run.bands[band])];
   const strip = stands.find(({ part }) => stretch(part)?.fills);
-  const columns = columnsIn(run, pitch);
-  const asked = rowsFor(panels, columns, stretch);
+  const { span: { columns }, size } = widthOf(run, pitch);
+  const wide = size.columns ?? columns;
+  const asked = rowsFor(panels, wide, stretch);
   const shared = strip && hasFilling(panels, stretch) && (!isSection(strip.part) || hasFilling(docked(board, strip.part.id), stretch));
-  const rows = shared ? Math.min(asked, Math.max(leastRows(panels, columns, stretch), Math.floor(rowsIn(strip.rect, pitch) / 2))) : asked;
+  const rows = shared ? Math.min(asked, Math.max(leastRows(panels, wide, stretch), Math.floor(rowsIn(strip.rect, pitch) / 2))) : asked;
   const side = run.wall === 'right' ? 'R' : 'L';
   const fromTop = after.length > 0 ? fromCorner(after, 'T') : strip ? [] : fromCorner(before, 'T');
   const fromBottom = fromCorner(after, 'B');
@@ -345,7 +361,7 @@ function sectionBefore(scene: WallScene, { run, band }: Extract<Dock, { kind: 'b
   const moved = withTiles(board, (parts) =>
     parts.map((part) => (follows(part, section) ? { ...part, placement: { ...corneredAt(part)!, row: corneredAt(part)!.row + rows } } : part))
   );
-  const record = tileRecord({ ...section, span: { columns, rows } }, { left: runRect(run, view).left, top: edgeBefore(run, band) }, view);
+  const record = tileRecord({ ...section, span: { columns, rows }, size: { ...size, rows: 'contents' } }, { left: runRect(run, view).left, top: edgeBefore(run, band) }, view);
   return { board: { ...moved, panels: [...moved.panels, record] }, section: section.id };
 }
 
@@ -560,11 +576,18 @@ function rehung(board: Board, from: string, to: string): Board {
   };
 }
 
+/** The columns of a tile that is as wide as `run`, in whole cells and, where it was stretched, as it is. */
+function widthOf(run: WallRun, pitch: number) {
+  const exact = cellsIn(run.depth - panelPadding, pitch);
+  const columns = columnsIn(run, pitch);
+  return { span: { columns }, size: exact === columns ? {} : { columns: exact } };
+}
+
 function grown(rect: Rect, by: number): Rect {
   return { left: rect.left - by, top: rect.top - by, width: rect.width + 2 * by, height: rect.height + 2 * by };
 }
 
-const columnsIn = (run: WallRun, pitch: number) => Math.round((run.depth - panelPadding + cellGap) / pitch);
+const columnsIn = (run: WallRun, pitch: number) => Math.round(cellsIn(run.depth - panelPadding, pitch));
 const rowsIn = (rect: Rect, pitch: number) => Math.floor((rect.height + cellGap + 0.5) / pitch);
 
 /** How near a side wall, in CSS pixels, a dragged panel has come up to it: as near as one comes flush to an edge. */

@@ -542,7 +542,9 @@ function preserveRecord(_key: string, value: unknown): unknown {
   const record = stored.record;
 
   if (!stored.invalid) {
-    return { ...(record as object), ...part };
+    // The record keeps what this version does not know. What it knows and an edit has taken away is gone.
+    const unknown = Object.entries(record as object).filter(([field]) => field in part || !(field in partSchema.shape));
+    return { ...Object.fromEntries(unknown), ...part };
   }
 
   if (record === null || typeof record !== 'object' || Array.isArray(record)) {

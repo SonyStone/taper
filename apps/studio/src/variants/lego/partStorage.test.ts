@@ -919,3 +919,14 @@ it('keeps the sections of a column, and leaves a board without them as it was st
     expect(JSON.parse(localStorage.getItem(boardStorageName)!)).toEqual({ version: 6, board: { panels } });
   }
 });
+
+it('forgets what an edit has taken from a part, as the filling of a section that another one took over', () => {
+  const [first, second] = [part('section'), { ...part('section'), id: 'second' }];
+  localStorage.setItem(boardStorageName, JSON.stringify({ version: 6, board: boardOf([{ ...first, fills: true, extra: 1 }, second]) }));
+  const board = owned(createBoard);
+  const [panel] = board.latest().panels;
+  const { fills: _, ...rest } = panel!.parts[0]!;
+  board.set({ panels: [{ ...panel!, parts: [rest, { ...panel!.parts[1]!, fills: true }] }] });
+  const [left, right] = owned(createBoard).latest().panels[0]!.parts;
+  expect([left!.fills, right!.fills, left]).toEqual([undefined, true, expect.objectContaining({ extra: 1 })]);
+});

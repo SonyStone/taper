@@ -1,7 +1,7 @@
 import { createEventListener } from '@solid-primitives/event-listener';
 import { createElementSize } from '@solid-primitives/resize-observer';
 import { createMemo, createSignal, For, Show, untrack } from 'solid-js';
-import { arrangeCards, type NoticePlace, type PlacedCard } from './arrangeCards';
+import { arrangeCards, cardWidth, type NoticePlace, type PlacedCard } from './arrangeCards';
 import type { Notifications } from './createNotifications';
 import type { NoticeKind } from './notice';
 import { NoticeCard } from './NoticeCard';
@@ -11,8 +11,8 @@ import { reconcileCards, type Card } from './reconcileCards';
 
 /**
  * Shows the notifications over everything in its container, which it fills without taking its presses: the cards lie at
- * `place`, states pinned over the stack of the others. The stack opens by its count, and for a mouse by pointing at it,
- * as a pen passes over it by chance; a press elsewhere closes it. A decision covers the rest until it is made.
+ * `place`, states over the errors, and these over what passes by itself, a stack each. The stacks open by their count, and for a mouse by pointing at them,
+ * as a pen passes over them by chance; a press elsewhere closes them. A decision covers the rest until it is made.
  *
  * Cards move by `transform` and `opacity` alone, and not at all while the pen draws.
  */
@@ -24,11 +24,13 @@ export function NotificationLayer(props: {
   onPlace?: (place: NoticePlace) => void;
   /** Height at the bottom that something covers, such as the keyboard of the screen. */
   covered?: number;
+  /** How wide a card may be in CSS pixels, to lie beside the panels. */
+  widest?: number;
 }) {
   const { notifications } = untrack(() => props);
   const [layer, setLayer] = createSignal<HTMLElement>();
   const measured = createElementSize(layer);
-  const size = () => ({ width: measured.width ?? 0, height: Math.max(0, (measured.height ?? 0) - (props.covered ?? 0)) });
+  const size = () => ({ width: measured.width ?? 0, height: Math.max(0, (measured.height ?? 0) - (props.covered ?? 0)), widest: props.widest });
   const [cards, setCards] = createSignal<readonly Card[]>((before) => reconcileCards(before ?? [], notifications.entries()));
   const [heights, setHeights] = createSignal<ReadonlyMap<number, number>>(new Map());
   const [opened, setOpened] = createSignal(false);
@@ -38,8 +40,14 @@ export function NotificationLayer(props: {
   const place = () => carried() ?? props.place ?? topMiddle;
 
   const staying = createMemo(() => cards().filter((card) => !card.leaving).sort((a, b) => a.entry.key - b.entry.key));
-  const stacked = createMemo(() => staying().filter(({ entry }) => groups[entry.notice.kind] === 'stack').length);
-  const expanded = () => stacked() > 1 && (opened() || pointed());
+  /** How many cards lie in each group. */
+  const counts = createMemo(() => {
+    const counts = { pinned: 0, errors: 0, passing: 0, decision: 0 };
+    staying().forEach(({ entry }) => counts[groups[entry.notice.kind]]++);
+    return counts;
+  });
+  const stacked = createMemo(() => counts().errors + counts().passing);
+  const expanded = () => Math.max(counts().errors, counts().passing) > 1 && (opened() || pointed());
   const poses = createMemo(() => arrangeCards({
     cards: staying().map(({ key, entry }): PlacedCard => ({ key, group: groups[entry.notice.kind], height: heights().get(key) ?? 0 })),
     size: size(), place: place(), expanded: expanded(), reserved: props.onPlace ? handleRoom : 0
@@ -85,6 +93,7 @@ export function NotificationLayer(props: {
     <div
       ref={setLayer}
       class={styles.layer}
+      style={{ '--widest': `${cardWidth(size())}px` }}
       data-still={cards().length > 0 && notifications.drawing() ? '' : undefined}
       onPointerOver={(event) => cardAt(event.target) && attend(true)}
       onPointerMove={(event) => cardAt(event.target) && point(event)}
@@ -115,7 +124,7 @@ export function NotificationLayer(props: {
               leaving={!!card().leaving}
               pose={poses().get(card().key)}
               flowing={notifications.flowing()}
-              others={stacked() - 1}
+              others={counts()[groups[card().entry.notice.kind]] - 1}
               expanded={expanded()}
               onExpand={() => open(!opened())}
               onHeight={(height) => setHeights((before) => new Map(before).set(card().key, height))}
@@ -135,7 +144,7 @@ export function NotificationLayer(props: {
 }
 
 const groups = {
-  brief: 'stack', hint: 'stack', error: 'stack', state: 'pinned', decision: 'decision'
+  brief: 'passing', hint: 'passing', error: 'errors', state: 'pinned', decision: 'decision'
 } as const satisfies Record<NoticeKind, PlacedCard['group']>;
 
 const topMiddle: NoticePlace = { x: 0.5, y: 0 };

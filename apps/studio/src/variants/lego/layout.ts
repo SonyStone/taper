@@ -495,31 +495,45 @@ export function boundsOf(rects: Rect[]): Rect {
 }
 
 /**
- * Where notifications come up while the user has not chosen a place: in the upper right corner of the drawing, under
- * the panels there. The bars of the tools lie in the middle at the bottom and, for selections, at the top; where the
- * drawing is too narrow to pass beside that one, they come up under it.
+ * Where notifications come up while the user has not chosen a place, and how wide they may be there: as far up and as
+ * far right over the drawing as there is room between the panels for a card of a few lines. The bars of the tools lie in
+ * the middle at the bottom and, for selections, at the top; a card that does not pass beside that one goes under it. On
+ * a small screen a card is made narrower to lie beside the panels, and where even that fits nowhere, it lies over them.
  */
-export function defaultNoticePlace(pitch: number, board: Board, view: View, stretch: StretchResolver): NoticePlace {
-  const area = safeArea(pitch, board, view, stretch);
-  const width = cardWidth(view);
-  const left = Math.max(0, area.left + area.width - width - cornerGap);
-  const beside = left >= area.left + area.width / 2 + selectionBar.width / 2;
-  const highest = beside ? topRow : selectionBar.bottom;
+export function noticeRoom(pitch: number, board: Board, view: View, stretch: StretchResolver): { place: NoticePlace; widest: number } {
   const plates = boardTiles(board, pitch, view, stretch).flatMap(({ frame }) => frame.regions);
-  let top = highest;
+  const area = safeArea(pitch, board, view, stretch);
+  const usual = cardWidth(view);
+  const barRight = area.left + area.width / 2 + selectionBar.width / 2;
+  const tops = [topRow, selectionBar.bottom, ...plates.map(({ top, height }) => top + height + cornerGap)]
+    .filter((top) => top >= topRow && top + noticeHeight <= view.height - toolBars).sort((a, b) => a - b);
 
-  for (;;) {
-    const plate = plates.find((other) => conflict(other, { left, top, width, height: handleHeight }));
-    if (!plate) {
-      return placeAt({ left, top }, view);
-    }
-
-    top = plate.top + plate.height + cellGap + 1;
-    if (top + handleHeight > view.height / 2) {
-      // No room between the panels, as on a phone: over them.
-      return placeAt({ left, top: highest }, view);
+  for (const width of [usual, Math.min(usual, leastNotice)]) {
+    for (const top of tops) {
+      const free = freeSpans({ top, height: noticeHeight }, plates, view.width).filter((span) => span.right - span.left >= width).at(-1);
+      const widest = free && Math.min(usual, free.right - free.left);
+      if (widest && (top >= selectionBar.bottom || free.right - widest >= barRight)) {
+        // In the lower half the cards grow upwards, from the line that the last of them stands on.
+        const edge = top + noticeHeight / 2 > view.height / 2 ? top + noticeHeight - handleHeight : top;
+        return { place: placeAt({ left: free.right - widest, top: edge }, { ...view, widest }), widest };
+      }
     }
   }
+
+  return { place: placeAt({ left: view.width, top: selectionBar.bottom }, view), widest: usual };
+}
+
+/** What `plates` leave free of the rows of `band`, from left to right, less a gap to each. */
+function freeSpans(band: { top: number; height: number }, plates: readonly Rect[], width: number) {
+  const spans: { left: number; right: number }[] = [];
+  let left = 0;
+  const taken = plates.filter(({ top, height }) => top < band.top + band.height && band.top < top + height).sort((a, b) => a.left - b.left);
+  for (const plate of [...taken, { left: width, width: 0 }]) {
+    spans.push({ left: left + cornerGap, right: plate.left - cornerGap });
+    left = Math.max(left, plate.left + plate.width);
+  }
+
+  return spans;
 }
 
 /** Height at the top edge for the bar of the layout editor and the row of panels. */
@@ -527,6 +541,11 @@ const topRow = 74;
 const cornerGap = 12;
 /** The room in the middle for the bar of selections with its row of settings, or the layout editor's on a phone. */
 const selectionBar = { width: 520, bottom: 194 };
+/** Height at the bottom edge for the bars of the other tools, over the row of panels there. */
+const toolBars = 132;
+/** A card with a title, two lines and a row of buttons; and the narrowest one worth reading. */
+const noticeHeight = 120;
+const leastNotice = 260;
 
 /** Remaining continuous space for host popups and notices. Never feeds back into board placement. */
 export function safeArea(pitch: number, board: Board, view: View, stretch: StretchResolver) {

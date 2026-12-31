@@ -1,13 +1,13 @@
 import { createSignal, untrack } from 'solid-js';
 import { followPointer } from '../../shared/ui/followPointer';
 import { SketchIcon } from '../../shared/ui/SketchIcon';
-import { anchorOf, placeAt, type NoticePlace } from './arrangeCards';
+import { anchorOf, placeAt, type LayerSize, type NoticePlace } from './arrangeCards';
 import styles from './Notifications.module.css';
 
 /** Stands where the notifications come up, and moves that place by a drag or the arrow keys. */
 export function NoticePlaceHandle(props: {
   place: NoticePlace;
-  size: { width: number; height: number };
+  size: LayerSize;
   /** The place while it is dragged. */
   onMove: (place: NoticePlace) => void;
   /** Where it was left. */

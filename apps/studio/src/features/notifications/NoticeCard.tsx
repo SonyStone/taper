@@ -14,7 +14,7 @@ export function NoticeCard(props: {
   leaving: boolean;
   /** Whether the time it is shown for is running. */
   flowing: boolean;
-  /** How many more are in the stack. */
+  /** How many more are in its stack. */
   others: number;
   expanded: boolean;
   onExpand: () => void;
@@ -136,7 +136,7 @@ export function NoticeCard(props: {
               type="button"
               class={styles.count}
               aria-expanded={props.expanded ? 'true' : 'false'}
-              aria-label={props.expanded ? 'Show the latest only' : `Show all ${props.others + 1} notifications`}
+              aria-label={props.expanded ? 'Show the latest only' : `Show all ${props.others + 1} ${notice().kind === 'error' ? 'errors' : 'notifications'}`}
               onClick={() => props.onExpand()}
             >
               {props.others + 1}

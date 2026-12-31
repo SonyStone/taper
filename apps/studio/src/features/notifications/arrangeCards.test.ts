@@ -5,9 +5,9 @@ const tablet = { width: 1646, height: 1029 };
 const phone = { width: 360, height: 640 };
 const cards: PlacedCard[] = [
   { key: 1, group: 'pinned', height: 52 },
-  { key: 2, group: 'stack', height: 60 },
-  { key: 3, group: 'stack', height: 120 },
-  { key: 4, group: 'stack', height: 52 }
+  { key: 2, group: 'passing', height: 60 },
+  { key: 3, group: 'passing', height: 120 },
+  { key: 4, group: 'passing', height: 52 }
 ];
 const top: NoticePlace = { x: 0.5, y: 0 };
 const bottom: NoticePlace = { x: 0.5, y: 1 };
@@ -21,6 +21,36 @@ it('shows the latest card in front, the ones before by their edges, and the stat
     expect(poses.get(4)!.layer).toBeGreaterThan(poses.get(3)!.layer);
     expect(spanOf(poses.get(1)!, 52).bottom).toBeLessThan(spanOf(poses.get(4)!, 52).top);
   }
+});
+
+it('shows the latest error over the latest passing word, whichever came last, each before those of its kind', () => {
+  const mixed: PlacedCard[] = [
+    { key: 1, group: 'errors', height: 72 }, { key: 2, group: 'errors', height: 72 },
+    { key: 3, group: 'passing', height: 52 }, { key: 4, group: 'passing', height: 52 }, { key: 5, group: 'pinned', height: 52 }
+  ];
+  for (const place of [top, bottom]) {
+    for (const expanded of [false, true]) {
+      const poses = arrangeCards({ cards: mixed, size: tablet, place, expanded });
+      expect([2, 4].map((key) => poses.get(key)!.front)).toEqual([true, true]);
+      expect([1, 3].map((key) => !!poses.get(key)!.behind)).toEqual([!expanded, !expanded]);
+      const [state, error, word] = [spanOf(poses.get(5)!, 52), spanOf(poses.get(2)!, 72), spanOf(poses.get(4)!, 52)];
+      expect(state.bottom).toBeLessThan(error.top);
+      expect(error.bottom).toBeLessThan(word.top);
+    }
+  }
+});
+
+it('leaves a passing word out before an error where the screen has no room for both', () => {
+  const cards: PlacedCard[] = [{ key: 1, group: 'errors', height: 100 }, { key: 2, group: 'passing', height: 60 }];
+  const poses = arrangeCards({ cards, size: { width: 320, height: 150 }, place: top, expanded: false });
+  expect(poses.get(1)!.hidden).toBeUndefined();
+  expect(poses.get(2)!.hidden).toBe(true);
+});
+
+it('makes the cards as narrow as the panels ask', () => {
+  const size = { ...phone, widest: 280 };
+  expect(anchorOf({ x: 1, y: 0 }, size)).toMatchObject({ left: 68, width: 280 });
+  expect(anchorOf(placeAt({ left: 68, top: 200 }, size), size).left).toBe(68);
 });
 
 it('lays all out without overlaps once expanded', () => {
@@ -50,7 +80,7 @@ it('keeps the states, the latest card and the handle on the screen at any place 
 });
 
 it('leaves out what does not fit, but never the latest', () => {
-  const many = Array.from({ length: 12 }, (_, key): PlacedCard => ({ key, group: 'stack', height: 100 }));
+  const many = Array.from({ length: 12 }, (_, key): PlacedCard => ({ key, group: 'errors', height: 100 }));
   const poses = arrangeCards({ cards: many, size: phone, place: top, expanded: true });
   const shown = many.filter(({ key }) => !poses.get(key)!.hidden).map(({ key }) => key);
   expect(shown).toEqual([7, 8, 9, 10, 11]);

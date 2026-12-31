@@ -26,7 +26,7 @@ test('errors stack without hiding one another, open by their count or a mouse, a
   await page.mouse.move(x, y + 500);
   await expect.poll(() => heights(page)).toBe(closed);
 
-  await page.getByRole('button', { name: 'Show all 2 notifications' }).click();
+  await page.getByRole('button', { name: 'Show all 2 errors' }).click();
   await page.mouse.move(x, y + 500);
   await settled(page);
   expect(await heights(page)).toBeGreaterThan(closed + 40);
@@ -34,11 +34,61 @@ test('errors stack without hiding one another, open by their count or a mouse, a
   await expect.poll(() => heights(page)).toBe(closed);
 
   // Each is closed by itself.
-  await page.getByRole('button', { name: 'Show all 2 notifications' }).click();
+  await page.getByRole('button', { name: 'Show all 2 errors' }).click();
   const empty = page.getByRole('alert').filter({ hasText: 'The active layer is empty.' });
   await empty.getByRole('button', { name: 'Close' }).click();
   await expect(empty).toHaveCount(0);
   await expect(cards(page)).toHaveCount(1);
+});
+
+test('a stroke on a hidden layer is explained on the board of a tablet, with the way to show the layer', async ({ paint }) => {
+  const { page } = paint;
+  await page.setViewportSize({ width: 1646, height: 1029 });
+  await paint.goto();
+  await dispatch(page, 'tool.choose', { tool: 'brush' });
+  await stroke(page);
+  await paint.waitSettled();
+  expect(await dispatch(page, 'layer.setVisibility', { visible: false })).toMatchObject({ status: 'committed' });
+  const visible = () => page.evaluate(() => window.__paintDebug!.getState().layers[0]!.visible);
+  await expect.poll(visible).toBe(false);
+  await stroke(page);
+
+  const hint = page.getByRole('status').filter({ hasText: 'is hidden, so it cannot be painted on' });
+  const show = hint.getByRole('button', { name: 'Show layer' });
+  await expect(show).toBeInViewport({ ratio: 1 });
+  await show.click();
+  await expect.poll(visible).toBe(true);
+  await expect(hint).toHaveCount(0);
+});
+
+test('an error stays in sight as something passing comes after it', async ({ paint }) => {
+  const { page } = paint;
+  await paint.goto();
+  await fail(paint);
+  await dispatch(page, 'smoothness.mark');
+  const [error, word] = [page.getByRole('alert').last(), page.getByRole('status').filter({ hasText: 'Noted in the smoothness log' })];
+  await expect(word).toBeInViewport({ ratio: 1 });
+  await settled(page);
+  const [above, below] = [(await error.boundingBox())!, (await word.boundingBox())!];
+  expect(above.y + above.height).toBeLessThan(below.y);
+  // The count is that of the errors.
+  await expect(error.getByRole('button', { name: 'Show all 2 errors' })).toBeVisible();
+  await expect(word.getByRole('button')).toHaveCount(1);
+});
+
+test('cards leave the sliders of a phone free', async ({ paint }) => {
+  const { page } = paint;
+  await page.setViewportSize({ width: 390, height: 800 });
+  await paint.goto();
+  await dispatch(page, 'workspace.switch', { id: 'procreate' });
+  await fail(paint);
+  await dispatch(page, 'smoothness.mark');
+  await expect(cards(page)).toHaveCount(3);
+  await settled(page);
+  const right = await page.locator('[data-panel="pc-sliders"]').evaluate((panel) => panel.getBoundingClientRect().right);
+  for (const card of await cards(page).all()) {
+    expect((await card.boundingBox())!.x).toBeGreaterThanOrEqual(right);
+  }
 });
 
 test('an error goes by itself once what failed works', async ({ paint }) => {
@@ -236,7 +286,7 @@ test('the layout editor moves the place of notifications, which stays on the scr
   // Turned or made small, everything is still there, and the cards still grow away from the edge.
   for (const size of [{ width: 720, height: 1100 }, { width: 380, height: 560 }]) {
     await page.setViewportSize(size);
-    await page.getByRole('button', { name: 'Show all 2 notifications' }).click();
+    await page.getByRole('button', { name: 'Show all 2 errors' }).click();
     await settled(page);
     for (const card of await cards(page).all()) {
       const { x, y, width, height } = (await card.boundingBox())!;

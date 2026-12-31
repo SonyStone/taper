@@ -2,14 +2,15 @@
  * Where each card lies. All cards share one system of coordinates, so that one that changes from a state to its end, or
  * to a question in the middle of the screen, moves there by a transform and is not laid out anew.
  *
- * From the edge that `place` gives, states come first and the stack of the others after them, or below them where the
- * cards grow upwards: the states are always on top. The stack shows its latest card, with the edges of the ones before
- * behind it; `expanded`, it shows all that fit. Whatever the place, the states and the latest card are on the screen.
+ * From top to bottom come the states, the errors and what passes by itself, whichever edge `place` has them grow from.
+ * The last two are a stack each, so that a passing word hides no error and an error no word: it shows its latest card,
+ * with the edges of the ones before behind it; `expanded`, both show all that fit. Whatever the place, the states and the
+ * first of the stacks are on the screen.
  */
 export function arrangeCards({ cards, size, place, expanded, reserved = 0 }: {
   /** Oldest first. */
   cards: readonly PlacedCard[];
-  size: Size;
+  size: LayerSize;
   place: NoticePlace;
   expanded: boolean;
   /** Height kept free at the edge, for the handle that moves the place. */
@@ -18,43 +19,31 @@ export function arrangeCards({ cards, size, place, expanded, reserved = 0 }: {
   const poses = new Map<number, Pose>();
   const { align, x, edge, up } = anchorOf(place, size);
   const pinned = cards.filter(({ group }) => group === 'pinned');
-  const stack = cards.filter(({ group }) => group === 'stack').reverse();
-  const front = stack[0];
   const pinnedHeight = pinned.reduce((sum, { height }) => sum + height + gap, 0);
-  const peeks = Math.min(Math.max(0, stack.length - 1), peeking) * peek;
-  const least = reserved + pinnedHeight + (front ? front.height + peeks : 0);
+  const stacks = (['errors', 'passing'] as const)
+    .map((name) => cards.filter(({ group }) => group === name).reverse()).filter((stack) => stack.length > 0);
+  const least = reserved + pinnedHeight + stacks.reduce((sum, stack) => sum + closedHeight(stack) + gap, -gap);
   const start = up
     ? Math.min(size.height - margin, Math.max(edge, margin + least)) - reserved
     : Math.max(margin, Math.min(edge, size.height - margin - least)) + reserved;
-  const room = (up ? start - margin : size.height - margin - start) - pinnedHeight;
-  /** `offset` from the start of the cards, away from the edge. */
-  const at = (offset: number, layer: number, more?: Partial<Pose>): Pose => ({
-    x, y: up ? start - offset : start + offset, align, lift: up ? 1 : 0, scale: 1, layer, ...more
+  let room = (up ? start - margin : size.height - margin - start) - pinnedHeight;
+  const laid = stacks.map((stack, index) => {
+    const lying = layStack(stack, { expanded, room, needed: index === 0, layer: topOfStack - index * topOfStack / 2 });
+    room -= lying.height;
+    return lying;
   });
 
-  let depth = 0;
-  const base = up ? 0 : pinnedHeight;
-  stack.forEach((card, index) => {
-    if (expanded) {
-      const fits = index === 0 || depth + card.height <= room;
-      poses.set(card.key, at(base + depth, topOfStack - index, { ...(fits ? {} : { hidden: true }), ...(index === 0 && { front: true }) }));
-      depth += fits ? card.height + gap : 0;
-      return;
+  /** Lays `group` at `offset` from the start of the cards, away from the edge, and gives the offset after it. */
+  const put = (offset: number, { height, cards: lying }: Lying) => {
+    for (const [key, { depth, ...pose }] of lying) {
+      poses.set(key, { x, y: up ? start - offset - depth : start + offset + depth, align, lift: up ? 1 : 0, scale: 1, ...pose });
     }
 
-    poses.set(card.key, index === 0
-      ? at(base, topOfStack, { front: true })
-      : at(base + index * peek, topOfStack - index, {
-          behind: true, scale: 1 - index * 0.05, ...(front!.height && { height: front!.height }), ...(index > peeking && { hidden: true })
-        }));
-  });
-  const stackHeight = expanded ? depth : front ? front.height + peeks + gap : 0;
-
-  let offset = up ? stackHeight : 0;
-  for (const card of up ? pinned.toReversed() : pinned) {
-    poses.set(card.key, at(offset, topOfStack + 1));
-    offset += card.height + gap;
-  }
+    return offset + height;
+  };
+  const states = pinned.map(({ key, height }): Lying => ({ height: height + gap, cards: new Map([[key, { depth: 0, layer: topOfStack + 1 }]]) }));
+  const groups = [...states, ...laid];
+  (up ? groups.reverse() : groups).reduce(put, 0);
 
   const questions = cards.filter(({ group }) => group === 'decision');
   questions.forEach((card, index) => {
@@ -66,8 +55,49 @@ export function arrangeCards({ cards, size, place, expanded, reserved = 0 }: {
   return poses;
 }
 
+/** Lays the cards of one stack, the latest first, by their distance from where it starts. */
+function layStack(stack: readonly PlacedCard[], { expanded, room, needed, layer }: {
+  expanded: boolean;
+  room: number;
+  /** Its latest card shows also where there is no room. */
+  needed: boolean;
+  layer: number;
+}): Lying {
+  const front = stack[0]!;
+  const cards: Lying['cards'] = new Map();
+  if (!expanded) {
+    const hidden = !needed && closedHeight(stack) > room;
+    stack.forEach(({ key }, index) => cards.set(key, index === 0
+      ? { depth: 0, layer, front: true, ...(hidden && { hidden }) }
+      : {
+          depth: index * peek, layer: layer - index, behind: true, scale: 1 - index * 0.05,
+          ...(front.height && { height: front.height }), ...((hidden || index > peeking) && { hidden: true })
+        }));
+    return { height: hidden ? 0 : closedHeight(stack) + gap, cards };
+  }
+
+  let depth = 0;
+  stack.forEach(({ key, height }, index) => {
+    const hidden = !(needed && index === 0) && depth + height > room;
+    cards.set(key, { depth, layer: layer - index, ...(index === 0 && { front: true }), ...(hidden && { hidden }) });
+    depth += hidden ? 0 : height + gap;
+  });
+  return { height: depth, cards };
+}
+
+/** What a closed stack takes: its latest card and the edges behind it. */
+function closedHeight(stack: readonly PlacedCard[]) {
+  return stack[0]!.height + Math.min(stack.length - 1, peeking) * peek;
+}
+
+type Lying = {
+  /** With the gap after it. */
+  height: number;
+  cards: Map<number, Omit<Pose, 'x' | 'y' | 'align' | 'lift' | 'scale'> & { depth: number; scale?: number }>;
+};
+
 /** Where a card of the whole width goes at `place`, and the line it starts from: its top, or its bottom if `up`. */
-export function anchorOf(place: NoticePlace, size: Size) {
+export function anchorOf(place: NoticePlace, size: LayerSize) {
   const width = cardWidth(size);
   const align = place.x < 1 / 3 ? 0 : place.x > 2 / 3 ? 1 : 0.5;
   const left = margin + place.x * Math.max(0, size.width - 2 * margin - width);
@@ -77,7 +107,7 @@ export function anchorOf(place: NoticePlace, size: Size) {
 }
 
 /** The place of a card with its left top corner there, as near as it can be. */
-export function placeAt({ left, top }: { left: number; top: number }, size: Size): NoticePlace {
+export function placeAt({ left, top }: { left: number; top: number }, size: LayerSize): NoticePlace {
   const beside = size.width - 2 * margin - cardWidth(size);
   return {
     // Where a card takes the whole width, a narrower one lies in the middle.
@@ -86,8 +116,8 @@ export function placeAt({ left, top }: { left: number; top: number }, size: Size
   };
 }
 
-export function cardWidth({ width }: Pick<Size, 'width'>) {
-  return Math.min(widestCard, Math.max(0, width - 2 * margin));
+export function cardWidth({ width, widest = widestCard }: Pick<LayerSize, 'width' | 'widest'>) {
+  return Math.min(widest, Math.max(0, width - 2 * margin));
 }
 
 /**
@@ -96,7 +126,7 @@ export function cardWidth({ width }: Pick<Size, 'width'>) {
  */
 export type NoticePlace = { x: number; y: number };
 
-export type PlacedCard = { key: number; group: 'pinned' | 'stack' | 'decision'; height: number };
+export type PlacedCard = { key: number; group: 'pinned' | 'errors' | 'passing' | 'decision'; height: number };
 
 export type Pose = {
   x: number;
@@ -107,7 +137,7 @@ export type Pose = {
   scale: number;
   /** Which lies over which. */
   layer: number;
-  /** The latest of the stack. */
+  /** The latest of its stack. */
   front?: boolean;
   /** Only its edge shows, behind the latest one, whose height it takes once that is known. */
   behind?: boolean;
@@ -115,7 +145,12 @@ export type Pose = {
   hidden?: boolean;
 };
 
-type Size = { width: number; height: number };
+export type LayerSize = {
+  width: number;
+  height: number;
+  /** How wide a card may be, less than usual where panels leave no room beside them. */
+  widest?: number;
+};
 
 function share(length: number, room: number) {
   return room <= 0 ? 0 : Math.max(0, Math.min(1, length / room));

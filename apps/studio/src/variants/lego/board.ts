@@ -5,7 +5,7 @@ export { cellGap, panelPadding } from './grid';
 /** Panel records retain v1–5 identities and metadata. Only folders and floating plates contain a local grid. */
 export type Board = {
   panels: Panel[];
-  /** Where notifications come up; without it in the place that `defaultNoticePlace` finds between the panels. */
+  /** Where notifications come up; without it in the place that `noticeRoom` finds between the panels. */
   notices?: NoticePlace;
 };
 export type StretchResolver = (kind: string) => 'rows' | undefined;

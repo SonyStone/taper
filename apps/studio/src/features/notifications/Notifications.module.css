@@ -40,7 +40,7 @@
   top: 0;
   left: 0;
   /* The same width for all in the stack, so that the edges behind the latest one line up. */
-  width: min(400px, 100% - 24px);
+  width: var(--widest);
   overflow: hidden;
   pointer-events: auto;
   touch-action: manipulation;
@@ -92,7 +92,7 @@
   /* As wide as it needs: it lies there for long. */
   &[data-kind='state'] {
     width: max-content;
-    max-width: min(400px, 100% - 24px);
+    max-width: var(--widest);
   }
 
   &[data-kind='decision'] {
@@ -295,6 +295,10 @@
     min-width: 44px;
     padding: 0 6px;
     font-variant-numeric: tabular-nums;
+
+    [data-kind='error'] & {
+      color: var(--tone);
+    }
   }
 }
 

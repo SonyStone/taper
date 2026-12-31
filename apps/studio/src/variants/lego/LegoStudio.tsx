@@ -43,7 +43,7 @@ import { legoKeymap } from './legoKeymap';
 import { createFaceBoard, FaceBoardContext } from './GpuFace';
 import { cellGap, createGrid, GridContext, plateRadius, referenceCell } from './grid';
 import { createKits } from './kits';
-import { defaultNoticePlace, safeArea } from './layout';
+import { noticeRoom, safeArea } from './layout';
 import { coversDrawing, initialLegoUi, openLegoModal, reduceLegoUi, type LegoModalName, type LegoUi, type LegoUiEvent } from './legoUiState';
 import { createLegoServices, LegoServicesContext } from './LegoServices';
 import styles from './LegoStudio.module.css';
@@ -458,9 +458,10 @@ export function LegoStudio(
     return { ...area, height: Math.max(0, bottom) };
   });
   /** Where notifications come up, which the layout editor changes; kept with the board. */
-  const noticePlace = createMemo(() =>
-    board.board().notices ?? defaultNoticePlace(grid.pitch(), board.board(), session.host.size(), partStretch)
-  );
+  const notices = createMemo(() => {
+    const { place, widest } = noticeRoom(grid.pitch(), board.board(), session.host.size(), partStretch);
+    return { place: board.board().notices ?? place, widest };
+  });
   const [shapeBar, setShapeBar] = createSignal<HTMLElement>();
   const shapeBarSize = createElementSize(shapeBar);
   const rightInset = () => Math.max(0, session.host.size().width - canvasArea().left - canvasArea().width);
@@ -851,9 +852,10 @@ export function LegoStudio(
               <RegionBoundary name="The notifications">
                 <NotificationLayer
                   notifications={session.host.notifications}
-                  place={noticePlace()}
-                  onPlace={editing() && !catalog() ? (notices) => board.set({ ...board.latest(), notices }) : undefined}
+                  place={notices().place}
+                  onPlace={editing() && !catalog() ? (place) => board.set({ ...board.latest(), notices: place }) : undefined}
                   covered={keyboard()}
+                  widest={notices().widest}
                 />
               </RegionBoundary>
             </PaintEditor>

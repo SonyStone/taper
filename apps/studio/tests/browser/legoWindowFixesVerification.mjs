@@ -195,7 +195,7 @@ async function verifyFloatingGrip(page, context, output) {
   await page.waitForFunction(() => window.__paintDebug?.getState().ready);
   await page.screenshot({ path: `${output}/floating-next-to-pinned-live.png` });
   const strip = await grip.boundingBox();
-  assert.equal(strip.height, 14);
+  assert.equal(strip.height, 22);
   await page.screenshot({
     path: `${output}/floating-strip-2x.png`,
     clip: { x: strip.x - 8, y: strip.y - 12, width: strip.width + 16, height: 68 }

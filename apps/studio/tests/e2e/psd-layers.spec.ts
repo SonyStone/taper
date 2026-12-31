@@ -192,6 +192,8 @@ test('a copy stamped while transforming has the effects of the layer it came fro
   await paint.goto('worker');
   await open(paint, { name: 'styled.psd', mimeType: 'image/vnd.adobe.photoshop', buffer: Buffer.from(file) });
   await page.locator('[data-layer-tile]').filter({ hasText: /Styled/ }).first().click();
+  // The layer is the active one already, so its window has opened, which lies over the actions on a low screen.
+  await page.getByRole('dialog', { name: 'Layer properties: Styled' }).getByRole('button', { name: 'Close' }).click();
   await page.keyboard.press('ControlOrMeta+t');
   const box = page.getByLabel('Transform box');
   await expect(box).toBeVisible();

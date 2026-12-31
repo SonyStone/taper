@@ -51,10 +51,16 @@ it('takes a rest for the end of a movement, and does not count the frames after 
   // The exact picture of the view at rest.
   frame(400);
   watch.moved('view', 2000);
-  frame(2010);
+  watch.moved('view', 2010);
+  frame(2015);
   watch.moved('stroke', 2020);
+  watch.moved('stroke', 2025);
   watch.stop();
-  expect(ended.map(({ activity, frames, ms }) => [activity, frames, ms])).toEqual([['view', 1, 10], ['view', 1, 0], ['stroke', 0, 0]]);
+  // A view that is put somewhere at once is no movement, however long it takes to show.
+  watch.moved('view', 5000);
+  frame(5200);
+  watch.stop();
+  expect(ended.map(({ activity, frames, ms }) => [activity, frames, ms])).toEqual([['view', 1, 10], ['view', 1, 10], ['stroke', 0, 5]]);
   expect(ended.some(wasSlow)).toBe(false);
 });
 

@@ -66,8 +66,10 @@ it('keeps long commands by name, and what the user says lagged with the latest m
   const { log, storage, setView } = start();
   log.command('layer.add', 20);
   log.command('file.import', 2300);
-  setView(1);
-  flush();
+  [1, 2].forEach((view) => {
+    setView(view);
+    flush();
+  });
   log.frame({ renderMs: 1, queueWaitMs: 1 });
   await log.mark();
   await settled();

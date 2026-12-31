@@ -29,7 +29,7 @@ export type Movement = {
  * rests. It keeps numbers only and does nothing between events, so that watching costs no time while something is drawn.
  */
 export function createSmoothnessWatch(ended: (movement: Movement) => void) {
-  let current: (Movement & { from: number; lastInput: number; unseen?: number; seen: boolean }) | undefined;
+  let current: (Movement & { from: number; lastInput: number; unseen?: number; seen: boolean; moves: number }) | undefined;
 
   return {
     /** The hand moved at `at`. Another activity than the one before is another movement. */
@@ -38,9 +38,10 @@ export function createSmoothnessWatch(ended: (movement: Movement) => void) {
         end(current.lastInput);
       }
 
-      current ??= { activity, ms: 0, frames: 0, waits: waitSteps.map(() => 0).concat(0), from: at, lastInput: at, seen: false };
+      current ??= { activity, ms: 0, frames: 0, waits: waitSteps.map(() => 0).concat(0), from: at, lastInput: at, seen: false, moves: 0 };
       current.lastInput = at;
       current.unseen ??= at;
+      current.moves++;
     },
     /** The engine showed a frame. One that follows nothing, such as the exact one of a view at rest, does not count. */
     frame({ arrived, renderMs, queueWaitMs, processedInputTime }: SeenFrame) {
@@ -86,8 +87,13 @@ export function createSmoothnessWatch(ended: (movement: Movement) => void) {
   };
 
   function end(at: number) {
-    const { from, lastInput: _, unseen, seen: __, ...movement } = current!;
+    const { from, lastInput: _, unseen, seen: __, moves, ...movement } = current!;
     current = undefined;
+    // One change alone, such as that to where a drawing was left, follows no hand.
+    if (moves < 2) {
+      return;
+    }
+
     const stuck = unseen !== undefined && at - unseen > stuckMs;
     ended({ ...movement, ms: at - from, ...(stuck && { stuck: true }) });
   }

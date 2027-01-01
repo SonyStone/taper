@@ -1,0 +1,186 @@
+/*
+ * What is pulled to make something larger or smaller, which looks the same everywhere: a line over the whole length of the
+ * edge, in the middle between two groups or on the rim of a single one, that lights where the pointer is and while it is
+ * pulled. What is moved has dots instead (Dots).
+ *
+ * The element takes the press. `data-stretch` is the side, the two sides of a corner, or `seam`, and `--out` how far the
+ * element reaches out over that line, or for a seam down to it.
+ */
+.edge {
+  position: absolute;
+  pointer-events: auto;
+  touch-action: none;
+
+  &::after {
+    content: '';
+    position: absolute;
+    border-radius: 1px;
+    corner-shape: round;
+    background: var(--lego-accent);
+    opacity: 0;
+    transition: opacity 100ms;
+    pointer-events: none;
+  }
+
+  &[data-stretch='left'],
+  &[data-stretch='right'] {
+    cursor: ew-resize;
+  }
+
+  &[data-stretch='top'],
+  &[data-stretch='bottom'],
+  &[data-stretch='seam'] {
+    cursor: ns-resize;
+  }
+
+  &[data-stretch='left']::after {
+    inset: var(--ends, 0) auto var(--ends, 0) calc(var(--out) - 1px);
+    width: 2px;
+  }
+
+  &[data-stretch='right']::after {
+    inset: var(--ends, 0) calc(var(--out) - 1px) var(--ends, 0) auto;
+    width: 2px;
+  }
+
+  &[data-stretch='top']::after,
+  &[data-stretch='seam']::after {
+    inset: calc(var(--out) - 1px) var(--ends, 0) auto;
+    height: 2px;
+  }
+
+  &[data-stretch='bottom']::after {
+    inset: auto var(--ends, 0) calc(var(--out) - 1px);
+    height: 2px;
+  }
+
+  /* A corner lights its own bend, and the sides that come after it in the document. */
+  &[data-stretch*=' '] {
+    z-index: 1;
+
+    &::after {
+      box-sizing: border-box;
+      width: calc(var(--lego-r-plate) + 1px);
+      height: calc(var(--lego-r-plate) + 1px);
+      border: 0 solid var(--lego-accent);
+      border-radius: 0;
+      corner-shape: var(--lego-corner-shape);
+      background: none;
+    }
+  }
+
+  &[data-stretch='top left'],
+  &[data-stretch='bottom right'] {
+    cursor: nwse-resize;
+  }
+
+  &[data-stretch='top right'],
+  &[data-stretch='bottom left'] {
+    cursor: nesw-resize;
+  }
+
+  &[data-stretch^='top ']::after {
+    top: calc(var(--out) - 1px);
+    border-top-width: 2px;
+  }
+
+  &[data-stretch^='bottom ']::after {
+    bottom: calc(var(--out) - 1px);
+    border-bottom-width: 2px;
+  }
+
+  &[data-stretch$=' left']::after {
+    left: calc(var(--out) - 1px);
+    border-left-width: 2px;
+  }
+
+  &[data-stretch$=' right']::after {
+    right: calc(var(--out) - 1px);
+    border-right-width: 2px;
+  }
+
+  &[data-stretch='top left']::after {
+    border-top-left-radius: var(--lego-r-plate);
+  }
+
+  &[data-stretch='top right']::after {
+    border-top-right-radius: var(--lego-r-plate);
+  }
+
+  &[data-stretch='bottom left']::after {
+    border-bottom-left-radius: var(--lego-r-plate);
+  }
+
+  &[data-stretch='bottom right']::after {
+    border-bottom-right-radius: var(--lego-r-plate);
+  }
+
+  /* Not for a pointer that only comes by. */
+  @media (hover: hover) {
+    &:hover::after,
+    &[data-stretch^='top ']:hover ~ &[data-stretch='top']::after,
+    &[data-stretch^='bottom ']:hover ~ &[data-stretch='bottom']::after,
+    &[data-stretch$=' left']:hover ~ &[data-stretch='left']::after,
+    &[data-stretch$=' right']:hover ~ &[data-stretch='right']::after {
+      opacity: 1;
+      transition-delay: 120ms;
+    }
+  }
+
+  &[data-held]::after {
+    opacity: 1;
+    transition: none;
+  }
+
+  /* A finger points at nothing before it presses, so there the middle of each line has a short mark, on the plate. */
+  @media (pointer: coarse) {
+    &:not([data-stretch*=' '])::before {
+      content: '';
+      position: absolute;
+      border-radius: 2px;
+      corner-shape: round;
+      background: var(--lego-plate-ink);
+      opacity: 0.4;
+      pointer-events: none;
+    }
+
+    &[data-held]::before {
+      opacity: 0;
+    }
+
+    &[data-stretch='left']::before,
+    &[data-stretch='right']::before {
+      top: calc(50% - 16px);
+      width: 3px;
+      height: 32px;
+    }
+
+    &[data-stretch='top']::before,
+    &[data-stretch='bottom']::before,
+    &[data-stretch='seam']::before {
+      left: calc(50% - 16px);
+      width: 32px;
+      height: 3px;
+    }
+
+    &[data-stretch='left']::before {
+      left: calc(var(--out) + 1.5px);
+    }
+
+    &[data-stretch='right']::before {
+      right: calc(var(--out) + 1.5px);
+    }
+
+    &[data-stretch='top']::before {
+      top: calc(var(--out) + 1.5px);
+    }
+
+    &[data-stretch='bottom']::before {
+      bottom: calc(var(--out) + 1.5px);
+    }
+
+    &[data-stretch='seam']::before {
+      top: calc(var(--out) - 1.5px);
+    }
+  }
+}

@@ -24,13 +24,14 @@ import { useGrid } from '../grid';
 import { nameKit } from '../kitNames';
 import { kitOf, unpackKit, type createKits, type Kit } from '../kits';
 import { boundsOf, safeArea } from '../layout';
-import { leftInPlace, platesOf, shows } from '../panelPlaces';
+import { joinedWhere, leftInPlace, platesOf, shows } from '../panelPlaces';
 import { closePanel, keepFolder, keptPanel, raisePanels, removeTab, showTab, stackOf, tabShown, withoutTab } from '../panelStacks';
 import { currentKind, kindLabel, panelTitle, partDefaultSpan, partDefinition, partLooks, partStretch } from '../parts';
 import type { CatalogTarget } from '../PartsTray';
 import { withoutPenMenu } from '../penMenu';
 import { isSection } from '../sectionFit';
 import { tidySections } from '../sections';
+import { panelEdge } from '../stretchEdge';
 import { chipAt, headerChips } from '../panelHeader';
 import { edgeMovedBy, wallEdges, type WallEdge } from '../wallRuns';
 import { container, openChain, visiblePanels, type VisiblePanelEntry } from '../windows';
@@ -280,8 +281,13 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
   });
   /** How far panel `id` shows from its place while it is dragged. */
   const panelMove = (id: string) => (carriedPanels()?.ids.has(id) ? carriedBy() : undefined);
-  /** What is drawn as one plate; see `platesOf`. */
-  const plates = createMemo<ReturnType<typeof platesOf>>((before) => shareStructure(before, platesOf(visible(), carriedPanels()?.ids)));
+  /** What is drawn as one plate: a panel that is dragged flush to something already shows as it will lie there; see `platesOf`. */
+  const plates = createMemo<ReturnType<typeof platesOf>>((before) => {
+    const d = previewDrag();
+    const { attached, move } = proposal() ?? {};
+    const held = d?.type === 'panel' && d.folder === undefined && !d.entry.panel.pen && attached && move;
+    return shareStructure(before, held ? platesOf(joinedWhere(visible(), d.entry.panel.id, carriedPanels()!.ids, attached, move)) : platesOf(visible(), carriedPanels()?.ids));
+  });
   /** What panel `id` draws the plate of: itself, those that have grown together with it, or nothing where another does. */
   const plateOf = (id: string) => plates().slice(1).find(([first]) => first!.panel.id === id);
   /** What the tiles at the walls are resized by: while something is, only the edge that is held. */
@@ -301,6 +307,11 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
     const d = drag();
     return d?.type === 'wall' ? d.edge.id : undefined;
   });
+  /** The side or corner by which panel `id` is being stretched. */
+  const heldSide = (id: string) => {
+    const d = drag();
+    return d?.type === 'size' && d.entry.panel.id === id ? panelEdge(d.dirX, d.dirY) : undefined;
+  };
   const [flashKit, setFlashKit] = createSignal<string>();
   let clearFlash = () => {};
   let clearHold = () => {};
@@ -1110,6 +1121,7 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
     plateOf,
     edges,
     heldEdge,
+    heldSide,
     isPointOverDiscard,
     canChooseLooks,
     togglePanel,

@@ -1,0 +1,49 @@
+/* The rim of a plate is 6 px wide and holds nothing, so an edge takes no press from the parts, and few from the drawing. */
+.edge {
+  --out: 4px;
+
+  z-index: 1;
+
+  &[data-stretch='left'],
+  &[data-stretch='right'] {
+    /* The line ends where the corners of the plate begin. */
+    --ends: calc(var(--lego-r-plate) - 12px);
+
+    top: 12px;
+    bottom: 12px;
+    width: 10px;
+  }
+
+  &[data-stretch='left'] {
+    left: calc(-1 * var(--out));
+  }
+
+  &[data-stretch='right'] {
+    right: calc(-1 * var(--out));
+  }
+
+  &[data-stretch='bottom'] {
+    --ends: calc(var(--lego-r-plate) - 12px);
+
+    right: 12px;
+    bottom: calc(-1 * var(--out));
+    left: 12px;
+    height: 10px;
+  }
+
+  &[data-stretch*=' '] {
+    --out: 8px;
+
+    bottom: calc(-1 * var(--out));
+    width: 20px;
+    height: 20px;
+  }
+
+  &[data-stretch$=' left'] {
+    left: calc(-1 * var(--out));
+  }
+
+  &[data-stretch$=' right'] {
+    right: calc(-1 * var(--out));
+  }
+}

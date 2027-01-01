@@ -1,0 +1,13 @@
+/* What a panel is moved by, which looks the same everywhere: six dots at the right end of what is over its parts. */
+.dots {
+  flex: none;
+  width: 15px;
+  height: 10px;
+  background: radial-gradient(circle, var(--lego-plate-ink) 1.5px, transparent 2px) 0 0 / 5px 5px;
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+:active > .dots {
+  opacity: 0.8;
+}

@@ -7,11 +7,14 @@ import { registerSemanticNode, semanticBoardId, semanticPanelId, semanticPartId 
 import { FloatingGrip } from '../FloatingGrip';
 import { useGrid } from '../grid';
 import styles from '../LegoStudio.module.css';
-import { PanelBar, PanelEdges } from '../PanelBar';
+import { PanelBar } from '../PanelBar';
+import { PanelEdges } from '../PanelEdges';
 import type { ChipsOf } from '../panelHeader';
+import { stretchedSides } from '../panelPlaces';
 import { PartFrame } from '../PartFrame';
 import { kindLabel, lookOf, partDefinition, partGrows } from '../parts';
 import type { Popup } from '../parts/definition';
+import type { StretchSide } from '../stretchEdge';
 import type { VisiblePanelEntry } from '../windows';
 import { rectStyle } from './boardGeometry';
 import { createOpenerStroke } from './createOpenerStroke';
@@ -44,6 +47,8 @@ export function BoardPanel(props: {
   opened: ReadonlySet<string>;
   /** Drags the panel by its grip or header, or the tab of it with that id; a tap closes the panel `closes`. */
   onDrag: (e: PointerEvent, entry: VisiblePanelEntry, tab?: string, closes?: Panel) => void;
+  /** The side or corner it is being stretched by. */
+  held?: StretchSide;
   /** Stretches the panel by an edge. */
   onSize: (e: PointerEvent, entry: VisiblePanelEntry, dirX: -1 | 0 | 1, dirY: 0 | 1) => void;
   onShowTab: (id: string) => void;
@@ -64,7 +69,8 @@ export function BoardPanel(props: {
   const openerStroke = createOpenerStroke();
   const panel = () => props.entry.panel;
   const frame = () => props.entry.frame;
-  const relative = (r: Rect) => rectStyle({ ...r, left: r.left - frame().rect.left, top: r.top - frame().rect.top });
+  const inPanel = (r: Rect) => ({ ...r, left: r.left - frame().rect.left, top: r.top - frame().rect.top });
+  const relative = (r: Rect) => rectStyle(inPanel(r));
   /** The pen menu as it is called, not its plate in Edit layout, or the folder in its place. */
   const called = () => !!props.entry.called;
   /** What it is, with the number of the other tabs that come along. */
@@ -149,7 +155,7 @@ export function BoardPanel(props: {
         {(grip) => (
           <Show
             when={frame().header}
-            fallback={<FloatingGrip style={relative(grip())} docked={!!props.entry.section} under={props.entry.under} onDrag={(e) => props.onDrag(e, props.entry)} />}
+            fallback={<FloatingGrip rect={inPanel(grip())} docked={!!props.entry.section} under={props.entry.under} onDrag={(e) => props.onDrag(e, props.entry)} />}
           >
             <PanelBar
               style={relative(grip())}
@@ -166,8 +172,8 @@ export function BoardPanel(props: {
       </Show>
       <Show when={frame().grip && !props.editing && !props.entry.section}>
         <PanelEdges
-          across={panel().parts.some((part) => partGrows(part, 'columns'))}
-          down={panel().parts.some((part) => partGrows(part, 'rows'))}
+          sides={stretchedSides(props.entry, partGrows, props.view)}
+          held={props.held}
           onSize={(e, dirX, dirY) => props.onSize(e, props.entry, dirX, dirY)}
         />
       </Show>

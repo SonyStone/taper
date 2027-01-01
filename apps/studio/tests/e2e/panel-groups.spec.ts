@@ -4,17 +4,17 @@ import { expect, test, type PaintPage } from './support/fixtures';
 const view = { width: 1280, height: 900 };
 
 for (const hand of ['mouse', 'finger'] as const) {
-  test(`the handle between two groups resizes them by the ${hand}, and only the dots move one`, async ({ paint }) => {
+  test(`the line between two groups resizes them by the ${hand}, and only the dots move one`, async ({ paint }) => {
     const { page } = paint;
     await open(paint, 'photoshop');
     const drag = hand === 'mouse' ? byMouse(page) : await byFinger(page);
     const [colours, layers] = [page.locator('[data-panel="ps-color-panel"]'), page.locator('[data-panel="ps-layers-panel"]')];
     const before = await box(layers);
-    const seam = page.locator('[data-wall-edge^="right:seam:"][data-seam-handle]');
+    const seam = page.locator('[data-wall-edge^="right:seam:"]');
     await expect(seam).toHaveCount(1);
 
-    // Taken in its middle, where it shows, it is the size that changes and nothing is carried off.
-    const from = await middle(seam.locator('span'));
+    // Taken where its line shows, it is the size that changes and nothing is carried off.
+    const from = { x: (await middle(seam)).x, y: before.y - 2 };
     await drag(from, { x: from.x, y: from.y - 60 }, async () => {
       await expect.poll(async () => (await box(layers)).y).toBeCloseTo(before.y - 60);
       await expect(page.locator('[data-dock-name], [data-moving]')).toHaveCount(0);

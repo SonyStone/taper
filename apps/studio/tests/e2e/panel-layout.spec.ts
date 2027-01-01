@@ -82,6 +82,50 @@ test('the edge of the right column resizes it, by the mouse and by a finger, and
   expect((await box(layers)).width).toBeCloseTo(before.layers.width + 43);
 });
 
+test('whatever can be resized has the same line, in the middle between two groups and on the rim of one', async ({ paint }) => {
+  const { page } = paint;
+  await open(paint);
+  /** The line of an edge: how it looks, and where its middle is across it. */
+  const line = (edge: Locator) =>
+    edge.evaluate((element) => {
+      const { left, top } = element.getBoundingClientRect();
+      const { opacity, backgroundColor, width, height, ...style } = getComputedStyle(element, '::after');
+      const upright = parseFloat(height) > parseFloat(width);
+      const thickness = parseFloat(upright ? width : height);
+      return { opacity, backgroundColor, thickness, at: (upright ? left + parseFloat(style.left) : top + parseFloat(style.top)) + thickness / 2 };
+    });
+  const colours = page.locator('[data-panel="colours"]');
+  const { x, y, width, height } = await box(colours);
+  const layers = await box(page.locator('[data-part="ps-layers"]'));
+  const [upper, lower] = [await box(page.locator('[data-part="ps-picker"]')), await box(page.locator('[data-part="ps-blend"]'))];
+  const places = [
+    [page.locator('[data-wall-edge^="right:edge:"]'), layers.x - 6],
+    [page.locator('[data-wall-edge^="right:seam:"]').last(), (upper.y + upper.height + lower.y) / 2],
+    [colours.locator('[data-panel-edge="-1,0"]'), x],
+    [colours.locator('[data-panel-edge="1,0"]'), x + width],
+    [colours.locator('[data-panel-edge="0,1"]'), y + height]
+  ] as const;
+  const shown = [];
+
+  for (const [edge, at] of places) {
+    expect((await line(edge)).opacity).toBe('0');
+    const middleOf = await middle(edge);
+    await page.mouse.move(middleOf.x, middleOf.y);
+    await expect.poll(async () => (await line(edge)).opacity).toBe('1');
+    const { at: shownAt, ...look } = await line(edge);
+    expect(shownAt).toBeCloseTo(at, 0);
+    shown.push(look);
+  }
+
+  expect(new Set(shown.map((look) => JSON.stringify(look))).size).toBe(1);
+  // A corner lights both of its sides.
+  const corner = await middle(colours.locator('[data-panel-edge="1,1"]'));
+  await page.mouse.move(corner.x, corner.y);
+  await expect.poll(async () => (await line(places[3][0])).opacity).toBe('1');
+  await expect.poll(async () => (await line(places[4][0])).opacity).toBe('1');
+  expect((await line(places[2][0])).opacity).toBe('0');
+});
+
 test('a dragged toolbar looks as it does at rest, and comes to lie beside the panels, not over them', async ({ paint }) => {
   const { page } = paint;
   await open(paint);
@@ -127,11 +171,22 @@ test('a panel left at another goes along as that is resized, until it is dragged
   const start = await box(bar);
 
   // Near the column the toolbar snaps to it, and the colours to the toolbar.
-  await drag(page, grip, { x: (await column()) - start.x - start.width - 7, y: 0 });
-  await expect.poll(() => right(bar)).toBeCloseTo(await column());
-  // It grows together with the column: the plate of the board is under it, beside the one of the colours.
+  // It grows together with the column, while it is held there too: the plate of the board is under it, beside the one of the colours.
   const plates = page.locator('[data-plate-contour]');
+  await page.mouse.move(grip.x, grip.y);
+  await page.mouse.down();
+  await page.mouse.move(grip.x + (await column()) - start.x - start.width - 60, grip.y, { steps: 4 });
+  await expect(plates).toHaveCount(3);
+  await page.mouse.move(grip.x + (await column()) - start.x - start.width - 7, grip.y, { steps: 4 });
+  await expect.poll(() => right(bar)).toBeCloseTo(await column());
   await expect(plates).toHaveCount(2);
+  // The holes in it come in the order of the panels, of which the one moved last is the last.
+  const outline = async () => (await plates.first().locator('path').getAttribute('d'))!.split('Z').map((loop) => loop.trim()).sort();
+  const held = await outline();
+  await page.mouse.up();
+  await expect(page.locator('[data-moving]')).toHaveCount(0);
+  await expect(plates).toHaveCount(2);
+  expect(await outline()).toEqual(held);
   await expect(bar.locator('[data-plate-contour]')).toHaveCount(0);
   const wheel = await box(colours);
   await drag(page, await middle(colours.locator('[data-panel-bar]')), { x: (await box(bar)).x - wheel.x - wheel.width - 7, y: 0 });

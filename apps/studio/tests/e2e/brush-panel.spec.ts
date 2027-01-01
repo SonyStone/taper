@@ -90,7 +90,7 @@ test('is drawn to size by its edges, takes more columns, and keeps its size', as
   const columns = () =>
     panel.getByRole('option').evaluateAll((options) => new Set(options.map((option) => option.getBoundingClientRect().left)).size);
   const drag = async (edge: string, dx: number, dy: number) => {
-    const box = (await panel.locator(`[data-edge="${edge}"]`).boundingBox())!;
+    const box = (await panel.locator(`[data-stretch="${edge}"]`).boundingBox())!;
     const from = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
     await page.mouse.move(from.x, from.y);
     await page.mouse.down();

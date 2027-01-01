@@ -241,6 +241,7 @@ export function BoardView(props: {
               selection={interaction.selection()}
               opened={interaction.opened()}
               onDrag={interaction.startPanelDrag}
+              held={interaction.heldSide(entry().panel.id)}
               onSize={interaction.startPanelSize}
               onShowTab={interaction.showTab}
               onClose={interaction.closePanel}

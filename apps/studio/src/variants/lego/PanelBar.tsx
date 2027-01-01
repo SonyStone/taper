@@ -1,6 +1,7 @@
 import { For, Show } from 'solid-js';
 import { SketchIcon } from '../../shared/ui/SketchIcon';
 import { boardPress } from './boardView/boardPress';
+import dots from './Dots.module.css';
 import { chipInset, chipStyle, closeWidth, handleWidth, type Chip } from './panelHeader';
 import styles from './PanelBar.module.css';
 
@@ -74,34 +75,9 @@ export function PanelBar(props: {
           )}
         </For>
       </div>
-      <span class={styles.handle} style={{ width: `${handleWidth}px` }} />
+      <span class={styles.handle} style={{ width: `${handleWidth}px` }}>
+        <span class={dots.dots} />
+      </span>
     </div>
-  );
-}
-
-/** The edges and lower corners that stretch a panel, on the rim of its plate and a little outside it. */
-export function PanelEdges(props: {
-  /** Whether the panel has something that stretches that way. */
-  across: boolean;
-  down: boolean;
-  onSize: (event: PointerEvent, dirX: -1 | 0 | 1, dirY: 0 | 1) => void;
-}) {
-  const edges = () =>
-    ([-1, 0, 1] as const).flatMap((dirX) =>
-      ([0, 1] as const)
-        .filter((dirY) => (dirX !== 0 || dirY !== 0) && (dirX === 0 || props.across) && (dirY === 0 || props.down))
-        .map((dirY) => ({ id: `${dirX},${dirY}`, dirX, dirY }))
-    );
-
-  return (
-    <For each={edges()} keyed={(edge) => edge.id}>
-      {(edge) => (
-        <div
-          class={styles.edge}
-          data-panel-edge={edge().id}
-          {...boardPress((event) => props.onSize(event, edge().dirX, edge().dirY))}
-        />
-      )}
-    </For>
   );
 }

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { findPart, type Attachment, type Board, type Panel, type Part, type Rect } from './board';
 import { landing, without, type Scene } from './boardView/boardInteraction';
-import { freeMove, leftInPlace, meets, obstacles, platesOf, restingMove } from './panelPlaces';
+import { freeMove, joinedWhere, leftInPlace, meets, obstacles, platesOf, restingMove, stretchedSides } from './panelPlaces';
 import { closePanel, movePanels, stackPanels, takeOut } from './panelStacks';
-import { partStretch } from './parts';
+import { partGrows, partStretch } from './parts';
 import { movedEdge, wallEdges } from './wallRuns';
 import { visiblePanels } from './windows';
 import { photoshopBoard } from './workspaces';
@@ -228,6 +228,35 @@ it('draws a panel as one plate with what it lies flush to, but for a while it is
   // One that something else keeps from its host is by itself.
   const pushed = { panels: chain.panels.map((one) => (one.id === 'c' ? { ...one, attached: { ...attached(chain, 'a')! } } : one)) };
   expect(plates(pushed).slice(1)).toHaveLength(1);
+});
+
+it('draws a panel that is held flush to something as it will lie there', () => {
+  const free = withPanels(panel('a', 400, 300), panel('b', 700, 640));
+  const outlines = (entries: Scene['entries']) => platesOf(entries).map((plate) => plate.map(({ panel: { id }, frame }) => [id, whole(frame.rect)]));
+
+  for (const [board, id, x, y] of [
+    [free, 'a', column - width - 4, 300],
+    [free, 'a', 704 - width, 640],
+    [free, 'a', 600, 3],
+    [drop(free, 'a', column - width - 4, 300), 'b', column - 2 * width - 5, 304]
+  ] as const) {
+    const { attached: to, move, commit } = drag(board, id, x, y);
+    expect(outlines(joinedWhere(scene(board).entries, id, new Set([id]), to!, move!)).flat().sort()).toEqual(outlines(scene(commit()).entries).flat().sort());
+    expect(platesOf(joinedWhere(scene(board).entries, id, new Set([id]), to!, move!))).toHaveLength(platesOf(scene(commit()).entries).length);
+  }
+
+  expect(drag(free, 'a', 420, 320).attached).toBeUndefined();
+});
+
+it('stretches a panel by the sides that nothing lies flush to, of which its host has the line', () => {
+  const sides = (board: Board, id: string) => stretchedSides(entryOf(board, id), partGrows, screen);
+  const free = withPanels(panel('a', 400, 300), panel('b', 700, 640), panel('bar', 100, 100, { parts: [part('bar-undo', 'action:undo', 1, 1)] }));
+  expect(sides(free, 'a')).toEqual(['left', 'right', 'bottom']);
+  expect(sides(free, 'bar')).toEqual([]);
+  expect(sides(drop(free, 'a', column - width - 4, 300), 'a')).toEqual(['left', 'bottom']);
+  expect(sides(drop(free, 'a', 704 - width, 640), 'a')).toEqual(['left', 'bottom']);
+  expect(sides(drop(free, 'a', 704 - width, 640), 'b')).toEqual(['left', 'right', 'bottom']);
+  expect(sides(drop(free, 'a', 450, 2000), 'a')).toEqual(['left', 'right']);
 });
 
 it('moves a panel that a wider column reaches aside, and back when it is narrower', () => {

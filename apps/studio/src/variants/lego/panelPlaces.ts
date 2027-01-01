@@ -8,9 +8,11 @@ import {
   type Attachment,
   type Board,
   type Panel,
+  type Part,
   type Point,
   type Rect,
   type Side,
+  type Span,
   type View
 } from './board';
 import { boundsOf } from './layout';
@@ -119,6 +121,32 @@ export function platesOf(entries: readonly VisiblePanelEntry[], moving: Readonly
 
   const [board, ...others] = plates.values();
   return [board!, ...others];
+}
+
+/** `entries` with the panels `ids` moved by `move`, where panel `id` of them comes to lie flush to what it is `attached` to. */
+export function joinedWhere(entries: readonly VisiblePanelEntry[], id: string, ids: ReadonlySet<string>, { to }: Attachment, move: Point): VisiblePanelEntry[] {
+  const host = 'panel' in to ? entries.find((entry) => shows(entry, to.panel))?.panel.id : undefined;
+  return entries.map((entry) => {
+    const { panel, frame, joined } = entry;
+    return ids.has(panel.id)
+      ? { ...entry, frame: movedFrame(frame, move), joined: panel.id === id ? { ...(host !== undefined && { to: host }) } : joined }
+      : entry;
+  });
+}
+
+/**
+ * The sides by which the panel of `entry` can be stretched: across and down if a part of it `grows` so, and never by its top,
+ * which is what it is moved by. Where it lies flush to its host, or to the edge of the screen, there is none: a line between
+ * two things is one, and moves the host's edge, with which the panel goes along.
+ */
+export function stretchedSides({ panel, frame: { rect }, joined }: VisiblePanelEntry, grows: (part: Part, axis: keyof Span) => boolean, view: View): Side[] {
+  const { attached } = panel;
+  const inner = joined && attached && !('screen' in attached.to) ? opposite[attached.side] : undefined;
+  const room = { left: rect.left, right: view.width - rect.left - rect.width, top: 0, bottom: view.height - rect.top - rect.height };
+  const [across, down] = [panel.parts.some((part) => grows(part, 'columns')), panel.parts.some((part) => grows(part, 'rows'))];
+  return [...(across ? (['left', 'right'] as const) : []), ...(down ? (['bottom'] as const) : [])].filter(
+    (side) => side !== inner && room[side] > slack
+  );
 }
 
 /** What a panel is dragged among: everything on the board but itself and what goes along with it. */

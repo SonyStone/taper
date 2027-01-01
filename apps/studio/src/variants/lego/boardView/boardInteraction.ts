@@ -20,6 +20,7 @@ import {
   viewFraction,
   movedFrame,
   movedRect,
+  type Attachment,
   type Board,
   type Panel,
   type Part,
@@ -119,6 +120,8 @@ export type Landing = {
   panelId?: string;
   /** How far a dragged panel shows from where it lay. */
   move?: Point;
+  /** What a dragged panel is flush to where it shows. */
+  attached?: Attachment;
   /** Gives the board with the proposal applied. */
   commit: () => Board;
 };
@@ -318,18 +321,15 @@ function panelLanding(drag: Extract<Gesture, { type: 'panel' }>, stored: Panel, 
   const rects = [rect, ...entries.filter(({ panel }) => panel.id !== entry.panel.id && along.has(panel.id)).map(({ frame }) => frame.rect)];
   const rest = restingMove(rects, delta, obstaclesAround(scene, [...along]), view);
   const lands = movedRect(rect, rest.move);
+  const { at, attached } = restingAt(scene, stored, lands, along);
 
   return {
     slots: [],
-    ...(rest.over && { rest: lands }),
+    ...(rest.over ? { rest: lands } : { attached }),
     panelId: stored.id,
     move: rest.over ? delta : rest.move,
-    commit: () => {
-      const { at, attached } = restingAt(scene, stored, lands, along);
-      return tab === undefined
-        ? movePanels(withPlacements(scene), moving, at, attached)
-        : takeOut(withPlacements(scene), tab, at, attached);
-    }
+    commit: () =>
+      tab === undefined ? movePanels(withPlacements(scene), moving, at, attached) : takeOut(withPlacements(scene), tab, at, attached)
   };
 }
 

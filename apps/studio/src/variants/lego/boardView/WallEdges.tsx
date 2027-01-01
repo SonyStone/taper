@@ -1,13 +1,10 @@
-import { For, Show } from 'solid-js';
-import styles from '../LegoStudio.module.css';
-import { upright, type WallEdge } from '../wallRuns';
+import { For } from 'solid-js';
+import stretch from '../StretchEdge.module.css';
+import { opposite, type WallEdge } from '../wallRuns';
 import { rectStyle } from './boardGeometry';
 import { boardPress } from './boardPress';
 
-/**
- * The edges and seams that resize the tiles at the walls of the screen. Nothing shows of one that is not pointed at, but for
- * the handle of a seam between groups.
- */
+/** The edges and seams that resize the tiles at the walls of the screen. */
 export function WallEdges(props: {
   edges: readonly WallEdge[];
   /** The one being dragged. */
@@ -18,18 +15,13 @@ export function WallEdges(props: {
     <For each={props.edges} keyed={(edge) => edge.id}>
       {(edge) => (
         <div
-          class={styles.wallEdge}
+          class={stretch.edge}
           data-wall-edge={edge().id}
-          data-axis={edge().seam === undefined && upright(edge().run.wall) ? 'x' : 'y'}
+          data-stretch={edge().seam === undefined ? opposite[edge().run.wall] : 'seam'}
           data-held={props.held === edge().id ? '' : undefined}
-          style={rectStyle(edge().rect)}
-          data-seam-handle={edge().handle}
+          style={{ ...rectStyle(edge().rect), 'z-index': 1, '--out': `${edge().out}px` }}
           {...boardPress((event) => props.onSize(event, edge()))}
-        >
-          <Show when={edge().handle}>
-            <span class={styles.seamHandle} />
-          </Show>
-        </div>
+        />
       )}
     </For>
   );

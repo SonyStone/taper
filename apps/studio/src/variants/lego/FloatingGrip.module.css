@@ -5,7 +5,9 @@
   pointer-events: auto;
   touch-action: none;
   display: grid;
-  place-items: center;
+  place-items: center end;
+  box-sizing: border-box;
+  padding-right: 10px;
 }
 /* The press area reaches 14 px out of the plate: with the strip, twice as much for a finger, clear of the first row of parts. */
 .grip::before {
@@ -19,10 +21,14 @@
 .grip[data-under]::before {
   inset: 0;
 }
+/* As far from the edge of the plate as over the drawing. */
 .grip[data-docked] {
-  justify-items: start;
-  padding-left: 10px;
-  box-sizing: border-box;
+  padding-right: 4px;
+}
+/* A toolbar as wide as a button or so has no right end to speak of. */
+.grip[data-narrow] {
+  justify-items: center;
+  padding-right: 0;
 }
 /* Beside the handle of the seam a finger has the corner over the dots too. */
 @media (any-pointer: coarse) {
@@ -32,15 +38,4 @@
 }
 .grip:active {
   cursor: grabbing;
-}
-.grip > span {
-  width: 30px;
-  max-width: 65%;
-  height: 10px;
-  background: radial-gradient(circle, var(--lego-plate-ink) 1.5px, transparent 2px) 0 0 / 6px 5px;
-  opacity: 0.45;
-  pointer-events: none;
-}
-.grip:active > span {
-  opacity: 0.8;
 }

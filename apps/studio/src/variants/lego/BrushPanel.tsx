@@ -18,6 +18,8 @@ import type { LegoServices } from './LegoServices';
 import type { LegoBrushPanel } from './legoUiState';
 import { leastBrushPanel } from './options';
 import { BrushCompanions } from './SessionSections';
+import { isHeld, type StretchSide } from './stretchEdge';
+import stretch from './StretchEdge.module.css';
 
 /**
  * The brushes, the settings of the one in use and the pen's pressure, in one panel beside the control that called it:
@@ -56,6 +58,7 @@ export function BrushPanel(props: {
   /** Where the user moved the panel and what they draw it to, until it is closed; the size is kept beyond that. */
   const [moved, setMoved] = createSignal<Point>();
   const [drawn, setDrawn] = createSignal<{ width: number; height: number }>();
+  const [pulled, setPulled] = createSignal<StretchSide>();
   const box = createMemo(() => {
     const { width, height } = drawn() ?? props.size;
     return {
@@ -117,16 +120,19 @@ export function BrushPanel(props: {
         <For each={edges}>
           {(edge) => (
             <div
-              class={styles.edge}
-              data-edge={edge}
+              class={[stretch.edge, styles.edge]}
+              data-stretch={edge}
+              data-held={isHeld(edge, pulled()) ? '' : undefined}
               aria-hidden="true"
               onPointerDown={(event) => {
                 const from = untrack(place);
                 followPointer(event, (dx, dy) => {
+                  setPulled(edge);
                   const next = drawnBy(edge, dx, dy, from, untrack(() => props.area));
                   setMoved({ x: next.left, y: next.top });
                   setDrawn({ width: next.width, height: next.height });
                 }, () => {
+                  setPulled(undefined);
                   const size = untrack(drawn);
                   if (size) {
                     props.onSize(size);
@@ -178,8 +184,8 @@ function drawnBy(edge: (typeof edges)[number], dx: number, dy: number, from: Rec
   return next;
 }
 
-/** What the panel is drawn to size by; the corners lie over the ends of the edges. */
-const edges = ['top', 'left', 'right', 'bottom', 'top left', 'top right', 'bottom left', 'bottom right'] as const;
+/** What the panel is drawn to size by; the corners lie over the ends of the edges, and light those, which come after them. */
+const edges = ['top left', 'top right', 'bottom left', 'bottom right', 'top', 'left', 'right', 'bottom'] as const satisfies readonly StretchSide[];
 const pageNames = { library: 'Brushes', settings: 'Brush settings', pen: 'Pen pressure' } as const;
 
 type PageProps = Parameters<typeof BrushPanel>[0] & {

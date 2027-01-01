@@ -38,85 +38,52 @@
 
 /* What the panel is drawn to size by: a band across each edge and a square at each corner, mostly outside the plate. */
 .edge {
-  --reach: 14px;
+  --out: 14px;
+  /* The line ends where the corners of the plate begin. */
+  --ends: var(--lego-r-plate);
 
-  position: absolute;
   inset: 0;
-  touch-action: none;
 
-  &[data-edge='top'],
-  &[data-edge='bottom'] {
-    cursor: ns-resize;
-  }
-
-  &[data-edge='left'],
-  &[data-edge='right'] {
-    cursor: ew-resize;
-  }
-
-  &[data-edge='top left'],
-  &[data-edge='bottom right'] {
-    cursor: nwse-resize;
-  }
-
-  &[data-edge='top right'],
-  &[data-edge='bottom left'] {
-    cursor: nesw-resize;
-  }
-
-  &[data-edge*='top'] {
-    top: calc(-1 * var(--reach));
+  &[data-stretch*='top'] {
+    top: calc(-1 * var(--out));
     bottom: calc(100% - 4px);
   }
 
-  &[data-edge*='bottom'] {
+  &[data-stretch*='bottom'] {
     top: calc(100% - 4px);
-    bottom: calc(-1 * var(--reach));
+    bottom: calc(-1 * var(--out));
   }
 
-  &[data-edge*='left'] {
-    left: calc(-1 * var(--reach));
+  &[data-stretch*='left'] {
+    left: calc(-1 * var(--out));
     right: calc(100% - 4px);
   }
 
-  &[data-edge*='right'] {
+  &[data-stretch*='right'] {
     left: calc(100% - 4px);
-    right: calc(-1 * var(--reach));
+    right: calc(-1 * var(--out));
   }
 
-  &[data-edge='top left'],
-  &[data-edge='top right'],
-  &[data-edge='bottom left'],
-  &[data-edge='bottom right'] {
-    width: calc(var(--reach) + 18px);
-    height: calc(var(--reach) + 18px);
+  &[data-stretch='top left'],
+  &[data-stretch='top right'],
+  &[data-stretch='bottom left'],
+  &[data-stretch='bottom right'] {
+    width: calc(var(--out) + 18px);
+    height: calc(var(--out) + 18px);
   }
 
   /* The header's controls reach into the upper corners. */
-  &[data-edge*='top '] {
-    width: calc(var(--reach) + 4px);
-    height: calc(var(--reach) + 4px);
+  &[data-stretch*='top '] {
+    width: calc(var(--out) + 4px);
+    height: calc(var(--out) + 4px);
   }
 
-  &[data-edge*=' right'] {
+  &[data-stretch*=' right'] {
     left: auto;
   }
 
-  &[data-edge*='bottom '] {
+  &[data-stretch*='bottom '] {
     top: auto;
-  }
-
-  /* The corner that says so: a short arc in the plate's margin. */
-  &[data-edge='bottom right']::after {
-    position: absolute;
-    right: calc(var(--reach) + 2px);
-    bottom: calc(var(--reach) + 2px);
-    width: 14px;
-    height: 14px;
-    border: solid var(--panel-quiet);
-    border-width: 0 2.5px 2.5px 0;
-    border-bottom-right-radius: calc(var(--lego-r-plate) - 2px);
-    content: '';
   }
 }
 

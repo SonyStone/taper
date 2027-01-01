@@ -8,6 +8,7 @@ import { FloatingGrip } from '../FloatingGrip';
 import { useGrid } from '../grid';
 import styles from '../LegoStudio.module.css';
 import { PanelBar, PanelEdges } from '../PanelBar';
+import type { ChipsOf } from '../panelHeader';
 import { PartFrame } from '../PartFrame';
 import { kindLabel, lookOf, partDefinition, partGrows } from '../parts';
 import type { Popup } from '../parts/definition';
@@ -41,13 +42,14 @@ export function BoardPanel(props: {
   selection: ReadonlySet<string>;
   /** The buttons whose panels are out. */
   opened: ReadonlySet<string>;
-  /** Drags the panel by its grip or header, or the tab of it with that id. */
-  onDrag: (e: PointerEvent, entry: VisiblePanelEntry, tab?: string) => void;
+  /** Drags the panel by its grip or header, or the tab of it with that id; a tap closes the panel `closes`. */
+  onDrag: (e: PointerEvent, entry: VisiblePanelEntry, tab?: string, closes?: Panel) => void;
   /** Stretches the panel by an edge. */
   onSize: (e: PointerEvent, entry: VisiblePanelEntry, dirX: -1 | 0 | 1, dirY: 0 | 1) => void;
   onShowTab: (id: string) => void;
   onClose: (panel: Panel) => void;
   titleOf: (panel: Panel) => string;
+  chipsOf: ChipsOf;
   onSelectPart: (id: string) => boolean;
   onToggleOpen: (id: string) => void;
   /** A part of the pen menu that ends it was used; see `definePart`'s `endsMenu`. */
@@ -151,14 +153,13 @@ export function BoardPanel(props: {
           >
             <PanelBar
               style={relative(grip())}
-              width={grip().width}
-              title={props.titleOf(panel())}
-              band={!!props.entry.section}
-              tabs={props.entry.tabs?.map((tab) => ({ id: tab.id, title: props.titleOf(tab) }))}
+              chips={props.chipsOf(props.entry)}
+              stacked={!!props.entry.tabs}
+              docked={!!props.entry.section}
               shown={panel().id}
-              onDrag={(e, tab) => props.onDrag(e, props.entry, tab)}
+              onDrag={(e, tab, closes) => props.onDrag(e, props.entry, tab, closes ? panel() : undefined)}
               onShow={props.onShowTab}
-              onClose={props.editing || !opensAgain(panel()) ? undefined : () => props.onClose(panel())}
+              onClose={() => props.onClose(panel())}
             />
           </Show>
         )}
@@ -333,12 +334,4 @@ function panelLabel({ panel, section }: VisiblePanelEntry) {
         : panel.floating
           ? 'Floating panel'
           : 'Tool panel';
-}
-
-/**
- * Whether a closed panel can be opened again, by the button it was taken out of. Another one, such as a tile of a column
- * that has become a tab, would be lost, so it has no Close: it is dragged elsewhere, or put away in the layout editor.
- */
-function opensAgain({ owner, opener }: Panel) {
-  return owner !== undefined || opener !== undefined;
 }

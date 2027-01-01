@@ -1,5 +1,6 @@
 import type { Board, Part } from './board';
 import { photoshopBoard } from './workspaces';
+import { headerChips, type ChipsOf } from './panelHeader';
 
 /**
  * The Photoshop-like board as it was before its right column was made of two groups: eight tiles in it, which boards kept
@@ -29,3 +30,6 @@ export const tileColumnBoard: Board = {
 function tile(id: string, kind: string, column: number, row: number, columns = 1, rows = 1): Part {
   return { id, kind, cell: { column, row }, span: { columns, rows } };
 }
+
+/** Headers that name a panel by its own title, or its id. */
+export const chipsByTitle: ChipsOf = (entry) => headerChips(entry, ({ title, id }) => title ?? id, false);

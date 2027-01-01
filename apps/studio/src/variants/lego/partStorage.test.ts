@@ -8,6 +8,7 @@ import { createBoard, defaultBoard } from './createBoard';
 import { createKits, unpackKit } from './kits';
 import { layersKit } from './layersKit';
 import { visiblePanels } from './windows';
+import { chipsByTitle } from './testBoards';
 
 const boardStorageName = settingsStorageName(settingsKeys.workspace.board);
 const kitsStorageName = settingsStorageName(settingsKeys.workspace.kits);
@@ -34,7 +35,7 @@ it.each([1, 2, 3, 4, 5, 6])('retains opaque data when editing a version %i works
   const current = loaded.latest();
   const view = { width: 1646, height: 1029 };
   const entries = visiblePanels(36, current, undefined, true, view);
-  loaded.set(without({ board: current, entries, view, pitch: 36, editing: true }, new Set(['action:redo'])));
+  loaded.set(without({ board: current, entries, view, pitch: 36, editing: true, chipsOf: chipsByTitle }, new Set(['action:redo'])));
   owned(createKits).rename('saved', 'Edited');
 
   const placement = { corner: 'TL', column: 0, row: 0 };

@@ -4,7 +4,7 @@ import { without } from './boardView/boardInteraction';
 import { partStretch } from './parts';
 import { movedEdge, wallEdges, wallRuns, type WallScene } from './wallRuns';
 import { visiblePanels } from './windows';
-import { tileColumnBoard } from './testBoards';
+import { chipsByTitle, tileColumnBoard } from './testBoards';
 import { procreateBoard } from './workspaces';
 
 const pitch = 36;
@@ -14,7 +14,7 @@ const screen = { width: 1440, height: 900 };
 function shown(board: Board, view = screen) {
   const entries = visiblePanels(pitch, board, undefined, false, view, partStretch);
   const scene: WallScene = { board, entries, pitch, view, stretch: partStretch };
-  const stored = without({ board, entries, pitch, view, editing: false }, new Set());
+  const stored = without({ board, entries, pitch, view, editing: false, chipsOf: chipsByTitle }, new Set());
   const tiles = new Map<string, Rect>(entries.flatMap(({ frame }) => [...frame.tiles]));
   return { scene, stored, tiles };
 }

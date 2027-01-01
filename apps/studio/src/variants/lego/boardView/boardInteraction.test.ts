@@ -4,7 +4,7 @@ import { defaultBoard } from '../createBoard';
 import { fillRows, safeArea, snap } from '../layout';
 import { partStretch } from '../parts';
 import { visiblePanels } from '../windows';
-import { tileColumnBoard } from '../testBoards';
+import { chipsByTitle, tileColumnBoard } from '../testBoards';
 import { grabBlock, grouped, landing, selectedBlock, ungrouped, without, type Scene } from './boardInteraction';
 
 function scene(board: Board = tileColumnBoard, view = { width: 1280, height: 720 }): Scene {
@@ -13,7 +13,7 @@ function scene(board: Board = tileColumnBoard, view = { width: 1280, height: 720
     entries: visiblePanels(36, board, undefined, true, view, partStretch),
     pitch: 36,
     view,
-    editing: true
+    editing: true, chipsOf: chipsByTitle
   };
 }
 
@@ -38,7 +38,8 @@ function carry(state: Scene, ids: string[], x: number, y: number) {
 
 it('keeps the scene frozen across a wheel collision, canvas flight and return to the edge', () => {
   const initial = scene();
-  const before = structuredClone(initial);
+  const { chipsOf, ...rest } = initial;
+  const before = { ...structuredClone(rest), chipsOf };
   const wheel = tile(initial, 'ps-picker');
   const strip = tile(initial, 'ps-layers');
 

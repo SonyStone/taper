@@ -11,7 +11,7 @@ import { dockAt, dockZones, tidySections, type Dock } from './sections';
 import { swatchPanelParts } from './swatchPanelParts';
 import { movedEdge, wallEdges } from './wallRuns';
 import { visiblePanels } from './windows';
-import { tileColumnBoard } from './testBoards';
+import { chipsByTitle, tileColumnBoard } from './testBoards';
 import { photoshopBoard, procreateBoard } from './workspaces';
 
 const pitch = 36;
@@ -31,7 +31,7 @@ const toolbar = panel('toolbar', ['select', 'transform', 'lasso', 'eraser', 'fil
 const start: Board = { panels: [...tileColumnBoard.panels, colors, layers, toolbar] };
 
 function scene(board: Board, view = screen): Scene {
-  return { board, entries: visiblePanels(pitch, board, undefined, false, view, partStretch), pitch, view, editing: false };
+  return { board, entries: visiblePanels(pitch, board, undefined, false, view, partStretch), pitch, view, editing: false, chipsOf: chipsByTitle };
 }
 
 const entryOf = (board: Board, id: string, view = screen) => scene(board, view).entries.find(({ panel }) => panel.id === id);
@@ -268,7 +268,7 @@ describe('tabs in a column', () => {
 });
 
 describe('where a panel goes', () => {
-  const zones = (board: Board, view = screen) => dockZones({ ...scene(board, view), stretch: partStretch }, new Set(['toolbar']), scene(board, view).entries.find(({ panel }) => panel.id === 'toolbar') ?? entryOf(start, 'toolbar')!);
+  const zones = (board: Board, view = screen) => dockZones({ ...scene(board, view), stretch: partStretch }, new Set(['toolbar']), scene(board, view).entries.find(({ panel }) => panel.id === 'toolbar') ?? entryOf(start, 'toolbar')!, chipsByTitle);
   /** The toolbar held at its middle, so that it reaches a wall only with the pointer. */
   const held = ({ x, y }: Point): Rect => ({ left: x - 22, top: y, width: 44, height: 348 });
   const at = (board: Board, point: Point) => dockAt(zones(board), point, held(point))?.dock.kind;

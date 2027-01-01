@@ -101,6 +101,16 @@ test('panels carried onto one another become tabs, which show, change places and
 
   await drag(page, await middle(header(color)), await middle(header(layers)));
   await expect(panel).toHaveCount(1);
+  // Close holds its tab too, and closes only when it is let go where it was pressed. The dots take both along.
+  await drag(page, await middle(panel.getByRole('button', { name: 'Close Color' })), { x: 760, y: 300 });
+  await expect(panel).toHaveCount(2);
+  await drag(page, await middle(header(color)), await middle(header(layers)));
+  await expect(panel).toHaveCount(1);
+  const stack = await box(panel);
+  await drag(page, { x: stack.x + stack.width - 16, y: stack.y + 20 }, { x: 40, y: 60 }, true);
+  await expect(panel.getByRole('tab')).toHaveCount(2);
+  const moved = await box(panel);
+  expect([moved.x, moved.y]).toEqual([expect.closeTo(stack.x + 40), expect.closeTo(stack.y + 60)]);
   await panel.getByRole('button', { name: 'Close Color' }).click();
   await expect(layers).toHaveCount(1);
   await expect(color).toHaveCount(0);

@@ -245,6 +245,7 @@ export function BoardView(props: {
               onShowTab={interaction.showTab}
               onClose={interaction.closePanel}
               titleOf={interaction.panelTitle}
+              chipsOf={interaction.chipsOf}
               onSelectPart={interaction.selectPart}
               onToggleOpen={interaction.togglePanel}
               onEndMenu={() => props.onClosePenMenu?.()}

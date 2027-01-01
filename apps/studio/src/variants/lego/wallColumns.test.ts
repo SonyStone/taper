@@ -10,6 +10,7 @@ import { swatchPanelParts } from './swatchPanelParts';
 import { movedEdge, wallEdges } from './wallRuns';
 import { visiblePanels } from './windows';
 import { photoshopBoard, procreateBoard, zenBoard } from './workspaces';
+import { chipsByTitle } from './testBoards';
 
 const pitch = 36;
 const screen = { width: 1440, height: 900 };
@@ -31,7 +32,7 @@ const toolbar = group('toolbar', 0.1, 0.4, ['undo', 'redo', 'lasso'].map((id, ro
 const start: Board = { panels: [colours, layers, toolbar] };
 
 function scene(board: Board, view = screen): Scene {
-  return { board, entries: visiblePanels(pitch, board, undefined, false, view, partStretch), pitch, view, editing: false };
+  return { board, entries: visiblePanels(pitch, board, undefined, false, view, partStretch), pitch, view, editing: false, chipsOf: chipsByTitle };
 }
 
 const entryOf = (board: Board, id: string, view = screen) => scene(board, view).entries.find(({ panel }) => panel.id === id)!;

@@ -196,16 +196,8 @@ export const maxSpan = 36;
 /** Height of the grip strip, outside the tile grid. */
 export const floatingGripHeight = 16;
 
-/** Height of a panel's header, outside the tile grid: its name or tabs, which move it, and Close. */
-export const panelHeaderHeight = 28;
-
-/** The room of Close at the right end of a header, in CSS pixels. */
-export const closeWidth = 30;
-
-/** The width of each of `count` tabs in a header `width` wide, in CSS pixels. */
-export function tabWidth(width: number, count: number) {
-  return Math.min(110, Math.max(1, width - closeWidth) / count);
-}
+/** Height of a panel's header, outside the tile grid: its name or tabs, which move it, and Close; see `panelHeader.ts`. */
+export const panelHeaderHeight = 34;
 
 /** Whether a panel has a header in place of the thin grip: a folder, a panel taken out of one, and a tab. */
 export function hasHeader({ owner, title, stack }: Pick<Panel, 'owner' | 'title' | 'stack'>) {

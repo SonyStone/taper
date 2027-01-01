@@ -6,7 +6,6 @@ import {
   panelPadding,
   partsBounds,
   sectionKind,
-  tabWidth,
   viewFraction,
   type Board,
   type Panel,
@@ -16,6 +15,7 @@ import {
   type StretchResolver
 } from './board';
 import { distanceTo } from './boardView/boardGeometry';
+import { chipIndex, type Chip, type ChipsOf } from './panelHeader';
 import { growing } from './panelSize';
 import { raisePanels, placedAt, stackPanels } from './panelStacks';
 import { corneredAt, docked, exactly, follows, hasFilling, inColumn, isSection, leastColumns, leastRows, rowsFor, withRows, type Cornered } from './sectionFit';
@@ -35,7 +35,12 @@ import { cornerOf, runRect, upright, wallRuns, type WallRun, type WallScene } fr
  * wall, or back where it came from.
  */
 export type Dock =
-  | { kind: 'tabs'; entry: VisiblePanelEntry; /** Over the header, where the pointer chooses the place among the tabs. */ header: boolean }
+  | {
+      kind: 'tabs';
+      entry: VisiblePanelEntry;
+      /** The tabs of the header, where the pointer is over it and chooses the place among them. */
+      chips?: readonly Chip[];
+    }
   | { kind: 'tile'; part: Part; tile: Rect; run: WallRun }
   | { kind: 'between'; run: WallRun; band: number }
   | { kind: 'wall'; tile: Rect; placement: Cornered; columns: number }
@@ -58,12 +63,12 @@ export type DockMark = { rect: Rect; line: boolean };
  * between those, and at the ends of the column, they become a section of their own. Buttons and rows of small fields take
  * nothing. At a side wall without a column they become one, unless what is dragged is a toolbar.
  */
-export function dockZones(scene: WallScene, moving: ReadonlySet<string>, held: VisiblePanelEntry): DockZone[] {
+export function dockZones(scene: WallScene, moving: ReadonlySet<string>, held: VisiblePanelEntry, chipsOf: ChipsOf): DockZone[] {
   const headers = scene.entries
     .toReversed()
     .filter(({ panel, tabs = [panel], frame, called, section }) => panel.floating && !panel.pen && !called && !section && frame.grip && !tabs.every(({ id }) => moving.has(id)))
-    .map((entry): DockZone => ({ rect: grown(entry.frame.grip!, headerReach), dock: { kind: 'tabs', entry, header: true } }));
-  return [...headers, ...columnsOf(scene).flatMap((run) => columnZones(scene, run, moving)), ...wallZones(scene, held)];
+    .map((entry): DockZone => ({ rect: grown(entry.frame.grip!, headerReach), dock: { kind: 'tabs', entry, chips: chipsOf(entry) } }));
+  return [...headers, ...columnsOf(scene).flatMap((run) => columnZones(scene, run, moving, chipsOf)), ...wallZones(scene, held)];
 }
 
 /**
@@ -85,17 +90,23 @@ export function dockAt(zones: readonly DockZone[], point: Point, held: Rect, cur
 export function dockMarks(dock: Dock, point: Point, { entries, view }: Pick<WallScene, 'entries' | 'view'>): DockMark[] {
   switch (dock.kind) {
     case 'tabs': {
-      const { frame, tabs, panel, section } = dock.entry;
+      const { frame, section } = dock.entry;
       const grip = frame.grip!;
 
       if (!frame.header) {
         return [{ rect: section ? frame.rect : grip, line: false }];
       }
 
-      const count = (tabs ?? [panel]).length;
-      const left = grip.left + tabIndex(dock, point) * tabWidth(grip.width, count);
-      const caret = { ...grip, left: Math.min(left, grip.left + grip.width - markWidth / 2) - markWidth / 2, width: markWidth };
-      return [{ rect: section ? frame.rect : grip, line: false }, { rect: caret, line: true }];
+      const area = { rect: section ? frame.rect : grip, line: false };
+      const { chips } = dock;
+
+      if (!chips) {
+        return [area];
+      }
+
+      const before = chips[tabIndex(dock, point) - 1];
+      const middle = before ? before.left + before.width + cellGap / 2 : 0;
+      return [area, { rect: { ...grip, left: grip.left + Math.max(0, middle - markWidth / 2), width: markWidth }, line: true }];
     }
 
     case 'between': {
@@ -429,7 +440,7 @@ function wallZones(scene: WallScene, { panel, tabs = [panel] }: VisiblePanelEntr
     });
 }
 
-function columnZones(scene: WallScene, run: WallRun, moving: ReadonlySet<string>): DockZone[] {
+function columnZones(scene: WallScene, run: WallRun, moving: ReadonlySet<string>, chipsOf: ChipsOf): DockZone[] {
   const { entries, pitch, view } = scene;
   const plate = runRect(run, view);
   const side = run.wall === 'left' ? 'left' : 'right';
@@ -470,10 +481,10 @@ function columnZones(scene: WallScene, run: WallRun, moving: ReadonlySet<string>
     reaches[band] = { up: entry.folded ? headerRim : rect.height - used + beside, down: entry.frame.header ? headerRim : beside };
 
     if (entry.frame.header) {
-      headers.push({ rect: across(rect.top + headerRim, rect.top + pitch - (entry.folded ? headerRim : 0)), dock: { kind: 'tabs', entry, header: true } });
+      headers.push({ rect: across(rect.top + headerRim, rect.top + pitch - (entry.folded ? headerRim : 0)), dock: { kind: 'tabs', entry, chips: chipsOf(entry) } });
     }
 
-    bodies.push({ rect: across(rect.top, rect.top + rect.height), dock: { kind: 'tabs', entry, header: false } });
+    bodies.push({ rect: across(rect.top, rect.top + rect.height), dock: { kind: 'tabs', entry } });
   });
 
   const seams = [...run.bands, undefined].flatMap((_, band): DockZone[] => {
@@ -519,9 +530,8 @@ function takes({ stretch }: WallScene, run: WallRun, band: number) {
 }
 
 /** Before which of the other tabs of a header a panel at `point` would lie; over the rest of the panel, after all of them. */
-function tabIndex({ entry: { panel, tabs = [panel], frame }, header }: Extract<Dock, { kind: 'tabs' }>, { x }: Point) {
-  const { left, width } = frame.grip!;
-  return header ? Math.max(0, Math.min(tabs.length, Math.round((x - left) / tabWidth(width, tabs.length)))) : tabs.length;
+function tabIndex({ entry: { panel, tabs = [panel], frame }, chips }: Extract<Dock, { kind: 'tabs' }>, { x }: Point) {
+  return chips ? chipIndex(chips, x - frame.grip!.left) : tabs.length;
 }
 
 /** The middle of the gap before a band of `run`, or of the one after the last. */

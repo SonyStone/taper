@@ -2,64 +2,88 @@
   position: absolute;
   z-index: 1;
   display: flex;
-  align-items: stretch;
   box-sizing: border-box;
   overflow: hidden;
   color: var(--lego-plate-ink);
-  font-size: 12px;
-  font-weight: 600;
   cursor: grab;
   pointer-events: auto;
   touch-action: none;
   user-select: none;
 }
-.bar[data-band] {
-  border-radius: var(--lego-r-tile);
-  background: var(--lego-well);
-}
-.bar[data-band] .tab[aria-selected='true'] {
-  background: var(--lego-hover);
-}
 .bar:active {
   cursor: grabbing;
 }
-.title,
-.tab {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.title {
+.chips {
+  position: relative;
   flex: 1;
   min-width: 0;
-  align-self: center;
-  padding-left: 12px;
-  pointer-events: none;
 }
-.tabs {
+/* It takes a press over all the height of the header, and shows as far from the edge of the plate as the parts do. */
+.chip {
+  --inset: 6px 0 0;
+
+  position: absolute;
+  top: 0;
+  bottom: 0;
   display: flex;
+  align-items: stretch;
+  box-sizing: border-box;
+  padding-top: 6px;
+  color: var(--lego-plate-quiet);
+
+  [data-docked] > .chips > & {
+    --inset: max(2px, 50% - 15px) 0;
+    padding-top: 0;
+  }
+
+  &::before {
+    content: '';
+    position: absolute;
+    inset: var(--inset);
+    border-radius: var(--lego-r-tile);
+    pointer-events: none;
+  }
+
+  &[data-shown] {
+    color: var(--lego-plate-ink);
+
+    &::before {
+      background: var(--lego-plate-raise);
+    }
+  }
+
+  @media (hover: hover) {
+    &:hover {
+      color: var(--lego-plate-ink);
+    }
+
+    &:not([data-shown]):hover::before {
+      background: var(--lego-hover);
+    }
+  }
+}
+.bar .title {
+  position: relative;
   flex: 1;
   min-width: 0;
-}
-.bar .tab {
-  flex: none;
   box-sizing: border-box;
+  align-self: stretch;
+  align-content: center;
   margin: 0;
-  padding: 0 4px 0 10px;
+  padding: 0;
   border: 0;
   background: none;
   color: inherit;
   font: inherit;
   text-align: left;
-  opacity: 0.55;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   cursor: inherit;
   touch-action: none;
 }
-.bar .tab[aria-selected='true'] {
-  opacity: 1;
-  box-shadow: inset 0 -2px 0 var(--lego-accent);
-}
 .bar .close {
+  position: relative;
   display: grid;
   flex: none;
   place-items: center;
@@ -68,8 +92,9 @@
   border: 0;
   background: none;
   color: inherit;
-  opacity: 0.6;
+  opacity: 0.7;
   cursor: pointer;
+  touch-action: none;
 }
 .bar .close:hover {
   opacity: 1;
@@ -77,6 +102,26 @@
 .bar button:focus-visible {
   outline: 2px solid var(--lego-accent);
   outline-offset: -2px;
+}
+/* The dots of the grip that a panel without a header has, on end. */
+.handle {
+  flex: none;
+  align-self: center;
+  margin-top: 6px;
+  height: 15px;
+  background: radial-gradient(circle, var(--lego-plate-ink) 1.5px, transparent 2px) 0 0 / 6px 5px;
+  background-clip: content-box;
+  background-origin: content-box;
+  box-sizing: border-box;
+  padding: 0 8px;
+  opacity: 0.45;
+  pointer-events: none;
+}
+.bar[data-docked] > .handle {
+  margin-top: 0;
+}
+.bar:active > .handle {
+  opacity: 0.8;
 }
 
 /* The rim of a plate is 6 px wide and holds nothing, so an edge takes no press from the parts, and few from the drawing. */

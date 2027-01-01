@@ -8,7 +8,7 @@ import { storedPanel } from './partStorage';
 import { contentsIn } from './sectionFit';
 import { tidySections } from './sections';
 import { swatchPanelParts } from './swatchPanelParts';
-import { tileColumnBoard } from './testBoards';
+import { chipsByTitle, tileColumnBoard } from './testBoards';
 import { wallEdges, type WallEdge } from './wallRuns';
 import { visiblePanels } from './windows';
 import { photoshopBoard } from './workspaces';
@@ -17,7 +17,7 @@ const pitch = 36;
 const screen: View = { width: 1440, height: 900 };
 
 function scene(board: Board, view = screen, cell = pitch): Scene {
-  return { board, entries: visiblePanels(cell, board, undefined, false, view, partStretch), pitch: cell, view, editing: false };
+  return { board, entries: visiblePanels(cell, board, undefined, false, view, partStretch), pitch: cell, view, editing: false, chipsOf: chipsByTitle };
 }
 
 const edgesOf = (board: Board, view = screen) => wallEdges({ ...scene(board, view), stretch: partStretch });

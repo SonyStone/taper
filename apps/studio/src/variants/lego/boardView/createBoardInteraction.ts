@@ -14,7 +14,6 @@ import {
   partData,
   partsBounds,
   pruneOwned,
-  tabWidth,
   viewFraction,
   type Board,
   type Panel,
@@ -32,6 +31,7 @@ import type { CatalogTarget } from '../PartsTray';
 import { withoutPenMenu } from '../penMenu';
 import { isSection } from '../sectionFit';
 import { tidySections } from '../sections';
+import { chipAt, headerChips } from '../panelHeader';
 import { edgeMovedBy, wallEdges, type WallEdge } from '../wallRuns';
 import { container, openChain, visiblePanels, type VisiblePanelEntry } from '../windows';
 import type { BoardStore, WorkspaceControls } from '../workspaces';
@@ -173,7 +173,8 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
     entries: visible(),
     view: { ...view(), scale: screen().scale },
     pitch: grid.pitch(),
-    editing: options.editing()
+    editing: options.editing(),
+    chipsOf
   });
   const workspace = createMemo(() => [options.editing(), options.workspaces()?.active()].join('/'));
   const [selected, setSelected] = createSignal<ReadonlySet<string>>(() => {
@@ -453,8 +454,7 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
       });
     } else if (target) {
       const { grip } = target.entry.frame;
-      const { tabs } = target.entry;
-      const over = tabs && insideRect(base.point, grip) ? tabs[Math.floor((base.point.x - grip!.left) / tabWidth(grip!.width, tabs.length))] : undefined;
+      const over = target.entry.tabs && insideRect(base.point, grip) ? chipAt(chipsOf(target.entry), base.point.x - grip!.left) : undefined;
       startPanelDrag(e, target.entry, over?.id);
     } else {
       begin(e, { ...base, type: 'select' });
@@ -538,6 +538,8 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
         selectPart(d.pressed);
       } else if (d.type === 'part' && d.spawnAt) {
         drop({ ...d, point: { x: d.spawnAt.x - view().left, y: d.spawnAt.y - view().top } });
+      } else if (d.type === 'panel' && d.closes) {
+        close(d.closes);
       } else if (d.type === 'panel' && d.fresh) {
         if (d.fresh.at) {
           drop({ ...d, point: { x: d.fresh.at.x - view().left, y: d.fresh.at.y - view().top } });
@@ -747,10 +749,11 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
 
   /**
    * Drags a panel by its header, or a tab of it. A folder is taken out of its button by it while the board is used, to
-   * stay over the drawing.
+   * stay over the drawing. The Close of panel `closes` holds it as the rest of the header does, for a finger that misses the
+   * little room beside it, and closes that panel when it is let go where it was pressed.
    */
-  function startPanelDrag(e: PointerEvent, entry: VisiblePanelEntry, tab?: string) {
-    const base = start(e);
+  function startPanelDrag(e: PointerEvent, entry: VisiblePanelEntry, tab?: string, closes?: Panel) {
+    const base = { ...start(e), ...(closes && { closes }) };
     const kept = keptFrom(base.scene, entry);
     const { board } = base.scene;
     const member = tab === undefined ? undefined : board.panels.find(({ id }) => id === tab);
@@ -809,6 +812,16 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
 
   function startWallSize(e: PointerEvent, edge: WallEdge) {
     begin(e, { ...start(e), type: 'wall', edge });
+  }
+
+  function titleOf(panel: Panel) {
+    // A folded section shows none of the parts that its name may come from.
+    const stored = shown().panels.find(({ id }) => id === panel.id) ?? panel;
+    return panelTitle(shown(), stored, options.session.tools.library.presets());
+  }
+
+  function chipsOf(entry: VisiblePanelEntry) {
+    return headerChips(entry, titleOf, options.editing());
   }
 
   /** Folder `entry` out over the drawing where it lies, on the board of a scene of its own. */
@@ -1131,11 +1144,8 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
     showTab: bringUp,
     startWallSize,
     closePanel: close,
-    panelTitle: (panel: Panel) => {
-      // A folded section shows none of the parts that its name may come from.
-      const stored = shown().panels.find(({ id }) => id === panel.id) ?? panel;
-      return panelTitle(shown(), stored, options.session.tools.library.presets());
-    },
+    panelTitle: titleOf,
+    chipsOf,
     startNewPart: (e: PointerEvent, kind: string, at?: Point) => lift(e, cargo(kind), at),
     startKitDrag: liftKit,
     liftExternalPart: (e: PointerEvent, kind: string, span: Span = { columns: 1, rows: 1 }) =>

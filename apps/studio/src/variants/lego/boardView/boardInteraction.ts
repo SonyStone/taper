@@ -45,13 +45,22 @@ import { attachmentOf, meets, obstacles, restingMove, surroundings, withAttached
 import { movePanels, placedAt, stackOf, takeOut } from '../panelStacks';
 import { partGrows, partStretch } from '../parts';
 import { isSection } from '../sectionFit';
+import type { ChipsOf } from '../panelHeader';
 import { dockAt, dockMarks, dockPanels, dockZones, type DockMark, type DockZone } from '../sections';
 import { movedEdge, type WallEdge } from '../wallRuns';
 import { canDropParts, container, inSection, type VisiblePanelEntry } from '../windows';
 import { overlap } from './boardGeometry';
 
 /** All geometry is in board pixels. A gesture holds the same immutable scene until release. */
-export type Scene = { board: Board; entries: VisiblePanelEntry[]; pitch: number; view: View; editing: boolean };
+export type Scene = {
+  board: Board;
+  entries: VisiblePanelEntry[];
+  pitch: number;
+  view: View;
+  editing: boolean;
+  /** What the headers of `entries` show. */
+  chipsOf: ChipsOf;
+};
 
 /** Local grid carried by a board selection, new part or unpacked kit. */
 export type Cargo = {
@@ -75,6 +84,8 @@ export type Gesture = { pointer: number; finger?: boolean; start: Point; point: 
       entry: VisiblePanelEntry;
       /** The tab dragged out of its stack or along it; `entry` is its panel by itself. */
       tab?: string;
+      /** It is held by the Close of this panel, which a tap closes. */
+      closes?: Panel;
       /** The folder `entry` is being taken out of; the scene's board already has it out. */
       folder?: string;
       /** It has left the stack or the section it lay in, and shows beside the entries of the scene, which are what stays. */
@@ -331,7 +342,7 @@ export function aimed(drag: Extract<Gesture, { type: 'panel' }>): Extract<Gestur
     return drag;
   }
 
-  const docks = drag.docks ?? dockZones({ ...scene, stretch: partStretch }, draggedPanels(drag), entry);
+  const docks = drag.docks ?? dockZones({ ...scene, stretch: partStretch }, draggedPanels(drag), entry, scene.chipsOf);
   const held = movedRect(entry.frame.rect, { x: point.x - start.x, y: point.y - start.y });
   return { ...drag, docks, dock: dockAt(docks, point, held, drag.dock) };
 }
@@ -655,7 +666,7 @@ export function grouped(scene: Scene, ids: ReadonlySet<string>, id: string, show
   const { rect } = entry.frame;
   // By its middle: over parts at the top of the screen the grip is past the edge.
   const point = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-  const docks = dockZones({ ...after, stretch: partStretch }, new Set([id]), entry).filter(({ dock }) => dock.kind === 'wall');
+  const docks = dockZones({ ...after, stretch: partStretch }, new Set([id]), entry, after.chipsOf).filter(({ dock }) => dock.kind === 'wall');
   return landing({ type: 'panel', pointer: 0, start: point, point, carried: true, scene: after, entry, docks })?.commit();
 }
 

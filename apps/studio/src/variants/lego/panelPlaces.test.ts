@@ -7,6 +7,7 @@ import { partStretch } from './parts';
 import { movedEdge, wallEdges } from './wallRuns';
 import { visiblePanels } from './windows';
 import { photoshopBoard } from './workspaces';
+import { chipsByTitle } from './testBoards';
 
 const pitch = 36;
 const screen = { width: 1440, height: 900 };
@@ -28,7 +29,7 @@ const panel = (id: string, x: number, y: number, more: Partial<Panel> = {}): Pan
 const withPanels = (...panels: Panel[]): Board => ({ panels: [...photoshopBoard.panels, ...panels] });
 
 function scene(board: Board, view = screen): Scene {
-  return { board, entries: visiblePanels(pitch, board, undefined, false, view, partStretch), pitch, view, editing: false };
+  return { board, entries: visiblePanels(pitch, board, undefined, false, view, partStretch), pitch, view, editing: false, chipsOf: chipsByTitle };
 }
 
 const entryOf = (board: Board, id: string, view = screen) => scene(board, view).entries.find((entry) => entry.panel.id === id)!;

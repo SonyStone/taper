@@ -6,6 +6,7 @@ import { createEffect, createMemo, createSignal, onCleanup, untrack } from 'soli
 import type { PaintSession } from '../../../features/session';
 import { shareStructure } from '../../../shared/shareStructure';
 import { jsonSetting, settingsKeys, settingsStore, textSetting } from '../../../shared/settings/settingsStore';
+import { doubleTapMs } from '../../../shared/ui/pressHandlers';
 import {
   findPart,
   movedFrame,
@@ -312,6 +313,8 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
     const d = drag();
     return d?.type === 'size' && d.entry.panel.id === id ? panelEdge(d.dirX, d.dirY) : undefined;
   };
+  /** The tab that a tap last brought in front, and when. */
+  let broughtUp: { id: string; at: number } | undefined;
   const [flashKit, setFlashKit] = createSignal<string>();
   let clearFlash = () => {};
   let clearHold = () => {};
@@ -465,7 +468,7 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
       });
     } else if (target) {
       const { grip } = target.entry.frame;
-      const over = target.entry.tabs && insideRect(base.point, grip) ? chipAt(chipsOf(target.entry), base.point.x - grip!.left) : undefined;
+      const over = target.entry.tabs && insideRect(base.point, grip) ? chipAt(chipsOf(target.entry), base.point.x - grip!.left, grip!.width) : undefined;
       startPanelDrag(e, target.entry, over?.id);
     } else {
       begin(e, { ...base, type: 'select' });
@@ -556,6 +559,13 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
           drop({ ...d, point: { x: d.fresh.at.x - view().left, y: d.fresh.at.y - view().top } });
         }
       } else if (d.type === 'panel') {
+        const board = options.board.latest();
+        const tab = board.panels.find(({ id }) => id === d.tab);
+
+        if (tab && !tabShown(board, tab)) {
+          broughtUp = { id: tab.id, at: e.timeStamp };
+        }
+
         bringUp(d.tab ?? d.entry.panel.id);
 
         // Its grip stands for the group: with all of its parts chosen it can be copied, kept as a kit or taken apart.
@@ -761,10 +771,12 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
   /**
    * Drags a panel by its header, or a tab of it. A folder is taken out of its button by it while the board is used, to
    * stay over the drawing. The Close of panel `closes` holds it as the rest of the header does, for a finger that misses the
-   * little room beside it, and closes that panel when it is let go where it was pressed.
+   * little room beside it, and closes that panel when it is let go where it was pressed. The second press of a double tap on a
+   * tab is the tab's, though Close has come under it with the first.
    */
   function startPanelDrag(e: PointerEvent, entry: VisiblePanelEntry, tab?: string, closes?: Panel) {
-    const base = { ...start(e), ...(closes && { closes }) };
+    const again = broughtUp !== undefined && broughtUp.id === closes?.id && e.timeStamp - broughtUp.at < doubleTapMs;
+    const base = { ...start(e), ...(closes && !again && { closes }) };
     const kept = keptFrom(base.scene, entry);
     const { board } = base.scene;
     const member = tab === undefined ? undefined : board.panels.find(({ id }) => id === tab);

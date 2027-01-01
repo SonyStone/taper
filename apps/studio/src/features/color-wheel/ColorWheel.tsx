@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from 'solid-js';
 import { createPickerPixels } from '../../shared/ui/createPickerPixels';
 import guideStyles from '../../shared/ui/PickerGuides.module.css';
+import { doubleTapMs } from '../../shared/ui/pressHandlers';
 import styles from './ColorWheel.module.css';
 import type { ColorWheelSettings } from './createColorWheelSettings';
 import { hexToWheel, wheelToHex, type WheelColor } from '../color';
@@ -412,9 +413,6 @@ function lightnessGradient(color: WheelColor) {
 function path(points: readonly DiskPoint[]) {
   return `M ${points.map(({ x, y }) => `${x.toFixed(4)} ${y.toFixed(4)}`).join(' L ')} Z`;
 }
-
-/** Longest pause between the two presses of a double tap on a mask corner. */
-const doubleTapMs = 350;
 
 /** The disk's radius as a share of the overlay's half-width; the rest holds the mask handle. */
 const diskScale = 0.86;

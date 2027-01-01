@@ -1,12 +1,13 @@
 import { curvePosition, curveValue, type SliderCurve } from '@taperpaint/abr-brush/sliderCurves';
+import { createFineDrag } from '../../shared/ui/fineDrag';
 import { pressHandlers } from '../../shared/ui/pressHandlers';
 import styles from './BrushEditor.module.css';
 
 /**
  * A horizontal slider for the pen, a finger and the mouse. A press anywhere on it moves the thumb to the press at
- * once, and the drag follows the pointer even off the slider, since the press captures it; the slider takes the
- * whole height of its row as its press target and never lets a drag scroll the page. The arrow keys step it, Page Up
- * and Page Down by ten steps, Home and End go to the ends.
+ * once, and the drag follows the pointer even off the slider, since the press captures it, in finer steps farther above
+ * or below it; the slider takes the whole height of its row as its press target and never lets a drag scroll the page.
+ * The arrow keys step it, Page Up and Page Down by ten steps, Home and End go to the ends.
  *
  * Controlled: `onInput` receives the unrounded value under the pointer, and the caller rounds, clamps and echoes it
  * back through `value`. With a `curve`, positions map to values through it, as the brush size slider does.
@@ -39,15 +40,17 @@ export function Slider(props: {
     const at = rect.width > 0 ? Math.min(1, Math.max(0, (clientX - rect.left) / rect.width)) : 0;
     return props.curve ? curveValue(props.curve, at) : props.min + at * (props.max - props.min);
   };
+  const fine = createFineDrag();
   const handlers = pressHandlers({
     start: (press) => {
       if (props.disabled) {
         return false;
       }
 
+      fine.start();
       props.onInput(valueAt(press.point.x));
     },
-    move: (press) => props.onInput(valueAt(press.point.x))
+    move: (press) => props.onInput(valueAt(fine.follow(press, false).x))
   });
 
   return (

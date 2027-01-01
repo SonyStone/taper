@@ -17,6 +17,20 @@
   position: relative;
   flex: 1;
   min-width: 0;
+  /* A row longer than the header is moved by which tab shows, never by the browser, as to one that has the focus. */
+  overflow: clip;
+
+  &:is([data-past-start], [data-past-end]) {
+    mask-image: linear-gradient(to right, transparent, #000 var(--past-start, 0px), #000 calc(100% - var(--past-end, 0px)), transparent);
+  }
+
+  &[data-past-start] {
+    --past-start: 16px;
+  }
+
+  &[data-past-end] {
+    --past-end: 16px;
+  }
 }
 /* It takes a press over all the height of the header, and shows as far from the edge of the plate as the parts do. */
 .chip {

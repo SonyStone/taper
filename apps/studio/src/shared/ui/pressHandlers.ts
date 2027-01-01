@@ -122,5 +122,8 @@ export type Press = {
   target: Element;
 };
 
+/** Longest pause between the two presses of a double tap, in milliseconds. */
+export const doubleTapMs = 350;
+
 /** Presses in progress by the element that took them. */
 const presses = new WeakMap<Element, Press>();

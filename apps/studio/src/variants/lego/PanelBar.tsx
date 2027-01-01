@@ -2,7 +2,7 @@ import { For, Show } from 'solid-js';
 import { SketchIcon } from '../../shared/ui/SketchIcon';
 import { boardPress } from './boardView/boardPress';
 import dots from './Dots.module.css';
-import { chipInset, chipStyle, closeWidth, handleWidth, type Chip } from './panelHeader';
+import { chipInset, chipsPast, chipStyle, closeWidth, handleWidth, type Chip } from './panelHeader';
 import styles from './PanelBar.module.css';
 
 /**
@@ -13,6 +13,8 @@ import styles from './PanelBar.module.css';
  */
 export function PanelBar(props: {
   style: Record<string, string>;
+  /** In CSS pixels, which the chips were placed for. */
+  width: number;
   chips: readonly Chip[];
   /** The chips are tabs, of which one shows; otherwise there is one, and it moves the panel like the rest of the header. */
   stacked: boolean;
@@ -24,11 +26,12 @@ export function PanelBar(props: {
   onShow: (tab: string) => void;
   onClose: () => void;
 }) {
+  const past = () => chipsPast(props.chips, props.width);
   const drags = (tab?: string, closes?: boolean) => boardPress((event) => props.onDrag(event, tab, closes));
 
   return (
     <div class={styles.bar} style={{ ...props.style, 'font-size': `${chipStyle.size}px`, 'font-weight': chipStyle.weight }} data-panel-bar="" data-docked={props.docked ? '' : undefined} {...drags()}>
-      <div class={styles.chips} role={props.stacked ? 'tablist' : undefined} aria-label={props.stacked ? 'Panels' : undefined}>
+      <div class={styles.chips} data-past-start={past().start ? '' : undefined} data-past-end={past().end ? '' : undefined} role={props.stacked ? 'tablist' : undefined} aria-label={props.stacked ? 'Panels' : undefined}>
         <For each={props.chips} keyed={(chip) => chip.id}>
           {(chip) => (
             <div

@@ -1218,6 +1218,7 @@ it('the slider of a studio row moves the value but never lifts a part', () => {
   const dialog = openSettings();
   const slider = dialog.querySelector<HTMLElement>('[data-part-kind="value:brush:flow"] [role="slider"]')!;
   pointer(slider, 'pointerdown', 0.5, 0);
+  pointer(slider, 'pointermove', 0.9, 0);
   pointer(slider, 'pointermove', 0.9, 300);
   expect(dialog.hasAttribute('data-away')).toBe(false);
   pointer(slider, 'pointerup', 0.9, 300);

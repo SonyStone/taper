@@ -15,7 +15,7 @@ import {
   type StretchResolver
 } from './board';
 import { distanceTo } from './boardView/boardGeometry';
-import { chipIndex, type Chip, type ChipsOf } from './panelHeader';
+import { chipIndex, handleWidth, type Chip, type ChipsOf } from './panelHeader';
 import { growing } from './panelSize';
 import { raisePanels, placedAt, stackPanels } from './panelStacks';
 import { corneredAt, docked, exactly, follows, hasFilling, inColumn, isSection, leastColumns, leastRows, rowsFor, withRows, type Cornered } from './sectionFit';
@@ -106,7 +106,8 @@ export function dockMarks(dock: Dock, point: Point, { entries, view }: Pick<Wall
 
       const before = chips[tabIndex(dock, point) - 1];
       const middle = before ? before.left + before.width + cellGap / 2 : 0;
-      return [area, { rect: { ...grip, left: grip.left + Math.max(0, middle - markWidth / 2), width: markWidth }, line: true }];
+      const last = grip.width - handleWidth;
+      return [area, { rect: { ...grip, left: grip.left + Math.max(0, Math.min(last, middle) - markWidth / 2), width: markWidth }, line: true }];
     }
 
     case 'between': {

@@ -159,6 +159,7 @@ export function BoardPanel(props: {
           >
             <PanelBar
               style={relative(grip())}
+              width={grip().width}
               chips={props.chipsOf(props.entry)}
               stacked={!!props.entry.tabs}
               docked={!!props.entry.section}

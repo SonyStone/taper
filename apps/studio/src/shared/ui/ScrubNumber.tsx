@@ -1,4 +1,5 @@
 import { createSignal, onSettled } from 'solid-js';
+import { dragShare } from './fineDrag';
 import styles from './ScrubNumber.module.css';
 
 /**
@@ -143,9 +144,8 @@ export function ScrubNumber(props: {
           }
 
           press.scrubbing = true;
-          const rect = input.getBoundingClientRect();
-          const away = Math.max(0, Math.abs(event.clientY - (rect.top + rect.height / 2)) - rect.height);
-          const moved = (event.clientX - press.lastX) / (1 + away / fineningSpan);
+          const share = dragShare({ x: event.clientX, y: event.clientY }, input.getBoundingClientRect(), false);
+          const moved = (event.clientX - press.lastX) * share;
           press.lastX = event.clientX;
           press.raw = advance(press.raw, moved);
           const next = settle(press.raw);
@@ -246,9 +246,6 @@ export const doublingSpan = 50;
 
 /** CSS pixels a press may move before it drags, so that a pen's tap does not. */
 const deadZone = 3;
-
-/** Every this many CSS pixels away from the field halve, then third, … what a movement counts for. */
-const fineningSpan = 60;
 
 function decimals(step: number) {
   const text = `${step}`;

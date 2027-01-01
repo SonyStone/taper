@@ -15,6 +15,7 @@ import {
   type propertyOperations
 } from '../../../features/properties';
 import { geometricFraction, geometricValue } from '../../../shared/sliderScale';
+import { createFineDrag } from '../../../shared/ui/fineDrag';
 import { pressHandlers, type Press } from '../../../shared/ui/pressHandlers';
 import { ScrubNumber } from '../../../shared/ui/ScrubNumber';
 import { offerStrokeValue, type StrokeValue } from '../../../shared/ui/strokeValues';
@@ -699,7 +700,8 @@ function ValuePart(props: ValueBinding) {
  * A slider wide enough to name its value shows the value in a chip at its end. A press on the track sets the value
  * where it is and slides it; a tap on the chip (a press that moves less than a tap's distance) leaves the value and
  * opens number entry anchored to the slider: a keypad (`NumberKeypad`), or for a value with named levels a picker of
- * them (`LevelPicker`). A drag that starts on the chip slides the value from where it was, without a jump. Entry
+ * them (`LevelPicker`). A drag that starts on the chip slides the value from where it was, without a jump. Either drag
+ * goes in finer steps farther beside the slider. Entry
  * commits once, as one edit. While the preset has another value, a mark on the track shows it: a press at the mark
  * returns to exactly that value, and number entry offers it too. Entry is open only while the part is live: a board in edit mode keeps its parts inert.
  */
@@ -766,6 +768,7 @@ function ValueControl(
       }
     }
   });
+  const fine = createFineDrag();
   const slide = pressHandlers({
     start: (press, event) => {
       if (!props.active) {
@@ -774,6 +777,7 @@ function ValueControl(
 
       fromChip = event.target instanceof Element && event.target.closest('[data-value-chip]') !== null;
       begin();
+      fine.start();
       if (fromChip) {
         return;
       }
@@ -785,10 +789,11 @@ function ValueControl(
       }
     },
     move: (press) => {
+      const moved = { ...press, point: fine.follow(press, props.vertical) };
       if (!fromChip) {
-        set(trackFraction(press));
+        set(trackFraction(moved));
       } else if (press.moved) {
-        set(start + chipDelta(press));
+        set(start + chipDelta(moved));
       }
     },
     end: () => finish(props.onCommit),
@@ -801,7 +806,7 @@ function ValueControl(
     }
   });
 
-  function trackFraction(press: Press) {
+  function trackFraction(press: Pick<Press, 'target' | 'point'>) {
     const rect = press.target.getBoundingClientRect();
     return props.vertical
       ? (rect.bottom - press.point.y) / Math.max(1, rect.height)
@@ -816,7 +821,7 @@ function ValueControl(
   }
 
   /** The fraction of the track a drag from the chip has covered. */
-  function chipDelta(press: Press) {
+  function chipDelta(press: Pick<Press, 'target' | 'start' | 'point'>) {
     const rect = press.target.getBoundingClientRect();
     return props.vertical
       ? (press.start.y - press.point.y) / Math.max(1, rect.height)

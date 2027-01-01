@@ -5,7 +5,7 @@ import { fillRows, safeArea, snap } from '../layout';
 import { partStretch } from '../parts';
 import { visiblePanels } from '../windows';
 import { tileColumnBoard } from '../testBoards';
-import { grabBlock, landing, selectedBlock, without, type Scene } from './boardInteraction';
+import { grabBlock, grouped, landing, selectedBlock, ungrouped, without, type Scene } from './boardInteraction';
 
 function scene(board: Board = tileColumnBoard, view = { width: 1280, height: 720 }): Scene {
   return {
@@ -633,4 +633,44 @@ it('anchors right and bottom edges when resizing a floating plate part via its i
   const afterShrink = tile(shrunk, 'float-tile');
   expect(afterShrink.width).toBe(3 * 36 - 4);
   expect(afterShrink.left + afterShrink.width).toBeCloseTo(before.left + before.width, 4);
+});
+
+const entriesOf = (board: Board) => scene(board).entries;
+const cornered = (id: string, kind: string, row: number, columns: number, rows: number): Part => ({
+  id,
+  kind,
+  cell: { column: 0, row },
+  span: { columns, rows },
+  placement: { corner: 'TR', column: 0, row }
+});
+
+it('makes a column of all the tiles at a wall as they are grouped', () => {
+  const board: Board = { panels: [{ id: 'tiles', at: { x: 1, y: 0 }, parts: [cornered('wheel', 'color:wheel', 0, 6, 6), cornered('strip', 'layers:strip', 6, 6, 8)] }] };
+  const next = grouped(scene(board), new Set(['wheel', 'strip']), 'group', entriesOf)!;
+  const group = next.panels.find(({ id }) => id === 'group')!;
+  expect(group).toMatchObject({ floating: true, docked: expect.any(String) });
+  const { frame, section } = entriesOf(next).find(({ panel }) => panel.id === 'group')!;
+  expect(section?.id).toBe(group.docked);
+  expect(frame.grip).toBeDefined();
+  expect(frame.rect.top + frame.rect.height).toBeCloseTo(720 - 6);
+});
+
+it('keeps the rest of the board where it was as some of its tiles are grouped, and the group off them', () => {
+  const board: Board = { panels: [{ id: 'tiles', at: { x: 1, y: 0 }, parts: [cornered('wheel', 'color:wheel', 0, 6, 6), cornered('strip', 'layers:strip', 6, 6, 8)] }] };
+  const before = tile(scene(board), 'strip');
+  const after = scene(grouped(scene(board), new Set(['wheel']), 'group', entriesOf)!);
+  expect(tile(after, 'strip')).toMatchObject({ left: before.left, width: before.width });
+  const { rect } = after.entries.find(({ panel }) => panel.id === 'group')!.frame;
+  const strip = tile(after, 'strip');
+  expect(rect.left + rect.width <= strip.left || rect.top + rect.height <= strip.top).toBe(true);
+});
+
+it('takes a group over the drawing apart where it lies', () => {
+  const parts = [0, 1, 2].map((column): Part => ({ id: `p${column}`, kind: 'action:undo', cell: { column, row: 0 }, span: { columns: 1, rows: 1 } }));
+  const board: Board = { panels: [{ id: 'group', at: { x: 0.4, y: 0.4 }, floating: true, parts }] };
+  const before = parts.map(({ id }) => tile(scene(board), id));
+  const next = ungrouped(scene(board), 'group', entriesOf)!;
+  expect(next.panels.some(({ floating }) => floating)).toBe(false);
+  parts.forEach(({ id }, index) => expect(tile(scene(next), id).left).toBeCloseTo(before[index]!.left, 0));
+  expect(ungrouped(scene(next), 'missing', entriesOf)).toBeUndefined();
 });

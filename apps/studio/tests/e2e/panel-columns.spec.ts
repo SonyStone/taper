@@ -54,8 +54,7 @@ for (const hand of ['mouse', 'finger'] as const) {
     }
 
     const { height } = await box(colours);
-    const seam = await box(page.locator('[data-wall-edge^="right:seam:"]'));
-    const from = { x: seam.x + 30, y: seam.y + seam.height / 2 };
+    const from = await middle(page.locator('[data-wall-edge^="right:seam:"]'));
     await drag(from, { x: from.x, y: from.y + 36 });
     await expect.poll(async () => (await box(colours)).height).toBeCloseTo(height + 36);
     await expectColumn(page, ['colours', 'layers']);
@@ -102,8 +101,7 @@ for (const hand of ['mouse', 'finger'] as const) {
     }
 
     expect((await middle(page.locator('[data-wall-edge^="right:edge:"]'))).x).toBeCloseTo(edge.x - 81);
-    const seam = await box(page.locator('[data-wall-edge^="right:seam:"]'));
-    const from = { x: seam.x + 30, y: seam.y + seam.height / 2 };
+    const from = await middle(page.locator('[data-wall-edge^="right:seam:"]'));
     const [wheel, lower] = [await box(part('ps-picker')), await box(layers)];
     await drag(from, { x: from.x, y: from.y - 53 }, async () => {
       await expect.poll(async () => (await box(layers)).y).toBeCloseTo(lower.y - 53);

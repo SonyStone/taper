@@ -360,11 +360,49 @@
     }
   }
 
+  /* A seam between groups shows by its handle that it can be pulled, and by nothing else. */
+  &[data-seam-handle] {
+    display: grid;
+    place-items: center;
+
+    &::after {
+      content: none;
+    }
+  }
+
+  /* In line with the dots of the strip, which is 16 px high. */
+  &[data-seam-handle='strip'] {
+    box-sizing: border-box;
+    align-items: end;
+    padding-bottom: 6px;
+  }
+
   @media (hover: hover) {
     &:hover::after {
       opacity: 1;
     }
+
+    &:hover > .seamHandle {
+      width: 60px;
+      background: var(--lego-accent);
+      opacity: 1;
+    }
   }
+
+  &[data-held] > .seamHandle {
+    width: 60px;
+    background: var(--lego-accent);
+    opacity: 1;
+  }
+}
+.seamHandle {
+  width: 42px;
+  height: 4px;
+  border-radius: 2px;
+  corner-shape: round;
+  background: var(--lego-plate-ink);
+  opacity: 0.45;
+  pointer-events: none;
 }
 
 .part[data-lifted] {

@@ -47,6 +47,8 @@ export type WallEdge = {
   id: string;
   run: WallRun;
   seam?: number;
+  /** A seam beside a section, which shows a handle to pull it by: in the gap, or in the `strip` of a section without a header under it. */
+  handle?: 'gap' | 'strip';
   /** Where it takes a press. */
   rect: Rect;
   /** How far it can be moved, in cells away from the wall or, a seam, down: both ways from where it is, at 0. */
@@ -119,7 +121,8 @@ export function wallEdges(scene: WallScene): WallEdge[] {
       const first = seam === undefined ? run.bands.flat().find(({ far }) => near(far, run.depth))! : run.bands[seam]![0]!;
       const id = `${run.wall}:${seam === undefined ? 'edge' : 'seam'}:${first.part.id}`;
       const fits = seam === undefined ? [] : fitsAt(scene, run, seam).filter((by) => by >= range.from && by <= range.to);
-      return [{ id, run, seam, rect: edgeRect(plate, run, seam), range, fits }];
+      const handled = seam !== undefined && [run.bands[seam]!, run.bands[seam + 1]!].some(([stand]) => stand && isSection(stand.part));
+      return [{ id, run, seam, ...(handled ? handleAt(scene, plate, run, seam) : { rect: edgeRect(plate, run, seam) }), range, fits }];
     });
   });
 }
@@ -127,6 +130,17 @@ export function wallEdges(scene: WallScene): WallEdge[] {
 /** Where the edge of `run`, whose plate is `plate`, or its seam under band `seam` takes a press. */
 function edgeRect(plate: Rect, run: WallRun, seam?: number): Rect {
   return seam === undefined ? innerEdge(plate, run.wall) : { ...plate, top: end(run.bands[seam]!) + cellGap / 2 - thickness / 2, height: thickness };
+}
+
+/** The handle of the seam under band `seam`, and where it takes a press: with the strip that the section under it is moved by, if that has one. */
+function handleAt({ entries }: WallScene, plate: Rect, run: WallRun, seam: number): Pick<WallEdge, 'handle' | 'rect'> {
+  const middle = end(run.bands[seam]!) + cellGap / 2;
+  const [below] = run.bands[seam + 1]!;
+  const frame = entries.find(({ section }) => section?.id === below!.part.id)?.frame;
+  const strip = frame?.grip && !frame.header ? frame.grip : undefined;
+  const top = middle - handleReach;
+  const height = (strip ? strip.top + strip.height : middle + handleReach) - top;
+  return { handle: strip ? 'strip' : 'gap', rect: { ...plate, top, height } };
 }
 
 /** `edge` after it was moved `by` cells: where it is then, to show it while it is dragged. */
@@ -404,6 +418,8 @@ const walls = ['left', 'right', 'top', 'bottom'] as const;
 const slack = 0.5;
 /** Pixels that take a press: the rim of the plate, which holds nothing, and a little of the drawing beside it. */
 const thickness = 10;
+/** How far from the middle of a seam, in CSS pixels, its handle takes a press: over the rim of what lies beside it, for a finger. */
+const handleReach = 8;
 /** More cells than any edge is moved by. */
 const unlimited = 1000;
 /** The share of the screen's width or height that stays free between two walls. */

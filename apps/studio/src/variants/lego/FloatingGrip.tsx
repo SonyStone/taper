@@ -1,7 +1,10 @@
 import { boardPress } from './boardView/boardPress';
 import styles from './FloatingGrip.module.css';
 
-/** A thin rim grip. Board-owned dragging applies the same tap threshold in Live and Edit. */
+/**
+ * The thin strip that a panel is moved by, with dots on it, as a line is what stretches. Under a seam of a column it keeps to
+ * its dots, and the seam has the rest. Board-owned dragging applies the same tap threshold in Live and Edit.
+ */
 export function FloatingGrip(props: {
   style: Record<string, string>;
   /** Something lies right over the panel, whose presses the grip must leave to it. */
@@ -14,7 +17,7 @@ export function FloatingGrip(props: {
   return (
     <div
       class={styles.grip}
-      style={props.style}
+      style={props.docked && props.under ? { ...props.style, width: `${dotsWidth}px` } : props.style}
       data-floating-grip
       data-under={props.under ? '' : undefined}
       data-docked={props.docked ? '' : undefined}
@@ -25,3 +28,6 @@ export function FloatingGrip(props: {
     </div>
   );
 }
+
+/** How wide, in CSS pixels, the dots of a grip under a seam take a press. */
+const dotsWidth = 52;

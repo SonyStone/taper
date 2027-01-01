@@ -192,9 +192,11 @@ export function BoardView(props: {
     const d = interaction.previewDrag();
     return d?.type === 'panel' || d?.type === 'part' ? d : undefined;
   });
+  /** The box and the menu of parts are out of the way while something is carried to the board. */
+  const isCarrying = () => interaction.lifted()?.carried === true || interaction.isBringing();
   const discardDrag = () => {
     const d = carried();
-    return d?.type === 'part' || (d?.type === 'panel' && props.editing && d.entry.panel.floating && !d.entry.panel.pen) ? d : undefined;
+    return d?.type === 'part' || (d?.type === 'panel' && (d.fresh || (props.editing && d.entry.panel.floating && !d.entry.panel.pen))) ? d : undefined;
   };
   return (
     <PickerResizing value={interaction.isSizing}>
@@ -343,6 +345,8 @@ export function BoardView(props: {
               actions: {
                 openLooks: openLooksPopup,
                 putAway: interaction.putAwaySelected,
+                group: interaction.groupSelected,
+                ungroup: interaction.ungroupSelected,
                 duplicate: interaction.duplicateSelected,
                 keep: interaction.keepSelected,
                 openParts: () => props.onOpenCatalog('parts'),
@@ -366,6 +370,10 @@ export function BoardView(props: {
               onDrag={interaction.dragEditBar}
               selected={interaction.selection().size > 0}
               kept={!!interaction.flashKit()}
+              canGroup={interaction.canGroup()}
+              canUngroup={!!interaction.selectedGroup() && !interaction.selectedGroup()!.section}
+              onGroup={interaction.groupSelected}
+              onUngroup={interaction.ungroupSelected}
               looks={interaction.canChooseLooks()}
               onDuplicate={interaction.duplicateSelected}
               onKeep={interaction.keepSelected}
@@ -383,10 +391,7 @@ export function BoardView(props: {
       <Show when={discardDrag()}>
         {(current) => {
           let discardElement: HTMLElement | undefined;
-          const fromBox = () => {
-            const active = current();
-            return active.type === 'part' && !!active.fromBox;
-          };
+          const fromBox = () => interaction.isBringing();
           if (paintDebugEnabled) {
             registerSemanticNode({
               id: semanticOverlayId('discardCapsule'),
@@ -444,7 +449,7 @@ export function BoardView(props: {
           initial={props.catalog}
           anchor={props.menuAnchor?.()}
           onAddParts={() => props.onOpenCatalog('parts')}
-          away={interaction.lifted()?.carried === true}
+          away={isCarrying()}
           presets={props.session.tools.library.presets}
           kits={props.kits}
           files={props.files}
@@ -509,7 +514,7 @@ export function BoardView(props: {
                 pressedAt={open().at}
                 held={open().held}
                 view={props.session.host.size()}
-                hidden={interaction.lifted()?.carried === true}
+                hidden={isCarrying()}
                 presets={props.session.tools.library.presets}
                 kits={props.kits}
                 onLift={(event, kind) => interaction.startNewPart(event, kind, open().at)}

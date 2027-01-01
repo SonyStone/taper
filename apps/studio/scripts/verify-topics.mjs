@@ -137,7 +137,7 @@ export const topics = [
   // Studio's board
   { pattern: /\/lego\/(?:penMenu|PenMenuAnchor|SpawnMenu)/, specs: ['pen-menu', 'tool-loan'] },
   { pattern: /\/lego\/(?:Brush|brush)/, specs: ['brush-panel', 'saved-value', 'ui-language'] },
-  { pattern: /\/lego\/(?:boardView\/|board\.|FloatingGrip|panel|PanelBar|penMenu|section|wallRuns|windows|workspaces)/, specs: ['kept-panels', 'panel-columns', 'panel-layout', 'panel-sections'] },
+  { pattern: /\/lego\/(?:boardView\/|board\.|FloatingGrip|kits|panel|PanelBar|penMenu|section|wallRuns|windows|workspaces)/, specs: ['kept-panels', 'panel-columns', 'panel-groups', 'panel-layout', 'panel-sections'] },
   { pattern: /\/lego\/colorParts/, specs: ['lego-panel-fit'] },
   { pattern: /\/lego\/PartsTray/, specs: ['gallery', 'lego-panel-fit', 'ui-language'] },
   { pattern: /\/lego\/parts\/(?:presets|values)\./, specs: ['lego-vertical-slice', 'retouch-tools', 'saved-value', 'ui-language'] },

@@ -18,6 +18,7 @@ import {
   putPanel,
   spanAfter,
   viewFraction,
+  movedFrame,
   movedRect,
   type Board,
   type Panel,
@@ -78,6 +79,8 @@ export type Gesture = { pointer: number; finger?: boolean; start: Point; point: 
       folder?: string;
       /** It has left the stack or the section it lay in, and shows beside the entries of the scene, which are what stays. */
       apart?: true;
+      /** It is new: a kit out of the box. A tap puts it down at the point `at` where there is one. */
+      fresh?: { at?: Point };
       /** Where among the others it can go as a tab or a section, and the one of these it is over; see `aimed`. */
       docks?: readonly DockZone[];
       dock?: DockZone;
@@ -629,6 +632,45 @@ function boardResizeLanding(scene: Scene, entry: VisiblePanelEntry, resized: Par
       return settleBoard(pruneOwned({ ...base, panels: [next, ...base.panels] }), pitch, view, next.id);
     }
   };
+}
+
+/**
+ * The parts `ids` of `scene` as a group: a panel `id` over the drawing, where they are, with a grip of its own. At a wall where
+ * they were all that stood it makes a column. `show` gives the entries of a board.
+ */
+export function grouped(scene: Scene, ids: ReadonlySet<string>, id: string, show: (board: Board) => VisiblePanelEntry[]): Board | undefined {
+  const { parts, origin } = selectedBlock(scene, ids);
+
+  if (parts.length === 0) {
+    return undefined;
+  }
+
+  const { pitch, view, editing } = scene;
+  const left = without(scene, new Set(ids));
+  const panel: Panel = { id, at: { x: 0, y: 0 }, floating: true, parts };
+  const own = container(panel, pitch, view, editing, [], partStretch);
+  // Its parts stay where they are, under the grip.
+  const entry = { ...own, frame: movedFrame(own.frame, { x: origin.x - own.frame.origin.x, y: origin.y - own.frame.origin.y }) };
+  const after = { ...scene, board: { ...left, panels: [...left.panels, panel] }, entries: show(left) };
+  const { rect } = entry.frame;
+  // By its middle: over parts at the top of the screen the grip is past the edge.
+  const point = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  const docks = dockZones({ ...after, stretch: partStretch }, new Set([id]), entry).filter(({ dock }) => dock.kind === 'wall');
+  return landing({ type: 'panel', pointer: 0, start: point, point, carried: true, scene: after, entry, docks })?.commit();
+}
+
+/** The parts of group `id`, which lies over the drawing, as tiles of the board where they are. */
+export function ungrouped(scene: Scene, id: string, show: (board: Board) => VisiblePanelEntry[]): Board | undefined {
+  const entry = scene.entries.find(({ panel }) => panel.id === id);
+  const stored = scene.board.panels.find((panel) => panel.id === id);
+
+  if (!entry || !stored?.floating) {
+    return undefined;
+  }
+
+  const board = { ...scene.board, panels: scene.board.panels.filter((panel) => panel !== stored) };
+  const after = { ...scene, board, entries: show(board) };
+  return boardLanding(after, fromOrigin(stored.parts), entry.frame.origin, newId('panel'), []).commit();
 }
 
 /** Persist placements of tiles displaced by a collision so stored positions match the drawn board. */

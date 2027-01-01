@@ -16,8 +16,8 @@ import { swatchPanelParts } from './swatchPanelParts';
 
 /**
  * Kits: panels kept to be used again. A kit is a set of parts as they lay on a panel, with the panels of the swatches
- * among them; dropped on the drawing it becomes a panel of its own, dropped on a panel its parts join it as one block
- * (see `placeBlock`), and each part stays a part of its own, to move, size or put away. The box offers the ready kits
+ * among them. One of several parts comes back as a group: a panel with a grip, over the drawing, in a column or as a tab
+ * (see `liftKit` in `createBoardInteraction`), and each part stays a part of its own, to move, size or put away. The box offers the ready kits
  * and the ones the user saved.
  */
 export type Kit = {
@@ -33,7 +33,7 @@ export type Kit = {
    * section among the parts, which `docked` names.
    */
   owned: (Pick<Panel, 'parts' | 'offset' | 'floating' | 'owner' | DockedField> & { at?: Panel['at'] })[];
-  /** A kit saved from a floating panel keeps its grip when placed on bare drawing. */
+  /** A kit of a single part saved from a floating panel keeps its grip when placed on bare drawing. */
   floating?: Panel['floating'];
 };
 
@@ -61,15 +61,15 @@ export function createKits(report?: SavingReport) {
     /** Every kit, the ready ones first. */
     kits: () => [...readyKits, ...saved()],
     /**
-     * The kit, ready or the user's, of just these `parts` laid out the same way and with the same `floating` grip, if
-     * there is one; see `sameLayout`. Like `saved`, it sees a kit saved earlier in the same event outside tracking
+     * The kit, ready or the user's, of just these `parts` laid out the same way, if there is one; see `sameLayout`. A single
+     * part is another kit with a `floating` grip than without, while several come with one in any case. Like `saved`, it sees a kit saved earlier in the same event outside tracking
      * scopes and reads the published kits, subscribing, inside them. Parts with a section among them are never the
      * same, as what lies in it is not one of them.
      */
     findSame(parts: readonly Part[], floating?: Panel['floating']) {
       const layout = sameLayout(parts);
       return [...readyKits, ...saved()].find(
-        (kit) => !(opaqueData in kit) && !parts.some(isSection) && sameLayout(kit.parts) === layout && kit.floating === floating
+        (kit) => !(opaqueData in kit) && !parts.some(isSection) && sameLayout(kit.parts) === layout && (parts.length > 1 || kit.floating === floating)
       );
     },
     /** Whether kit `id` is the user's, which they may delete. */

@@ -10,11 +10,16 @@ export function LayoutEditorBar(props: {
   selected: boolean;
   looks: boolean;
   kept: boolean;
+  /** Whether what is selected can become a group, or is one that can be taken apart. */
+  canGroup: boolean;
+  canUngroup: boolean;
   /** Whether the pen menu's plate is out to be edited. */
   penMenu: boolean;
   onDrag: (e: PointerEvent) => void;
   onOpenParts: () => void;
   onPenMenu: () => void;
+  onGroup: () => void;
+  onUngroup: () => void;
   onDuplicate: () => void;
   onKeep: () => void;
   onLooks: () => void;
@@ -46,6 +51,18 @@ export function LayoutEditorBar(props: {
         Pen menu
       </button>
       <span class={styles.barDivider} />
+      <Show
+        when={props.canUngroup}
+        fallback={
+          <button type="button" disabled={!props.canGroup} title="One panel with a grip of its own (Ctrl+G)" onClick={props.onGroup}>
+            Group
+          </button>
+        }
+      >
+        <button type="button" title="Parts on their own again (Ctrl+Shift+G)" onClick={props.onUngroup}>
+          Ungroup
+        </button>
+      </Show>
       <button type="button" disabled={!props.selected} onClick={props.onDuplicate}>
         Duplicate
       </button>

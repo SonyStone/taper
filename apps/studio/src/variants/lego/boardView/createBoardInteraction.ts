@@ -30,6 +30,7 @@ import { closePanel, keepFolder, keptPanel, raisePanels, removeTab, showTab, sta
 import { currentKind, kindLabel, panelTitle, partDefaultSpan, partDefinition, partLooks, partStretch } from '../parts';
 import type { CatalogTarget } from '../PartsTray';
 import { withoutPenMenu } from '../penMenu';
+import { isSection } from '../sectionFit';
 import { tidySections } from '../sections';
 import { edgeMovedBy, wallEdges, type WallEdge } from '../wallRuns';
 import { container, openChain, visiblePanels, type VisiblePanelEntry } from '../windows';
@@ -50,11 +51,13 @@ import {
   draggedPanels,
   edgeSteps,
   grabBlock,
+  grouped,
   landing,
   selectedBlock,
   sizedBoard,
   sizeSteps,
   tapDistance,
+  ungrouped,
   without,
   type Cargo,
   type Gesture,
@@ -213,9 +216,27 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
     const part = sizable()?.part;
     return !!part && !part[partData]?.invalid && partLooks(part.kind) !== undefined;
   };
+  /** The group whose parts are all that is selected. */
+  const selectedGroup = createMemo(() =>
+    visible().find(
+      ({ panel }) => panel.floating && !panel.pen && !panel.owner && panel.parts.length === selection().size && panel.parts.length > 0 && panel.parts.every(({ id }) => selection().has(id))
+    )
+  );
+  /** Whether what is selected can be made a group: it is none yet, and holds no column's section and nothing of the pen menu. */
+  const canGroup = createMemo(
+    () =>
+      selection().size > 0 &&
+      !selectedGroup() &&
+      visible().every(({ panel }) => panel.parts.every((part) => !selection().has(part.id) || (!panel.pen && !isSection(part))))
+  );
   const lifted = createMemo(() => {
     const d = previewDrag();
     return d?.type === 'part' ? d : undefined;
+  });
+  /** Whether something new, a part or a kit, is being carried to the board. */
+  const isBringing = createMemo(() => {
+    const d = previewDrag();
+    return !!d && isNew(d);
   });
   const isCarried = (id: string) => !!lifted()?.parts.some((p) => p.id === id);
   /** The folder whose place the panel taken out of it has while it is stretched. */
@@ -347,7 +368,7 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
   });
 
   function isPointOverDiscard(point: Point, active = previewDrag()) {
-    if (active?.type !== 'part' && !(active?.type === 'panel' && options.editing() && active.entry.panel.floating && !active.entry.panel.pen)) {
+    if (active?.type !== 'part' && !(active?.type === 'panel' && active.fresh) && !(active?.type === 'panel' && options.editing() && active.entry.panel.floating && !active.entry.panel.pen)) {
       return false;
     }
 
@@ -517,20 +538,29 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
         selectPart(d.pressed);
       } else if (d.type === 'part' && d.spawnAt) {
         drop({ ...d, point: { x: d.spawnAt.x - view().left, y: d.spawnAt.y - view().top } });
+      } else if (d.type === 'panel' && d.fresh) {
+        if (d.fresh.at) {
+          drop({ ...d, point: { x: d.fresh.at.x - view().left, y: d.fresh.at.y - view().top } });
+        }
       } else if (d.type === 'panel') {
         bringUp(d.tab ?? d.entry.panel.id);
+
+        // Its grip stands for the group: with all of its parts chosen it can be copied, kept as a kit or taken apart.
+        if (options.editing() && d.tab === undefined) {
+          setSelected(new Set(d.entry.panel.parts.map(({ id }) => id)));
+        }
       }
 
       return;
     }
 
     // A round trip back to the original press must not migrate storage or reorder collisions.
-    if (!sizes && (d.type !== 'part' || !d.fromBox) && Math.hypot(point.x - d.start.x, point.y - d.start.y) < tapDistance) {
+    if (!sizes && !isNew(d) && Math.hypot(point.x - d.start.x, point.y - d.start.y) < tapDistance) {
       return;
     }
 
     if (overDiscard) {
-      if (d.type === 'panel' && d.entry.panel.floating && options.editing()) {
+      if (d.type === 'panel' && !d.fresh && d.entry.panel.floating && options.editing()) {
         const { board } = d.scene;
         const panel = board.panels.find(({ id }) => id === d.entry.panel.id) ?? d.entry.panel;
         const gone = new Set(d.tab === undefined ? stackOf(board, panel).map(({ id }) => id) : [d.tab]);
@@ -574,13 +604,15 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
       options.onClosePenMenu?.();
     }
 
-    if (d.type === 'part') {
-      if (d.spawnAt) {
+    if (isNew(d)) {
+      if (d.type === 'part' ? d.spawnAt : d.type === 'panel' && d.fresh?.at) {
         setSpawn(undefined);
-      } else if (d.fromBox && options.catalog() !== undefined) {
+      } else if (options.catalog() !== undefined) {
         options.onCloseCatalog();
       }
+    }
 
+    if (d.type === 'part') {
       if (!d.pressed || !selected().has(d.pressed)) {
         setSelected(new Set<string>());
       }
@@ -640,6 +672,13 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
         e.preventDefault();
         e.stopImmediatePropagation();
         cancel();
+      } else if (options.editing() && !drag() && (e.ctrlKey || e.metaKey) && !e.altKey && e.code === 'KeyG') {
+        // Over the drawing these keys group layers; here, what is chosen on the board.
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (!e.repeat) {
+          (e.shiftKey ? ungroupSelected : groupSelected)();
+        }
       }
     },
     { capture: true }
@@ -880,23 +919,50 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
       return;
     }
 
-    const block = selectedBlock(scene(), selected());
     const board = options.board.latest();
-    const floating = board.panels.find(
-      (p) => p.floating && p.parts.length === selected().size && p.parts.every((t) => selected().has(t.id))
-    )?.floating;
+    const group = board.panels.find(({ id }) => id === selectedGroup()?.panel.id);
+    // A group is kept as it is stored, also where a column shows it in another size.
+    const parts = group?.parts ?? selectedBlock(scene(), selected()).parts;
+    const floating = group?.floating;
     const label = (kind: string) => kindLabel(kind, options.session.tools.library.presets());
-    const name = nameKit(block.parts, { label, color: options.session.tools.current().color });
+    const name = nameKit(parts, { label, color: options.session.tools.current().color });
     const kit =
-      options.kits.findSame(block.parts, floating) ??
+      options.kits.findSame(parts, floating) ??
       options.kits.save(
         board,
-        { id: 'kept', at: { x: 0, y: 0 }, parts: block.parts, floating },
+        { id: 'kept', at: { x: 0, y: 0 }, parts, floating },
         options.kits.uniqueName(name)
       );
     clearFlash();
     setFlashKit(kit.id);
     clearFlash = makeTimer(() => setFlashKit(undefined), 1400, setTimeout);
+  }
+
+  /** Makes one group of what is selected, which it leaves selected; nothing for what a group cannot hold. */
+  function groupSelected() {
+    if (!canGroup()) {
+      return;
+    }
+
+    const now = scene();
+    const next = grouped(now, selected(), newId('panel'), show);
+
+    if (next) {
+      commit(pruneOwned(next), now.entries);
+    }
+  }
+
+  function ungroupSelected() {
+    const group = selectedGroup();
+
+    if (group && !group.section) {
+      const now = scene();
+      const next = ungrouped(now, group.panel.id, show);
+
+      if (next) {
+        commit(next, now.entries);
+      }
+    }
   }
 
   function duplicateSelected() {
@@ -906,7 +972,7 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
 
     const block = selectedBlock(scene(), selected());
     const copy = unpackKit(kitOf(shown(), { id: 'copy', at: block.origin, parts: block.parts }, ''));
-    place({ ...copy, span: block.span, panelId: newId('panel'), grab: { x: 0, y: 0 } });
+    place({ ...copy, floating: selectedGroup() && true, span: block.span, panelId: newId('panel'), grab: { x: 0, y: 0 } });
     setSelected(new Set(copy.parts.map((p) => p.id)));
   }
 
@@ -939,6 +1005,34 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
       !!spawnAt || c.parts.length !== 1
     );
     begin(e, { ...start(e), ...c, grab, spawnAt, type: 'part', fromBox: true });
+  }
+
+  /**
+   * Takes `kit` out of the box. One of several parts is a group, which goes where any panel does: over the drawing, into a
+   * column or among the tabs of another. A single part is a tile, and so are those of a column that was kept with its sections.
+   */
+  function liftKit(e: PointerEvent, kit: Kit, at?: Point) {
+    const { parts, panels, floating } = unpackKit(kit);
+
+    if (parts.length < 2 || parts.some(isSection)) {
+      lift(e, { parts, panels, floating, span: partsBounds(kit.parts), grab: { x: 0, y: 0 }, panelId: newId('panel') }, at);
+      return;
+    }
+
+    const base = start(e);
+    const panel: Panel = { id: newId('panel'), at: { x: 0.5, y: 0.5 }, floating: true, parts };
+    const entry = container(panel, grid.pitch(), view(), options.editing(), [], partStretch);
+    const grip = entry.frame.grip!;
+    const by = { x: base.point.x - grip.left - grip.width / 2, y: base.point.y - grip.top - grip.height / 2 };
+    const { board } = base.scene;
+    begin(e, {
+      ...base,
+      scene: { ...base.scene, board: { ...board, panels: [...board.panels, ...panels, panel] } },
+      type: 'panel',
+      entry: { ...entry, frame: movedFrame(entry.frame, by) },
+      apart: true,
+      fresh: { at }
+    });
   }
 
   function freeSpot(span: Span) {
@@ -985,6 +1079,7 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
     previewDrag,
     isSizing,
     lifted,
+    isBringing,
     slots,
     rest,
     marks,
@@ -1008,6 +1103,10 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
     selectPart,
     duplicateSelected,
     keepSelected,
+    selectedGroup,
+    canGroup,
+    groupSelected,
+    ungroupSelected,
     putAwaySelected: () => putAwayParts(new Set(selected())),
     onBoardKinds: createMemo(() => new Set(withoutPenMenu(options.board.board()).panels.flatMap((p) => p.parts.map((t) => currentKind(t.kind))))),
     surfaceProps: {
@@ -1038,8 +1137,7 @@ export function createBoardInteraction(options: BoardInteractionOptions) {
       return panelTitle(shown(), stored, options.session.tools.library.presets());
     },
     startNewPart: (e: PointerEvent, kind: string, at?: Point) => lift(e, cargo(kind), at),
-    startKitDrag: (e: PointerEvent, kit: Kit, at?: Point) =>
-      lift(e, { ...unpackKit(kit), span: partsBounds(kit.parts), grab: { x: 0, y: 0 }, panelId: newId('panel') }, at),
+    startKitDrag: liftKit,
     liftExternalPart: (e: PointerEvent, kind: string, span: Span = { columns: 1, rows: 1 }) =>
       lift(e, cargo(kind, span)),
     placeExternalPart: (kind: string, span: Span = { columns: 1, rows: 1 }) => place(cargo(kind, span)),
@@ -1095,6 +1193,9 @@ const leaveDistance = 40;
 
 /** How far, in CSS pixels, a pen or mouse moves an edge before it resizes: a tap on one does nothing, so this is no wait for one. */
 const sizeDistance = 2;
+
+/** Whether a drag brings something to the board that was not there. */
+const isNew = (drag: Gesture) => (drag.type === 'part' && !!drag.fromBox) || (drag.type === 'panel' && !!drag.fresh);
 
 const sameIds = (a: ReadonlySet<string> | undefined, b: ReadonlySet<string>) => a?.size === b.size && [...b].every((id) => a.has(id));
 

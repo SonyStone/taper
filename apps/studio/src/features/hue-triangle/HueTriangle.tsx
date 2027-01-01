@@ -3,7 +3,7 @@ import { createEffect, createMemo, createSignal, onCleanup } from 'solid-js';
 import { createPickerPixels } from '../../shared/ui/createPickerPixels';
 import { hexToHsv, type Hsv, hsvToHex } from '../color';
 import styles from './HueTriangle.module.css';
-import { paintTriangle } from './paintTriangle';
+import { mostTrianglePixels, paintTriangle } from './paintTriangle';
 import { hueAt, pointFromSv, size, svFromPoint, triangleRadius } from './triangleGeometry';
 
 /**
@@ -21,7 +21,7 @@ export function HueTriangle(props: { color: string; onChange: (color: string) =>
   const hue = createMemo(() => hsv().h);
   let canvas!: HTMLCanvasElement;
   let svg!: SVGSVGElement;
-  const pixels = createPickerPixels(() => canvas);
+  const pixels = createPickerPixels(() => canvas, mostTrianglePixels);
   let frame: number | undefined;
   let pending: number | undefined;
   /** The part being dragged by the captured pointer. */

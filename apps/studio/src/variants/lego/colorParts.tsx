@@ -485,16 +485,15 @@ export function MaskGlyph(props: {
 const glyphRim = 9;
 
 /**
- * `children` laid out `width` pixels wide and scaled, keeping proportions, to fit `box`; never more than half again
- * as large, where canvases would blur. The pickers read presses through their scaled bounding boxes, so they work
- * at any scale.
+ * `children` laid out `width` pixels wide and scaled, keeping proportions, to fit `box`. The pickers read presses through
+ * their scaled bounding boxes and paint their pictures for the size they show at, so they work at any scale.
  */
 function Fitted(props: { width: number; box: { width: number; height: number }; children: JSX.Element }) {
   const parentScale = useContext(PickerScale);
   const [inner, setInner] = createSignal<HTMLElement>();
   const [height, setHeight] = createSignal(props.width);
   createResizeObserver(inner, (_rect, element) => setHeight(Math.max(1, (element as HTMLElement).offsetHeight)));
-  const scale = createMemo(() => Math.min(props.box.width / props.width, props.box.height / height(), 1.5));
+  const scale = createMemo(() => Math.min(props.box.width / props.width, props.box.height / height()));
   const displayedScale = createMemo(() => parentScale() * scale());
 
   return (

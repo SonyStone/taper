@@ -190,7 +190,7 @@ export function viewFraction(point: Point, view: { width: number; height: number
   return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : fallback;
 }
 
-/** The largest span of a part in either direction. */
+/** The largest span of a part in either direction. A section of a column may have more rows, as many as the screen. */
 export const maxSpan = 36;
 
 /** Height of the grip strip, outside the tile grid. */

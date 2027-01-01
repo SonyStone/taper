@@ -151,6 +151,22 @@ describe('the seam between two groups', () => {
     expect(box(high, 'ps-picker').height).toBeCloseTo(2 * pitch - cellGap);
     expect(box(low, 'ps-layers').height).toBeCloseTo(2 * pitch - cellGap);
   });
+
+  it('goes up and down all of a high screen, where a group has more rows than a part may have, and is kept so', () => {
+    const high: View = { width: 3000, height: 2400 };
+    const wide = pull(photoshopBoard, theEdge, -400, 0, high);
+    const [before, end] = [box(wide, colours, high), bottom(box(wide, layers, high))];
+    expect(box(wide, layers, high).height).toBeGreaterThan(36 * pitch);
+
+    for (const y of [-300, 1400]) {
+      const board = pull(wide, theSeam, 0, y, high);
+      expect(box(board, colours, high).height).toBeCloseTo(before.height + y);
+      expect(bottom(box(board, layers, high))).toBeCloseTo(end);
+      expect(boxes(reloaded(board), high)).toEqual(boxes(board, high));
+      const back = pull(board, theSeam, 0, -y, high);
+      expect(box(back, colours, high).height).toBeCloseTo(before.height);
+    }
+  });
 });
 
 describe('a size that is not whole cells', () => {

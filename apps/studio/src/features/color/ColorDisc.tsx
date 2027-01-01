@@ -21,7 +21,7 @@ export function ColorDisc(props: {
     previous && hsvToHex(previous) === props.color ? previous : hexToHsv(props.color, previous)
   );
   const hue = createMemo(() => hsv().h);
-  const pixels = createPickerPixels(() => canvas);
+  const pixels = createPickerPixels(() => canvas, mostPixels);
   /** What the press in progress edits, chosen where it started. */
   let part: 'hue' | 'disc' = 'disc';
   /** The color the press last set; a signal read in the same event would still be the old one. */
@@ -107,6 +107,11 @@ export function ColorDisc(props: {
   );
 }
 
+/**
+ * The device pixels the inner circle is painted with at most, as a drag of the hue paints all of them in every frame. It is a
+ * smooth gradient with its rim cut by CSS, so a larger one shows them scaled.
+ */
+const mostPixels = 600;
 /** The disc's diameter in CSS pixels. */
 export const discSize = 216;
 const ringWidth = 22;

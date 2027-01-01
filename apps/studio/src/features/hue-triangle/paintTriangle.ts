@@ -63,4 +63,7 @@ export function paintTriangle(canvas: HTMLCanvasElement, angle: number, hue = an
   context.putImageData(image, 0, 0);
 }
 
+/** The device pixels across to paint a triangle with at most, which takes no longer than a color disc of 600. */
+export const mostTrianglePixels = 900;
+
 const images = new WeakMap<HTMLCanvasElement, ImageData>();

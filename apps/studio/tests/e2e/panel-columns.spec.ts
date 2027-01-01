@@ -119,6 +119,26 @@ for (const hand of ['mouse', 'finger'] as const) {
   });
 }
 
+test('on a high screen the wheel is as large as a wide column, and the seam under it goes up', async ({ paint }) => {
+  const { page } = paint;
+  await openColumn(paint);
+  await page.setViewportSize({ width: 2400, height: 2100 });
+  const [picker, disc] = [page.locator('[data-part="ps-picker"]'), page.locator('[data-part="ps-picker"] [aria-label="Color disc"]')];
+  await expect.poll(async () => bottom(await box(page.locator('[data-part="ps-layers"]')))).toBeCloseTo(2100 - 6);
+  const edge = await middle(page.locator('[data-wall-edge^="right:edge:"]'));
+  await byMouse(page)(edge, { x: edge.x - 420, y: edge.y });
+  const wide = await box(picker);
+  expect(wide.width).toBeGreaterThan(600);
+  // The disc lies on a mat, which takes a tenth of the picker.
+  await expect.poll(async () => (await box(disc)).width).toBeGreaterThan(wide.width * 0.9);
+
+  const seam = await middle(page.locator('[data-wall-edge^="right:seam:"]'));
+  await byMouse(page)(seam, { x: seam.x, y: seam.y - 250 });
+  await expect.poll(async () => (await box(picker)).height).toBeCloseTo(wide.height - 250);
+  await expect.poll(async () => (await box(disc)).width).toBeGreaterThan((wide.height - 250) * 0.9);
+  expect((await box(disc)).width).toBeLessThan(wide.height - 250);
+});
+
 test('a floating panel is stretched by the pixel too, and is so after a reload', async ({ paint }) => {
   const { page } = paint;
   await open(paint, groups);

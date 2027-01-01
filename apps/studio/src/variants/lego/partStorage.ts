@@ -17,6 +17,7 @@ import {
 } from './board';
 import { cellGap, referenceCell } from './grid';
 import { layersKit } from './layersKit';
+import { isSection } from './sectionFit';
 import { swatchPanelParts } from './swatchPanelParts';
 
 /** Old records used this pitch when saving pixel positions. */
@@ -27,7 +28,7 @@ export const storedPart = z.unknown().transform((record): Part => {
   const parsed = partSchema.safeParse(record);
 
   if (parsed.success) {
-    return { ...parsed.data, span: clampSpan(parsed.data.span), [partData]: { record, invalid: false } };
+    return { ...parsed.data, span: storedSpan(parsed.data), [partData]: { record, invalid: false } };
   }
 
   const fields = record !== null && typeof record === 'object' ? record : {};
@@ -517,7 +518,7 @@ const partSchema = z.looseObject({
   span: spanSchema,
   placement: placementSchema.optional(),
   size: z
-    .object({ columns: cellCount, rows: z.union([cellCount, z.literal('contents')]) })
+    .object({ columns: cellCount, rows: z.union([z.number().positive(), z.literal('contents')]) })
     .partial()
     .optional()
     .catch(undefined),
@@ -525,6 +526,11 @@ const partSchema = z.looseObject({
   fills: z.literal(true).optional().catch(undefined),
   looks: z.record(z.string(), z.string()).optional().catch(undefined)
 });
+
+/** A section may be as high as the screen it was resized on, whatever the most rows of a part are. */
+function storedSpan({ kind, span }: Pick<Part, 'kind' | 'span'>) {
+  return isSection({ kind }) ? { ...clampSpan(span), rows: span.rows } : clampSpan(span);
+}
 
 function clampSpan(span: Part['span']) {
   return { ...span, columns: Math.min(maxSpan, span.columns), rows: Math.min(maxSpan, span.rows) };

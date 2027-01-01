@@ -276,12 +276,14 @@ function seamMoved(scene: WallScene, run: WallRun, seam: number, by: number): Ch
 function stretched({ board, pitch, stretch }: WallScene, stands: readonly Stand[], axis: keyof Span, run: WallRun, by: number): Change[] {
   const [away, along] = upright(run.wall) ? (['column', 'row'] as const) : (['row', 'column'] as const);
   const line = axis === 'columns' ? 'column' : 'row';
+  // On a high screen these have more rows than a part has by itself: the run ends where the screen does.
+  const most = (part: Part) => (axis === 'rows' && (isSection(part) || stretch(part)?.fills) ? Infinity : maxSpan);
   const parts = stands.map((stand) => ({
     ...stand.part,
     cell: { [away]: cellsIn(stand.near - panelPadding - cellGap, pitch), [along]: cellsIn(stand.from - run.from - cellGap, pitch) } as Part['cell'],
     span: { columns: standLength(stand, 'columns', pitch), rows: standLength(stand, 'rows', pitch) }
   }));
-  const after = resizeParts(parts, { columns: 0, rows: 0, [axis]: by }, growing(stretch), leastOf(board, pitch, stretch), () => maxSpan);
+  const after = resizeParts(parts, { columns: 0, rows: 0, [axis]: by }, growing(stretch), leastOf(board, pitch, stretch), most);
   return stands.map((stand, i) => ({
     stand,
     shift: after[i]!.cell[line] - parts[i]!.cell[line],

@@ -3,7 +3,7 @@ import { createEffect, createMemo, createSignal, onCleanup } from 'solid-js';
 import { SketchIcon } from '../../shared/ui/SketchIcon';
 import { createPickerPixels } from '../../shared/ui/createPickerPixels';
 import { hexToHsv, type Hsv, hsvToHex } from '../color';
-import { hueAt, paintTriangle, pointFromSv, size, svFromPoint, triangleRadius } from '../hue-triangle';
+import { hueAt, mostTrianglePixels, paintTriangle, pointFromSv, size, svFromPoint, triangleRadius } from '../hue-triangle';
 import styles from './CoolorusWheel.module.css';
 import { keepLightness, rgbToRybHue, rybToRgbHue } from './coolorusColor';
 
@@ -32,7 +32,7 @@ export function CoolorusWheel(props: {
   const angle = createMemo(() => (ryb() ? rgbToRybHue(hsv().h) : hsv().h));
   let canvas!: HTMLCanvasElement;
   let svg!: SVGSVGElement;
-  const pixels = createPickerPixels(() => canvas);
+  const pixels = createPickerPixels(() => canvas, mostTrianglePixels);
   let frame: number | undefined;
   let pending: { angle: number; hue: number } | undefined;
   /** The part being dragged by the captured pointer, and the color the drag started from, for the lightness lock. */
